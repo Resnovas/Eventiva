@@ -2,7 +2,7 @@
 name: Tests repo sync and TDD CI
 overview: "Add workflows in the main Eventiva repo to keep a separate tests repo (Eventiva/tests) in sync: create matching branches, build dist only in CI and sync it (committed) to tests repo, use Cursor CLI as AI test-creator from dist git-diff, run tests via main-repo Nx from a tests/ folder (resolving to implementation), report results without exposing test structure, and use BOT_TOKEN to approve or request changes and to merge the tests repo when the main PR is merged."
 todos: []
-isProject: false
+isProject: true
 ---
 
 # Tests repo sync and TDD CI
