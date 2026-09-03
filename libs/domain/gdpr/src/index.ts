@@ -1,3 +1,3 @@
 export * from './schema.js';
-export * from './repository.ts';
-export * from './service.ts';
+export * from './repository.js';
+export * from './service.js';

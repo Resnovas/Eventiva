@@ -22,7 +22,7 @@ import {
     makeDrizzleEventRepository,
     makeInMemoryEventRepository,
 } from '../db/repository.pg.js';
-import { EventService, EventServiceLive, makeEventService } from '../service.ts';
+import { EventService, EventServiceLive } from '../service.ts';
 
 const sampleTenantId = typeId('tenant');
 const sampleOwnerId = typeId('contact');

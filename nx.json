@@ -133,6 +133,9 @@
             "cache": true,
             "dependsOn": ["lint", "^build"],
             "inputs": ["production", "^production"]
+        },
+        "test": {
+            "dependsOn": ["^build"]
         }
     },
     "release": {

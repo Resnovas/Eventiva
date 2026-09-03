@@ -1,22 +1,15 @@
 import { describe, expect, it } from '@effect/vitest';
 import { Effect, Layer } from 'effect';
-import * as Schema from 'effect/Schema';
 import { typeId } from '@eventiva/core';
 import {
     CreateVendorInput,
-    UpdateVendorInput,
-    Vendor,
-    VendorCategory,
-    VendorStatus,
 } from '../schema.js';
 import {
     VendorNotFoundError,
     VendorRepository,
-    VendorValidationError,
 } from '../repository.js';
 import {
     makeDrizzleVendorRepository,
-    makeInMemoryVendorRepository,
     VendorRepositoryInMemoryLive,
 } from '../db/repository.pg.js';
 import { makeVendorService, VendorService, VendorServiceLive } from '../service.js';

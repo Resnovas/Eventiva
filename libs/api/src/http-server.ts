@@ -15,16 +15,20 @@ import { tenantRoutes } from './routes/tenants.js';
 import { staffRoutes } from './routes/staff.js';
 import { resourceRoutes } from './routes/resources.js';
 import { bookingRoutes } from './routes/bookings.js';
+import { gdprRoutes } from './routes/gdpr.js';
+import { authRoutes } from './routes/auth.js';
 
 // Assemble complete API router with all domain routes and documentation
 export const apiRouter = HttpRouter.empty.pipe(
   HttpRouter.concat(healthRoutes),
   HttpRouter.concat(openApiRoutes),
+  HttpRouter.concat(authRoutes),
   HttpRouter.concat(eventRoutes),
   HttpRouter.concat(tenantRoutes),
   HttpRouter.concat(staffRoutes),
   HttpRouter.concat(resourceRoutes),
-  HttpRouter.concat(bookingRoutes)
+  HttpRouter.concat(bookingRoutes),
+  HttpRouter.concat(gdprRoutes)
 );
 
 // Compose router with middleware pipeline: CORS -> Security Headers -> Error Handling

@@ -6,11 +6,9 @@ export default [
     ...nx.configs['flat/javascript'],
     {
         ignores: [
-            // original ignores
             '**/dist',
             '**/out-tsc',
             '**/vitest.config.*.timestamp*',
-            // migrated from .eslintignore
             '**/*.log',
             '**/.DS_Store',
             '*.',
@@ -59,9 +57,7 @@ export default [
                 'error',
                 {
                     enforceBuildableLibDependency: true,
-                    allow: [
-                        '^.*/eslint(\\.base)?\\.config\\.[cm]?[jt]s$',
-                    ],
+                    allow: ['^.*/eslint(\\.base)?\\.config\\.[cm]?[jt]s$'],
                     depConstraints: [
                         // Test projects may depend on any implementation package
                         {
@@ -92,11 +88,21 @@ export default [
                         },
                         {
                             sourceTag: 'type:platform',
-                            onlyDependOnLibsWithTags: ['type:core', 'type:shared', 'type:database', 'type:extension', 'type:platform'],
+                            onlyDependOnLibsWithTags: [
+                                'type:core',
+                                'type:shared',
+                                'type:database',
+                                'type:extension',
+                                'type:platform',
+                            ],
                         },
                         {
                             sourceTag: 'type:shared',
                             onlyDependOnLibsWithTags: ['type:shared'],
+                        },
+                        {
+                            sourceTag: 'type:domain',
+                            onlyDependOnLibsWithTags: ['type:core', 'type:shared', 'type:domain'],
                         },
                         // Layer-based constraints (frontend/backend separation)
                         {

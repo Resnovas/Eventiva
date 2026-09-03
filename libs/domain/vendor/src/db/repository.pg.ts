@@ -16,7 +16,7 @@ import {
     VendorCategory,
     VendorFilterOptions,
 } from '../schema.js';
-import { vendors } from './schema.js';
+import { type VendorRow, vendors } from './schema.js';
 
 export function makeDrizzleVendorRepository(db: any): VendorRepository {
     return {
@@ -63,12 +63,12 @@ export function makeDrizzleVendorRepository(db: any): VendorRepository {
                             .from(vendors)
                             .where(and(eq(vendors.id, id), eq(vendors.tenantId, tenantId))),
                     catch: (cause) => new VendorRepositoryError({ message: `Failed to find vendor ${id}`, cause }),
-                });
+                }) as VendorRow[];
 
                 if (rows.length === 0) {
                     return null;
                 }
-                return rows[0] as Vendor;
+                return rows[0] as unknown as Vendor;
             }),
 
         findByTenant: (tenantId: string, filter?: VendorFilterOptions) =>
@@ -95,8 +95,8 @@ export function makeDrizzleVendorRepository(db: any): VendorRepository {
                     try: () => db.select().from(vendors).where(and(...conditions)),
                     catch: (cause) =>
                         new VendorRepositoryError({ message: `Failed to list vendors for tenant ${tenantId}`, cause }),
-                });
-                return rows as Vendor[];
+                }) as VendorRow[];
+                return rows as unknown as Vendor[];
             }),
 
         findByCategory: (tenantId: string, category: VendorCategory) =>
@@ -112,8 +112,8 @@ export function makeDrizzleVendorRepository(db: any): VendorRepository {
                             message: `Failed to list vendors in category ${category} for tenant ${tenantId}`,
                             cause,
                         }),
-                });
-                return rows as Vendor[];
+                }) as VendorRow[];
+                return rows as unknown as Vendor[];
             }),
 
         update: (tenantId: string, id: string, input: UpdateVendorInput) =>
@@ -131,7 +131,7 @@ export function makeDrizzleVendorRepository(db: any): VendorRepository {
                             .from(vendors)
                             .where(and(eq(vendors.id, id), eq(vendors.tenantId, tenantId))),
                     catch: (cause) => new VendorRepositoryError({ message: `Failed to find vendor ${id}`, cause }),
-                });
+                }) as VendorRow[];
 
                 if (existingRows.length === 0) {
                     return yield* Effect.fail(new VendorNotFoundError({ id, tenantId }));
@@ -160,9 +160,9 @@ export function makeDrizzleVendorRepository(db: any): VendorRepository {
                             .where(and(eq(vendors.id, id), eq(vendors.tenantId, tenantId)))
                             .returning(),
                     catch: (cause) => new VendorRepositoryError({ message: `Failed to update vendor ${id}`, cause }),
-                });
+                }) as VendorRow[];
 
-                return updatedRows[0] as Vendor;
+                return updatedRows[0] as unknown as Vendor;
             }),
 
         delete: (tenantId: string, id: string) =>
@@ -174,7 +174,7 @@ export function makeDrizzleVendorRepository(db: any): VendorRepository {
                             .from(vendors)
                             .where(and(eq(vendors.id, id), eq(vendors.tenantId, tenantId))),
                     catch: (cause) => new VendorRepositoryError({ message: `Failed to find vendor ${id}`, cause }),
-                });
+                }) as VendorRow[];
 
                 if (existingRows.length === 0) {
                     return yield* Effect.fail(new VendorNotFoundError({ id, tenantId }));
@@ -184,6 +184,12 @@ export function makeDrizzleVendorRepository(db: any): VendorRepository {
                     try: () => db.delete(vendors).where(and(eq(vendors.id, id), eq(vendors.tenantId, tenantId))),
                     catch: (cause) => new VendorRepositoryError({ message: `Failed to delete vendor ${id}`, cause }),
                 });
+            }),
+
+        clear: () =>
+            Effect.tryPromise({
+                try: () => db.delete(vendors),
+                catch: (cause) => new VendorRepositoryError({ message: 'Failed to clear vendors table', cause }),
             }),
 
         addReview: (tenantId: string, id: string, newRating: number) =>
@@ -201,13 +207,13 @@ export function makeDrizzleVendorRepository(db: any): VendorRepository {
                             .from(vendors)
                             .where(and(eq(vendors.id, id), eq(vendors.tenantId, tenantId))),
                     catch: (cause) => new VendorRepositoryError({ message: `Failed to find vendor ${id}`, cause }),
-                });
+                }) as VendorRow[];
 
-                if ((existingRows as any[]).length === 0) {
+                if (existingRows.length === 0) {
                     return yield* Effect.fail(new VendorNotFoundError({ id, tenantId }));
                 }
 
-                const existing = (existingRows as any[])[0] as Vendor;
+                const existing = existingRows[0] as unknown as Vendor;
                 const updatedReviews = existing.reviews + 1;
                 const updatedRating = Number(
                     (((existing.rating * existing.reviews) + newRating) / updatedReviews).toFixed(2)
@@ -227,9 +233,9 @@ export function makeDrizzleVendorRepository(db: any): VendorRepository {
                             .returning(),
                     catch: (cause) =>
                         new VendorRepositoryError({ message: `Failed to add review for vendor ${id}`, cause }),
-                });
+                }) as VendorRow[];
 
-                return updatedRows[0] as Vendor;
+                return updatedRows[0] as unknown as Vendor;
             }),
     };
 }

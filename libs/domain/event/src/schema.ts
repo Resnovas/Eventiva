@@ -21,16 +21,15 @@ export const Event = Schema.Struct({
     eventType: EventType,
     status: EventStatus,
     venueId: Schema.optional(typeIdSchema('venue')),
-    startDate: Schema.String.pipe(Schema.DateTime),
-    endDate: Schema.String.pipe(Schema.DateTime),
+    startDate: Schema.String,
+    endDate: Schema.String,
     expectedAttendees: Schema.optional(Schema.Number.pipe(Schema.int(), Schema.greaterThanOrEqualTo(0))),
     budget: Schema.optional(CurrencyAmount),
     ownerId: typeIdSchema('contact'),
     tags: Schema.Array(Schema.String),
     createdAt: Schema.String,
     updatedAt: Schema.String,
-});
-export type Event = Schema.Schema.Type<typeof Event>;
+});export type Event = Schema.Schema.Type<typeof Event>;
 
 export const CreateEventInput = Schema.Struct({
     tenantId: typeIdSchema('tenant'),
@@ -39,8 +38,8 @@ export const CreateEventInput = Schema.Struct({
     eventType: EventType,
     status: Schema.optionalWith(EventStatus, { default: () => 'planned' }),
     venueId: Schema.optional(typeIdSchema('venue')),
-    startDate: Schema.String.pipe(Schema.DateTime),
-    endDate: Schema.String.pipe(Schema.DateTime),
+    startDate: Schema.String,
+    endDate: Schema.String,
     expectedAttendees: Schema.optional(Schema.Number.pipe(Schema.int(), Schema.greaterThanOrEqualTo(0))),
     budget: Schema.optional(CurrencyAmount),
     ownerId: typeIdSchema('contact'),
