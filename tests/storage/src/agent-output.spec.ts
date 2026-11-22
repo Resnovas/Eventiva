@@ -38,7 +38,12 @@ const local = process.env['STORAGE_TEST_POSTGRES_URL'] ?? 'postgres://postgres@1
 const target = new URL(local);
 if (!['127.0.0.1', 'localhost', '[::1]'].includes(target.hostname) || target.pathname !== '/eventiva_test')
     throw new Error('Output conformance requires disposable loopback eventiva_test');
-/** Connect only to a fixture-owned PostgreSQL database. */
+/**
+ * Connect only to a fixture-owned PostgreSQL database.
+ *
+ * @param url - Loopback PostgreSQL connection URL pointing to a disposable test database.
+ * @returns Layer providing a configured PostgreSQL `SqlClient` bound to the given database URL.
+ */
 const pg = (url: string) =>
     client.pipe(Layer.provide(Layer.setConfigProvider(ConfigProvider.fromMap(new Map([['DATABASE_URL', url]])))));
 
@@ -47,20 +52,39 @@ describe('durable tenant/run output log', /** Register both real SQL dialects; m
     for (const dialect of ['sqlite', 'postgres'] as const) {
         it.scopedLive(
             `deduplicates concurrent logical retries and reconstructs exclusive pages after ${dialect} reconnect`,
-            /** The public port owns persistence assertions; SQL is used only for fault injection and independent isolation controls. */ () =>
+            /**
+             * The public port owns persistence assertions; SQL is used only for fault injection and independent isolation controls.
+             *
+             * @returns Scoped Effect executing the full durability, pagination, isolation, and fault-injection conformance suite.
+             */
+            () =>
                 Effect.gen(
                     /** Keep every database disposable and close clients before removing its fixture. */ function* () {
                         let connection: ReturnType<typeof pg> | ReturnType<typeof localFile>;
                         if (dialect === 'sqlite') {
                             const directory = yield* Effect.acquireRelease(
                                 Effect.sync(
-                                    /** Allocate only test-owned state. */ () =>
-                                        mkdtempSync(join(tmpdir(), 'eventiva-output-'))
+                                    /**
+                                     * Allocate only test-owned state.
+                                     *
+                                     * @returns Path to a newly created temporary directory for the SQLite database file.
+                                     */
+                                    () => mkdtempSync(join(tmpdir(), 'eventiva-output-'))
                                 ),
-                                /** Remove only this fixture after scoped connections release. */ (path) =>
+                                /**
+                                 * Remove only this fixture after scoped connections release.
+                                 *
+                                 * @param path - Disposable temporary directory created for the SQLite fixture.
+                                 * @returns Synchronous Effect that recursively deletes the fixture directory.
+                                 */
+                                (path) =>
                                     Effect.sync(
-                                        /** No shared state is removed. */ () =>
-                                            rmSync(path, { recursive: true, force: true })
+                                        /**
+                                         * No shared state is removed.
+                                         *
+                                         * @returns Undefined after deleting the fixture directory tree.
+                                         */
+                                        () => rmSync(path, { recursive: true, force: true })
                                     )
                             );
                             connection = localFile(Redacted.make(join(directory, 'output.sqlite')));
@@ -69,8 +93,12 @@ describe('durable tenant/run output log', /** Register both real SQL dialects; m
                             const name = `output_${randomUUID().replaceAll('-', '')}`;
                             yield* admin`CREATE DATABASE ${admin(name)} TEMPLATE template0`;
                             yield* Effect.addFinalizer(
-                                /** All opened clients release before plain DROP. */ () =>
-                                    admin`DROP DATABASE ${admin(name)}`.pipe(Effect.orDie)
+                                /**
+                                 * All opened clients release before plain DROP.
+                                 *
+                                 * @returns Defect-converted Effect that drops the disposable PostgreSQL test database.
+                                 */
+                                () => admin`DROP DATABASE ${admin(name)}`.pipe(Effect.orDie)
                             );
                             const url = new URL(local);
                             url.pathname = `/${name}`;
@@ -83,17 +111,31 @@ describe('durable tenant/run output log', /** Register both real SQL dialects; m
                                 fileURLToPath(new URL(`../../../storage/migrations/${dialect}`, import.meta.url))
                             )
                         ).pipe(Effect.provideService(SqlClient.SqlClient, first));
-                        /** Independently reconnect without reusing any output service state. */
+                        /**
+                         * Independently reconnect without reusing any output service state.
+                         *
+                         * @param sql - Active SQL client backing the newly constructed output log port.
+                         * @returns Scoped Effect yielding a fresh `AgentOutputLog` service backed by `sql`.
+                         */
                         const open = (sql: SqlClient.SqlClient) =>
                             Layer.build(
                                 agentOutputLog(
-                                    /** Tenant is fixed by the route, even when two tenants share one physical database. */ () =>
-                                        Effect.succeed(sql)
+                                    /**
+                                     * Tenant is fixed by the route, even when two tenants share one physical database.
+                                     *
+                                     * @returns Effect succeeding with the pre-bound SQL client for the fixture database.
+                                     */
+                                    () => Effect.succeed(sql)
                                 )
                             ).pipe(
                                 Effect.map(
-                                    /** Return only the privileged public persistence port. */ (context) =>
-                                        Context.get(context, AgentOutputLog)
+                                    /**
+                                     * Return only the privileged public persistence port.
+                                     *
+                                     * @param context - Built layer context providing the output log service.
+                                     * @returns Extracted `AgentOutputLog` service instance from the layer context.
+                                     */
+                                    (context) => Context.get(context, AgentOutputLog)
                                 )
                             );
                         const a = yield* open(first);
@@ -104,7 +146,13 @@ describe('durable tenant/run output log', /** Register both real SQL dialects; m
                             eventId: 'step:1:text:0',
                             payload: { _tag: 'Text', text: 'approved-output' },
                         };
-                        /** Supply tenant authority outside event data; this fixture does not model run authorization. */
+                        /**
+                         * Supply tenant authority outside event data; this fixture does not model run authorization.
+                         *
+                         * @param effect - Output log operation requiring `CurrentTenant` in its environment.
+                         * @param id - Tenant identifier provided to the operation, defaulting to the primary test tenant.
+                         * @returns Effect with `CurrentTenant` satisfied for the requested tenant identifier.
+                         */
                         const inTenant = <A, E>(effect: Effect.Effect<A, E, CurrentTenant>, id = tenant) =>
                             effect.pipe(Effect.provideService(CurrentTenant, { id }));
                         expect(yield* inTenant(a.read({ runId, after: -1, limit: 100 }))).toEqual([]);
@@ -120,9 +168,13 @@ describe('durable tenant/run output log', /** Register both real SQL dialects; m
                         ).toMatchObject({ left: { reason: 'conflict' } });
                         const appends = yield* Effect.forEach(
                             [1, 2, 3, 4, 5, 6, 7],
-                            /** Competing distinct events must allocate disjoint offsets, not MAX(offset)+1 races. */ (
-                                index
-                            ) =>
+                            /**
+                             * Competing distinct events must allocate disjoint offsets, not MAX(offset)+1 races.
+                             *
+                             * @param index - Step sequence number distinguishing each concurrent event and alternating connections.
+                             * @returns Effect appending the step-completion event through one of the two independent clients.
+                             */
+                            (index) =>
                                 inTenant(
                                     (index % 2 ? a : b).append({
                                         ...event,
@@ -135,15 +187,27 @@ describe('durable tenant/run output log', /** Register both real SQL dialects; m
                         expect(
                             appends
                                 .map(
-                                    /** Compare the complete allocation set independently of scheduling order. */ (
-                                        item
-                                    ) => item.offset
+                                    /**
+                                     * Compare the complete allocation set independently of scheduling order.
+                                     *
+                                     * @param item - Appended output record returned from a concurrent write.
+                                     * @returns Assigned sequential log offset for the appended event.
+                                     */
+                                    (item) => item.offset
                                 )
                                 .sort()
                         ).toEqual([1, 2, 3, 4, 5, 6, 7]);
                         const prefix = yield* inTenant(a.read({ runId, after: -1, limit: 3 }));
                         expect(
-                            prefix.map(/** Offset order is part of the consumer contract. */ (item) => item.offset)
+                            prefix.map(
+                                /**
+                                 * Offset order is part of the consumer contract.
+                                 *
+                                 * @param item - Persisted output record from the initial page read.
+                                 * @returns Sequential log offset of the read record.
+                                 */
+                                (item) => item.offset
+                            )
                         ).toEqual([0, 1, 2]);
                         const c = yield* open(
                             Context.get(yield* Layer.build(Layer.fresh(connection)), SqlClient.SqlClient)
@@ -151,8 +215,13 @@ describe('durable tenant/run output log', /** Register both real SQL dialects; m
                         const suffix = yield* inTenant(c.read({ runId, after: 2, limit: 100 }));
                         expect(
                             suffix.map(
-                                /** Reconnection must exclude the already consumed cursor itself. */ (item) =>
-                                    item.offset
+                                /**
+                                 * Reconnection must exclude the already consumed cursor itself.
+                                 *
+                                 * @param item - Persisted output record from the post-reconnect suffix page.
+                                 * @returns Sequential log offset of the read record.
+                                 */
+                                (item) => item.offset
                             )
                         ).toEqual([3, 4, 5, 6, 7]);
                         expect(yield* inTenant(c.read({ runId, after: 7, limit: 1 }))).toEqual([]);
@@ -211,8 +280,12 @@ describe('durable tenant/run output log', /** Register both real SQL dialects; m
                         const denied = Context.get(
                             yield* Layer.build(
                                 agentOutputLog(
-                                    /** Unknown capability resolution fails before queries. */ () =>
-                                        Effect.fail(new AgentOutputFailure({ reason: 'unavailable' }))
+                                    /**
+                                     * Unknown capability resolution fails before queries.
+                                     *
+                                     * @returns Failing Effect with an `AgentOutputFailure` indicating unavailable storage routing.
+                                     */
+                                    () => Effect.fail(new AgentOutputFailure({ reason: 'unavailable' }))
                                 )
                             ),
                             AgentOutputLog

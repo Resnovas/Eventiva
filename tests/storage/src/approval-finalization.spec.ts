@@ -34,7 +34,12 @@ import { localFile } from '@eventiva/integrations.sql/sqlite';
 import { describe, expect, it } from '@effect/vitest';
 import { Cause, ConfigProvider, Context, Effect, Exit, Layer, Redacted, Schema, TestClock } from 'effect';
 
-/** Ordered UUIDs make the original cursor and successful lookahead observably distinct. */
+/**
+ * Ordered UUIDs make the original cursor and successful lookahead observably distinct.
+ *
+ * @param n - Sequence index encoded into the trailing 12-hex-digit node segment.
+ * @returns Deterministic UUIDv7-shaped identifier string for the sequence index.
+ */
 const id = (n: number) => `019b0000-0000-7000-8000-${n.toString(16).padStart(12, '0')}`;
 const tenant = TenantId.make(id(1));
 const human = Schema.decodeUnknownSync(CallerIdentity)({ subject: id(2), session: id(3), tenant, kind: 'human' });
@@ -47,7 +52,12 @@ const target = new URL(local);
 if (!['127.0.0.1', 'localhost', '[::1]'].includes(target.hostname) || target.pathname !== '/eventiva_test')
     throw new Error('Finalization qualification requires disposable loopback eventiva_test');
 
-/** Limit each client to one physical connection so fixture cleanup reaches its unresolved transaction. */
+/**
+ * Limit each client to one physical connection so fixture cleanup reaches its unresolved transaction.
+ *
+ * @param url - Disposable loopback PostgreSQL connection URL for the fixture database.
+ * @returns Effect Layer providing a single-connection PostgreSQL SqlClient.
+ */
 const pg = (url: string) =>
     client.pipe(
         Layer.provide(
@@ -62,7 +72,12 @@ const pg = (url: string) =>
         )
     );
 
-/** Open two independent physical clients to an isolated, actually migrated database. */
+/**
+ * Open two independent physical clients to an isolated, actually migrated database.
+ *
+ * @param dialect - SQL storage dialect (`postgres` or `sqlite`) to provision and migrate.
+ * @returns Scoped Effect yielding separate writer and observer SqlClient instances.
+ */
 const database = (dialect: Dialect) =>
     Effect.gen(
         /** Close both clients before deleting this scenario's physical database. */ function* () {
@@ -73,7 +88,11 @@ const database = (dialect: Dialect) =>
                 const name = `finalization_${randomUUID().replaceAll('-', '')}`;
                 yield* admin`CREATE DATABASE ${admin(name)} TEMPLATE template0`;
                 yield* Effect.addFinalizer(
-                    /** Drop only this uniquely owned disposable database after client scopes close. */
+                    /**
+                     * Drop only this uniquely owned disposable database after client scopes close.
+                     *
+                     * @returns Effect dropping the temporary PostgreSQL database or dying on SQL failure.
+                     */
                     () => admin`DROP DATABASE ${admin(name)}`.pipe(Effect.orDie)
                 );
                 const url = new URL(local);
@@ -81,15 +100,27 @@ const database = (dialect: Dialect) =>
                 layer = pg(url.toString());
             } else {
                 const directory = yield* Effect.sync(
-                    /** Give the observer a separate file-backed SQLite connection, never the writer's transaction view. */
+                    /**
+                     * Give the observer a separate file-backed SQLite connection, never the writer's transaction view.
+                     *
+                     * @returns Filesystem path of the newly created temporary directory for SQLite files.
+                     */
                     () => mkdtempSync(join(tmpdir(), 'approval-finalization-'))
                 );
                 yield* Effect.addFinalizer(
-                    /** Dispose only this test's ephemeral SQLite files. */
+                    /**
+                     * Dispose only this test's ephemeral SQLite files.
+                     *
+                     * @returns Synchronous Effect that removes the temporary SQLite fixture directory.
+                     */
                     () =>
                         Effect.sync(
-                            /** Remove only fixture files after both handles close. */ () =>
-                                rmSync(directory, { recursive: true, force: true })
+                            /**
+                             * Remove only fixture files after both handles close.
+                             *
+                             * @returns Completion of recursively removing the temporary SQLite directory.
+                             */
+                            () => rmSync(directory, { recursive: true, force: true })
                         )
                 );
                 layer = localFile(Redacted.make(join(directory, 'tenant.sqlite')));
@@ -105,7 +136,12 @@ const database = (dialect: Dialect) =>
         }
     );
 
-/** Build real producer/maintenance services; no transaction, statement or persistence implementation is replaced. */
+/**
+ * Build real producer/maintenance services; no transaction, statement or persistence implementation is replaced.
+ *
+ * @param dialect - SQL storage dialect (`postgres` or `sqlite`) backing the test fixture.
+ * @returns Scoped Effect yielding writer SQL, observer SQL, ApprovalStore, and retention maintenance services.
+ */
 const fixture = (dialect: Dialect) =>
     Effect.gen(
         /** Route the public services to the writer, never the observer. */ function* () {
@@ -126,7 +162,12 @@ const fixture = (dialect: Dialect) =>
         }
     );
 
-/** Produce valid synthetic approval state with an independently distinguishable private binding. */
+/**
+ * Produce valid synthetic approval state with an independently distinguishable private binding.
+ *
+ * @param n - Sequence index used to derive the approval record identifier and write key.
+ * @returns Decoded ApprovalRecord fixture with a 90-day retention deadline and canary input hash.
+ */
 const record = (n: number): ApprovalRecord =>
     Schema.decodeUnknownSync(ApprovalRecord)({
         schemaVersion: 1,
@@ -151,9 +192,16 @@ const record = (n: number): ApprovalRecord =>
         revokedAt: null,
     });
 
+/** Fault injection mode applied at the database driver's transaction finalization boundary. */
 type Fault = 'commit-before' | 'commit-ack' | 'rollback-before' | 'defect' | 'interrupt' | 'mixed' | 'none';
 
-/** Patch only the actual driver's finalization method; BEGIN, body statements and installed transaction owner stay real. */
+/**
+ * Patch only the actual driver's finalization method; BEGIN, body statements and installed transaction owner stay real.
+ *
+ * @param sql - Writer SqlClient whose underlying connection finalization method is instrumented.
+ * @param fault - Fault injection mode determining how the intercepted COMMIT or ROLLBACK behaves.
+ * @returns Scoped Effect yielding disarm and observed-count handles for the installed fault hook.
+ */
 const finalizationFault = (sql: SqlClient.SqlClient, fault: Fault) =>
     Effect.gen(
         /** Preserve the installed transaction implementation and restore the driver descriptor on every exit. */ function* () {
@@ -168,16 +216,31 @@ const finalizationFault = (sql: SqlClient.SqlClient, fault: Fault) =>
             let armed = true;
             let observed = 0;
             yield* Effect.addFinalizer(
-                /** Restore exactly the original driver descriptor, including after a red assertion. */
+                /**
+                 * Restore exactly the original driver descriptor, including after a red assertion.
+                 *
+                 * @returns Synchronous Effect restoring the original `executeUnprepared` property descriptor.
+                 */
                 () =>
                     Effect.sync(
-                        /** Restore receiver behavior and descriptor attributes without replacing the client. */ () =>
-                            Object.defineProperty(owner, 'executeUnprepared', descriptor)
+                        /**
+                         * Restore receiver behavior and descriptor attributes without replacing the client.
+                         *
+                         * @returns Connection owner object with its original `executeUnprepared` descriptor restored.
+                         */
+                        () => Object.defineProperty(owner, 'executeUnprepared', descriptor)
                     )
             );
             Object.defineProperty(owner, 'executeUnprepared', {
                 ...descriptor,
-                /** Inject one fault at the real connection boundary, preserving receiver and real COMMIT when selected. */
+                /**
+                 * Inject one fault at the real connection boundary, preserving receiver and real COMMIT when selected.
+                 *
+                 * @param statement - Raw SQL control statement sent to the connection (`COMMIT`, `ROLLBACK`, or body SQL).
+                 * @param params - Positional bind parameters forwarded to the underlying driver method.
+                 * @param transform - Optional row transform callback forwarded to the underlying driver method.
+                 * @returns Effect executing the original driver command or producing the configured finalization fault.
+                 */
                 value: function (
                     this: SqlConnection.Connection,
                     statement: string,
@@ -218,13 +281,22 @@ const finalizationFault = (sql: SqlClient.SqlClient, fault: Fault) =>
                 disarm: () => {
                     armed = false;
                 },
-                /** Assert that a test actually reached the selected finalization seam. */
+                /**
+                 * Assert that a test actually reached the selected finalization seam.
+                 *
+                 * @returns Number of times the armed fault interceptor intercepted its target SQL statement.
+                 */
                 observed: () => observed,
             };
         }
     );
 
-/** Read only independently committed facts, not a transaction-local successful return value. */
+/**
+ * Read only independently committed facts, not a transaction-local successful return value.
+ *
+ * @param sql - Independent observer SqlClient reading committed table state outside the writer transaction.
+ * @returns Effect yielding committed rows from all approval, permit, and unrelated operational tables.
+ */
 const snapshot = (sql: SqlClient.SqlClient) =>
     Effect.gen(
         /** Compare full evidence bytes, permits and unrelated durable tables through the observer. */ function* () {
@@ -246,7 +318,12 @@ for (const dialect of ['sqlite', 'postgres'] as const) {
         for (const fault of ['commit-before', 'commit-ack', 'rollback-before', 'none'] as const) {
             it.scoped(
                 fault,
-                /** A failed acknowledgement never grants cursor progress or deletion counts. */ () =>
+                /**
+                 * A failed acknowledgement never grants cursor progress or deletion counts.
+                 *
+                 * @returns Scoped test Effect qualifying the committed state and error redaction for the fault mode.
+                 */
+                () =>
                     Effect.gen(
                         /** Observe state before asserting privacy so red evidence also qualifies the real commit outcome. */ function* () {
                             // Lookahead forces a next cursor on ordinary success, exposing accidental success after finalization faults.
@@ -285,8 +362,13 @@ for (const dialect of ['sqlite', 'postgres'] as const) {
                                 yield* Effect.scoped(
                                     Effect.flatMap(
                                         f.sql.reserve,
-                                        /** Explicit fixture recovery does not imply production recovery. */ (conn) =>
-                                            conn.executeUnprepared('ROLLBACK', [], undefined)
+                                        /**
+                                         * Explicit fixture recovery does not imply production recovery.
+                                         *
+                                         * @param conn - Reserved writer SQL connection holding the unsettled fixture transaction.
+                                         * @returns Effect sending an explicit ROLLBACK on the reserved connection.
+                                         */
+                                        (conn) => conn.executeUnprepared('ROLLBACK', [], undefined)
                                     )
                                 );
                                 expect(yield* snapshot(f.observer)).toEqual(before);
@@ -337,7 +419,12 @@ for (const dialect of ['sqlite', 'postgres'] as const) {
 
         it.scoped(
             'ordinary typed rollback remains invalid and restores earlier deletion',
-            /** Preserve typed body failure precedence when rollback succeeds. */ () =>
+            /**
+             * Preserve typed body failure precedence when rollback succeeds.
+             *
+             * @returns Scoped test Effect asserting typed invalid failure and full rollback of earlier deletions.
+             */
+            () =>
                 Effect.gen(
                     /** Malformation after the first deletion must preserve the original committed page. */ function* () {
                         // A late typed error distinguishes rollback from rejection before any destructive work.
@@ -361,7 +448,12 @@ for (const dialect of ['sqlite', 'postgres'] as const) {
         for (const fault of ['defect', 'interrupt', 'mixed'] as const)
             it.scoped(
                 `preserves unrelated ${fault}`,
-                /** SQL-only normalization must not swallow arbitrary defects or interruption. */ () =>
+                /**
+                 * SQL-only normalization must not swallow arbitrary defects or interruption.
+                 *
+                 * @returns Scoped test Effect verifying non-SQL defects and interruption survive finalization normalization.
+                 */
+                () =>
                     Effect.gen(
                         /** Normalize SQL errors only; preserve the defect/interruption channels in both dialects. */ function* () {
                             // No business rows are needed: finalizing an empty real transaction reaches the same driver seam.
@@ -372,8 +464,13 @@ for (const dialect of ['sqlite', 'postgres'] as const) {
                             yield* Effect.scoped(
                                 Effect.flatMap(
                                     f.sql.reserve,
-                                    /** Close only the intentionally unresolved fixture transaction. */ (conn) =>
-                                        conn.executeUnprepared('ROLLBACK', [], undefined)
+                                    /**
+                                     * Close only the intentionally unresolved fixture transaction.
+                                     *
+                                     * @param conn - Reserved writer SQL connection holding the unresolved transaction.
+                                     * @returns Effect sending an explicit ROLLBACK on the reserved connection.
+                                     */
+                                    (conn) => conn.executeUnprepared('ROLLBACK', [], undefined)
                                 )
                             );
                             expect(injection.observed()).toBe(1);

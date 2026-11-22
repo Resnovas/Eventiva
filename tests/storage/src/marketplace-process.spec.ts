@@ -24,20 +24,29 @@ for (const dialect of ['sqlite', 'postgres'] as const)
         it('survives SIGKILL before commit, after stage/settle commit and while leased; reauthorizes durable replay', /** Verify committed marketplace evidence survives process loss without bypassing live authorization. */ async () => {
             // Distinct child processes distinguish durable recovery from coordinator memory.
             const stdout = await new Promise<string>(
-                /** Execute the bounded crash harness and preserve failure diagnostics. */ (resolve, reject) => {
+                /**
+                 * Execute the bounded crash harness and preserve failure diagnostics.
+                 *
+                 * @param resolve - Resolves with the child process stdout report when the proof passes.
+                 * @param reject - Rejects with the error message and captured stdio streams on failure.
+                 */
+                (resolve, reject) => {
                     execFile(
                         process.execPath,
                         [
                             fileURLToPath(new URL('../fixtures/marketplace-process.mjs', import.meta.url)),
                             'proof',
-                            dialect
+                            dialect,
                         ],
                         { timeout: 60000, maxBuffer: 1024 * 1024 },
-                        /** Reject unsuccessful proof execution with both captured streams; accept only its completed report. */ (
-                            error,
-                            stdout,
-                            stderr
-                        ) => {
+                        /**
+                         * Reject unsuccessful proof execution with both captured streams; accept only its completed report.
+                         *
+                         * @param error - Execution error reported by `execFile`, or null when the child exits cleanly.
+                         * @param stdout - Captured standard output containing the serialized marketplace recovery report.
+                         * @param stderr - Captured standard error output included in failure diagnostics.
+                         */
+                        (error, stdout, stderr) => {
                             // A worker can print before crashing; only a successful exit permits interpreting its report as evidence.
                             if (error) reject(new Error(`${error.message}\n${stdout}\n${stderr}`));
                             else resolve(stdout);

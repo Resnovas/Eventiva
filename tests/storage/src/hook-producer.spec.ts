@@ -52,15 +52,31 @@ import {
 } from '@eventiva/runtime/kernel-runtime';
 import { ConfigProvider, Context, Deferred, Effect, Exit, Fiber, Layer, Option, Ref, Schema, Scope } from 'effect';
 
-/** Derive stable request UUIDs so duplicate and cross-tenant cases share deliberate identities. */
+/**
+ * Derive stable request UUIDs so duplicate and cross-tenant cases share deliberate identities.
+ *
+ * @param n - Non-negative numeric suffix encoded into the final hexadecimal segment of the UUID.
+ * @returns Deterministic UUID string for request and tenant identity assertions.
+ */
 const id = (n: number) => `019b0000-0000-7000-8000-${n.toString(16).padStart(12, '0')}`;
 const tenant = TenantId.make(id(1));
 const logical = 'fixture.producer';
 const identity = { module: 'fixture', version: '1.2.3', generation: 7 };
 const lifecycle: HookProducerTarget = { kind: 'module.lifecycle', module: 'fixture', operation: 'activate' };
-/** Select the ready generation independently of the producer's restart incarnation. */
+/**
+ * Select the ready generation independently of the producer's restart incarnation.
+ *
+ * @param generation - Positive readiness generation number, defaulting to 1.
+ * @returns Platform readiness target describing the requested generation.
+ */
 const ready = (generation = 1): HookProducerTarget => ({ kind: 'platform.ready', generation });
-/** Bind a synthetic authoritative classification and projection to the exact requested target. */
+/**
+ * Bind a synthetic authoritative classification and projection to the exact requested target.
+ *
+ * @param incarnation - Persisted producer incarnation identifier embedded in ready projections.
+ * @param target - Requested lifecycle or platform-ready producer target.
+ * @returns Synthetic authoritative policy binding whose projection matches the target.
+ */
 const binding = (incarnation: string, target: HookProducerTarget): HookProducerBinding => ({
     purpose: 'fixture.lifecycle',
     profile: 'restricted',
@@ -76,7 +92,12 @@ const binding = (incarnation: string, target: HookProducerTarget): HookProducerB
                   to: 'active',
               },
 });
-/** Configure a disposable PostgreSQL connection without reading application credentials. */
+/**
+ * Configure a disposable PostgreSQL connection without reading application credentials.
+ *
+ * @param url - Loopback PostgreSQL connection URL for the disposable test database.
+ * @returns Layer providing a SQL client configured against the given URL.
+ */
 const pg = (url: string) =>
     client.pipe(Layer.provide(Layer.setConfigProvider(ConfigProvider.fromMap(new Map([['DATABASE_URL', url]])))));
 // Disposable test endpoint only; never use the application's DATABASE_URL.
@@ -85,23 +106,42 @@ const endpoint = new URL(local);
 if (!['127.0.0.1', 'localhost', '[::1]'].includes(endpoint.hostname) || endpoint.pathname !== '/eventiva_test')
     throw new Error('Producer conformance requires disposable loopback eventiva_test');
 
-/** Build isolated journal storage and a controllable synthetic mutation-owner policy, not production provenance. */
+/**
+ * Build isolated journal storage and a controllable synthetic mutation-owner policy, not production provenance.
+ *
+ * @param dialect - Target SQL dialect ('sqlite' or 'postgres') for the isolated journal.
+ * @returns Scoped effect yielding connections, producer builders, feed, and synthetic policy controls.
+ */
 const fixture = (dialect: Dialect) =>
     Effect.gen(
         /** Allocate scoped storage and expose policy controls for restart and revocation scenarios. */ function* () {
             // Multiple clients share only this fixture's files; their independent acquisitions model restart identity.
             const directory = yield* Effect.acquireRelease(
                 Effect.sync(
-                    /** Keep SQLite state disposable while allowing multiple connections during a test. */ () => {
+                    /**
+                     * Keep SQLite state disposable while allowing multiple connections during a test.
+                     *
+                     * @returns Path to the newly created temporary directory for SQLite files.
+                     */
+                    () => {
                         // A shared unique directory permits real reconnects without sharing state with another test invocation.
                         return mkdtempSync(join(tmpdir(), 'eventiva-hook-producer-'));
                     }
                 ),
-                /** Remove only this fixture's allocated directory when its scope closes. */
+                /**
+                 * Remove only this fixture's allocated directory when its scope closes.
+                 *
+                 * @param path - Temporary directory path allocated for this fixture's SQLite files.
+                 * @returns Effect that removes the temporary directory and its contents.
+                 */
                 (path) =>
                     Effect.sync(
-                        /** Delete fixture files after their clients have been finalized. */ () =>
-                            rmSync(path, { recursive: true, force: true })
+                        /**
+                         * Delete fixture files after their clients have been finalized.
+                         *
+                         * @returns Undefined once the fixture directory has been recursively deleted.
+                         */
+                        () => rmSync(path, { recursive: true, force: true })
                     )
             );
             let url = local;
@@ -110,14 +150,22 @@ const fixture = (dialect: Dialect) =>
                 const name = `producer_${randomUUID().replaceAll('-', '')}`;
                 yield* admin`CREATE DATABASE ${admin(name)} TEMPLATE template0`;
                 yield* Effect.addFinalizer(
-                    /** Drop the uniquely named test database after its clients close. */ () =>
-                        admin`DROP DATABASE ${admin(name)}`.pipe(Effect.orDie)
+                    /**
+                     * Drop the uniquely named test database after its clients close.
+                     *
+                     * @returns Effect that drops the uniquely named disposable PostgreSQL database.
+                     */
+                    () => admin`DROP DATABASE ${admin(name)}`.pipe(Effect.orDie)
                 );
                 const database = new URL(local);
                 database.pathname = `/${name}`;
                 url = database.href;
             }
-            /** Open an independent client against the same fixture state to model competing processes. */
+            /**
+             * Open an independent client against the same fixture state to model competing processes.
+             *
+             * @returns Scoped effect producing an independent SQL client for the fixture database.
+             */
             const connect = () =>
                 Layer.build(
                     dialect === 'postgres'
@@ -125,8 +173,13 @@ const fixture = (dialect: Dialect) =>
                         : SqliteClient.layer({ filename: join(directory, 'producer.sqlite') })
                 ).pipe(
                     Effect.map(
-                        /** Extract the scoped SQL client without rebuilding its layer. */ (context) =>
-                            Context.get(context, SqlClient.SqlClient)
+                        /**
+                         * Extract the scoped SQL client without rebuilding its layer.
+                         *
+                         * @param context - Built layer context holding the acquired SQL client service.
+                         * @returns Extracted SQL client instance from the built layer context.
+                         */
+                        (context) => Context.get(context, SqlClient.SqlClient)
                     )
                 );
             const sql = yield* connect();
@@ -134,7 +187,14 @@ const fixture = (dialect: Dialect) =>
                 dialect,
                 yield* load(fileURLToPath(new URL(`../../../storage/migrations/${dialect}`, import.meta.url)))
             ).pipe(Effect.provideService(SqlClient.SqlClient, sql));
-            /** Acquire a fresh producer incarnation with an explicit tenant and logical-runtime boundary. */
+            /**
+             * Acquire a fresh producer incarnation with an explicit tenant and logical-runtime boundary.
+             *
+             * @param connection - SQL client used to persist and query the producer's incarnation.
+             * @param owner - Tenant identifier bound to the acquired producer layer.
+             * @param runtime - Logical runtime name persisted alongside the producer incarnation.
+             * @returns Scoped effect yielding a freshly built hook producer instance.
+             */
             const build = (connection = sql, owner = tenant, runtime = logical) =>
                 Layer.build(
                     hookProducer(dialect, runtime).pipe(
@@ -143,8 +203,13 @@ const fixture = (dialect: Dialect) =>
                     )
                 ).pipe(
                     Effect.map(
-                        /** Return the producer whose incarnation was just persisted. */ (context) =>
-                            Context.get(context, HookProducer)
+                        /**
+                         * Return the producer whose incarnation was just persisted.
+                         *
+                         * @param context - Built layer context holding the newly instantiated hook producer.
+                         * @returns Extracted hook producer service bound to the persisted incarnation.
+                         */
+                        (context) => Context.get(context, HookProducer)
                     )
                 );
             const feed = Context.get(
@@ -163,41 +228,77 @@ const fixture = (dialect: Dialect) =>
             const boundTenants = yield* Ref.make<ReadonlyArray<TenantId>>([]);
             const reconciliations = yield* Ref.make(0);
             const policy = HookProducerPolicy.of({
-                /** Record captured tenant attribution and return the policy snapshot for a fresh attempt. */
+                /**
+                 * Record captured tenant attribution and return the policy snapshot for a fresh attempt.
+                 *
+                 * @param capturedTenant - Tenant identifier captured by the producer layer at build time.
+                 * @param _runtime - Logical runtime name associated with the attempt.
+                 * @param incarnation - Persisted incarnation identifier of the calling producer.
+                 * @param target - Lifecycle or readiness target requested for journaling.
+                 * @returns Effect yielding the authoritative policy binding or failing with HookDenied.
+                 */
                 bind: (capturedTenant, _runtime, incarnation, target) =>
                     Effect.gen(
                         /** Apply live denial before supplying either the normal or deliberately altered binding. */ function* () {
                             // Retain captured tenant attribution even for denial, without deriving it from ambient caller state.
                             yield* Ref.update(
                                 binds,
-                                /** Count binding decisions to detect accidental rebinding on replay. */ (n) => n + 1
+                                /**
+                                 * Count binding decisions to detect accidental rebinding on replay.
+                                 *
+                                 * @param n - Previous count of policy bind invocations.
+                                 * @returns Incremented policy bind invocation count.
+                                 */
+                                (n) => n + 1
                             );
                             yield* Ref.update(
                                 boundTenants,
-                                /** Retain tenant attribution for isolation assertions. */ (tenants) => [
-                                    ...tenants,
-                                    capturedTenant,
-                                ]
+                                /**
+                                 * Retain tenant attribution for isolation assertions.
+                                 *
+                                 * @param tenants - Previously recorded tenant identifiers from earlier bind calls.
+                                 * @returns Updated list appending the current captured tenant identifier.
+                                 */
+                                (tenants) => [...tenants, capturedTenant]
                             );
                             if (!(yield* Ref.get(allowed))) return yield* new HookDenied({ reason: 'policy-denied' });
                             return (yield* Ref.get(override)) ?? binding(incarnation, target);
                         }
                     ),
-                /** Recheck current permission even when an attempt already exists or is terminal. */
+                /**
+                 * Recheck current permission even when an attempt already exists or is terminal.
+                 *
+                 * @returns Effect that succeeds when the fixture allows operations or fails with HookDenied.
+                 */
                 authorize: () =>
                     Effect.gen(
                         /** Model revocation independently of the persisted policy snapshot. */ function* () {
                             if (!(yield* Ref.get(allowed))) return yield* new HookDenied({ reason: 'policy-denied' });
                         }
                     ),
-                /** Supply an owner-controlled status without invoking the original mutation again. */
+                /**
+                 * Supply an owner-controlled status without invoking the original mutation again.
+                 *
+                 * @returns Effect incrementing the reconciliation counter and yielding the configured owner verdict.
+                 */
                 reconcile: () =>
                     Ref.update(
                         reconciliations,
-                        /** Count authoritative lookups to detect terminal replay. */ (n) => n + 1
+                        /**
+                         * Count authoritative lookups to detect terminal replay.
+                         *
+                         * @param n - Previous count of authoritative reconciliation lookups.
+                         * @returns Incremented reconciliation lookup count.
+                         */
+                        (n) => n + 1
                     ).pipe(Effect.zipRight(Ref.get(verdict))),
             });
-            /** Run a journal operation under this fixture's synthetic owner authority. */
+            /**
+             * Run a journal operation under this fixture's synthetic owner authority.
+             *
+             * @param effect - Journal effect requiring a hook producer policy service.
+             * @returns Effect with the fixture's synthetic producer policy provided.
+             */
             const run = <A, E>(effect: Effect.Effect<A, E, HookProducerPolicy>) =>
                 effect.pipe(Effect.provideService(HookProducerPolicy, policy));
             return {
@@ -226,7 +327,13 @@ interface KernelCallbackEvidence {
     readonly projection: HookProducerBinding['projection'];
 }
 
-/** Compose the real kernel with the fixture's SQL producer, independently controllable admission and confirmation. */
+/**
+ * Compose the real kernel with the fixture's SQL producer, independently controllable admission and confirmation.
+ *
+ * @param f - Underlying SQL storage and synthetic policy fixture built for the active dialect.
+ * @param contradictoryInstall - Whether the policy intentionally mutates the install projection generation to trigger a contradiction.
+ * @returns Scoped effect yielding the wired kernel, module builders, and callback/finalization probes.
+ */
 const kernelFixture = (f: Effect.Effect.Success<ReturnType<typeof fixture>>, contradictoryInstall = false) =>
     Effect.gen(
         /** Capture host services at layer construction, keeping later caller context out of provenance decisions. */ function* () {
@@ -238,7 +345,15 @@ const kernelFixture = (f: Effect.Effect.Success<ReturnType<typeof fixture>>, con
             const finalized = yield* Ref.make<ReadonlyArray<string>>([]);
             const policy = HookProducerPolicy.of({
                 ...f.policy,
-                /** Use only the kernel-owned transition; retain the fixture's classification and denial controls. */
+                /**
+                 * Use only the kernel-owned transition; retain the fixture's classification and denial controls.
+                 *
+                 * @param owner - Tenant identifier captured by the producer layer.
+                 * @param runtime - Logical runtime identifier associated with the journaled mutation.
+                 * @param incarnation - Persisted incarnation identifier of the calling producer.
+                 * @param target - Requested kernel lifecycle or readiness target.
+                 * @returns Effect yielding the kernel-projected policy binding or failing with HookDenied.
+                 */
                 bind: (owner, runtime, incarnation, target) =>
                     Effect.gen(
                         /** Missing mutation context is not permission to fall back to synthetic lifecycle provenance. */ function* () {
@@ -265,7 +380,12 @@ const kernelFixture = (f: Effect.Effect.Success<ReturnType<typeof fixture>>, con
             });
             const producer = HookProducer.of({
                 ...f.producer,
-                /** Fail before SQL confirmation without changing admission or callback behavior. */
+                /**
+                 * Fail before SQL confirmation without changing admission or callback behavior.
+                 *
+                 * @param request - Retained request UUID awaiting durable confirmation.
+                 * @returns Effect delegating to SQL confirmation or failing with HookOutboxFailure when faults are armed.
+                 */
                 confirm: (request) =>
                     Effect.gen(
                         /** Keep retained intent unresolved to model a failed commit acknowledgement boundary. */ function* () {
@@ -291,7 +411,13 @@ const kernelFixture = (f: Effect.Effect.Success<ReturnType<typeof fixture>>, con
                                         return id(
                                             yield* Ref.updateAndGet(
                                                 requests,
-                                                /** Advance the fixture UUID counter. */ (n) => n + 1
+                                                /**
+                                                 * Advance the fixture UUID counter.
+                                                 *
+                                                 * @param n - Previous synthetic request UUID counter value.
+                                                 * @returns Incremented request counter value.
+                                                 */
+                                                (n) => n + 1
                                             )
                                         );
                                     }
@@ -300,9 +426,17 @@ const kernelFixture = (f: Effect.Effect.Success<ReturnType<typeof fixture>>, con
                         ),
                         Layer.provide(
                             Layer.succeed(KernelAuthority, {
-                                /** Host admission is allowed so journal policy remains the independent failure boundary. */
+                                /**
+                                 * Host admission is allowed so journal policy remains the independent failure boundary.
+                                 *
+                                 * @returns Void effect unconditionally granting host-level kernel admission.
+                                 */
                                 admit: () => Effect.void,
-                                /** All fixture callers are authorized; production authorization is not bypassed by source edits. */
+                                /**
+                                 * All fixture callers are authorized; production authorization is not bypassed by source edits.
+                                 *
+                                 * @returns Void effect unconditionally authorizing fixture callers.
+                                 */
                                 authorize: () => Effect.void,
                             })
                         )
@@ -310,7 +444,12 @@ const kernelFixture = (f: Effect.Effect.Success<ReturnType<typeof fixture>>, con
                 ),
                 Kernel
             );
-            /** Provide a concrete caller per public operation without rebuilding the captured kernel layer. */
+            /**
+             * Provide a concrete caller per public operation without rebuilding the captured kernel layer.
+             *
+             * @param effect - Kernel operation effect requiring a Caller service.
+             * @returns Effect with a concrete human fixture caller provided.
+             */
             const run = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
                 effect.pipe(
                     Effect.provideService(Caller, {
@@ -320,7 +459,12 @@ const kernelFixture = (f: Effect.Effect.Success<ReturnType<typeof fixture>>, con
                         session: SessionId.make(id(3)),
                     })
                 );
-            /** Inspect the real retained request from inside a module callback, including teardown without admission. */
+            /**
+             * Inspect the real retained request from inside a module callback, including teardown without admission.
+             *
+             * @param slot - Colon-delimited identifier of the module lifecycle callback being observed.
+             * @returns Effect appending the observed mutation status and projection to the callback log.
+             */
             const record = (slot: string): Effect.Effect<void, KernelError> =>
                 Effect.gen(
                     /** A callback must observe a kernel mutation context, never invent its own request or transition. */ function* () {
@@ -335,22 +479,41 @@ const kernelFixture = (f: Effect.Effect.Success<ReturnType<typeof fixture>>, con
                                 : (yield* f.producer.inspect(current.request).pipe(
                                       Effect.provideService(HookProducerPolicy, policy),
                                       Effect.mapError(
-                                          /** Preserve the callback's typed kernel failure channel on journal inspection failure. */ () =>
-                                              new KernelError({ module: 'fixture', reason: 'module-failed' })
+                                          /**
+                                           * Preserve the callback's typed kernel failure channel on journal inspection failure.
+                                           *
+                                           * @returns Typed KernelError representing a journal inspection failure inside the callback.
+                                           */
+                                          () => new KernelError({ module: 'fixture', reason: 'module-failed' })
                                       )
                                   )).status;
                         yield* Ref.update(
                             callbacks,
-                            /** Retain exactly the policy-bound transition visible during the callback. */ (
-                                previous
-                            ) => [
+                            /**
+                             * Retain exactly the policy-bound transition visible during the callback.
+                             *
+                             * @param previous - Previously captured callback evidence entries.
+                             * @returns Updated callback evidence array including the current mutation observation.
+                             */
+                            (previous) => [
                                 ...previous,
                                 { slot, request: current.request, status, projection: current.projection },
                             ]
                         );
                     }
                 );
-            /** Build a scoped executable module with typed hook failures and independently observable resource release. */
+            /**
+             * Build a scoped executable module with typed hook failures and independently observable resource release.
+             *
+             * @param name - Module identifier used in the manifest and callback labels.
+             * @param extra - Optional manifest field overrides such as version or dependencies.
+             * @param failures - Optional fault-injection flags controlling lifecycle hook outcomes.
+             * @param failures.activate - Whether the activate hook fails with a typed KernelError.
+             * @param failures.deactivate - Whether the deactivate hook fails with a typed KernelError.
+             * @param failures.interruptDeactivate - Whether the deactivate hook interrupts itself after running.
+             * @param failures.ready - Optional mutable flag that fails the ready hook when set to true.
+             * @returns Executable scoped ModuleDefinition instrumented with evidence hooks and finalizers.
+             */
             const definition = (
                 name = 'fixture',
                 extra: Partial<KernelManifest> = {},
@@ -374,7 +537,13 @@ const kernelFixture = (f: Effect.Effect.Success<ReturnType<typeof fixture>>, con
                     restartRequired: false,
                     ...extra,
                 };
-                /** Record the mutation before optionally reporting a typed module failure. */
+                /**
+                 * Record the mutation before optionally reporting a typed module failure.
+                 *
+                 * @param slot - Lifecycle phase name recorded alongside the module identity.
+                 * @param fails - Whether the hook fails with a typed KernelError after recording evidence.
+                 * @returns Effect recording callback evidence and optionally failing with KernelError.
+                 */
                 const hook = (slot: string, fails = false) =>
                     record(`${name}:${manifest.version}:${slot}`).pipe(
                         Effect.zipRight(
@@ -394,12 +563,21 @@ const kernelFixture = (f: Effect.Effect.Success<ReturnType<typeof fixture>>, con
                                 yield* hook('build');
                                 // A failing deactivate hook must not own or suppress actual resource finalization.
                                 yield* Effect.addFinalizer(
-                                    /** Release once per acquired incarnation, independently of the lifecycle hook result. */ () =>
+                                    /**
+                                     * Release once per acquired incarnation, independently of the lifecycle hook result.
+                                     *
+                                     * @returns Effect recording physical release of this module incarnation in the finalized list.
+                                     */
+                                    () =>
                                         Ref.update(
                                             finalized,
-                                            /** Keep module/version identity so update cleanup cannot release the candidate instead. */ (
-                                                previous
-                                            ) => [...previous, `${name}:${manifest.version}`]
+                                            /**
+                                             * Keep module/version identity so update cleanup cannot release the candidate instead.
+                                             *
+                                             * @param previous - Previously recorded finalized module version strings.
+                                             * @returns Updated list appending the newly finalized module and version.
+                                             */
+                                            (previous) => [...previous, `${name}:${manifest.version}`]
                                         )
                                 );
                                 return KernelModule.of({
@@ -412,9 +590,13 @@ const kernelFixture = (f: Effect.Effect.Success<ReturnType<typeof fixture>>, con
                                                 ? Effect.void
                                                 : Ref.get(failures.ready).pipe(
                                                       Effect.flatMap(
-                                                          /** Fail health only when armed, so dependent modules can first become active. */ (
-                                                              fails
-                                                          ) =>
+                                                          /**
+                                                           * Fail health only when armed, so dependent modules can first become active.
+                                                           *
+                                                           * @param fails - Current armed state of the ready health-failure flag.
+                                                           * @returns Failing KernelError effect when armed, or Effect.void when healthy.
+                                                           */
+                                                          (fails) =>
                                                               fails
                                                                   ? Effect.fail(
                                                                         new KernelError({
@@ -436,7 +618,12 @@ const kernelFixture = (f: Effect.Effect.Success<ReturnType<typeof fixture>>, con
                     ),
                 };
             };
-            /** Bring one module to active using public lifecycle operations and real SQL intent/confirmation boundaries. */
+            /**
+             * Bring one module to active using public lifecycle operations and real SQL intent/confirmation boundaries.
+             *
+             * @param module - Module definition to register, validate, install, and activate.
+             * @returns Scoped effect driving the module from registration through activation.
+             */
             const start = (module: ModuleDefinition) =>
                 run(
                     Effect.gen(
@@ -458,7 +645,12 @@ for (const dialect of ['sqlite', 'postgres'] as const)
         // The same lifecycle evidence must survive both dialects; no in-memory journal stands in for SQL confirmation.
         it.scoped(
             'kernel publishes exact transitions in commit order and deduplicates same-generation ready',
-            /** Verify callback admission, retained provenance and ready incarnation identity on the real SQL feed. */ () =>
+            /**
+             * Verify callback admission, retained provenance and ready incarnation identity on the real SQL feed.
+             *
+             * @returns Scoped effect asserting committed lifecycle order and ready deduplication.
+             */
+            () =>
                 Effect.gen(
                     /** Public kernel state, callback observations and SQL facts must describe the same transitions. */ function* () {
                         // Callback-time unresolved intent must later agree with committed feed order and actual kernel generations.
@@ -484,8 +676,14 @@ for (const dialect of ['sqlite', 'postgres'] as const)
                         const page = yield* f.feed.read(0, 100);
                         expect(
                             page.events.map(
-                                /** Preserve append order, not request allocation order. */ ({ event }) =>
-                                    event.projection
+                                /**
+                                 * Preserve append order, not request allocation order.
+                                 *
+                                 * @param root0 - Feed entry pairing a sequence cursor with its committed hook event.
+                                 * @param root0.event - Committed hook event whose projection is extracted.
+                                 * @returns Lifecycle or platform-ready projection published by the event.
+                                 */
+                                ({ event }) => event.projection
                             )
                         ).toEqual([
                             {
@@ -549,7 +747,12 @@ for (const dialect of ['sqlite', 'postgres'] as const)
 
         it.scoped(
             'kernel interruption during deactivate still finalizes the scope and records physical inactivity',
-            /** Cancellation may stop a hook, never the resource finalizers or the actual inactive transition. */ () =>
+            /**
+             * Cancellation may stop a hook, never the resource finalizers or the actual inactive transition.
+             *
+             * @returns Scoped effect verifying resource finalization and inactive journaling after interruption.
+             */
+            () =>
                 Effect.gen(
                     /** Interrupt only after the hook starts so this exercises the owned-release boundary. */ function* () {
                         // Cancellation must not transfer resource ownership back to an unfinished deactivation hook.
@@ -566,11 +769,21 @@ for (const dialect of ['sqlite', 'postgres'] as const)
                                     /** A single resource outlives its cancellable deactivation hook. */ function* () {
                                         // Register cleanup before installing the never-ending hook so cancellation still has a physical release witness.
                                         yield* Effect.addFinalizer(
-                                            /** The finalizer is independent of journal and callback success. */ () =>
+                                            /**
+                                             * The finalizer is independent of journal and callback success.
+                                             *
+                                             * @returns Effect incrementing the physical resource release counter.
+                                             */
+                                            () =>
                                                 Ref.update(
                                                     released,
-                                                    /** Count physical release, not attempted deactivation. */ (n) =>
-                                                        n + 1
+                                                    /**
+                                                     * Count physical release, not attempted deactivation.
+                                                     *
+                                                     * @param n - Previous count of physical resource releases.
+                                                     * @returns Incremented physical release count.
+                                                     */
+                                                    (n) => n + 1
                                                 )
                                         );
                                         return KernelModule.of({
@@ -597,9 +810,14 @@ for (const dialect of ['sqlite', 'postgres'] as const)
                         ]);
                         expect(
                             (yield* f.feed.read(before.cursor, 100)).events.map(
-                                /** Inspect committed physical state rather than the cancelled public return. */ ({
-                                    event,
-                                }) => event.projection
+                                /**
+                                 * Inspect committed physical state rather than the cancelled public return.
+                                 *
+                                 * @param root0 - Feed entry emitted after the deactivation fiber was interrupted.
+                                 * @param root0.event - Committed hook event recording the physical deactivation.
+                                 * @returns Lifecycle projection recorded for the interrupted deactivation.
+                                 */
+                                ({ event }) => event.projection
                             )
                         ).toEqual([
                             {
@@ -620,7 +838,12 @@ for (const dialect of ['sqlite', 'postgres'] as const)
         for (const disposal of ['allowed', 'denied', 'interrupted'] as const)
             it.scoped(
                 `kernel cascaded scoped removal finalizes all resources with disposal ${disposal}`,
-                /** Compare mandatory physical teardown with admitted facts, never fabricating denied transitions. */ () =>
+                /**
+                 * Compare mandatory physical teardown with admitted facts, never fabricating denied transitions.
+                 *
+                 * @returns Scoped effect verifying dependent-first teardown and admission behavior under disposal.
+                 */
+                () =>
                     Effect.gen(
                         /** Only the provider registration scope closes; its live dependent must still be removed first. */ function* () {
                             const f = yield* fixture(dialect);
@@ -628,8 +851,13 @@ for (const dialect of ['sqlite', 'postgres'] as const)
                             const denyDisposal = disposal === 'denied';
                             const owner = yield* Effect.acquireRelease(
                                 Scope.make(),
-                                /** Avoid leaking a failed assertion's registration scope. */ (scope) =>
-                                    Scope.close(scope, Exit.void)
+                                /**
+                                 * Avoid leaking a failed assertion's registration scope.
+                                 *
+                                 * @param scope - Registration scope holding the provider module lifecycle.
+                                 * @returns Effect closing the registration scope cleanly on test teardown.
+                                 */
+                                (scope) => Scope.close(scope, Exit.void)
                             );
                             // Combine denied admission with a typed teardown failure to prove disposal is unconditional.
                             yield* k
@@ -658,7 +886,16 @@ for (const dialect of ['sqlite', 'postgres'] as const)
                             const after = yield* f.feed.read(before.cursor, 100);
                             const cleanup = (yield* Ref.get(k.callbacks)).slice(-2);
                             expect(
-                                cleanup.map(/** Identify dependent-first teardown hooks. */ ({ slot }) => slot)
+                                cleanup.map(
+                                    /**
+                                     * Identify dependent-first teardown hooks.
+                                     *
+                                     * @param root0 - Callback evidence entry recorded during cascaded teardown.
+                                     * @param root0.slot - Lifecycle callback slot label identifying module, version, and phase.
+                                     * @returns Callback slot string for ordering assertions.
+                                     */
+                                    ({ slot }) => slot
+                                )
                             ).toEqual(['consumer:1.0.0:deactivate', 'provider:1.0.0:deactivate']);
                             if (denyDisposal) {
                                 expect(after.events).toEqual([]);
@@ -671,9 +908,14 @@ for (const dialect of ['sqlite', 'postgres'] as const)
                             } else {
                                 expect(
                                     after.events.map(
-                                        /** Retain actual intermediate inactive states, not a direct synthetic deletion. */ ({
-                                            event,
-                                        }) => event.projection
+                                        /**
+                                         * Retain actual intermediate inactive states, not a direct synthetic deletion.
+                                         *
+                                         * @param root0 - Feed entry emitted during cascaded provider and consumer teardown.
+                                         * @param root0.event - Committed hook event carrying the teardown transition.
+                                         * @returns Lifecycle projection showing each intermediate deactivation or unregistration.
+                                         */
+                                        ({ event }) => event.projection
                                     )
                                 ).toMatchObject([
                                     {
@@ -713,7 +955,12 @@ for (const dialect of ['sqlite', 'postgres'] as const)
 
         it.scoped(
             'kernel records dependent failure cleanup as actual transitions without confirming failed ready',
-            /** Trigger a provider health failure after its consumer is active and inspect cascade evidence. */ () =>
+            /**
+             * Trigger a provider health failure after its consumer is active and inspect cascade evidence.
+             *
+             * @returns Scoped effect verifying cascaded failure transitions and unconfirmed ready intents.
+             */
+            () =>
                 Effect.gen(
                     /** Failure transitions can commit while the failed ready intents remain explicitly unresolved. */ function* () {
                         // Arm health failure only after both modules are active so dependent-first physical cleanup is observable.
@@ -738,9 +985,14 @@ for (const dialect of ['sqlite', 'postgres'] as const)
                         const after = yield* f.feed.read(before.cursor, 100);
                         expect(
                             after.events.map(
-                                /** Exclude uncommitted health checks while retaining physical failure cleanup. */ ({
-                                    event,
-                                }) => event.projection
+                                /**
+                                 * Exclude uncommitted health checks while retaining physical failure cleanup.
+                                 *
+                                 * @param root0 - Feed entry committed after the provider ready health check failed.
+                                 * @param root0.event - Committed hook event describing one failure-cleanup transition.
+                                 * @returns Lifecycle projection for the dependent or provider cleanup transition.
+                                 */
+                                ({ event }) => event.projection
                             )
                         ).toMatchObject([
                             {
@@ -782,7 +1034,12 @@ for (const dialect of ['sqlite', 'postgres'] as const)
         for (const failConfirmation of [false, true])
             it.scoped(
                 `kernel update commits the swap and finalizes old code when cleanup fails and confirmation ${failConfirmation ? 'fails' : 'succeeds'}`,
-                /** Distinguish public cleanup failure from a committed swap, including independent confirmation loss. */ () =>
+                /**
+                 * Distinguish public cleanup failure from a committed swap, including independent confirmation loss.
+                 *
+                 * @returns Scoped effect verifying active swap, old finalization, and durability under cleanup failure.
+                 */
+                () =>
                     Effect.gen(
                         /** Old finalizers must run after the state write even when neither later acknowledgement succeeds. */ function* () {
                             // A failed public update can still have swapped active code; inspect state and journal independently.
@@ -806,9 +1063,14 @@ for (const dialect of ['sqlite', 'postgres'] as const)
                             const after = yield* f.feed.read(before.cursor, 100);
                             expect(
                                 after.events.map(
-                                    /** A failed public call still publishes an acknowledged committed swap. */ ({
-                                        event,
-                                    }) => event.projection
+                                    /**
+                                     * A failed public call still publishes an acknowledged committed swap.
+                                     *
+                                     * @param root0 - Feed entry emitted during the failed-cleanup module update.
+                                     * @param root0.event - Committed hook event carrying the update projection.
+                                     * @returns Lifecycle projection for the acknowledged module swap.
+                                     */
+                                    ({ event }) => event.projection
                                 )
                             ).toEqual(
                                 failConfirmation
@@ -849,7 +1111,12 @@ for (const dialect of ['sqlite', 'postgres'] as const)
         for (const admission of ['denied', 'duplicate', 'contradictory'] as const)
             it.scoped(
                 `kernel ${admission} intent fails closed and sticky recovery never replays callbacks`,
-                /** Reject admission before module effects, then prove permission restoration does not authorize replay. */ () =>
+                /**
+                 * Reject admission before module effects, then prove permission restoration does not authorize replay.
+                 *
+                 * @returns Scoped effect verifying closed failure on rejected intents and sticky recovery behavior.
+                 */
+                () =>
                     Effect.gen(
                         /** A duplicate retained attempt is status evidence only, including when it was never committed. */ function* () {
                             // Restoring policy must not turn sticky recovery state into permission to replay module callbacks.
@@ -925,14 +1192,24 @@ for (const dialect of ['sqlite', 'postgres'] as const)
 
         it.scoped(
             'persists a fresh incarnation on every build and grants callback eligibility only once',
-            /** Exercise restart identity and one-time callback eligibility. */ () =>
+            /**
+             * Exercise restart identity and one-time callback eligibility.
+             *
+             * @returns Scoped effect verifying unique incarnations per build and single-winner attempt eligibility.
+             */
+            () =>
                 Effect.gen(
                     /** Compare persisted attempts across independently scoped producer acquisitions. */ function* () {
                         const f = yield* fixture(dialect);
                         const owner = yield* Effect.acquireRelease(
                             Scope.make(),
-                            /** Close the first owner to model process disposal before restart. */ (scope) =>
-                                Scope.close(scope, Exit.void)
+                            /**
+                             * Close the first owner to model process disposal before restart.
+                             *
+                             * @param scope - First producer owner scope modeling an independently disposable process.
+                             * @returns Effect closing the owner scope when the test finishes.
+                             */
+                            (scope) => Scope.close(scope, Exit.void)
                         );
                         const connection = yield* f.connect().pipe(Scope.extend(owner));
                         const first = yield* f.build(connection).pipe(Scope.extend(owner));
@@ -954,8 +1231,13 @@ for (const dialect of ['sqlite', 'postgres'] as const)
                         expect(
                             new Set(
                                 [f.producer, first, restarted, rebuilt].map(
-                                    /** Compare persisted incarnation IDs rather than object identity. */ (p) =>
-                                        p.runtime.incarnation
+                                    /**
+                                     * Compare persisted incarnation IDs rather than object identity.
+                                     *
+                                     * @param p - Acquired hook producer instance built against the fixture storage.
+                                     * @returns Persisted incarnation UUID assigned to that producer build.
+                                     */
+                                    (p) => p.runtime.incarnation
                                 )
                             ).size
                         ).toBe(4);
@@ -991,7 +1273,15 @@ for (const dialect of ['sqlite', 'postgres'] as const)
                         );
                         expect(
                             raced
-                                .map(/** Count which contender won callback eligibility. */ (attempt) => attempt.fresh)
+                                .map(
+                                    /**
+                                     * Count which contender won callback eligibility.
+                                     *
+                                     * @param attempt - Result returned by one concurrent begin call racing on the same request UUID.
+                                     * @returns Whether that contender won callback execution eligibility.
+                                     */
+                                    (attempt) => attempt.fresh
+                                )
                                 .sort()
                         ).toEqual([false, true]);
                         expect(
@@ -1003,7 +1293,12 @@ for (const dialect of ['sqlite', 'postgres'] as const)
 
         it.scoped(
             'reconciles only authoritative status after restart; terminal replay never reclassifies or republishes',
-            /** Exercise status reconciliation without replaying a mutation after restart. */ () =>
+            /**
+             * Exercise status reconciliation without replaying a mutation after restart.
+             *
+             * @returns Scoped effect verifying restart reconciliation and immutability of terminal attempt verdicts.
+             */
+            () =>
                 Effect.gen(
                     /** Verify terminal facts cannot change when the synthetic authority later changes its answer. */ function* () {
                         // Reconciliation consults authority only for unresolved attempts; terminal replay cannot reclassify evidence.
@@ -1039,7 +1334,12 @@ for (const dialect of ['sqlite', 'postgres'] as const)
 
         it.scoped(
             'stages the exact immutable policy binding, not a later classification or caller substitution',
-            /** Exercise immutable classification and tenant/runtime isolation. */ () =>
+            /**
+             * Exercise immutable classification and tenant/runtime isolation.
+             *
+             * @returns Scoped effect verifying binding immutability and tenant/runtime boundary isolation.
+             */
+            () =>
                 Effect.gen(
                     /** Change live policy after begin and verify the original binding remains the published fact. */ function* () {
                         // Confirmation publishes the admitted snapshot, while live authorization remains independently revocable.
@@ -1100,7 +1400,12 @@ for (const dialect of ['sqlite', 'postgres'] as const)
 
         it.scoped(
             'allows only one ready fact per incarnation/generation but a fresh incarnation can become ready',
-            /** Exercise ready-fact uniqueness separately from restart identity. */ () =>
+            /**
+             * Exercise ready-fact uniqueness separately from restart identity.
+             *
+             * @returns Scoped effect verifying ready-fact uniqueness across generations and incarnations.
+             */
+            () =>
                 Effect.gen(
                     /** Compare duplicate requests, new generations and new incarnations against the feed. */ function* () {
                         // Request uniqueness is weaker than ready identity: separate requests cannot publish the same incarnation/generation twice.
@@ -1118,19 +1423,35 @@ for (const dialect of ['sqlite', 'postgres'] as const)
                         yield* f.run(restarted.begin(id(13), ready()));
                         yield* f.run(restarted.confirm(id(13)));
                         const events = (yield* f.feed.read(0, 100)).events.map(
-                            /** Inspect facts independently of their feed cursors. */ ({ event }) => event
+                            /**
+                             * Inspect facts independently of their feed cursors.
+                             *
+                             * @param root0 - Feed entry pairing a cursor with one published readiness event.
+                             * @param root0.event - Published hook event extracted from the feed page.
+                             * @returns Unwrapped hook event object.
+                             */
+                            ({ event }) => event
                         );
                         expect(
                             events.map(
-                                /** Check contiguous publication order after duplicate confirmation. */ (event) =>
-                                    event.sequence
+                                /**
+                                 * Check contiguous publication order after duplicate confirmation.
+                                 *
+                                 * @param event - Published hook event from the change feed.
+                                 * @returns Monotonic producer sequence number assigned to the event.
+                                 */
+                                (event) => event.sequence
                             )
                         ).toEqual([1, 2, 3]);
                         expect(
                             events.map(
-                                /** Compare the incarnation/generation identity preserved in each ready fact. */ (
-                                    event
-                                ) => event.projection
+                                /**
+                                 * Compare the incarnation/generation identity preserved in each ready fact.
+                                 *
+                                 * @param event - Published hook event from the change feed.
+                                 * @returns Readiness projection containing the incarnation runtimeId and generation.
+                                 */
+                                (event) => event.projection
                             )
                         ).toEqual([
                             { kind: 'platform.ready', runtimeId: f.producer.runtime.incarnation, generation: 1 },
@@ -1148,7 +1469,12 @@ for (const dialect of ['sqlite', 'postgres'] as const)
 
         it.scoped(
             'rolls back staged feed, cursor and status when the final status write fails, then retries atomically',
-            /** Exercise all-or-nothing publication when the final journal update fails. */ () =>
+            /**
+             * Exercise all-or-nothing publication when the final journal update fails.
+             *
+             * @returns Scoped effect verifying atomic rollback on status-write failure and clean retry.
+             */
+            () =>
                 Effect.gen(
                     /** Inject a database failure at the final status write, then retry after removing it. */ function* () {
                         const f = yield* fixture(dialect);
@@ -1178,10 +1504,15 @@ for (const dialect of ['sqlite', 'postgres'] as const)
                         expect(feed.cursor).toBe(1);
                         expect(
                             feed.events.map(
-                                /** Compare cursor and producer sequence to detect partial rollback gaps. */ ({
-                                    cursor,
-                                    event,
-                                }) => [cursor, event.id, event.sequence]
+                                /**
+                                 * Compare cursor and producer sequence to detect partial rollback gaps.
+                                 *
+                                 * @param root0 - Feed entry emitted after the retried atomic commit succeeds.
+                                 * @param root0.cursor - Feed cursor assigned to the committed entry.
+                                 * @param root0.event - Committed hook event holding the request id and producer sequence.
+                                 * @returns Tuple of feed cursor, event identifier, and producer sequence number.
+                                 */
+                                ({ cursor, event }) => [cursor, event.id, event.sequence]
                             )
                         ).toEqual([[1, id(10), 1]]);
                     }
@@ -1190,7 +1521,12 @@ for (const dialect of ['sqlite', 'postgres'] as const)
 
         it.scoped(
             'rechecks current authority for duplicate, inspection, confirmation and terminal reconciliation',
-            /** Exercise live revocation for both unresolved and terminal attempts. */ () =>
+            /**
+             * Exercise live revocation for both unresolved and terminal attempts.
+             *
+             * @returns Scoped effect verifying live permission rechecks before and after terminal commit.
+             */
+            () =>
                 Effect.gen(
                     /** Revoke authority around confirmation to prove replay never bypasses permission checks. */ function* () {
                         // Test denial both before and after a terminal commit so retained status cannot act as authorization.
@@ -1251,7 +1587,12 @@ for (const dialect of ['sqlite', 'postgres'] as const)
 
         it.scoped(
             'rejects malformed requests, targets and bindings before journaling or publishing',
-            /** Exercise validation and independent transaction requirements. */ () =>
+            /**
+             * Exercise validation and independent transaction requirements.
+             *
+             * @returns Scoped effect verifying input validation, transaction rejection, and defect containment.
+             */
+            () =>
                 Effect.gen(
                     /** Submit malformed and forged inputs and verify none become durable intent or feed facts. */ function* () {
                         const f = yield* fixture(dialect);
@@ -1368,7 +1709,11 @@ for (const dialect of ['sqlite', 'postgres'] as const)
                             f.producer.begin(id(21), lifecycle).pipe(
                                 Effect.provideService(HookProducerPolicy, {
                                     ...f.policy,
-                                    /** Simulate a policy defect whose private cause must not escape the boundary. */
+                                    /**
+                                     * Simulate a policy defect whose private cause must not escape the boundary.
+                                     *
+                                     * @returns Effect that immediately dies with an internal sentinel defect.
+                                     */
                                     bind: () => Effect.die('private-producer-policy-canary'),
                                 })
                             )
@@ -1383,7 +1728,12 @@ for (const dialect of ['sqlite', 'postgres'] as const)
 
         it.scoped(
             'deduplicates matching and fences contradictory stale reconciliation on separate clients',
-            /** Exercise terminal compare-and-set fencing across clients. */ () =>
+            /**
+             * Exercise terminal compare-and-set fencing across clients.
+             *
+             * @returns Scoped effect verifying compare-and-set fencing for concurrent stale reconciliations.
+             */
+            () =>
                 Effect.gen(
                     /** Pause a reconciliation while another client commits the same retained request. */ function* () {
                         const f = yield* fixture(dialect);
@@ -1398,7 +1748,11 @@ for (const dialect of ['sqlite', 'postgres'] as const)
                             const stale = yield* second.reconcile(request).pipe(
                                 Effect.provideService(HookProducerPolicy, {
                                     ...f.policy,
-                                    /** Hold an owner verdict until a competing confirmation has committed. */
+                                    /**
+                                     * Hold an owner verdict until a competing confirmation has committed.
+                                     *
+                                     * @returns Effect pausing until released and then yielding the staged stale verdict.
+                                     */
                                     reconcile: () =>
                                         Deferred.succeed(entered, undefined).pipe(
                                             Effect.zipRight(Deferred.await(release)),
@@ -1421,8 +1775,14 @@ for (const dialect of ['sqlite', 'postgres'] as const)
                         }
                         expect(
                             (yield* f.feed.read(0, 100)).events.map(
-                                /** Detect duplicate publication from stale matching verdicts. */ ({ event }) =>
-                                    event.id
+                                /**
+                                 * Detect duplicate publication from stale matching verdicts.
+                                 *
+                                 * @param root0 - Feed entry published after resolving concurrent reconciliation races.
+                                 * @param root0.event - Committed hook event whose request identifier is inspected.
+                                 * @returns Request UUID of the published hook event.
+                                 */
+                                ({ event }) => event.id
                             )
                         ).toEqual([id(10), id(11)]);
                     }

@@ -37,7 +37,12 @@ import { ExecutionPolicy, InputDigest } from '@eventiva/runtime/invocation';
 import { describe, expect, it } from '@effect/vitest';
 import { ConfigProvider, Context, Deferred, Effect, Fiber, Layer, Schema, TestClock } from 'effect';
 
-/** Stable IDs distinguish tenant, proof and cursor substitutions without relying on random ordering. */
+/**
+ * Stable IDs distinguish tenant, proof and cursor substitutions without relying on random ordering.
+ *
+ * @param n - Sequence index encoded into the trailing 12-hex-digit node segment.
+ * @returns Deterministic UUIDv7-shaped identifier string for the sequence index.
+ */
 const id = (n: number) => `019b0000-0000-7000-8000-${n.toString(16).padStart(12, '0')}`;
 const tenant = TenantId.make(id(1));
 const foreign = TenantId.make(id(2));
@@ -55,16 +60,31 @@ const spec = define('fixture.retention.write', {
 });
 const binding = implement(
     spec,
-    /** Maintenance must never invoke this business handler. */ () => Effect.die('handler invoked')
+    /**
+     * Maintenance must never invoke this business handler.
+     *
+     * @returns Defect Effect asserting that retention maintenance never runs the business handler.
+     */
+    () => Effect.die('handler invoked')
 );
 const local = process.env['STORAGE_TEST_POSTGRES_URL'] ?? 'postgres://postgres@127.0.0.1:5432/eventiva_test';
 const target = new URL(local);
 if (!['127.0.0.1', 'localhost', '[::1]'].includes(target.hostname) || target.pathname !== '/eventiva_test')
     throw new Error('Retention conformance requires disposable loopback eventiva_test');
-/** Supply credentials only through the existing disposable fixture environment. */
+/**
+ * Supply credentials only through the existing disposable fixture environment.
+ *
+ * @param url - Disposable loopback PostgreSQL connection URL for the test database.
+ * @returns Effect Layer providing a PostgreSQL SqlClient configured with the given URL.
+ */
 const pg = (url: string) =>
     client.pipe(Layer.provide(Layer.setConfigProvider(ConfigProvider.fromMap(new Map([['DATABASE_URL', url]])))));
-/** Create and finalize an actual isolated migrated database in each dialect. */
+/**
+ * Create and finalize an actual isolated migrated database in each dialect.
+ *
+ * @param dialect - SQL storage dialect (`postgres` or `sqlite`) to provision and migrate.
+ * @returns Scoped Effect yielding a migrated SqlClient connected to the isolated database.
+ */
 const database = (dialect: Dialect) =>
     Effect.gen(
         /** Register cleanup before connecting, so scoped clients close before database disposal. */
@@ -76,7 +96,11 @@ const database = (dialect: Dialect) =>
                 const name = `retention_${randomUUID().replaceAll('-', '')}`;
                 yield* admin`CREATE DATABASE ${admin(name)} TEMPLATE template0`;
                 yield* Effect.addFinalizer(
-                    /** Drop only this test's uniquely named disposable database. */
+                    /**
+                     * Drop only this test's uniquely named disposable database.
+                     *
+                     * @returns Effect dropping the temporary PostgreSQL database or dying on SQL failure.
+                     */
                     () => admin`DROP DATABASE ${admin(name)}`.pipe(Effect.orDie)
                 );
                 const url = new URL(local);
@@ -91,7 +115,12 @@ const database = (dialect: Dialect) =>
             return sql;
         }
     );
-/** Compose real SQL maintenance/proof/identity; only the fixed action target and digest policy are synthetic. */
+/**
+ * Compose real SQL maintenance/proof/identity; only the fixed action target and digest policy are synthetic.
+ *
+ * @param dialect - SQL storage dialect (`postgres` or `sqlite`) backing the test fixture.
+ * @returns Scoped Effect yielding SQL, ApprovalStore, maintenance service, and a caller-scoped runner.
+ */
 const fixture = (dialect: Dialect) =>
     Effect.gen(
         /** Keep the actual producer, lifecycle API and maintenance on the same physically routed SQL client. */
@@ -133,15 +162,29 @@ const fixture = (dialect: Dialect) =>
             const services = Context.merge(context, security).pipe(
                 Context.add(Authorizer, {
                     ...auth,
-                    /** The fixture action has one fixed target; preserve live SQL permission checks. */
+                    /**
+                     * The fixture action has one fixed target; preserve live SQL permission checks.
+                     *
+                     * @param caller - Authenticated caller identity being authorized.
+                     * @param action - Target action descriptor evaluated against live SQL grants.
+                     * @returns Effect resolving whether the caller may invoke the target action.
+                     */
                     check: (caller, action) => auth.canInvoke(caller, action),
                 }),
                 Context.add(InputDigest, {
-                    /** A fixed synthetic canonical digest avoids adding a hashing dependency to retention tests. */
+                    /**
+                     * A fixed synthetic canonical digest avoids adding a hashing dependency to retention tests.
+                     *
+                     * @returns Effect succeeding with the constant fixture target digest string.
+                     */
                     digest: () => Effect.succeed('fixed-target-digest'),
                 }),
                 Context.add(ExecutionPolicy, {
-                    /** Retention cannot manufacture an approval requirement or an inferred step-up claim. */
+                    /**
+                     * Retention cannot manufacture an approval requirement or an inferred step-up claim.
+                     *
+                     * @returns Effect succeeding with static confirmation-required execution policy flags.
+                     */
                     inspect: () =>
                         Effect.succeed({
                             approval: 'confirm' as const,
@@ -157,13 +200,25 @@ const fixture = (dialect: Dialect) =>
                 sql,
                 store: Context.get(context, ApprovalStore),
                 maintenance: Context.get(context, ApprovalRetentionMaintenance),
-                /** Supply routed real services while leaving the public lifecycle operation unchanged. */
+                /**
+                 * Supply routed real services while leaving the public lifecycle operation unchanged.
+                 *
+                 * @param effect - Lifecycle Effect requiring fixture services and the default human caller.
+                 * @returns Effect with the composed SQL, identity, policy, and Caller services provided.
+                 */
                 run: <A, E, R>(effect: Effect.Effect<A, E, R>) =>
                     effect.pipe(Effect.provide(services), Effect.provideService(Caller, human)),
             };
         }
     );
-/** Build a minimal valid consent record; default values here are explicit synthetic fixture choices, not production policy. */
+/**
+ * Build a minimal valid consent record; default values here are explicit synthetic fixture choices, not production policy.
+ *
+ * @param n - Sequence index used to derive the approval identifier and write key.
+ * @param expiresAt - Operational expiry timestamp in epoch milliseconds.
+ * @param retention - Retention policy duration in days or calendar period label.
+ * @returns Decoded ApprovalRecord fixture with computed retention deadline.
+ */
 const record = (n: number, expiresAt = start + 600_000, retention: ApprovalRetention = 90): ApprovalRecord =>
     Schema.decodeUnknownSync(ApprovalRecord)({
         schemaVersion: 1,
@@ -193,7 +248,12 @@ for (const dialect of ['sqlite', 'postgres'] as const) {
         // Run the same contract on both engines so dialect differences cannot silently weaken evidence protection.
         it.scoped(
             'drains bounded pages without starving later elapsed proofs and preserves unrelated durable evidence',
-            /** Cursor progress includes retained proofs. */ () =>
+            /**
+             * Cursor progress includes retained proofs.
+             *
+             * @returns Scoped test Effect verifying paginated cleanup advances past retained proofs without disturbing unrelated tables.
+             */
+            () =>
                 Effect.gen(
                     /** Assert public counts and independently selected durable SQL facts. */ function* () {
                         // Put an unelapsed proof before elapsed ones to expose cursor starvation.
@@ -253,7 +313,12 @@ for (const dialect of ['sqlite', 'postgres'] as const) {
         ] as const) {
             it.scoped(
                 `enforces ${retention} at ${expiry}, not one millisecond before`,
-                /** Independent calendar expectations distinguish rounded durations and overflowed month arithmetic. */ () =>
+                /**
+                 * Independent calendar expectations distinguish rounded durations and overflowed month arithmetic.
+                 *
+                 * @returns Scoped test Effect verifying deletion happens at the exact retention deadline and not earlier.
+                 */
+                () =>
                     Effect.gen(
                         /** Execute the cleanup boundary against actual persisted proof and decision evidence. */ function* () {
                             // Expected UTC deadlines are literal independent values, not derived from the function under test.
@@ -281,7 +346,12 @@ for (const dialect of ['sqlite', 'postgres'] as const) {
 
         it.scoped(
             'uses first terminal time, never replay time, and retains proof until its later expiry',
-            /** A deliberately long synthetic expiry separates the two deletion conditions. */ () =>
+            /**
+             * A deliberately long synthetic expiry separates the two deletion conditions.
+             *
+             * @returns Scoped test Effect verifying terminal retention anchors on first completion and retains proof until expiry.
+             */
+            () =>
                 Effect.gen(
                     /** Invoke real public use/replay/cancel with live SQL identity and producer CAS. */ function* () {
                         // Separate the terminal retention deadline from operational expiry; ordinary short sessions hide this branch.
@@ -329,7 +399,12 @@ for (const dialect of ['sqlite', 'postgres'] as const) {
 
         it.scoped(
             'preserves immutable updates and premature/unpermitted deletes, including exact-proof permit binding',
-            /** Database protection survives maintenance and raw SQL attempts. */ () =>
+            /**
+             * Database protection survives maintenance and raw SQL attempts.
+             *
+             * @returns Scoped test Effect asserting SQL triggers reject immutable updates and mismatched or premature delete permits.
+             */
+            () =>
                 Effect.gen(
                     /** A permit for one revision/body cannot delete another proof or bypass both temporal limits. */ function* () {
                         // Probe database enforcement directly, including capabilities that the public maintenance API never exposes.
@@ -378,7 +453,12 @@ for (const dialect of ['sqlite', 'postgres'] as const) {
 
         it.scoped(
             'denies foreign tenants and invalid bounds without touching physically separate tenant evidence',
-            /** Possession of an ID/cursor never selects another database. */ () =>
+            /**
+             * Possession of an ID/cursor never selects another database.
+             *
+             * @returns Scoped test Effect verifying invalid limits, foreign tenants, and mismatched body tenants fail safely.
+             */
+            () =>
                 Effect.gen(
                     /** Use two real physical stores and make route/body mismatches visible as typed failures. */ function* () {
                         // Route identity is checked before SQL; copied foreign-tenant bodies remain corruption, never eligible evidence.
@@ -412,7 +492,12 @@ for (const dialect of ['sqlite', 'postgres'] as const) {
 
         it.scoped(
             'rolls a failed page back, sanitizes corruption and permits an explicit successful retry',
-            /** Do not acknowledge deletions from a rolled-back transaction. */ () =>
+            /**
+             * Do not acknowledge deletions from a rolled-back transaction.
+             *
+             * @returns Scoped test Effect verifying corrupt proof pages roll back atomically and succeed after repair.
+             */
+            () =>
                 Effect.gen(
                     /** A valid earlier row must survive corruption discovered later in the same page. */ function* () {
                         // A parser failure after an earlier deletion must roll the entire page and all permits back.
@@ -446,7 +531,12 @@ for (const dialect of ['sqlite', 'postgres'] as const) {
 
         it.scoped(
             'surfaces unavailable SQL as a sanitized failure and retries after the fixture is restored',
-            /** A late SQL deletion failure is not a successful or partially committed sweep. */ () =>
+            /**
+             * A late SQL deletion failure is not a successful or partially committed sweep.
+             *
+             * @returns Scoped test Effect asserting late SQL trigger failures roll back cleanly and redact error text.
+             */
+            () =>
                 Effect.gen(
                     /** Add a fixture-only rejection alongside unchanged production triggers, then remove only that rejection. */ function* () {
                         // Force failure after decision deletion, so rollback must restore history as well as remove the permit.
@@ -486,7 +576,12 @@ for (const dialect of ['sqlite', 'postgres'] as const) {
         ] as const) {
             it.scoped(
                 `denies ${corruption} without discarding evidence`,
-                /** Corrupt persisted state is not evidence that retention was satisfied. */ () =>
+                /**
+                 * Corrupt persisted state is not evidence that retention was satisfied.
+                 *
+                 * @returns Scoped test Effect verifying the injected corruption mode returns invalid and leaves evidence intact.
+                 */
+                () =>
                     Effect.gen(
                         /** Exercise malformed audit, producer lifecycle bounds and metadata through the actual maintenance capability. */ function* () {
                             // Insert malformed fixture evidence directly because the trusted producer correctly refuses these states.
@@ -528,7 +623,12 @@ for (const dialect of ['sqlite', 'postgres'] as const) {
         for (const operation of ['use', 'cancel'] as const) {
             it.scoped(
                 `serializes maintenance against actual ${operation} without renewing terminal evidence`,
-                /** A held producer transaction and explicit barriers establish the race order. */ () =>
+                /**
+                 * A held producer transaction and explicit barriers establish the race order.
+                 *
+                 * @returns Scoped test Effect proving maintenance waits for an in-flight lifecycle operation and preserves replay semantics.
+                 */
+                () =>
                     Effect.gen(
                         /** Exercise both lifecycle-first and maintenance-first orders under the same identity guard. */ function* () {
                             // Barriers retain the producer guard across maintenance contention; replay after cleanup must remain a no-op.
@@ -603,7 +703,12 @@ for (const dialect of ['sqlite', 'postgres'] as const) {
 
             it.scoped(
                 `orders committed cleanup before competing ${operation} and denies missing proof`,
-                /** Maintenance-first ordering must not resurrect deleted evidence. */ () =>
+                /**
+                 * Maintenance-first ordering must not resurrect deleted evidence.
+                 *
+                 * @returns Scoped test Effect proving a queued lifecycle call observes committed deletion as missing.
+                 */
+                () =>
                     Effect.gen(
                         /** Hold the real cleanup transaction while a public lifecycle request waits for its identity guard. */ function* () {
                             // A queued lifecycle operation must observe the committed deletion, not an earlier proof snapshot.
@@ -658,8 +763,13 @@ it('accepts only the approved retention range without rounding calendar policies
     // Adjacent out-of-range and fractional values distinguish the approved integer day bounds from coercion.
     expect(
         [89, 731, 90.5, Infinity].map(
-            /** Apply the public shared schema to distinguishing invalid durations. */ (value) =>
-                Schema.is(ApprovalRetention)(value)
+            /**
+             * Apply the public shared schema to distinguishing invalid durations.
+             *
+             * @param value - Candidate retention day count tested against the ApprovalRetention schema.
+             * @returns Whether the candidate duration satisfies the ApprovalRetention schema.
+             */
+            (value) => Schema.is(ApprovalRetention)(value)
         )
     ).toEqual([false, false, false, false]);
     expect(Schema.is(ApprovalRetention)(90)).toBe(true);

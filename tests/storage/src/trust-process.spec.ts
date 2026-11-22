@@ -23,16 +23,25 @@ for (const dialect of ['sqlite', 'postgres'] as const)
         it('rolls back before commit and refuses a consumed nonce after SIGKILL and reopen', /** Verify process loss never resurrects a committed nonce or retains an uncommitted claim. */ async () => {
             // A fresh process must consult persisted nonce evidence, not a surviving verifier cache.
             const stdout = await new Promise<string>(
-                /** Execute the bounded trust crash harness and retain diagnostic output. */ (resolve, reject) => {
+                /**
+                 * Execute the bounded trust crash harness and retain diagnostic output.
+                 *
+                 * @param resolve - Resolves with the child process stdout report when nonce durability holds.
+                 * @param reject - Rejects with the failure message and captured stdio streams on child error.
+                 */
+                (resolve, reject) => {
                     execFile(
                         process.execPath,
                         [fileURLToPath(new URL('../fixtures/trust-process.mjs', import.meta.url)), 'proof', dialect],
                         { timeout: 60000, maxBuffer: 1024 * 1024 },
-                        /** Reject failed crash proofs with captured streams or resolve their completed report. */ (
-                            error,
-                            stdout,
-                            stderr
-                        ) => {
+                        /**
+                         * Reject failed crash proofs with captured streams or resolve their completed report.
+                         *
+                         * @param error - Execution error reported by `execFile`, or null on clean child exit.
+                         * @param stdout - Captured standard output containing the serialized trust recovery report.
+                         * @param stderr - Captured standard error output included in failure diagnostics.
+                         */
+                        (error, stdout, stderr) => {
                             // A truncated crash-proof report cannot count as success even when stdout contains valid JSON.
                             if (error) reject(new Error(`${error.message}\n${stdout}\n${stderr}`));
                             else resolve(stdout);

@@ -55,7 +55,12 @@ const local = process.env['STORAGE_TEST_POSTGRES_URL'] ?? 'postgres://postgres@1
 const target = new URL(local);
 if (!['127.0.0.1', 'localhost', '[::1]'].includes(target.hostname) || target.pathname !== '/eventiva_test')
     throw new Error('Consent conformance requires disposable loopback eventiva_test');
-/** Apply only the validated disposable PostgreSQL target's connection configuration. */
+/**
+ * Apply only the validated disposable PostgreSQL target's connection configuration.
+ *
+ * @param url - Validated loopback PostgreSQL connection URL for this test database.
+ * @returns Layer providing a configured PostgreSQL SqlClient bound to the given endpoint.
+ */
 const pg = (url: string) =>
     client.pipe(Layer.provide(Layer.setConfigProvider(ConfigProvider.fromMap(new Map([['DATABASE_URL', url]])))));
 
@@ -64,7 +69,12 @@ describe('durable exact-scope telemetry consent', /** Register both SQL dialects
     for (const dialect of ['sqlite', 'postgres'] as const) {
         it.scopedLive(
             `persists revocation and rejects stale grants across independent ${dialect} clients`,
-            /** Reconnect to real storage and exercise optimistic races, exact scopes and fail-closed errors. */ () =>
+            /**
+             * Reconnect to real storage and exercise optimistic races, exact scopes and fail-closed errors.
+             *
+             * @returns Scoped effect verifying consent durability, optimistic locking, and fail-closed outages.
+             */
+            () =>
                 Effect.gen(
                     /** Each case owns its disposable database; no identity, consent or credentials are auto-seeded. */ function* () {
                         let connection: Layer.Layer<
@@ -75,13 +85,27 @@ describe('durable exact-scope telemetry consent', /** Register both SQL dialects
                         if (dialect === 'sqlite') {
                             const directory = yield* Effect.acquireRelease(
                                 Effect.sync(
-                                    /** Allocate private OS temporary state for an ephemeral database, not a deployment secret. */ () =>
-                                        mkdtempSync(join(tmpdir(), 'eventiva-consent-'))
+                                    /**
+                                     * Allocate private OS temporary state for an ephemeral database, not a deployment secret.
+                                     *
+                                     * @returns Path to the newly created temporary directory for SQLite storage.
+                                     */
+                                    () => mkdtempSync(join(tmpdir(), 'eventiva-consent-'))
                                 ),
-                                /** Remove only the test-owned directory after clients close. */ (path) =>
+                                /**
+                                 * Remove only the test-owned directory after clients close.
+                                 *
+                                 * @param path - Temporary directory path allocated for this SQLite fixture.
+                                 * @returns Effect removing the temporary directory and its database files.
+                                 */
+                                (path) =>
                                     Effect.sync(
-                                        /** Discard disposable test rows, never shared tenant state. */ () =>
-                                            rmSync(path, { recursive: true, force: true })
+                                        /**
+                                         * Discard disposable test rows, never shared tenant state.
+                                         *
+                                         * @returns Undefined after synchronously deleting the fixture directory.
+                                         */
+                                        () => rmSync(path, { recursive: true, force: true })
                                     )
                             );
                             connection = localFile(Redacted.make(join(directory, 'consent.sqlite')));
@@ -90,8 +114,12 @@ describe('durable exact-scope telemetry consent', /** Register both SQL dialects
                             const name = `consent_${randomUUID().replaceAll('-', '')}`;
                             yield* admin`CREATE DATABASE ${admin(name)} TEMPLATE template0`;
                             yield* Effect.addFinalizer(
-                                /** Drop only this isolated conformance database after reconnect clients release. */ () =>
-                                    admin`DROP DATABASE ${admin(name)}`.pipe(Effect.orDie)
+                                /**
+                                 * Drop only this isolated conformance database after reconnect clients release.
+                                 *
+                                 * @returns Effect dropping the fixture-owned PostgreSQL database or dying on error.
+                                 */
+                                () => admin`DROP DATABASE ${admin(name)}`.pipe(Effect.orDie)
                             );
                             const url = new URL(local);
                             url.pathname = `/${name}`;
@@ -104,15 +132,24 @@ describe('durable exact-scope telemetry consent', /** Register both SQL dialects
                                 fileURLToPath(new URL(`../../../storage/migrations/${dialect}`, import.meta.url))
                             )
                         ).pipe(Effect.provideService(SqlClient.SqlClient, first));
-                        /** Construct independently acquired stores over the same durable database. */
+                        /**
+                         * Construct independently acquired stores over the same durable database.
+                         *
+                         * @param sql - Active SQL client connected to the migrated consent database.
+                         * @returns Scoped effect resolving the TelemetryConsent service for that client.
+                         */
                         const store = (sql: SqlClient.SqlClient) =>
                             Layer.build(telemetryConsentStore).pipe(
                                 Effect.provideService(SqlClient.SqlClient, sql),
                                 Effect.provideService(CurrentTenant, { id: tenantId }),
                                 Effect.map(
-                                    /** Expose the public consent contract, not private SQL implementation helpers. */ (
-                                        context
-                                    ) => Context.get(context, TelemetryConsent)
+                                    /**
+                                     * Expose the public consent contract, not private SQL implementation helpers.
+                                     *
+                                     * @param context - Built service context produced from the telemetry consent layer.
+                                     * @returns TelemetryConsent service extracted from the built layer context.
+                                     */
+                                    (context) => Context.get(context, TelemetryConsent)
                                 )
                             );
                         const a = yield* store(first);

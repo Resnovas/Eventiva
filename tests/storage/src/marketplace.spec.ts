@@ -46,7 +46,12 @@ import { privateExchangeUnavailable, stageExchange } from '@eventiva/runtime/mar
 import { describe, expect, it } from '@effect/vitest';
 import { ConfigProvider, Context, Deferred, Effect, Either, Exit, Fiber, Layer, Schema, Scope } from 'effect';
 
-/** Produce reproducible reference IDs for exact scope, request and lease comparisons. */
+/**
+ * Produce reproducible reference IDs for exact scope, request and lease comparisons.
+ *
+ * @param n - Numeric fixture index encoded into the deterministic UUIDv7 suffix.
+ * @returns Deterministic UUID string identifying a marketplace fixture entity.
+ */
 const id = (n: number) => `019b0000-0000-7000-8000-${n.toString(16).padStart(12, '0')}`;
 const caller = Schema.decodeUnknownSync(CallerIdentity)({
     subject: id(1),
@@ -88,12 +93,26 @@ const command = {
     expectedVersion: 3,
 };
 const claimRequest = { command: command.command, leaseMs: 60000, maxAttempts: 2 };
-/** Model a bounded authorization denial without retaining private policy details. */
+/**
+ * Model a bounded authorization denial without retaining private policy details.
+ *
+ * @returns Bounded MarketplaceFailure carrying the denied reason.
+ */
 const denied = () => new MarketplaceFailure({ reason: 'denied' });
-/** Configure a scoped PostgreSQL client from the fixture's validated endpoint. */
+/**
+ * Configure a scoped PostgreSQL client from the fixture's validated endpoint.
+ *
+ * @param url - Validated loopback PostgreSQL connection URL for this test database.
+ * @returns Layer providing a configured PostgreSQL SqlClient bound to the given URL.
+ */
 const pg = (url: string) =>
     client.pipe(Layer.provide(Layer.setConfigProvider(ConfigProvider.fromMap(new Map([['DATABASE_URL', url]])))));
-/** Allocate a migrated isolated database, refusing destructive work outside the disposable loopback target. */
+/**
+ * Allocate a migrated isolated database, refusing destructive work outside the disposable loopback target.
+ *
+ * @param dialect - SQL dialect to provision and migrate for this marketplace fixture.
+ * @returns Scoped effect resolving to a migrated SqlClient for the isolated database.
+ */
 const database = (dialect: Dialect) =>
     Effect.gen(
         /** Keep all marketplace corruption and outage injection confined to scope-owned fixture state. */ function* () {
@@ -112,7 +131,12 @@ const database = (dialect: Dialect) =>
                 const name = `marketplace_${randomUUID().replaceAll('-', '')}`;
                 yield* admin`CREATE DATABASE ${admin(name)} TEMPLATE template0`;
                 yield* Effect.addFinalizer(
-                    /** Terminate only our remaining sessions, leaving roleless autovacuum cleanup to plain DROP. */ () =>
+                    /**
+                     * Terminate only our remaining sessions, leaving roleless autovacuum cleanup to plain DROP.
+                     *
+                     * @returns Effect terminating own-role backends and dropping the disposable PostgreSQL database.
+                     */
+                    () =>
                         admin`SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = ${name} AND usename = current_user AND pid <> pg_backend_pid()`.pipe(
                             Effect.zipRight(admin`DROP DATABASE ${admin(name)}`),
                             Effect.orDie
@@ -124,15 +148,25 @@ const database = (dialect: Dialect) =>
             const sql = Context.get(context, SqlClient.SqlClient);
             yield* load(fileURLToPath(new URL(`../../../storage/migrations/${dialect}`, import.meta.url))).pipe(
                 Effect.flatMap(
-                    /** Apply the checked-in migrations on this fixture's selected dialect. */ (files) =>
-                        migrate(dialect, files)
+                    /**
+                     * Apply the checked-in migrations on this fixture's selected dialect.
+                     *
+                     * @param files - Loaded SQL migration descriptors for the active dialect.
+                     * @returns Effect applying all loaded migrations to the fixture SqlClient.
+                     */
+                    (files) => migrate(dialect, files)
                 ),
                 Effect.provideService(SqlClient.SqlClient, sql)
             );
             return sql;
         }
     );
-/** Compose real marketplace persistence with independently revocable synthetic identity, operator and metadata policies. */
+/**
+ * Compose real marketplace persistence with independently revocable synthetic identity, operator and metadata policies.
+ *
+ * @param dialect - SQL dialect to allocate and wire into the marketplace services.
+ * @returns Scoped effect yielding the SQL client, built services, policy switches, and pre-bound marketplace operations.
+ */
 const fixture = (dialect: Dialect) =>
     Effect.gen(
         /** Provision one exact snapshot grant and expose public operations plus SQL evidence. */ function* () {
@@ -147,23 +181,41 @@ const fixture = (dialect: Dialect) =>
                 Context.add(Caller, caller),
                 Context.add(CurrentTenant, { id: snapshot.scope.ownerTenant }),
                 Context.add(Flags, {
-                    /** Enable local marketplace behavior without external flag evaluation. */
+                    /**
+                     * Enable local marketplace behavior without external flag evaluation.
+                     *
+                     * @param flag - Feature flag descriptor requested by the marketplace runtime.
+                     * @returns Effect resolving to an enabled TEST evaluation for the requested flag key.
+                     */
                     evaluate: (flag) =>
                         Effect.succeed({ flag: flag.key, value: true, fallback: false, reason: 'TEST' }),
                 }),
                 Context.add(IdentityResolver, {
-                    /** Revalidate the presented identity against the live fixture switch on every operation. */
+                    /**
+                     * Revalidate the presented identity against the live fixture switch on every operation.
+                     *
+                     * @param presented - Caller identity supplied for the current marketplace operation.
+                     * @returns Effect succeeding with the presented caller when active, or failing with InvocationDenied.
+                     */
                     resolve: (presented) =>
                         state.identity
                             ? Effect.succeed(presented)
                             : Effect.fail(new InvocationDenied({ action: 'marketplace', reason: 'identity' })),
                 }),
                 Context.add(MarketplaceOperatorPolicy, {
-                    /** Require both current identity and operator authority, including identical retries. */
+                    /**
+                     * Require both current identity and operator authority, including identical retries.
+                     *
+                     * @returns Void effect when operator policy and identity are enabled, or a denied MarketplaceFailure.
+                     */
                     authorize: () => (state.policy && state.identity ? Effect.void : Effect.fail(denied())),
                 }),
                 Context.add(MarketplaceAuthority, {
-                    /** Model a separately revocable authority over classified snapshot metadata. */
+                    /**
+                     * Model a separately revocable authority over classified snapshot metadata.
+                     *
+                     * @returns Void effect when metadata authority is enabled, or a denied MarketplaceFailure.
+                     */
                     authorize: () => (state.metadata ? Effect.void : Effect.fail(denied())),
                 })
             );
@@ -183,7 +235,12 @@ const fixture = (dialect: Dialect) =>
 
 it.scoped(
     'removes a PostgreSQL fixture with a lingering own-role session',
-    /** Verify database cleanup closes an independently scoped session without a cluster-wide signal grant. */ () =>
+    /**
+     * Verify database cleanup closes an independently scoped session without a cluster-wide signal grant.
+     *
+     * @returns Scoped effect asserting PostgreSQL fixture teardown terminates lingering own-role sessions and drops the database.
+     */
+    () =>
         Effect.gen(
             /** Keep a second client alive beyond the database scope and inspect database and backend removal. */ function* () {
                 // The extra client belongs to the outer scope, preventing ordinary pool cleanup from faking session termination.
@@ -226,7 +283,12 @@ for (const dialect of ['sqlite', 'postgres'] as const)
         // Both engines must persist the same command, grant and audit evidence despite their different locking primitives.
         it.scoped(
             'serializes competing command retries into one intent, delivery and audit',
-            /** Verify duplicate staging shares one durable intent and changed command bindings conflict. */ () =>
+            /**
+             * Verify duplicate staging shares one durable intent and changed command bindings conflict.
+             *
+             * @returns Scoped effect asserting concurrent duplicate staging deduplicates cleanly and conflicting bindings fail.
+             */
+            () =>
                 Effect.gen(
                     /** Compare concurrent stage results with retained intent, outbox and audit evidence. */ function* () {
                         const f = yield* fixture(dialect);
@@ -237,8 +299,13 @@ for (const dialect of ['sqlite', 'postgres'] as const)
                         expect(
                             (yield* f.audit)
                                 .map(
-                                    /** Compare operation kinds independently of audit UUID allocation. */ (event) =>
-                                        event.operation
+                                    /**
+                                     * Compare operation kinds independently of audit UUID allocation.
+                                     *
+                                     * @param event - Retained marketplace audit event returned for the snapshot scope.
+                                     * @returns Operation kind recorded on the audit event.
+                                     */
+                                    (event) => event.operation
                                 )
                                 .sort()
                         ).toEqual(['provision', 'stage']);
@@ -248,7 +315,7 @@ for (const dialect of ['sqlite', 'postgres'] as const)
                             )
                         ).toMatchObject({ reason: 'conflict' });
                         expect(yield* Effect.flip(privateExchangeUnavailable)).toMatchObject({
-                            reason: 'trust-unapproved'
+                            reason: 'trust-unapproved',
                         });
                         // Command and administration IDs have independent namespaces, even when correlated.
                         yield* stageExchange({ ...command, command: provision.request }).pipe(
@@ -261,7 +328,12 @@ for (const dialect of ['sqlite', 'postgres'] as const)
 
         it.scoped(
             'reauthorizes identical stage/provision/revoke retries and protects classified audit metadata',
-            /** Verify retained idempotency evidence never substitutes for live authority or tenant binding. */ () =>
+            /**
+             * Verify retained idempotency evidence never substitutes for live authority or tenant binding.
+             *
+             * @returns Scoped effect testing cross-tenant denial, policy revocation, and non-resurrection of revoked grants.
+             */
+            () =>
                 Effect.gen(
                     /** Exercise foreign callers, policy revocation and grant revocation around exact retries. */ function* () {
                         // Reprovisioning an identical request cannot resurrect a separately revoked grant.
@@ -305,8 +377,13 @@ for (const dialect of ['sqlite', 'postgres'] as const)
                         expect(yield* Effect.flip(f.stage)).toMatchObject({ reason: 'denied' });
                         expect(
                             (yield* f.audit).filter(
-                                /** Count only durable revocations, excluding provisioning and staging. */ (event) =>
-                                    event.operation === 'revoke'
+                                /**
+                                 * Count only durable revocations, excluding provisioning and staging.
+                                 *
+                                 * @param event - Retained marketplace audit event inspected for revoke operations.
+                                 * @returns True when the audit event records a grant revocation.
+                                 */
+                                (event) => event.operation === 'revoke'
                             )
                         ).toHaveLength(1);
                     }
@@ -315,7 +392,12 @@ for (const dialect of ['sqlite', 'postgres'] as const)
 
         it.scoped(
             'does not accept absent authority, extra input properties or changed immutable snapshot bindings',
-            /** Verify strict administration inputs cannot replace snapshot identity or default-deny authority. */ () =>
+            /**
+             * Verify strict administration inputs cannot replace snapshot identity or default-deny authority.
+             *
+             * @returns Scoped effect asserting immutable snapshot conflicts, excess-property rejection, and default-deny policy.
+             */
+            () =>
                 Effect.gen(
                     /** Alter immutable bindings and private extras before exercising the denying policy layer. */ function* () {
                         // Even a new administration request ID cannot rewrite the original snapshot's source identity.
@@ -360,7 +442,12 @@ for (const dialect of ['sqlite', 'postgres'] as const)
 
         it.scoped(
             'rolls back intent/outbox when audit append fails, then retries cleanly',
-            /** Verify staging cannot commit without its matching immutable audit event. */ () =>
+            /**
+             * Verify staging cannot commit without its matching immutable audit event.
+             *
+             * @returns Scoped effect asserting audit primary-key collision rolls back staging and allows fresh retries.
+             */
+            () =>
                 Effect.gen(
                     /** Inject audit collision after business writes and verify a fresh command still succeeds. */ function* () {
                         const f = yield* fixture(dialect);
@@ -378,7 +465,12 @@ for (const dialect of ['sqlite', 'postgres'] as const)
 
         it.scoped(
             'rolls back revocation and provisioning when audit append fails',
-            /** Verify both administrative mutation types require their audit append in the same commit. */ () =>
+            /**
+             * Verify both administrative mutation types require their audit append in the same commit.
+             *
+             * @returns Scoped effect asserting audit append failures roll back both revocation and provisioning.
+             */
+            () =>
                 Effect.gen(
                     /** Force request-audit collisions and inspect the resulting grant and snapshot state. */ function* () {
                         // A failed revocation must leave staging usable; failed provisioning must leave neither grant nor snapshot.
@@ -409,7 +501,12 @@ for (const dialect of ['sqlite', 'postgres'] as const)
 
         it.scoped(
             'preserves callback failures, defects and interruption; rejects escaped and foreign transaction capabilities',
-            /** Verify callback failure identity, rollback and transaction-capability lifetime fencing. */ () =>
+            /**
+             * Verify callback failure identity, rollback and transaction-capability lifetime fencing.
+             *
+             * @returns Scoped effect asserting transaction rollback semantics and retired-capability rejection.
+             */
+            () =>
                 Effect.gen(
                     /** Exercise each unsuccessful exit before attempting escaped and ambient transaction reuse. */ function* () {
                         const f = yield* fixture(dialect);
@@ -426,9 +523,13 @@ for (const dialect of ['sqlite', 'postgres'] as const)
                         expect(
                             yield* Effect.flip(
                                 f.store.transaction(
-                                    /** Fail with a caller-owned SqlError after inserting so adapter sanitization cannot replace it. */ (
-                                        tx
-                                    ) => tx.insertIntent(intent).pipe(Effect.zipRight(Effect.fail(custom)))
+                                    /**
+                                     * Fail with a caller-owned SqlError after inserting so adapter sanitization cannot replace it.
+                                     *
+                                     * @param tx - Active MarketplaceTransaction used to insert an intent before failing.
+                                     * @returns Effect inserting the intent and then failing with the caller-owned SqlError.
+                                     */
+                                    (tx) => tx.insertIntent(intent).pipe(Effect.zipRight(Effect.fail(custom)))
                                 )
                             )
                         ).toMatchObject({ _tag: 'SqlError', message: custom.message });
@@ -436,9 +537,13 @@ for (const dialect of ['sqlite', 'postgres'] as const)
                             Exit.isFailure(
                                 yield* Effect.exit(
                                     f.store.transaction(
-                                        /** Defect after a tentative insert to require rollback of callback work. */ (
-                                            tx
-                                        ) =>
+                                        /**
+                                         * Defect after a tentative insert to require rollback of callback work.
+                                         *
+                                         * @param tx - Active MarketplaceTransaction used to stage an uncommitted intent.
+                                         * @returns Effect inserting the intent and immediately dying with a synthetic defect.
+                                         */
+                                        (tx) =>
                                             tx
                                                 .insertIntent(intent)
                                                 .pipe(Effect.zipRight(Effect.die('synthetic-defect')))
@@ -449,9 +554,13 @@ for (const dialect of ['sqlite', 'postgres'] as const)
                         const entered = yield* Deferred.make<void>();
                         const fiber = yield* Effect.fork(
                             f.store.transaction(
-                                /** Hold a tentative intent until interruption exercises rollback and capability retirement. */ (
-                                    tx
-                                ) =>
+                                /**
+                                 * Hold a tentative intent until interruption exercises rollback and capability retirement.
+                                 *
+                                 * @param tx - Active MarketplaceTransaction inserting an intent prior to fiber interruption.
+                                 * @returns Effect signaling entry and suspending indefinitely until interrupted.
+                                 */
+                                (tx) =>
                                     tx
                                         .insertIntent(intent)
                                         .pipe(
@@ -464,18 +573,26 @@ for (const dialect of ['sqlite', 'postgres'] as const)
                         yield* Fiber.interrupt(fiber);
                         expect(yield* f.sql`SELECT * FROM marketplace_intent`).toHaveLength(0);
                         const escaped: MarketplaceTransaction = yield* f.store.transaction(
-                            /** Deliberately retain the callback capability to test its post-callback lifetime fence. */ (
-                                tx
-                            ) => Effect.succeed(tx)
+                            /**
+                             * Deliberately retain the callback capability to test its post-callback lifetime fence.
+                             *
+                             * @param tx - Active MarketplaceTransaction returned outside the transaction callback scope.
+                             * @returns Effect succeeding with the transaction handle so callers can probe retirement.
+                             */
+                            (tx) => Effect.succeed(tx)
                         );
                         expect(yield* Effect.flip(escaped.snapshot(snapshot.id))).toMatchObject({
-                            reason: 'unavailable'
+                            reason: 'unavailable',
                         });
                         expect(
                             yield* Effect.flip(
                                 f.store.transaction(
-                                    /** Attempt to reuse a retired capability inside a different callback invocation. */ () =>
-                                        escaped.snapshot(snapshot.id)
+                                    /**
+                                     * Attempt to reuse a retired capability inside a different callback invocation.
+                                     *
+                                     * @returns Effect attempting to read a snapshot through the escaped transaction handle.
+                                     */
+                                    () => escaped.snapshot(snapshot.id)
                                 )
                             )
                         ).toMatchObject({
@@ -485,8 +602,12 @@ for (const dialect of ['sqlite', 'postgres'] as const)
                             yield* Effect.flip(
                                 f.sql.withTransaction(
                                     f.store.transaction(
-                                        /** Supply no business work so rejection can only concern the ambient commit boundary. */ () =>
-                                            Effect.void
+                                        /**
+                                         * Supply no business work so rejection can only concern the ambient commit boundary.
+                                         *
+                                         * @returns Void effect used to test rejection of nested ambient SQL transactions.
+                                         */
+                                        () => Effect.void
                                     )
                                 )
                             )
@@ -495,9 +616,13 @@ for (const dialect of ['sqlite', 'postgres'] as const)
                         expect(
                             yield* Effect.flip(
                                 f.store.transaction(
-                                    /** Omit the required matching delivery to test the insert-and-enqueue commit invariant. */ (
-                                        tx
-                                    ) => tx.insertIntent(intent)
+                                    /**
+                                     * Omit the required matching delivery to test the insert-and-enqueue commit invariant.
+                                     *
+                                     * @param tx - Active MarketplaceTransaction inserting an intent without an outbox delivery.
+                                     * @returns Effect inserting the intent alone so the commit invariant rejects it.
+                                     */
+                                    (tx) => tx.insertIntent(intent)
                                 )
                             )
                         ).toMatchObject({
@@ -510,7 +635,12 @@ for (const dialect of ['sqlite', 'postgres'] as const)
 
         it.scoped(
             'persists the full safe integer retry-budget contract without narrowing it',
-            /** Verify durable retry-budget storage preserves the complete safe-integer API range. */ () =>
+            /**
+             * Verify durable retry-budget storage preserves the complete safe-integer API range.
+             *
+             * @returns Scoped effect asserting MAX_SAFE_INTEGER retry budgets persist accurately without narrowing.
+             */
+            () =>
                 Effect.gen(
                     /** Pin the largest valid budget and reject a changed budget on subsequent claim. */ function* () {
                         // Backend integer width must not silently narrow a portable contract accepted by schema validation.
@@ -533,7 +663,12 @@ for (const dialect of ['sqlite', 'postgres'] as const)
 
         it.scoped(
             'serializes claims, pins retry budget and rejects stale/forged fences',
-            /** Verify exclusive leasing, exact settlement replay and immutable attempt budgets. */ () =>
+            /**
+             * Verify exclusive leasing, exact settlement replay and immutable attempt budgets.
+             *
+             * @returns Scoped effect exercising concurrent claim races, settlement replay, and budget exhaustion.
+             */
+            () =>
                 Effect.gen(
                     /** Race claims, replay a settlement and advance attempts until the pinned budget exhausts. */ function* () {
                         // A command identity survives retries, but every new attempt needs a different lease fence.
@@ -541,14 +676,24 @@ for (const dialect of ['sqlite', 'postgres'] as const)
                         yield* f.stage;
                         const claims = yield* Effect.all([f.claim, f.claim], { concurrency: 'unbounded' });
                         const claim = claims.find(
-                            /** Select the sole admitted lease rather than relying on race winner order. */ (value) =>
-                                value !== undefined
+                            /**
+                             * Select the sole admitted lease rather than relying on race winner order.
+                             *
+                             * @param value - Candidate outbox claim result from one concurrent claim contender.
+                             * @returns True when the contender acquired a defined outbox claim.
+                             */
+                            (value) => value !== undefined
                         );
                         if (claim === undefined) return yield* Effect.die('Expected one claimed intent');
                         expect(
                             claims.filter(
-                                /** Count only contenders that actually acquired a lease. */ (value) =>
-                                    value !== undefined
+                                /**
+                                 * Count only contenders that actually acquired a lease.
+                                 *
+                                 * @param value - Candidate outbox claim result from one concurrent claim contender.
+                                 * @returns True when the contender holds a defined lease claim.
+                                 */
+                                (value) => value !== undefined
                             )
                         ).toHaveLength(1);
                         expect(claim.attempt).toBe(1);
@@ -595,9 +740,13 @@ for (const dialect of ['sqlite', 'postgres'] as const)
                         expect(yield* f.claim).toBeUndefined();
                         expect(
                             (yield* f.sql`SELECT state, attempt FROM marketplace_delivery`).map(
-                                /** Normalize driver integers only for comparing the persisted terminal attempt. */ (
-                                    row
-                                ) => ({
+                                /**
+                                 * Normalize driver integers only for comparing the persisted terminal attempt.
+                                 *
+                                 * @param row - Raw SQL delivery row returned by the active database driver.
+                                 * @returns Normalized object pairing delivery state with numeric attempt count.
+                                 */
+                                (row) => ({
                                     state: row['state'],
                                     attempt: Number(row['attempt']),
                                 })
@@ -609,7 +758,12 @@ for (const dialect of ['sqlite', 'postgres'] as const)
 
         it.scoped(
             'refuses a settlement whose lease expires during live authorization',
-            /** Verify permission-check latency cannot extend the lifetime of a settlement fence. */ () =>
+            /**
+             * Verify permission-check latency cannot extend the lifetime of a settlement fence.
+             *
+             * @returns Scoped effect asserting a lease expiring during authorization fails settlement with conflict.
+             */
+            () =>
                 Effect.gen(
                     /** Delay live metadata authorization past lease expiry and inspect unchanged running state. */ function* () {
                         // This wall-clock delay models an external policy check; expiry must be rechecked after it settles.
@@ -622,14 +776,26 @@ for (const dialect of ['sqlite', 'postgres'] as const)
                         let checked = false;
                         const delayed = f.context.pipe(
                             Context.add(MarketplaceAuthority, {
-                                /** Allow metadata only after the current lease has expired in real time. */
+                                /**
+                                 * Allow metadata only after the current lease has expired in real time.
+                                 *
+                                 * @returns Effect resolving after a wall-clock delay exceeding the claim lease duration.
+                                 */
                                 authorize: () =>
                                     Effect.promise(
-                                        /** Bridge a real timer rather than the Effect test clock for SQL lease time. */ () =>
+                                        /**
+                                         * Bridge a real timer rather than the Effect test clock for SQL lease time.
+                                         *
+                                         * @returns Promise settling after 1200 milliseconds of real wall-clock time.
+                                         */
+                                        () =>
                                             new Promise<void>(
-                                                /** Record that authorization ran before delaying its successful completion. */ (
-                                                    resolve
-                                                ) => {
+                                                /**
+                                                 * Record that authorization ran before delaying its successful completion.
+                                                 *
+                                                 * @param resolve - Promise resolution callback invoked once the wall-clock delay elapses.
+                                                 */
+                                                (resolve) => {
                                                     checked = true;
                                                     setTimeout(resolve, 1200);
                                                 }
@@ -651,7 +817,12 @@ for (const dialect of ['sqlite', 'postgres'] as const)
 
         it.scoped(
             'rechecks grants/metadata on claim and settlement and persists blocked evidence',
-            /** Verify revocation blocks outstanding work with durable evidence instead of acknowledging delivery. */ () =>
+            /**
+             * Verify revocation blocks outstanding work with durable evidence instead of acknowledging delivery.
+             *
+             * @returns Scoped effect verifying revocation and metadata denial transition deliveries to blocked.
+             */
+            () =>
                 Effect.gen(
                     /** Revoke a leased grant, then deny metadata for a separately provisioned pending command. */ function* () {
                         // Denial must commit its blocked transition even though the public operation returns failure.
@@ -670,8 +841,13 @@ for (const dialect of ['sqlite', 'postgres'] as const)
                         expect(yield* f.sql`SELECT state FROM marketplace_delivery`).toEqual([{ state: 'blocked' }]);
                         expect(
                             (yield* f.audit).filter(
-                                /** Isolate the durable blocked transition from earlier audit operations. */ (event) =>
-                                    event.operation === 'blocked'
+                                /**
+                                 * Isolate the durable blocked transition from earlier audit operations.
+                                 *
+                                 * @param event - Retained marketplace audit event inspected for blocked status.
+                                 * @returns True when the audit event records a blocked delivery transition.
+                                 */
+                                (event) => event.operation === 'blocked'
                             )
                         ).toHaveLength(1);
                         const second = { ...provision, request: id(80), grant: { ...provision.grant, id: id(81) } };
@@ -702,7 +878,12 @@ for (const dialect of ['sqlite', 'postgres'] as const)
 
         it.scoped(
             'rolls back claim and settlement state when their audit append fails',
-            /** Verify leasing and settlement never commit state without durable audit evidence. */ () =>
+            /**
+             * Verify leasing and settlement never commit state without durable audit evidence.
+             *
+             * @returns Scoped effect asserting claim and settlement roll back when audit storage is absent.
+             */
+            () =>
                 Effect.gen(
                     /** Remove audit separately at each mutation phase and compare all delivery fence fields. */ function* () {
                         // Snapshot before infrastructure loss so even a changed lease or attempt exposes a partial commit.
@@ -731,7 +912,12 @@ for (const dialect of ['sqlite', 'postgres'] as const)
 
         it.scoped(
             'honors explicit retry deadlines and reauthorizes exact completed settlement replay',
-            /** Verify completed settlement replay remains authorized and delayed retries stay unavailable. */ () =>
+            /**
+             * Verify completed settlement replay remains authorized and delayed retries stay unavailable.
+             *
+             * @returns Scoped effect verifying completed settlement reauthorization and future retry availability bounds.
+             */
+            () =>
                 Effect.gen(
                     /** Revoke identity and grant after completion before scheduling another command far in the future. */ function* () {
                         // Immutable completion remains recorded even when later replay access is denied.
@@ -779,7 +965,12 @@ for (const dialect of ['sqlite', 'postgres'] as const)
 
         it.scoped(
             'sanitizes live operator and metadata policy defects without changing durable state',
-            /** Verify defective policies expose only a bounded unavailable failure and leave work retryable. */ () =>
+            /**
+             * Verify defective policies expose only a bounded unavailable failure and leave work retryable.
+             *
+             * @returns Scoped effect asserting defective policy providers yield sanitized unavailable failures.
+             */
+            () =>
                 Effect.gen(
                     /** Inject private defects independently into operator and classified-metadata policies. */ function* () {
                         // Infrastructure defects are not evidence of revocation and must not persist a blocked transition.
@@ -787,13 +978,21 @@ for (const dialect of ['sqlite', 'postgres'] as const)
                         yield* f.stage;
                         const defective = f.context.pipe(
                             Context.add(MarketplaceOperatorPolicy, {
-                                /** Simulate a private operator defect whose payload must not escape. */
+                                /**
+                                 * Simulate a private operator defect whose payload must not escape.
+                                 *
+                                 * @returns Effect dying with a synthetic operator defect canary.
+                                 */
                                 authorize: () => Effect.die('PRIVATE-OPERATOR-CANARY'),
                             })
                         );
                         const metadata = f.context.pipe(
                             Context.add(MarketplaceAuthority, {
-                                /** Simulate a private metadata authority defect independently of operator policy. */
+                                /**
+                                 * Simulate a private metadata authority defect independently of operator policy.
+                                 *
+                                 * @returns Effect dying with a synthetic metadata authority defect canary.
+                                 */
                                 authorize: () => Effect.die('PRIVATE-AUTHORITY-CANARY'),
                             })
                         );
@@ -816,7 +1015,12 @@ for (const dialect of ['sqlite', 'postgres'] as const)
 
         it.scoped(
             'fails closed on missing guard and SQL faults without exposing stored metadata',
-            /** Verify guard loss prevents staging, classified audit access and claims. */ () =>
+            /**
+             * Verify guard loss prevents staging, classified audit access and claims.
+             *
+             * @returns Scoped effect verifying missing marketplace guard rows block all operations.
+             */
+            () =>
                 Effect.gen(
                     /** Delete the fixture serialization guard and verify no intent can be admitted. */ function* () {
                         // The guard is a required serialization participant, not an optional optimization.
@@ -832,7 +1036,12 @@ for (const dialect of ['sqlite', 'postgres'] as const)
 
         it.scoped(
             'rejects invalid grant boundaries, classified reference corruption and unavailable policy',
-            /** Verify exact grant scope, stored-key integrity and fail-closed authority outages. */ () =>
+            /**
+             * Verify exact grant scope, stored-key integrity and fail-closed authority outages.
+             *
+             * @returns Scoped effect probing invalid grants, authority outages, and corrupt snapshot rows.
+             */
+            () =>
                 Effect.gen(
                     /** Probe malformed grants, foreign subjects, unavailable authority and corrupt persisted snapshots. */ function* () {
                         // Missing or defective authority must not consume an attempt; invalid persisted metadata is never trusted by key alone.
@@ -881,7 +1090,11 @@ for (const dialect of ['sqlite', 'postgres'] as const)
                         });
                         const unavailable = f.context.pipe(
                             Context.add(MarketplaceAuthority, {
-                                /** Model an authority outage, distinct from an explicit policy denial. */
+                                /**
+                                 * Model an authority outage, distinct from an explicit policy denial.
+                                 *
+                                 * @returns Effect failing with an unavailable MarketplaceFailure.
+                                 */
                                 authorize: () => Effect.fail(new MarketplaceFailure({ reason: 'unavailable' })),
                             })
                         );
@@ -890,9 +1103,13 @@ for (const dialect of ['sqlite', 'postgres'] as const)
                         ).toMatchObject({ reason: 'unavailable' });
                         expect(
                             (yield* f.sql`SELECT state, attempt FROM marketplace_delivery`).map(
-                                /** Normalize driver integers while preserving the untouched pending-state observation. */ (
-                                    row
-                                ) => ({
+                                /**
+                                 * Normalize driver integers while preserving the untouched pending-state observation.
+                                 *
+                                 * @param row - Raw SQL delivery row returned by the active database driver.
+                                 * @returns Normalized object pairing delivery state with numeric attempt count.
+                                 */
+                                (row) => ({
                                     state: row['state'],
                                     attempt: Number(row['attempt']),
                                 })
@@ -911,9 +1128,13 @@ for (const dialect of ['sqlite', 'postgres'] as const)
                         yield* f.sql`INSERT INTO marketplace_snapshot (id, body) VALUES (${id(93)}, '{}')`;
                         const invalid = yield* Effect.flip(
                             f.store.transaction(
-                                /** Decode deliberately malformed retained snapshot metadata through the transaction port. */ (
-                                    tx
-                                ) => tx.snapshot(id(93))
+                                /**
+                                 * Decode deliberately malformed retained snapshot metadata through the transaction port.
+                                 *
+                                 * @param tx - Active MarketplaceTransaction scoped to this read probe.
+                                 * @returns Effect attempting to read and decode the malformed snapshot row.
+                                 */
+                                (tx) => tx.snapshot(id(93))
                             )
                         );
                         expect(invalid).toMatchObject({ reason: 'invalid' });
@@ -923,9 +1144,13 @@ for (const dialect of ['sqlite', 'postgres'] as const)
                         expect(
                             yield* Effect.flip(
                                 f.store.transaction(
-                                    /** Reject valid snapshot JSON stored under an inconsistent database identity. */ (
-                                        tx
-                                    ) => tx.snapshot(id(94))
+                                    /**
+                                     * Reject valid snapshot JSON stored under an inconsistent database identity.
+                                     *
+                                     * @param tx - Active MarketplaceTransaction reading the mismatched snapshot key.
+                                     * @returns Effect attempting to load the snapshot stored under an alternate primary key.
+                                     */
+                                    (tx) => tx.snapshot(id(94))
                                 )
                             )
                         ).toMatchObject({
@@ -935,9 +1160,13 @@ for (const dialect of ['sqlite', 'postgres'] as const)
                         expect(
                             yield* Effect.flip(
                                 f.store.transaction(
-                                    /** Attempt duplicate insertion without permitting existing intent evidence to be rewritten. */ (
-                                        tx
-                                    ) => tx.insertIntent(intent)
+                                    /**
+                                     * Attempt duplicate insertion without permitting existing intent evidence to be rewritten.
+                                     *
+                                     * @param tx - Active MarketplaceTransaction attempting a duplicate intent insert.
+                                     * @returns Effect attempting to re-insert an already committed ExchangeIntent.
+                                     */
+                                    (tx) => tx.insertIntent(intent)
                                 )
                             )
                         ).toMatchObject({
@@ -947,9 +1176,13 @@ for (const dialect of ['sqlite', 'postgres'] as const)
                         expect(
                             yield* Effect.flip(
                                 f.store.transaction(
-                                    /** Read through the adapter after its backing snapshot table becomes unavailable. */ (
-                                        tx
-                                    ) => tx.snapshot(snapshot.id)
+                                    /**
+                                     * Read through the adapter after its backing snapshot table becomes unavailable.
+                                     *
+                                     * @param tx - Active MarketplaceTransaction querying the renamed snapshot table.
+                                     * @returns Effect failing with unavailable when the backing table cannot be queried.
+                                     */
+                                    (tx) => tx.snapshot(snapshot.id)
                                 )
                             )
                         ).toMatchObject({
@@ -961,7 +1194,12 @@ for (const dialect of ['sqlite', 'postgres'] as const)
 
         it.scoped(
             'database constraints preserve snapshot, intent, grant and audit evidence',
-            /** Verify database protections reject evidence rewrites even outside the public adapter. */ () =>
+            /**
+             * Verify database protections reject evidence rewrites even outside the public adapter.
+             *
+             * @returns Scoped effect verifying SQL constraints reject direct updates and deletes on evidence tables.
+             */
+            () =>
                 Effect.gen(
                     /** Attempt direct mutation and deletion after staging and revoking a grant. */ function* () {
                         // SQL constraints are defense in depth: public policy checks alone cannot preserve immutable evidence.
@@ -982,12 +1220,16 @@ for (const dialect of ['sqlite', 'postgres'] as const)
                         expect(
                             (yield* f.audit)
                                 .map(
-                                    /** Compare retained audit kinds after every forbidden evidence mutation. */ (
-                                        event
-                                    ) => event.operation
+                                    /**
+                                     * Compare retained audit kinds after every forbidden evidence mutation.
+                                     *
+                                     * @param event - Retained marketplace audit event retrieved from storage.
+                                     * @returns Operation tag recorded on the audit event.
+                                     */
+                                    (event) => event.operation
                                 )
                                 .sort()
-                        ).toEqual(['provision', 'revoke', 'stage',]);
+                        ).toEqual(['provision', 'revoke', 'stage']);
                     }
                 )
         );
@@ -995,7 +1237,12 @@ for (const dialect of ['sqlite', 'postgres'] as const)
         if (dialect === 'postgres')
             it.scoped(
                 'a stager waiting behind authorized revocation observes the committed denial',
-                /** Verify post-lock staging observes an authorized revocation committed ahead of it. */ () =>
+                /**
+                 * Verify post-lock staging observes an authorized revocation committed ahead of it.
+                 *
+                 * @returns Scoped effect asserting a blocked stager observes the committed revocation and is denied.
+                 */
+                () =>
                     Effect.gen(
                         /** Observe a real PostgreSQL guard wait before releasing the revocation transaction. */ function* () {
                             // Merely forking a contender is insufficient evidence that its authorization happened after a lock wait.
@@ -1004,7 +1251,11 @@ for (const dialect of ['sqlite', 'postgres'] as const)
                             const release = yield* Deferred.make<void>();
                             const context = f.context.pipe(
                                 Context.add(MarketplaceOperatorPolicy, {
-                                    /** Hold the revoker inside authorization while it owns the marketplace serialization guard. */
+                                    /**
+                                     * Hold the revoker inside authorization while it owns the marketplace serialization guard.
+                                     *
+                                     * @returns Effect signaling guard acquisition and suspending until the test releases it.
+                                     */
                                     authorize: () =>
                                         Deferred.succeed(held, undefined).pipe(
                                             Effect.zipRight(Deferred.await(release))

@@ -25,12 +25,24 @@ for (const dialect of ['sqlite', 'postgres'] as const)
         it('survives SIGKILL with stale delivery fencing, operator replay and trusted synthetic consumer cursor recovery', /** Assert durable delivery and consumer recovery without treating in-memory state as evidence. */ async () => {
             // This proves retained SQL recovery across process loss, not general exactly-once delivery or production release.
             const stdout = await new Promise<string>(
-                /** Run the existing child-process proof and preserve its failure diagnostics. */ (resolve, reject) => {
+                /**
+                 * Run the existing child-process proof and preserve its failure diagnostics.
+                 *
+                 * @param resolve - Resolves with the child process stdout report on clean exit.
+                 * @param reject - Rejects with the failure message and captured stdio streams.
+                 */
+                (resolve, reject) => {
                     execFile(
                         process.execPath,
                         [fileURLToPath(new URL('../fixtures/hook-process.mjs', import.meta.url)), 'proof', dialect],
                         { timeout: 60000, maxBuffer: 1024 * 1024 },
-                        /** Reject failed child execution with captured diagnostics, otherwise return its proof report. */
+                        /**
+                         * Reject failed child execution with captured diagnostics, otherwise return its proof report.
+                         *
+                         * @param error - Execution error reported by `execFile`, or null when the child succeeds.
+                         * @param stdout - Captured standard output containing the serialized hook recovery report.
+                         * @param stderr - Captured standard error output included in failure diagnostics.
+                         */
                         (error, stdout, stderr) => {
                             // Partial stdout is not proof: even a printed report must come from a successful child exit.
                             if (error) reject(new Error(`${error.message}\n${stdout}\n${stderr}`));
@@ -74,7 +86,13 @@ for (const dialect of ['sqlite', 'postgres'] as const)
         it('retains unresolved producer callbacks across SIGKILL and reconciles without replay', /** Verify crash recovery in distinct emitted-code processes, without replaying the mutation. */ async () => {
             // Separate processes prevent in-memory state from masquerading as durable intent or reconciliation.
             const stdout = await new Promise<string>(
-                /** Run the crash proof and retain diagnostics if any child process fails. */ (resolve, reject) => {
+                /**
+                 * Run the crash proof and retain diagnostics if any child process fails.
+                 *
+                 * @param resolve - Resolves with the child process stdout report when reconciliation succeeds.
+                 * @param reject - Rejects with the child failure message and captured output streams.
+                 */
+                (resolve, reject) => {
                     execFile(
                         process.execPath,
                         [
@@ -83,7 +101,13 @@ for (const dialect of ['sqlite', 'postgres'] as const)
                             dialect,
                         ],
                         { timeout: 60000, maxBuffer: 1024 * 1024 },
-                        /** Surface child failure output or return the completed producer recovery report. */
+                        /**
+                         * Surface child failure output or return the completed producer recovery report.
+                         *
+                         * @param error - Execution error reported by `execFile`, or null when the child succeeds.
+                         * @param stdout - Captured standard output holding the serialized producer recovery report.
+                         * @param stderr - Captured standard error output appended to failure diagnostics.
+                         */
                         (error, stdout, stderr) => {
                             // Recovery may emit diagnostics before failing, so exit status remains authoritative over captured output.
                             if (error) reject(new Error(`${error.message}\n${stdout}\n${stderr}`));

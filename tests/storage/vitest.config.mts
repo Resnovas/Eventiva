@@ -17,6 +17,13 @@
 import { defineConfig } from 'vitest/config';
 import { testProject } from '../../vitest.shared.ts';
 const config = testProject('storage-tests', ['packages/integrations/sql/src/**'], import.meta.url);
+/**
+ * Vitest project for the storage test suites, measuring coverage over SQL integration sources and including resource and run-fencing conformance specs.
+ *
+ * @since 0.0.1
+ * @example
+ * pnpm nx run @eventiva/storage-tests:test
+ */
 export default defineConfig({
     ...config,
     test: {

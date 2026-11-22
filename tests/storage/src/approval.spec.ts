@@ -49,7 +49,12 @@ import { durable } from '@eventiva/runtime/storage';
 import { describe, expect, it } from '@effect/vitest';
 import { ConfigProvider, Context, Deferred, Effect, Fiber, Layer, Ref, Schema, TestClock } from 'effect';
 
-/** Stable synthetic IDs make tenant/principal/session substitutions independently observable. */
+/**
+ * Stable synthetic IDs make tenant/principal/session substitutions independently observable.
+ *
+ * @param n - Sequence index encoded into the trailing 12-hex-digit node segment.
+ * @returns Deterministic UUIDv7-shaped identifier string for the sequence index.
+ */
 const id = (n: number) => `019b0000-0000-7000-8000-${n.toString(16).padStart(12, '0')}`;
 const human = Schema.decodeUnknownSync(CallerIdentity)({
     subject: id(1),
@@ -85,16 +90,32 @@ const spec = define('fixture.approval.write', {
 });
 const binding = implement(
     spec,
-    /** The issuance/lookup fixture never needs to run this handler. */ (value) => Effect.succeed(value.amount)
+    /**
+     * The issuance/lookup fixture never needs to run this handler.
+     *
+     * @param value - Decoded action input containing the numeric amount field.
+     * @returns Effect succeeding with the decoded numeric amount.
+     */
+    (value) => Effect.succeed(value.amount)
 );
 const local = process.env['STORAGE_TEST_POSTGRES_URL'] ?? 'postgres://postgres@127.0.0.1:5432/eventiva_test';
 const target = new URL(local);
 if (!['127.0.0.1', 'localhost', '[::1]'].includes(target.hostname) || target.pathname !== '/eventiva_test')
     throw new Error('Approval conformance requires disposable loopback eventiva_test');
-/** Configure only an explicitly validated disposable PostgreSQL endpoint. */
+/**
+ * Configure only an explicitly validated disposable PostgreSQL endpoint.
+ *
+ * @param url - Disposable loopback PostgreSQL connection URL for the fixture database.
+ * @returns Effect Layer providing a PostgreSQL SqlClient configured with the given URL.
+ */
 const pg = (url: string) =>
     client.pipe(Layer.provide(Layer.setConfigProvider(ConfigProvider.fromMap(new Map([['DATABASE_URL', url]])))));
-/** Own one fresh migrated database, with cleanup after all fixture clients close. */
+/**
+ * Own one fresh migrated database, with cleanup after all fixture clients close.
+ *
+ * @param dialect - SQL storage dialect (`postgres` or `sqlite`) to provision and migrate.
+ * @returns Scoped Effect yielding a migrated SqlClient connected to the isolated database.
+ */
 const database = (dialect: Dialect) =>
     Effect.gen(
         /** Use distinct physical databases, not tenant predicates, to isolate concurrent scenarios. */
@@ -106,8 +127,12 @@ const database = (dialect: Dialect) =>
                 const name = `approval_${randomUUID().replaceAll('-', '')}`;
                 yield* admin`CREATE DATABASE ${admin(name)} TEMPLATE template0`;
                 yield* Effect.addFinalizer(
-                    /** Remove only this synthetic fixture database after its connections close. */ () =>
-                        admin`DROP DATABASE ${admin(name)}`.pipe(Effect.orDie)
+                    /**
+                     * Remove only this synthetic fixture database after its connections close.
+                     *
+                     * @returns Effect dropping the temporary PostgreSQL database or dying on SQL failure.
+                     */
+                    () => admin`DROP DATABASE ${admin(name)}`.pipe(Effect.orDie)
                 );
                 const url = new URL(local);
                 url.pathname = `/${name}`;
@@ -121,7 +146,12 @@ const database = (dialect: Dialect) =>
             return sql;
         }
     );
-/** Compose actual SQL identity/proof services; only fixed-target module authorization/policy is synthetic. */
+/**
+ * Compose actual SQL identity/proof services; only fixed-target module authorization/policy is synthetic.
+ *
+ * @param dialect - SQL storage dialect (`postgres` or `sqlite`) backing the test fixture.
+ * @returns Scoped Effect yielding SQL, identity store, approval store, services context, step-up ref, and runner.
+ */
 const fixture = (dialect: Dialect) =>
     Effect.gen(
         /** Seed live human/agent authority and retain one tenant SQL client across every service. */
@@ -171,48 +201,83 @@ const fixture = (dialect: Dialect) =>
             const services = Context.merge(context, security).pipe(
                 Context.add(Authorizer, {
                     ...auth,
-                    /** The synthetic action has exactly one fixed tenant-local target; permissions still resolve from live SQL. */ check: (
-                        caller,
-                        action
-                    ) => auth.canInvoke(caller, action),
+                    /**
+                     * The synthetic action has exactly one fixed tenant-local target; permissions still resolve from live SQL.
+                     *
+                     * @param caller - Authenticated caller identity being authorized.
+                     * @param action - Target action descriptor evaluated against live SQL grants.
+                     * @returns Effect resolving whether the caller may invoke the target action.
+                     */
+                    check: (caller, action) => auth.canInvoke(caller, action),
                 }),
                 Context.add(InputDigest, {
-                    /** Hash canonical encoded bytes with the same maintained platform primitive as production. */ digest: (
-                        text
-                    ) =>
+                    /**
+                     * Hash canonical encoded bytes with the same maintained platform primitive as production.
+                     *
+                     * @param text - Canonical serialized input text to digest.
+                     * @returns Synchronous Effect producing the lowercase SHA-256 hex digest.
+                     */
+                    digest: (text) =>
                         Effect.sync(
-                            /** Evaluate the digest only when the capability runs. */ () =>
-                                createHash('sha256').update(text).digest('hex')
+                            /**
+                             * Evaluate the digest only when the capability runs.
+                             *
+                             * @returns Lowercase SHA-256 hex digest of the canonical input text.
+                             */
+                            () => createHash('sha256').update(text).digest('hex')
                         ),
                 }),
                 Context.add(ExecutionPolicy, {
-                    /** Derive the fixture amount bound from decoded input; step-up remains explicitly unavailable. */ inspect:
-                        (_caller, _action, decoded) =>
-                            Ref.get(stepUp).pipe(
-                                Effect.map(
-                                    /** Return fresh policy observations instead of trusting the approval request. */ (
-                                        required
-                                    ) => ({
-                                        approval: 'confirm' as const,
-                                        routinePreauthorized: false,
-                                        stepUp: required,
-                                        bounds: Schema.is(
-                                            Schema.Struct({ amount: Schema.Number, items: Schema.Array(Schema.String) })
-                                        )(decoded)
-                                            ? { amount: decoded.amount }
-                                            : {},
-                                        dependenciesReady: true,
-                                        capacityAvailable: true,
-                                    })
-                                )
-                            ),
+                    /**
+                     * Derive the fixture amount bound from decoded input; step-up remains explicitly unavailable.
+                     *
+                     * @param _caller - Unused caller parameter preserved for the ExecutionPolicy interface.
+                     * @param _action - Unused action descriptor preserved for the ExecutionPolicy interface.
+                     * @param decoded - Decoded action input inspected to extract numeric amount bounds.
+                     * @returns Effect producing execution policy requirements including live step-up state.
+                     */
+                    inspect: (_caller, _action, decoded) =>
+                        Ref.get(stepUp).pipe(
+                            Effect.map(
+                                /**
+                                 * Return fresh policy observations instead of trusting the approval request.
+                                 *
+                                 * @param required - Current mutable step-up requirement flag read from the fixture Ref.
+                                 * @returns Execution policy decision object with confirmation and derived amount bounds.
+                                 */
+                                (required) => ({
+                                    approval: 'confirm' as const,
+                                    routinePreauthorized: false,
+                                    stepUp: required,
+                                    bounds: Schema.is(
+                                        Schema.Struct({ amount: Schema.Number, items: Schema.Array(Schema.String) })
+                                    )(decoded)
+                                        ? { amount: decoded.amount }
+                                        : {},
+                                    dependenciesReady: true,
+                                    capacityAvailable: true,
+                                })
+                            )
+                        ),
                 }),
                 Context.add(Flags, {
-                    /** Enable only fixture module admission, not a remote rollout. */ evaluate: (flag) =>
+                    /**
+                     * Enable only fixture module admission, not a remote rollout.
+                     *
+                     * @param flag - Feature flag definition whose key is echoed as statically enabled.
+                     * @returns Effect succeeding with a static enabled flag evaluation result.
+                     */
+                    evaluate: (flag) =>
                         Effect.succeed({ flag: flag.key, value: true, reason: 'STATIC', fallback: false }),
                 })
             );
-            /** Apply fixture services without capturing a transaction connection or overriding the executing fiber's SQL transaction. */
+            /**
+             * Apply fixture services without capturing a transaction connection or overriding the executing fiber's SQL transaction.
+             *
+             * @param effect - Operation Effect requiring fixture services and a Caller context.
+             * @param caller - Caller identity provided for the operation, defaulting to the primary human caller.
+             * @returns Effect with the composed fixture services and Caller identity supplied.
+             */
             const run = <A, E, R>(effect: Effect.Effect<A, E, R>, caller = human) =>
                 effect.pipe(Effect.provide(services), Effect.provideService(Caller, caller));
             return { sql, identities, proofs: Context.get(context, ApprovalStore), services, stepUp, run };
@@ -223,7 +288,12 @@ for (const dialect of ['sqlite', 'postgres'] as const)
     describe(`approval provider ${dialect}`, /** Both real SQL dialects run the same public service contract. */ () => {
         it.scoped(
             'persists exact human consent, transformed canonical binding, live limits and actual-session-capped expiry',
-            /** Same input/key succeeds; independent substitutions must refuse. */ () =>
+            /**
+             * Same input/key succeeds; independent substitutions must refuse.
+             *
+             * @returns Scoped test Effect verifying canonical binding, live limits, session-capped expiry, and lookup rejections.
+             */
+            () =>
                 Effect.gen(
                     /** Assert stored evidence and public lookup results, not private helper call order. */
                     function* () {
@@ -291,7 +361,12 @@ for (const dialect of ['sqlite', 'postgres'] as const)
 
         it.scoped(
             'allows own pending cancellation after target permission loss and scoped independent tenant cancellation only',
-            /** Role display names and event-shaped scope are not trusted event authority. */ () =>
+            /**
+             * Role display names and event-shaped scope are not trusted event authority.
+             *
+             * @returns Scoped test Effect verifying own cancellation and strictly scoped independent tenant cancellation.
+             */
+            () =>
                 Effect.gen(
                     /** Exercise independent grants, live team roles and denial of used or expired cancellation. */
                     function* () {
@@ -365,7 +440,12 @@ for (const dialect of ['sqlite', 'postgres'] as const)
 
         it.scoped(
             'refreshes live agent delegation and both actor/human sessions; agents never issue or cancel consent',
-            /** Fresh evidence cannot preserve a revoked human session or narrowed delegation. */ () =>
+            /**
+             * Fresh evidence cannot preserve a revoked human session or narrowed delegation.
+             *
+             * @returns Scoped test Effect verifying live agent delegation checks and prohibition of agent consent issuance or cancellation.
+             */
+            () =>
                 Effect.gen(
                     /** Keep one successful delegated control before independently withdrawing authority. */
                     function* () {
@@ -415,7 +495,12 @@ for (const dialect of ['sqlite', 'postgres'] as const)
 
         it.scoped(
             'requires captured resource association and independent permission without disabling own cancellation',
-            /** A misleading role name or request event cannot replace the feature-owned event/target authority source. */ () =>
+            /**
+             * A misleading role name or request event cannot replace the feature-owned event/target authority source.
+             *
+             * @returns Scoped test Effect verifying captured resource scope checks for independent cancellation and lookup.
+             */
+            () =>
                 Effect.gen(
                     /** Persist server-derived scope and independently invalidate association availability, reassignment and permission. */
                     function* () {
@@ -424,7 +509,13 @@ for (const dialect of ['sqlite', 'postgres'] as const)
                         const event = yield* Ref.make('event-a');
                         const associationAvailable = yield* Ref.make(true);
                         const events: ApprovalEvents['Type'] = {
-                            /** Return only the canonical target's authoritative event association, not arbitrary request fields. */
+                            /**
+                             * Return only the canonical target's authoritative event association, not arbitrary request fields.
+                             *
+                             * @param target - Approval binding metadata whose principal must match the primary human.
+                             * @param wire - Registered wire payload verified against the canonical fixture input.
+                             * @returns Effect yielding the authoritative event and registered target resource scope.
+                             */
                             resolve: (target, wire) =>
                                 Effect.gen(
                                     /** These checks make accidental forwarding of decoded input or another principal visible. */
@@ -438,7 +529,14 @@ for (const dialect of ['sqlite', 'postgres'] as const)
                                         return { event: yield* Ref.get(event), resource: 'registered-target-17' };
                                     }
                                 ),
-                            /** Unavailable or reassigned targets must deny even while the independent exact-resource grant exists. */
+                            /**
+                             * Unavailable or reassigned targets must deny even while the independent exact-resource grant exists.
+                             *
+                             * @param caller - Caller attempting independent cancellation against the target resource.
+                             * @param _binding - Unused approval binding preserved for the ApprovalEvents interface.
+                             * @param scope - Captured event and resource scope persisted on the approval proof.
+                             * @returns Effect succeeding when the target remains associated and available, or failing with denied.
+                             */
                             canCancel: (caller, _binding, scope) =>
                                 Effect.gen(
                                     /** Check current association rather than accepting its preparation-time snapshot indefinitely. */
@@ -453,7 +551,13 @@ for (const dialect of ['sqlite', 'postgres'] as const)
                                     }
                                 ),
                         };
-                        /** Supply feature authority for this routed operation only; omission below explicitly exercises fail-closed behavior. */
+                        /**
+                         * Supply feature authority for this routed operation only; omission below explicitly exercises fail-closed behavior.
+                         *
+                         * @param effect - Approval lifecycle Effect requiring the ApprovalEvents authority service.
+                         * @param caller - Caller identity provided for the operation, defaulting to the primary human caller.
+                         * @returns Effect provided with ApprovalEvents and the base fixture services.
+                         */
                         const run = <A, E, R>(effect: Effect.Effect<A, E, R>, caller = human) =>
                             f.run(effect.pipe(Effect.provideService(ApprovalEvents, events)), caller);
                         const record = yield* run(issueApproval(binding, input, human, 'event-key', settings));
@@ -520,7 +624,12 @@ for (const dialect of ['sqlite', 'postgres'] as const)
 
         it.scoped(
             'cancels only explicitly granted captured resources, never another resource in the same event',
-            /** Registered target association and live exact grants must agree without an implicit event-lead role. */ () =>
+            /**
+             * Registered target association and live exact grants must agree without an implicit event-lead role.
+             *
+             * @returns Scoped test Effect verifying exact-resource cancellation grants, live revocations, and audit rollback.
+             */
+            () =>
                 Effect.gen(
                     /** Keep both proofs pending across independent denials before accepting the exact-resource control. */
                     function* () {
@@ -529,7 +638,13 @@ for (const dialect of ['sqlite', 'postgres'] as const)
                         const event = yield* Ref.make('shared-event');
                         const available = yield* Ref.make(true);
                         const events: ApprovalEvents['Type'] = {
-                            /** Resolve stable target references from registered canonical input, not cancellation parameters. */
+                            /**
+                             * Resolve stable target references from registered canonical input, not cancellation parameters.
+                             *
+                             * @param _target - Unused approval binding metadata preserved for the ApprovalEvents interface.
+                             * @param wire - Registered wire payload decoded to select the authoritative resource identifier.
+                             * @returns Effect yielding the shared event and resolved target resource identifier.
+                             */
                             resolve: (_target, wire) =>
                                 Effect.gen(
                                     /** The registered codec encodes amount as text; the association source receives that wire projection. */
@@ -539,7 +654,11 @@ for (const dialect of ['sqlite', 'postgres'] as const)
                                             Schema.Struct({ amount: Schema.String, items: Schema.Array(Schema.String) })
                                         )(wire).pipe(
                                             Effect.mapError(
-                                                /** Invalid target data cannot acquire a guessed resource association. */
+                                                /**
+                                                 * Invalid target data cannot acquire a guessed resource association.
+                                                 *
+                                                 * @returns Typed ApprovalFailure with reason `binding` for invalid wire input.
+                                                 */
                                                 () => new ApprovalFailure({ reason: 'binding' })
                                             )
                                         );
@@ -552,7 +671,14 @@ for (const dialect of ['sqlite', 'postgres'] as const)
                                         };
                                     }
                                 ),
-                            /** The feature checks continued association only; explicit SQL grants decide cancellation authority. */
+                            /**
+                             * The feature checks continued association only; explicit SQL grants decide cancellation authority.
+                             *
+                             * @param _caller - Unused caller identity preserved for the ApprovalEvents interface.
+                             * @param _target - Unused approval binding preserved for the ApprovalEvents interface.
+                             * @param scope - Captured event and resource scope checked against live event state.
+                             * @returns Effect succeeding when the target remains associated and available, or failing with denied.
+                             */
                             canCancel: (_caller, _target, scope) =>
                                 Effect.gen(
                                     /** Unavailable or reassigned targets cannot retain their former cancellation scope. */
@@ -584,7 +710,13 @@ for (const dialect of ['sqlite', 'postgres'] as const)
                             },
                             actions: [binding],
                         });
-                        /** Supply only the trusted association adapter; the cancellation operation still receives just an id. */
+                        /**
+                         * Supply only the trusted association adapter; the cancellation operation still receives just an id.
+                         *
+                         * @param effect - Approval or host Effect requiring the ApprovalEvents association service.
+                         * @param caller - Caller identity provided for the operation, defaulting to the primary human caller.
+                         * @returns Effect provided with ApprovalEvents and the base fixture services.
+                         */
                         const run = <A, E, R>(effect: Effect.Effect<A, E, R>, caller = human) =>
                             f.run(effect.pipe(Effect.provideService(ApprovalEvents, events)), caller);
                         const secondInput = { ...input, items: ['right', 'left'] };
@@ -695,7 +827,12 @@ for (const dialect of ['sqlite', 'postgres'] as const)
                         }>`SELECT body FROM approval_decision WHERE proof_id = ${first.id} ORDER BY revision`;
                         expect(
                             decisions.map(
-                                /** Inspect persisted actors and terminal decisions, not adapter call counts. */
+                                /**
+                                 * Inspect persisted actors and terminal decisions, not adapter call counts.
+                                 *
+                                 * @param row - Persisted approval decision row carrying serialized JSON evidence.
+                                 * @returns Parsed JSON body object of the persisted approval decision.
+                                 */
                                 (row) => JSON.parse(row.body)
                             )
                         ).toMatchObject([
@@ -734,7 +871,12 @@ for (const dialect of ['sqlite', 'postgres'] as const)
 
         it.scoped(
             'rolls back proof issue/use/cancel when audit fails and rejects malformed or missing persisted evidence',
-            /** Real SQL errors cannot become absent proof or acknowledged evidence. */ () =>
+            /**
+             * Real SQL errors cannot become absent proof or acknowledged evidence.
+             *
+             * @returns Scoped test Effect verifying audit conflicts roll back proof transitions and malformed rows fail as invalid.
+             */
+            () =>
                 Effect.gen(
                     /** Use duplicate decision identities to fail audit after the optimistic proof write, then inspect rollback. */
                     function* () {
@@ -773,7 +915,12 @@ for (const dialect of ['sqlite', 'postgres'] as const)
 
         it.scoped(
             'keeps use atomic with public host mutation and revalidates live proof on replay',
-            /** Registered execution must consume proof automatically; the handler cannot stand in for host lifecycle wiring. */ () =>
+            /**
+             * Registered execution must consume proof automatically; the handler cannot stand in for host lifecycle wiring.
+             *
+             * @returns Scoped test Effect verifying atomic proof consumption with ActionHost writes and live session revalidation on replay.
+             */
+            () =>
                 Effect.gen(
                     /** Keep exact domain/outbox/receipt counts while changing the live consenting session between replays. */
                     function* () {
@@ -783,9 +930,13 @@ for (const dialect of ['sqlite', 'postgres'] as const)
                         const failAfterUse = yield* Ref.make(true);
                         const implementation = implement(
                             spec,
-                            /** Stage a domain effect and success-use marker in the authoritative transaction. */ (
-                                value
-                            ) =>
+                            /**
+                             * Stage a domain effect and success-use marker in the authoritative transaction.
+                             *
+                             * @param value - Decoded action input supplying the amount written to the fixture table.
+                             * @returns Effect inserting the domain row and outbox entry, failing when fault injection is armed.
+                             */
+                            (value) =>
                                 Effect.gen(
                                     /** Neither mutation nor lifecycle evidence may survive a later host/audit refusal. */
                                     function* () {
@@ -875,7 +1026,12 @@ for (const dialect of ['sqlite', 'postgres'] as const)
 
         it.scoped(
             'rolls approved-read use and successful audit back together, without caching read output or renewing first use',
-            /** A durable audit failure after handler and proof writes must leave consent pending in both real SQL dialects. */ () =>
+            /**
+             * A durable audit failure after handler and proof writes must leave consent pending in both real SQL dialects.
+             *
+             * @returns Scoped test Effect verifying approved-read rollback on audit failure without caching read output.
+             */
+            () =>
                 Effect.gen(
                     /** Distinguish mandatory accepting audit from best-effort read receipt delivery and business deduplication. */
                     function* () {
@@ -884,8 +1040,13 @@ for (const dialect of ['sqlite', 'postgres'] as const)
                         const read = { ...spec, sideEffect: 'read' as const };
                         const readBinding = implement(
                             read,
-                            /** Read output has no lifecycle side effect of its own. */ (value) =>
-                                Effect.succeed(value.amount)
+                            /**
+                             * Read output has no lifecycle side effect of its own.
+                             *
+                             * @param value - Decoded action input containing the numeric amount field.
+                             * @returns Effect succeeding with the decoded numeric amount.
+                             */
+                            (value) => Effect.succeed(value.amount)
                         );
                         const proof = yield* f.run(issueApproval(readBinding, input, human, 'read-key', settings));
                         const failAudit = yield* Ref.make(true);
@@ -896,7 +1057,13 @@ for (const dialect of ['sqlite', 'postgres'] as const)
                         const services = Context.merge(f.services, durables).pipe(
                             Context.add(Audit, {
                                 ...originalAudit,
-                                /** Fail after the real successful receipt write, not on admission or a later denial receipt. */
+                                /**
+                                 * Fail after the real successful receipt write, not on admission or a later denial receipt.
+                                 *
+                                 * @param receipt - Action execution receipt passed to the durable Audit store.
+                                 * @param allowSpool - Whether best-effort spooling is allowed when durable persistence fails.
+                                 * @returns Effect recording the receipt or failing with AuditUnavailable when armed on success.
+                                 */
                                 record: (receipt, allowSpool) =>
                                     Effect.gen(
                                         /** This failure must unwind the same-client SQL transaction, including its already-written use decision. */
@@ -964,7 +1131,12 @@ for (const dialect of ['sqlite', 'postgres'] as const)
 
         it.scoped(
             'serializes admitted use before a competing cancellation without inventing immediate remote reversal',
-            /** Deterministic independent fibers observe the committed lifecycle outcome. */ () =>
+            /**
+             * Deterministic independent fibers observe the committed lifecycle outcome.
+             *
+             * @returns Scoped test Effect verifying an in-flight use transaction serializes ahead of competing cancellation.
+             */
+            () =>
                 Effect.gen(
                     /** The cancellation starts while the proof transaction owns the authority guard and finishes only after its commit. */
                     function* () {

@@ -33,10 +33,20 @@ import type { Receipt } from '@eventiva/contracts/receipt';
 import { describe, expect, expectTypeOf, it } from '@effect/vitest';
 import { ConfigProvider, Context, Deferred, Effect, Either, Exit, Fiber, Layer, Schema, TestClock } from 'effect';
 
-/** Produce stable UUIDv7-shaped fixture identifiers without a database extension. */
+/**
+ * Produce stable UUIDv7-shaped fixture identifiers without a database extension.
+ *
+ * @param n - Sequence index encoded into the trailing 12-hex-digit node segment.
+ * @returns Deterministic UUIDv7-shaped identifier string for the sequence index.
+ */
 const id = (n: number) => `019b0000-0000-7000-8000-${n.toString(16).padStart(12, '0')}`;
 const instant = 1794700000123;
-/** Seed an unversioned pending record with a decimal too precise for a JavaScript number. */
+/**
+ * Seed an unversioned pending record with a decimal too precise for a JavaScript number.
+ *
+ * @param n - Sequence index used to generate the operational record identifier.
+ * @returns Version-zero pending operational record fixture with an exact decimal string payload.
+ */
 const record = (n: number) => ({
     id: id(n),
     state: 'pending',
@@ -44,7 +54,13 @@ const record = (n: number) => ({
     payload: { decimal: '9007199254740993.1200' },
     leaseUntil: null,
 });
-/** Build a live pending-state CAS request, allowing each negative test to alter one guard. */
+/**
+ * Build a live pending-state CAS request, allowing each negative test to alter one guard.
+ *
+ * @param n - Sequence index used to derive the target record ID and client mutation ID.
+ * @param overrides - Partial GuardedCommand fields applied on top of the valid defaults.
+ * @returns GuardedCommand targeting the pending record at version zero with a live deadline.
+ */
 const command = (n: number, overrides: Partial<GuardedCommand> = {}): GuardedCommand => ({
     id: id(n),
     expectedVersion: 0,
@@ -60,10 +76,21 @@ const local = process.env['STORAGE_TEST_POSTGRES_URL'] ?? 'postgres://postgres@1
 const target = new URL(local);
 if (!['127.0.0.1', 'localhost', '[::1]'].includes(target.hostname) || target.pathname !== '/eventiva_test')
     throw new Error('Conformance requires a disposable loopback eventiva_test database');
-/** Configure a PostgreSQL layer for a previously validated disposable endpoint. */
+/**
+ * Configure a PostgreSQL layer for a previously validated disposable endpoint.
+ *
+ * @param url - Disposable loopback PostgreSQL connection URL for the fixture database.
+ * @returns Effect Layer providing a PostgreSQL SqlClient configured with the given URL.
+ */
 const pg = (url: string) =>
     client.pipe(Layer.provide(Layer.setConfigProvider(ConfigProvider.fromMap(new Map([['DATABASE_URL', url]])))));
-/** Supply fresh migrated storage and SQL services, releasing all resources with the test scope. */
+/**
+ * Supply fresh migrated storage and SQL services, releasing all resources with the test scope.
+ *
+ * @param dialect - SQL storage dialect (`postgres` or `sqlite`) to provision and migrate.
+ * @param effect - Test Effect executed with the freshly migrated Storage and SqlClient services.
+ * @returns Scoped Effect producing the test effect's outcome after cleaning up the fixture database.
+ */
 const withStore = <A, E, R>(dialect: Dialect, effect: Effect.Effect<A, E, R | Storage | SqlClient.SqlClient>) =>
     Effect.scoped(
         Effect.gen(
@@ -77,8 +104,12 @@ const withStore = <A, E, R>(dialect: Dialect, effect: Effect.Effect<A, E, R | St
                     const database = `test_${randomUUID().replaceAll('-', '')}`;
                     yield* admin`CREATE DATABASE ${admin(database)} TEMPLATE template0`;
                     yield* Effect.addFinalizer(
-                        /** Remove only this fixture database once its scoped connections have closed. */ () =>
-                            admin`DROP DATABASE ${admin(database)}`.pipe(Effect.orDie)
+                        /**
+                         * Remove only this fixture database once its scoped connections have closed.
+                         *
+                         * @returns Effect dropping the temporary PostgreSQL database or dying on SQL failure.
+                         */
+                        () => admin`DROP DATABASE ${admin(database)}`.pipe(Effect.orDie)
                     );
                     const url = new URL(local);
                     url.pathname = `/${database}`;
@@ -102,7 +133,12 @@ for (const dialect of ['postgres', 'sqlite'] as const)
         // Identical public scenarios run per dialect; backend-specific lock mechanics cannot substitute for portable outcomes.
         it.effect(
             'runtime Integrity and Audit use the handler transaction and fail closed without durable evidence',
-            /** Verify runtime integrity composes business mutations and durable audit atomically. */ () =>
+            /**
+             * Verify runtime integrity composes business mutations and durable audit atomically.
+             *
+             * @returns Test Effect exercising Integrity deduplication, durable audit, and rollback when receipt persistence fails.
+             */
+            () =>
                 withStore(
                     dialect,
                     Effect.gen(
@@ -137,14 +173,14 @@ for (const dialect of ['postgres', 'sqlite'] as const)
                                         inputHash: 'hash',
                                         caller,
                                         action: 'test.write',
-                                        version: 1
+                                        version: 1,
                                     };
                                     const execute = Effect.gen(
                                         /** Stage a domain transition and external-work intent with the handler receipt. */ function* () {
                                             // These writes must share the integrity commit so audit failure cannot leave business effects.
                                             yield* s.create(record(800));
                                             yield* s.compareAndSet(command(800), 'confirmed', null, {
-                                                pending: ['confirmed']
+                                                pending: ['confirmed'],
                                             });
                                             yield* s.enqueue('runtime-outbox', { amount: '999' });
                                             return { output: { id: id(800) }, receipt };
@@ -157,9 +193,13 @@ for (const dialect of ['postgres', 'sqlite'] as const)
                                     expect(
                                         results
                                             .map(
-                                                /** Expose whether each racing request performed work or reused its peer's commit. */ (
-                                                    r
-                                                ) => r.replayed
+                                                /**
+                                                 * Expose whether each racing request performed work or reused its peer's commit.
+                                                 *
+                                                 * @param r - Commit outcome returned by a concurrent Integrity invocation.
+                                                 * @returns Whether the commit replayed an earlier persisted execution.
+                                                 */
+                                                (r) => r.replayed
                                             )
                                             .sort()
                                     ).toEqual([false, true]);
@@ -209,7 +249,7 @@ for (const dialect of ['postgres', 'sqlite'] as const)
                                                     ...request,
                                                     caller: {
                                                         ...caller,
-                                                        tenant: Schema.decodeUnknownSync(TenantId)(id(804))
+                                                        tenant: Schema.decodeUnknownSync(TenantId)(id(804)),
                                                     },
                                                 },
                                                 execute
@@ -227,7 +267,12 @@ for (const dialect of ['postgres', 'sqlite'] as const)
         );
         it.effect(
             'round-trips UUIDv7, exact decimal JSON, timestamptz/epoch milliseconds and safe integer boundaries',
-            /** Verify portable storage codecs preserve exact supported values and reject unsafe quantities. */ () =>
+            /**
+             * Verify portable storage codecs preserve exact supported values and reject unsafe quantities.
+             *
+             * @returns Test Effect validating exact round-tripping across timestamps, decimals, and safe integer limits.
+             */
+            () =>
                 withStore(
                     dialect,
                     Effect.gen(
@@ -245,7 +290,7 @@ for (const dialect of ['postgres', 'sqlite'] as const)
                                 expect(yield* s.get(boundary.id)).toEqual(boundary);
                             }
                             expect(yield* Effect.either(s.create(value))).toMatchObject({
-                                left: { reason: 'duplicate' }
+                                left: { reason: 'duplicate' },
                             });
                             yield* s.stock(id(2), Number.MAX_SAFE_INTEGER);
                             expect(yield* s.available(id(2))).toBe(Number.MAX_SAFE_INTEGER);
@@ -261,7 +306,12 @@ for (const dialect of ['postgres', 'sqlite'] as const)
         );
         it.effect(
             'CAS rejects stale state/version, illegal transitions, deadlines and expired leases without history',
-            /** Verify guarded state transitions reject invalid guards and arbitrate concurrent writers. */ () =>
+            /**
+             * Verify guarded state transitions reject invalid guards and arbitrate concurrent writers.
+             *
+             * @returns Test Effect exercising stale versions, illegal transitions, expired deadlines, and concurrent CAS arbitration.
+             */
+            () =>
                 withStore(
                     dialect,
                     Effect.gen(
@@ -303,7 +353,12 @@ for (const dialect of ['postgres', 'sqlite'] as const)
         );
         it.effect(
             'concurrent asymmetric reservations never oversell, releases and expiry credit exactly once',
-            /** Verify reservation accounting conserves stock across contention and terminal transitions. */ () =>
+            /**
+             * Verify reservation accounting conserves stock across contention and terminal transitions.
+             *
+             * @returns Test Effect exercising asymmetric concurrent reservations, releases, confirmations, and idempotent expiry.
+             */
+            () =>
                 withStore(
                     dialect,
                     Effect.gen(
@@ -313,19 +368,28 @@ for (const dialect of ['postgres', 'sqlite'] as const)
                             yield* s.stock(id(20), 7);
                             const attempts = yield* Effect.all(
                                 [4, 3, 2, 5].map(
-                                    /** Give each competing quantity a distinct reservation identity and live deadline. */ (
-                                        quantity,
-                                        i
-                                    ) => Effect.either(s.reserve(id(21 + i), id(20), quantity, Date.now() + 60000))
+                                    /**
+                                     * Give each competing quantity a distinct reservation identity and live deadline.
+                                     *
+                                     * @param quantity - Requested stock units for this competing reservation attempt.
+                                     * @param i - Zero-based attempt index used to derive a unique reservation ID.
+                                     * @returns Effect resolving to Either capturing acceptance or contention rejection.
+                                     */
+                                    (quantity, i) =>
+                                        Effect.either(s.reserve(id(21 + i), id(20), quantity, Date.now() + 60000))
                                 ),
                                 { concurrency: 'unbounded' }
                             );
                             const consumed = attempts.reduce(
-                                /** Sum only admitted demand using the quantity paired with each attempt. */ (
-                                    total,
-                                    result,
-                                    i
-                                ) => total + (Either.isRight(result) ? [4, 3, 2, 5][i]! : 0),
+                                /**
+                                 * Sum only admitted demand using the quantity paired with each attempt.
+                                 *
+                                 * @param total - Running count of stock units admitted so far.
+                                 * @param result - Either outcome for the corresponding reservation attempt.
+                                 * @param i - Zero-based index selecting the original requested quantity.
+                                 * @returns Updated cumulative count of admitted stock units.
+                                 */
+                                (total, result, i) => total + (Either.isRight(result) ? [4, 3, 2, 5][i]! : 0),
                                 0
                             );
                             expect(consumed).toBeLessThanOrEqual(7);
@@ -357,7 +421,12 @@ for (const dialect of ['postgres', 'sqlite'] as const)
         );
         it.effect(
             'deadline is checked after a contended write lock, not before waiting',
-            /** Verify lock waiting cannot extend a guarded command's deadline. */ () =>
+            /**
+             * Verify lock waiting cannot extend a guarded command's deadline.
+             *
+             * @returns Test Effect asserting a command whose deadline passes while waiting on a write lock is rejected as expired.
+             */
+            () =>
                 withStore(
                     dialect,
                     Effect.gen(
@@ -400,7 +469,12 @@ for (const dialect of ['postgres', 'sqlite'] as const)
         );
         it.effect(
             'interruption of a running handler rolls back and releases its duplicate-key lock',
-            /** Verify interrupted admission leaves neither domain data nor an unusable deduplication key. */ () =>
+            /**
+             * Verify interrupted admission leaves neither domain data nor an unusable deduplication key.
+             *
+             * @returns Test Effect verifying interruption rolls back tentative writes and allows subsequent retry of the key.
+             */
+            () =>
                 withStore(
                     dialect,
                     Effect.gen(
@@ -436,7 +510,12 @@ for (const dialect of ['postgres', 'sqlite'] as const)
         );
         it.effect(
             'same-key commits serialize, return the committed receipt and reject changed hashes',
-            /** Verify storage commit deduplication serializes work and binds replay to the original input hash. */ () =>
+            /**
+             * Verify storage commit deduplication serializes work and binds replay to the original input hash.
+             *
+             * @returns Test Effect asserting concurrent same-key commits execute once, return identical receipts, and reject changed hashes.
+             */
+            () =>
                 withStore(
                     dialect,
                     Effect.gen(
@@ -450,7 +529,7 @@ for (const dialect of ['postgres', 'sqlite'] as const)
                                     yield* s.enqueue('send-40', { type: 'external-payment', amount: '1000' });
                                     return {
                                         output: { id: id(40) },
-                                        receipt: { id: 'receipt-40', outcome: 'succeeded' }
+                                        receipt: { id: 'receipt-40', outcome: 'succeeded' },
                                     };
                                 }
                             );
@@ -464,9 +543,13 @@ for (const dialect of ['postgres', 'sqlite'] as const)
                             expect(
                                 results
                                     .map(
-                                        /** Distinguish the single executing request from its committed replay. */ (
-                                            r
-                                        ) => r.replayed
+                                        /**
+                                         * Distinguish the single executing request from its committed replay.
+                                         *
+                                         * @param r - Commit outcome returned by one of the racing storage commits.
+                                         * @returns Whether the commit replayed the already persisted outcome.
+                                         */
+                                        (r) => r.replayed
                                     )
                                     .sort()
                             ).toEqual([false, true]);
@@ -483,7 +566,12 @@ for (const dialect of ['postgres', 'sqlite'] as const)
         for (const failure of ['failure', 'defect', 'interruption'] as const)
             it.effect(
                 `A1 ${failure} rolls back domain, dedup, history, receipt and outbox`,
-                /** Verify every unsuccessful Effect exit rolls back all transaction evidence. */ () =>
+                /**
+                 * Verify every unsuccessful Effect exit rolls back all transaction evidence.
+                 *
+                 * @returns Test Effect asserting typed failure, defect, and interruption each unwind all transactional tables.
+                 */
+                () =>
                     withStore(
                         dialect,
                         Effect.gen(
@@ -505,7 +593,7 @@ for (const dialect of ['postgres', 'sqlite'] as const)
                                                 // The injected stop comes after all writes, maximizing observable rollback coverage.
                                                 yield* s.create(record(50));
                                                 yield* s.compareAndSet(command(50), 'confirmed', null, {
-                                                    pending: ['confirmed']
+                                                    pending: ['confirmed'],
                                                 });
                                                 yield* s.enqueue('send-50', { amount: '1' });
                                                 yield* s.audit('receipt-50', { outcome: 'succeeded' });
@@ -535,7 +623,12 @@ for (const dialect of ['postgres', 'sqlite'] as const)
             );
         it.effect(
             'idempotent reconciliation keeps exact money and immutable audit/ledger evidence',
-            /** Verify payment replay is exact and committed ledger and receipt evidence cannot be rewritten. */ () =>
+            /**
+             * Verify payment replay is exact and committed ledger and receipt evidence cannot be rewritten.
+             *
+             * @returns Test Effect validating idempotent payment reconciliation, exact text amounts, and immutable evidence triggers.
+             */
+            () =>
                 withStore(
                     dialect,
                     Effect.gen(
@@ -572,7 +665,12 @@ for (const dialect of ['postgres', 'sqlite'] as const)
         );
         it.effect(
             'migrations replay safely and reject changed/deleted applied checksums',
-            /** Verify migration history is immutable, transactional and compatible with older nullable-column writers. */ () =>
+            /**
+             * Verify migration history is immutable, transactional and compatible with older nullable-column writers.
+             *
+             * @returns Test Effect exercising migration replay, checksum verification, transactional rollback, and additive schema expansion.
+             */
+            () =>
                 withStore(
                     dialect,
                     Effect.gen(
@@ -591,9 +689,13 @@ for (const dialect of ['postgres', 'sqlite'] as const)
                                     migrate(
                                         dialect,
                                         entries.map(
-                                            /** Corrupt only the claimed checksum to test applied-history integrity. */ (
-                                                e
-                                            ) => ({ ...e, checksum: 'changed' })
+                                            /**
+                                             * Corrupt only the claimed checksum to test applied-history integrity.
+                                             *
+                                             * @param e - Loaded migration entry whose checksum is replaced with a tampered value.
+                                             * @returns Migration entry clone carrying a corrupted checksum string.
+                                             */
+                                            (e) => ({ ...e, checksum: 'changed' })
                                         )
                                     )
                                 )
@@ -623,7 +725,7 @@ for (const dialect of ['postgres', 'sqlite'] as const)
                                 yield* Effect.either(
                                     migrate(dialect, [
                                         ...entries,
-                                        { name: nextName, sql: expansion, checksum: 'wrong' }
+                                        { name: nextName, sql: expansion, checksum: 'wrong' },
                                     ])
                                 )
                             ).toMatchObject({ left: { operation: 'migration-checksum' } });
@@ -638,7 +740,7 @@ for (const dialect of ['postgres', 'sqlite'] as const)
                             // An old client can still omit the new nullable column.
                             yield* sql`INSERT INTO expansion (id) VALUES ('old-client')`;
                             expect(yield* sql`SELECT * FROM expansion`).toEqual([
-                                { id: 'old-client', optional_value: null }
+                                { id: 'old-client', optional_value: null },
                             ]);
                             expect(
                                 Exit.isFailure(
@@ -656,7 +758,12 @@ for (const dialect of ['postgres', 'sqlite'] as const)
         );
         it.effect(
             'storage diagnostics never carry rejected input, SQL parameters or filesystem paths',
-            /** Verify failures expose bounded storage metadata rather than rejected payload or infrastructure detail. */ () =>
+            /**
+             * Verify failures expose bounded storage metadata rather than rejected payload or infrastructure detail.
+             *
+             * @returns Test Effect asserting codec, SQL, and filesystem StorageFailure values omit private sentinel data.
+             */
+            () =>
                 withStore(
                     dialect,
                     Effect.gen(
@@ -682,7 +789,12 @@ for (const dialect of ['postgres', 'sqlite'] as const)
         );
         it.effect(
             'fails closed when durable audit, outbox or storage are unavailable',
-            /** Verify unavailable durable participants cannot be reported as empty data or successful commits. */ () =>
+            /**
+             * Verify unavailable durable participants cannot be reported as empty data or successful commits.
+             *
+             * @returns Test Effect verifying dropped audit, domain, and reservation tables surface StorageFailure and roll back writes.
+             */
+            () =>
                 withStore(
                     dialect,
                     Effect.gen(
@@ -716,7 +828,7 @@ for (const dialect of ['postgres', 'sqlite'] as const)
                             yield* sql`DROP TABLE transition_history`;
                             yield* sql`DROP TABLE operational_record`;
                             expect(yield* Effect.either(s.get(id(65)))).toMatchObject({
-                                left: { _tag: 'StorageFailure' }
+                                left: { _tag: 'StorageFailure' },
                             });
                             yield* sql`DROP TABLE reservation`;
                             expect(yield* Effect.either(s.expire)).toMatchObject({ left: { _tag: 'StorageFailure' } });
@@ -726,7 +838,12 @@ for (const dialect of ['postgres', 'sqlite'] as const)
         );
         it.effect(
             'routes only authenticated tenant scopes and isolates two operational databases',
-            /** Verify routing authenticates before resolution and preserves physical tenant isolation. */ () =>
+            /**
+             * Verify routing authenticates before resolution and preserves physical tenant isolation.
+             *
+             * @returns Test Effect validating TenantRouter authorization, revocation, nested tenant checks, and database isolation.
+             */
+            () =>
                 withStore(
                     dialect,
                     Effect.gen(
@@ -747,19 +864,33 @@ for (const dialect of ['postgres', 'sqlite'] as const)
                                         let allowed = true;
                                         let resolutions = 0;
                                         const layer = router(
-                                            /** Select a fixture database while recording whether resolution was reached. */ (
-                                                tenant
-                                            ) =>
+                                            /**
+                                             * Select a fixture database while recording whether resolution was reached.
+                                             *
+                                             * @param tenant - Authenticated tenant identifier routed to one of the two isolated fixture stores.
+                                             * @returns Synchronous Effect returning the Storage service assigned to the tenant.
+                                             */
+                                            (tenant) =>
                                                 Effect.sync(
-                                                    /** Count authorized resolver entry before selecting the corresponding fixture store. */ () => {
+                                                    /**
+                                                     * Count authorized resolver entry before selecting the corresponding fixture store.
+                                                     *
+                                                     * @returns Storage capability bound to tenant `ta` or tenant `tb`.
+                                                     */
+                                                    () => {
                                                         resolutions++;
                                                         return tenant === ta ? a : b;
                                                     }
                                                 ),
-                                            /** Consult mutable permission state on every routing attempt. */ () =>
-                                                (allowed
+                                            /**
+                                             * Consult mutable permission state on every routing attempt.
+                                             *
+                                             * @returns Effect succeeding when routing is permitted or failing with RoutingDenied when revoked.
+                                             */
+                                            () =>
+                                                allowed
                                                     ? Effect.void
-                                                    : Effect.fail(new RoutingDenied({ reason: 'revoked' })))
+                                                    : Effect.fail(new RoutingDenied({ reason: 'revoked' }))
                                         );
                                         const who: CallerIdentity = {
                                             subject: Schema.decodeUnknownSync(SubjectId)(id(703)),
@@ -775,9 +906,13 @@ for (const dialect of ['postgres', 'sqlite'] as const)
                                                     ta,
                                                     Effect.flatMap(
                                                         Storage,
-                                                        /** Read from the router-selected store rather than an ambient SQL client. */ (
-                                                            s
-                                                        ) => s.get(id(70))
+                                                        /**
+                                                         * Read from the router-selected store rather than an ambient SQL client.
+                                                         *
+                                                         * @param s - Tenant-scoped Storage capability supplied by the router.
+                                                         * @returns Effect fetching record 70 from the selected tenant database.
+                                                         */
+                                                        (s) => s.get(id(70))
                                                     )
                                                 );
                                             }
@@ -849,7 +984,12 @@ it('keeps storage error constructor fields exact and preserves tagged error beha
 
 it.effect(
     'UUIDv7 generation is unique and ordered across milliseconds without database extensions',
-    /** Verify local UUID generation remains unique within a millisecond and ordered across time. */ () =>
+    /**
+     * Verify local UUID generation remains unique within a millisecond and ordered across time.
+     *
+     * @returns Test Effect verifying same-millisecond UUIDv7 uniqueness, cross-millisecond ordering, and missing-directory load failure.
+     */
+    () =>
         Effect.gen(
             /** Compare a same-time UUID batch with a later UUID under the deterministic test clock. */ function* () {
                 // Same-millisecond uniqueness is distinct from cross-millisecond ordering; both are required here.
@@ -857,7 +997,12 @@ it.effect(
                 const first = yield* Effect.all(
                     Array.from(
                         { length: 100 },
-                        /** Request a fresh UUID effect for each member of the same-time batch. */ () => uuidV7
+                        /**
+                         * Request a fresh UUID effect for each member of the same-time batch.
+                         *
+                         * @returns Effect generating one UUIDv7 identifier at the current clock millisecond.
+                         */
+                        () => uuidV7
                     )
                 );
                 expect(new Set(first).size).toBe(100);
@@ -865,8 +1010,13 @@ it.effect(
                 const later = yield* uuidV7;
                 expect(
                     first.every(
-                        /** Require every earlier-time UUID to sort before the later-time UUID. */ (value) =>
-                            value < later
+                        /**
+                         * Require every earlier-time UUID to sort before the later-time UUID.
+                         *
+                         * @param value - UUIDv7 string generated in the earlier millisecond batch.
+                         * @returns Whether the earlier UUIDv7 sorts lexicographically before `later`.
+                         */
+                        (value) => value < later
                     )
                 ).toBe(true);
                 expect(yield* Effect.either(load('/nonexistent-eve42-migrations'))).toMatchObject({

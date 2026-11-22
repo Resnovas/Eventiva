@@ -25,16 +25,25 @@ for (const dialect of ['sqlite', 'postgres'] as const)
         it('rolls back SIGKILL before the outer resource commit and replays a lost acknowledgement in a new process', /** Verify local transaction evidence across process loss, without claiming external-effect or migration recovery. */ async () => {
             // Reopening from independent processes rules out in-memory deduplication as recovery evidence.
             const stdout = await new Promise<string>(
-                /** Execute the crash harness with bounded runtime and captured diagnostics. */ (resolve, reject) => {
+                /**
+                 * Execute the crash harness with bounded runtime and captured diagnostics.
+                 *
+                 * @param resolve - Resolves with the child process stdout JSON report on clean exit.
+                 * @param reject - Rejects with the error message and captured stdio streams on failure.
+                 */
+                (resolve, reject) => {
                     execFile(
                         process.execPath,
                         [fileURLToPath(new URL('../fixtures/resource-process.mjs', import.meta.url)), 'proof', dialect],
                         { timeout: 60000, maxBuffer: 1024 * 1024 },
-                        /** Preserve child failure diagnostics or resolve the completed proof report. */ (
-                            error,
-                            stdout,
-                            stderr
-                        ) => {
+                        /**
+                         * Preserve child failure diagnostics or resolve the completed proof report.
+                         *
+                         * @param error - Execution error reported by `execFile`, or null when the child exits cleanly.
+                         * @param stdout - Captured standard output containing the serialized resource recovery report.
+                         * @param stderr - Captured standard error output included in failure diagnostics.
+                         */
+                        (error, stdout, stderr) => {
                             // Printed migration observations are accepted only after the orchestrating child exits successfully.
                             if (error) reject(new Error(`${error.message}\n${stdout}\n${stderr}`));
                             else resolve(stdout);
@@ -68,10 +77,16 @@ for (const dialect of ['sqlite', 'postgres'] as const)
             expect(new Set([...processes.pids, processes.coordinatorPid, process.pid]).size).toBe(5);
             expect(processes.exits).toEqual(
                 processes.pids.map(
-                    /** Bind each reported crash to its actual child PID and expected kill signal. */ (pid) => ({
+                    /**
+                     * Bind each reported crash to its actual child PID and expected kill signal.
+                     *
+                     * @param pid - Operating system process identifier of a killed worker process.
+                     * @returns Expected crash exit descriptor asserting a null exit code and `SIGKILL` signal.
+                     */
+                    (pid) => ({
                         pid,
                         code: null,
-                        signal: 'SIGKILL'
+                        signal: 'SIGKILL',
                     })
                 )
             );

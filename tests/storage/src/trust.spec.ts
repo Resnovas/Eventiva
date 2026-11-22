@@ -38,7 +38,12 @@ import { trustPreflight } from '@eventiva/runtime/trust';
 import { describe, expect, it } from '@effect/vitest';
 import { ConfigProvider, Context, Effect, Either, Layer, Schema } from 'effect';
 
-/** Produce reproducible UUID-shaped fixture references without generating authority evidence. */
+/**
+ * Produce reproducible UUID-shaped fixture references without generating authority evidence.
+ *
+ * @param n - Numeric fixture index encoded into the deterministic UUIDv7 suffix.
+ * @returns Deterministic UUID-shaped reference string for the given fixture index.
+ */
 const id = (n: number) => `019b0000-0000-7000-8000-${n.toString(16).padStart(12, '0')}`;
 const request = Schema.decodeUnknownSync(TrustRequest)({
     scope: {
@@ -71,18 +76,38 @@ const local = process.env['STORAGE_TEST_POSTGRES_URL'] ?? 'postgres://postgres@1
 const target = new URL(local);
 if (!['127.0.0.1', 'localhost', '[::1]'].includes(target.hostname) || target.pathname !== '/eventiva_test')
     throw new Error('Trust replay conformance requires disposable loopback eventiva_test');
-/** Configure a scoped PostgreSQL client for an already-validated disposable endpoint. */
+/**
+ * Configure a scoped PostgreSQL client for an already-validated disposable endpoint.
+ *
+ * @param url - Validated loopback PostgreSQL connection URL for this replay fixture.
+ * @returns Layer providing a configured PostgreSQL SqlClient bound to the given endpoint.
+ */
 const pg = (url: string) =>
     client.pipe(Layer.provide(Layer.setConfigProvider(ConfigProvider.fromMap(new Map([['DATABASE_URL', url]])))));
-/** Rebuild the replay service against the same database to distinguish persistence from layer state. */
+/**
+ * Rebuild the replay service against the same database to distinguish persistence from layer state.
+ *
+ * @param sql - Active SQL client connected to the migrated trust replay database.
+ * @returns Scoped effect resolving a fresh TrustReplay service bound to the supplied client.
+ */
 const replayFor = (sql: SqlClient.SqlClient) =>
     Layer.build(trustReplay.pipe(Layer.provide(Layer.succeed(SqlClient.SqlClient, sql)))).pipe(
         Effect.map(
-            /** Extract only the replay port from its scoped construction context. */ (context) =>
-                Context.get(context, TrustReplay)
+            /**
+             * Extract only the replay port from its scoped construction context.
+             *
+             * @param context - Service context produced by building the trustReplay layer.
+             * @returns TrustReplay service instance extracted from the layer context.
+             */
+            (context) => Context.get(context, TrustReplay)
         )
     );
-/** Allocate and migrate an isolated replay database whose lifetime belongs to the enclosing test scope. */
+/**
+ * Allocate and migrate an isolated replay database whose lifetime belongs to the enclosing test scope.
+ *
+ * @param dialect - SQL dialect to allocate and migrate for this replay conformance test.
+ * @returns Scoped effect yielding the migrated SqlClient and its TrustReplay service.
+ */
 const fixture = (dialect: Dialect) =>
     Effect.gen(
         /** Bind each replay port to fresh durable tables, never a production database. */ function* () {
@@ -93,8 +118,12 @@ const fixture = (dialect: Dialect) =>
                 const name = `trust_${randomUUID().replaceAll('-', '')}`;
                 yield* admin`CREATE DATABASE ${admin(name)} TEMPLATE template0`;
                 yield* Effect.addFinalizer(
-                    /** Remove only the database allocated by this fixture after its clients close. */ () =>
-                        admin`DROP DATABASE ${admin(name)}`.pipe(Effect.orDie)
+                    /**
+                     * Remove only the database allocated by this fixture after its clients close.
+                     *
+                     * @returns Effect dropping the fixture-owned PostgreSQL database or dying on error.
+                     */
+                    () => admin`DROP DATABASE ${admin(name)}`.pipe(Effect.orDie)
                 );
                 const url = new URL(local);
                 url.pathname = `/${name}`;
@@ -108,7 +137,12 @@ const fixture = (dialect: Dialect) =>
             return { sql, replay: yield* replayFor(sql) };
         }
     );
-/** Require bounded replay failures with no underlying cause or private sentinel disclosure. */
+/**
+ * Require bounded replay failures with no underlying cause or private sentinel disclosure.
+ *
+ * @param failure - Observed TrustFailure returned from the replay boundary.
+ * @param reason - Expected bounded failure reason for the replay gate.
+ */
 const safe = (failure: TrustFailure, reason: TrustFailure['reason']) => {
     // Exact bounded fields and the private canary check cover both structural and serialized diagnostic leakage.
     expect(failure).toEqual(new TrustFailure({ gate: 'replay', reason }));
@@ -120,17 +154,39 @@ for (const dialect of ['postgres', 'sqlite'] as const)
     describe(`${dialect} standalone trust replay`, /** Apply the standalone nonce contract to both dialects without authorizing key release. */ () => {
         it.scoped(
             'composes four synthetic live gates with durable replay while every success still denies release',
-            /** Verify synthetic verifier composition remains metadata-only even after durable acceptance. */ () =>
+            /**
+             * Verify synthetic verifier composition remains metadata-only even after durable acceptance.
+             *
+             * @returns Scoped effect verifying gate composition, replay denial, and revocation enforcement.
+             */
+            () =>
                 Effect.gen(
                     /** Revoke live evidence after consumption so replay cannot bypass an earlier gate. */ function* () {
                         const { sql, replay } = yield* fixture(dialect);
                         let revoked = false;
-                        /** Model one revocable gate with a caller-supplied evidence reference, not real verification. */
+                        /**
+                         * Model one revocable gate with a caller-supplied evidence reference, not real verification.
+                         *
+                         * @param gate - Trust gate identifier represented by this synthetic verifier.
+                         * @param reference - Deterministic evidence reference emitted when the gate is active.
+                         * @returns TrustVerifier honoring the live revocation toggle on each verification call.
+                         */
                         const verifier = (gate: TrustEvidence['gate'], reference: string): TrustVerifier => ({
-                            /** Bind synthetic evidence to this request and explicit trusted time on every attempt. */
+                            /**
+                             * Bind synthetic evidence to this request and explicit trusted time on every attempt.
+                             *
+                             * @param bound - TrustRequest metadata being verified for this attempt.
+                             * @param trusted - Explicit TrustPolicy supplying the trusted timestamp window.
+                             * @returns Effect succeeding with synthetic TrustEvidence or failing with a revoked TrustFailure.
+                             */
                             verify: (bound, trusted) =>
                                 Effect.suspend(
-                                    /** Observe revocation when executed rather than when the verifier is constructed. */ () =>
+                                    /**
+                                     * Observe revocation when executed rather than when the verifier is constructed.
+                                     *
+                                     * @returns Effect resolving synthetic gate evidence or failing once revoked is true.
+                                     */
+                                    () =>
                                         revoked
                                             ? Effect.fail(new TrustFailure({ gate, reason: 'revoked' }))
                                             : Effect.succeed({
@@ -152,7 +208,12 @@ for (const dialect of ['postgres', 'sqlite'] as const)
                             Layer.succeed(BrokerGate, verifier('broker', id(204))),
                             Layer.succeed(TrustReplay, replay)
                         );
-                        /** Execute all synthetic gates and the durable replay check for the supplied metadata. */
+                        /**
+                         * Execute all synthetic gates and the durable replay check for the supplied metadata.
+                         *
+                         * @param input - TrustRequest evaluated against the synthetic gates and durable replay store.
+                         * @returns Effect producing the metadata-only preflight decision or a TrustFailure.
+                         */
                         const preflight = (input: TrustRequest) =>
                             trustPreflight(input, policy).pipe(Effect.provide(gates));
                         const accepted = yield* preflight(request);
@@ -175,7 +236,12 @@ for (const dialect of ['postgres', 'sqlite'] as const)
 
         it.scoped(
             'persists exact metadata and explicit time, survives layer reconstruction, and rejects all nonce rebinding',
-            /** Verify nonce uniqueness survives reconstruction and any attempted metadata rebinding. */ () =>
+            /**
+             * Verify nonce uniqueness survives reconstruction and any attempted metadata rebinding.
+             *
+             * @returns Scoped effect checking persisted replay rows across rebuilt service layers.
+             */
+            () =>
                 Effect.gen(
                     /** Compare retained evidence with the request before retrying alternate nonce bindings. */ function* () {
                         // Reconstructing only the service must not reset the database-owned consumption boundary.
@@ -211,7 +277,12 @@ for (const dialect of ['postgres', 'sqlite'] as const)
 
         it.scoped(
             'concurrent public claims have exactly one winner and all losers are safe replay failures',
-            /** Verify the nonce constraint arbitrates concurrent callers across service instances. */ () =>
+            /**
+             * Verify the nonce constraint arbitrates concurrent callers across service instances.
+             *
+             * @returns Scoped effect racing concurrent consume calls and asserting a single winner.
+             */
+            () =>
                 Effect.gen(
                     /** Race equivalent claims and verify exactly one retained evidence row. */ function* () {
                         // Alternating instances prevents a layer-local lock from being the sole arbiter.
@@ -220,7 +291,14 @@ for (const dialect of ['postgres', 'sqlite'] as const)
                         const results = yield* Effect.all(
                             Array.from(
                                 { length: 12 },
-                                /** Alternate identical requests across separately built replay ports. */ (_, index) =>
+                                /**
+                                 * Alternate identical requests across separately built replay ports.
+                                 *
+                                 * @param _ - Unused sparse array element placeholder passed by Array.from.
+                                 * @param index - Zero-based contender index selecting between the two replay instances.
+                                 * @returns Effect resolving to Either with the consumption outcome for this contender.
+                                 */
+                                (_, index) =>
                                     (index % 2 === 0 ? replay : other).consume(request, policy).pipe(Effect.either)
                             ),
                             { concurrency: 'unbounded' }
@@ -236,7 +314,12 @@ for (const dialect of ['postgres', 'sqlite'] as const)
 
         it.scoped(
             'rejects same-client and foreign ambient transactions before acknowledging or inserting',
-            /** Verify nonce consumption cannot acknowledge a savepoint as an independent durable commit. */ () =>
+            /**
+             * Verify nonce consumption cannot acknowledge a savepoint as an independent durable commit.
+             *
+             * @returns Scoped effect asserting ambient transactions fail closed before any insert or acknowledgement.
+             */
+            () =>
                 Effect.gen(
                     /** Exercise both ambient-client identities and observe that no acknowledgement escapes. */ function* () {
                         // Either ambient transaction could roll back after the replay port returns, so both must fail closed.
@@ -248,7 +331,12 @@ for (const dialect of ['postgres', 'sqlite'] as const)
                                 owner.withTransaction(
                                     replay.consume(request, policy).pipe(
                                         Effect.tap(
-                                            /** Record only a successfully acknowledged consumption, never an attempted insert. */ () =>
+                                            /**
+                                             * Record only a successfully acknowledged consumption, never an attempted insert.
+                                             *
+                                             * @returns Effect marking that consumption unexpectedly succeeded inside the transaction.
+                                             */
+                                            () =>
                                                 Effect.sync(
                                                     /** Mark the forbidden early-success observation for this transaction attempt. */ () => {
                                                         acknowledged = true;
@@ -273,7 +361,12 @@ for (const dialect of ['postgres', 'sqlite'] as const)
 
         it.scoped(
             'strictly rejects malformed request and policy without leaking their payload or consuming a nonce',
-            /** Verify strict decoding is non-consuming and sanitized for request and trusted-policy inputs. */ () =>
+            /**
+             * Verify strict decoding is non-consuming and sanitized for request and trusted-policy inputs.
+             *
+             * @returns Scoped effect verifying malformed inputs are rejected without consuming the nonce.
+             */
+            () =>
                 Effect.gen(
                     /** Reject malformed nested metadata before proving the original nonce remains usable. */ function* () {
                         // Successful consumption after all rejections detects validation paths that accidentally reserve a nonce.
@@ -292,7 +385,7 @@ for (const dialect of ['postgres', 'sqlite'] as const)
                             { ...request, keys: { ...request.keys, dekVersion: 0 } },
                             {
                                 ...request,
-                                keys: { ...request.keys, encryptionAuthority: request.keys.signingAuthority }
+                                keys: { ...request.keys, encryptionAuthority: request.keys.signingAuthority },
                             },
                         ])
                             safe(yield* Effect.flip(replay.consume(invalid, policy)), 'invalid');
@@ -306,7 +399,12 @@ for (const dialect of ['postgres', 'sqlite'] as const)
 
         it.scoped(
             'database write failures roll back without a success receipt and outages stay sanitized',
-            /** Verify SQL failure cannot produce durable replay success or disclose driver details. */ () =>
+            /**
+             * Verify SQL failure cannot produce durable replay success or disclose driver details.
+             *
+             * @returns Scoped effect asserting trigger aborts and missing tables yield sanitized failures.
+             */
+            () =>
                 Effect.gen(
                     /** Inject a disposable database failure, recover, then test a missing replay table. */ function* () {
                         // PostgreSQL's deferred trigger additionally exercises failure at commit, after an insert appears successful.

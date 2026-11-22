@@ -27,9 +27,20 @@ import { Cause, ConfigProvider, Context, Effect, Exit, Layer, TestClock } from '
 
 const now = 1794700000123;
 const machine = { pending: ['done'] };
-/** Keep synthetic record and mutation identities disjoint without a database UUID extension. */
+/**
+ * Keep synthetic record and mutation identities disjoint without a database UUID extension.
+ *
+ * @param n - Numeric fixture index encoded into the deterministic UUIDv7 suffix.
+ * @returns Deterministic UUID string distinguishing this synthetic record or mutation.
+ */
 const id = (n: number) => `019b0000-0000-7000-8000-${n.toString(16).padStart(12, '0')}`;
-/** Construct a current, unexpired public command; each control changes only its relevant guard. */
+/**
+ * Construct a current, unexpired public command; each control changes only its relevant guard.
+ *
+ * @param n - Fixture record index used to derive the record, idempotency, and mutation identifiers.
+ * @param overrides - Partial command fields overriding the default unexpired guard values.
+ * @returns GuardedCommand targeting the indexed pending record with the requested overrides applied.
+ */
 const command = (n: number, overrides: Partial<GuardedCommand> = {}): GuardedCommand => ({
     id: id(n),
     expectedState: 'pending',
@@ -39,7 +50,13 @@ const command = (n: number, overrides: Partial<GuardedCommand> = {}): GuardedCom
     deadline: now + 60000,
     ...overrides,
 });
-/** Retain distinguishable payload bytes so a rejected transition cannot silently replace them. */
+/**
+ * Retain distinguishable payload bytes so a rejected transition cannot silently replace them.
+ *
+ * @param n - Fixture record index used to generate the deterministic record identifier.
+ * @param leaseUntil - Optional epoch millisecond lease expiration timestamp, or null for no lease.
+ * @returns Initial pending operational record payload containing the retained canary sentinel.
+ */
 const initial = (n: number, leaseUntil: number | null = now + 30000) => ({
     id: id(n),
     state: 'pending',
@@ -52,10 +69,21 @@ const local = process.env['STORAGE_TEST_POSTGRES_URL'] ?? 'postgres://postgres@1
 const target = new URL(local);
 if (!['127.0.0.1', 'localhost', '[::1]'].includes(target.hostname) || target.pathname !== '/eventiva_test')
     throw new Error('Retained-record tests require a disposable loopback eventiva_test database');
-/** Supply the approved PostgreSQL driver with a fixture-only endpoint. */
+/**
+ * Supply the approved PostgreSQL driver with a fixture-only endpoint.
+ *
+ * @param url - Validated loopback PostgreSQL connection URL for this fixture database.
+ * @returns Layer providing a configured PostgreSQL SqlClient for the given URL.
+ */
 const pg = (url: string) =>
     client.pipe(Layer.provide(Layer.setConfigProvider(ConfigProvider.fromMap(new Map([['DATABASE_URL', url]])))));
-/** Use actual migrations and scoped driver connections, never a mocked transaction or decoder. */
+/**
+ * Use actual migrations and scoped driver connections, never a mocked transaction or decoder.
+ *
+ * @param dialect - SQL dialect to provision and migrate for the test execution.
+ * @param effect - Test effect executed against the migrated Storage and SqlClient services.
+ * @returns Scoped effect producing the test effect's result after database cleanup.
+ */
 const withStore = <A, E, R>(dialect: Dialect, effect: Effect.Effect<A, E, R | Storage | SqlClient.SqlClient>) =>
     Effect.scoped(
         Effect.gen(
@@ -68,8 +96,12 @@ const withStore = <A, E, R>(dialect: Dialect, effect: Effect.Effect<A, E, R | St
                     const database = `test_${randomUUID().replaceAll('-', '')}`;
                     yield* admin`CREATE DATABASE ${admin(database)} TEMPLATE template0`;
                     yield* Effect.addFinalizer(
-                        /** The scoped client closes first, so cleanup needs no FORCE or extra termination privilege. */ () =>
-                            admin`DROP DATABASE ${admin(database)}`.pipe(Effect.orDie)
+                        /**
+                         * The scoped client closes first, so cleanup needs no FORCE or extra termination privilege.
+                         *
+                         * @returns Effect dropping the disposable PostgreSQL database or dying on cleanup error.
+                         */
+                        () => admin`DROP DATABASE ${admin(database)}`.pipe(Effect.orDie)
                     );
                     const url = new URL(local);
                     url.pathname = `/${database}`;
@@ -88,7 +120,11 @@ const withStore = <A, E, R>(dialect: Dialect, effect: Effect.Effect<A, E, R | St
         )
     );
 
-/** Assert the public failure shape and both common diagnostic serializations without leaking stored canaries. */
+/**
+ * Assert the public failure shape and both common diagnostic serializations without leaking stored canaries.
+ *
+ * @param exit - Captured Effect exit expected to hold a sanitized invalid-data StorageFailure.
+ */
 const invalid = <A, E>(exit: Exit.Exit<A, E>) => {
     expect(exit).toMatchObject({
         _tag: 'Failure',
@@ -107,7 +143,12 @@ for (const dialect of ['sqlite', 'postgres'] as const)
     describe(`${dialect} retained operational record validation`, /** Run public storage contracts on both real SQL drivers. */ () => {
         it.effect(
             'cannot erase invalid stored payload during a transition',
-            /** Corrupt fixture SQL only, then inspect exact durable state after denial. */ () =>
+            /**
+             * Corrupt fixture SQL only, then inspect exact durable state after denial.
+             *
+             * @returns Effect verifying corrupt retained payloads block transitions without erasing rows.
+             */
+            () =>
                 withStore(
                     dialect,
                     Effect.gen(
@@ -132,7 +173,12 @@ for (const dialect of ['sqlite', 'postgres'] as const)
 
         it.effect(
             'preserves valid representations and deadline, expiry and optimistic conflict precedence',
-            /** Exercise exact boundaries with an unmoving test clock. */ () =>
+            /**
+             * Exercise exact boundaries with an unmoving test clock.
+             *
+             * @returns Effect verifying lease boundaries, deadlines, and stale conflict precedence.
+             */
+            () =>
                 withStore(
                     dialect,
                     Effect.gen(
@@ -186,7 +232,12 @@ for (const dialect of ['sqlite', 'postgres'] as const)
 
 it.effect(
     'sqlite rejects malformed retained lease without erasing row or appending history',
-    /** Reproduce SQLite affinity accepting text in the integer lease column. */ () =>
+    /**
+     * Reproduce SQLite affinity accepting text in the integer lease column.
+     *
+     * @returns Effect verifying malformed SQLite lease text fails closed without erasing the row.
+     */
+    () =>
         withStore(
             'sqlite',
             Effect.gen(
@@ -215,7 +266,12 @@ it.effect(
 
 it.effect(
     'postgres rejects impossible lease text and out-of-range version at the database boundary',
-    /** Do not disable PostgreSQL types or CHECK constraints to mimic SQLite corruption. */ () =>
+    /**
+     * Do not disable PostgreSQL types or CHECK constraints to mimic SQLite corruption.
+     *
+     * @returns Effect verifying PostgreSQL type and CHECK constraints reject invalid updates.
+     */
+    () =>
         withStore(
             'postgres',
             Effect.gen(
