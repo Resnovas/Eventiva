@@ -17,7 +17,15 @@
 import { Schema } from 'effect';
 import { CallerIdentity } from './caller.ts';
 
-/** Portable audit evidence, consumable without importing the backend runtime. */
+/**
+ * Portable audit evidence schema for an action invocation, consumable without importing the backend runtime.
+ *
+ * @since 0.0.1
+ * @example
+ * import { Schema } from 'effect';
+ * import { Receipt } from '@eventiva/contracts/receipt';
+ * const decodeReceipt = Schema.decodeUnknownSync(Receipt);
+ */
 export const Receipt = Schema.Struct({
     id: Schema.NonEmptyString,
     caller: CallerIdentity,
@@ -29,4 +37,12 @@ export const Receipt = Schema.Struct({
     startedAt: Schema.NonNegative.pipe(Schema.finite()),
     durationMs: Schema.NonNegative.pipe(Schema.finite()),
 });
+/**
+ * Decoded audit receipt produced for every completed, failed, or denied action invocation.
+ *
+ * @since 0.0.1
+ * @example
+ * import type { Receipt } from '@eventiva/contracts/receipt';
+ * const outcomeOf = (receipt: Receipt) => receipt.outcome;
+ */
 export type Receipt = typeof Receipt.Type;

@@ -25,7 +25,15 @@ const Name = Schema.NonEmptyTrimmedString.pipe(Schema.maxLength(200));
 const Revision = Schema.Int.pipe(Schema.between(1, 2147483646));
 const Parent = Schema.NullOr(UuidV7);
 
-/** Physical metadata only: kind and identity are immutable; null parent denotes a root, not an unknown stock level. */
+/**
+ * Schema for tenant-private physical location metadata; `kind` and `id` are immutable, and a null `parent` denotes a root location without implying stock levels.
+ *
+ * @since 0.0.1
+ * @example
+ * import { Schema } from 'effect';
+ * import { Location } from '@eventiva/contracts/inventory-location';
+ * const decodeLocation = Schema.decodeUnknownSync(Location);
+ */
 export const Location = Schema.Struct({
     id: UuidV7,
     revision: Schema.Int.pipe(Schema.between(1, 2147483647)),
@@ -33,9 +41,24 @@ export const Location = Schema.Struct({
     name: Name,
     parent: Parent,
 }).annotations(strict);
+/**
+ * Decoded physical location projection with immutable identity and kind.
+ *
+ * @since 0.0.1
+ * @example
+ * import type { Location } from '@eventiva/contracts/inventory-location';
+ * const isRoot = (location: Location) => location.parent === null;
+ */
 export type Location = typeof Location.Type;
 
-/** Finite failures carry neither private ancestor names nor persistence/authorization diagnostics. */
+/**
+ * Finite error type for location actions carrying neither private ancestor names nor persistence or authorization diagnostics.
+ *
+ * @since 0.0.1
+ * @example
+ * import { LocationFailure } from '@eventiva/contracts/inventory-location';
+ * const cycle = new LocationFailure({ reason: 'cycle' });
+ */
 export class LocationFailure extends Schema.TaggedError<LocationFailure>()('LocationFailure', {
     reason: Schema.Literal('not-found', 'conflict', 'invalid-parent', 'cycle', 'unavailable'),
 }) {}
@@ -50,7 +73,14 @@ const common = {
 const write = { ...common, permission: 'inventory.location.write', sideEffect: 'write' } as const;
 const read = { ...common, permission: 'inventory.location.read', sideEffect: 'read' } as const;
 
-/** Create a distinct client UUIDv7 identity; omitted or null parent means root, with no kind hierarchy inferred. */
+/**
+ * Action specification creating a location with a distinct client-generated UUIDv7; omitted or null parent means root with no inferred kind hierarchy.
+ *
+ * @since 0.0.1
+ * @example
+ * import { locationCreate } from '@eventiva/contracts/inventory-location';
+ * const actionName = locationCreate.name;
+ */
 export const locationCreate = define('inventory.location.create', {
     ...write,
     description: 'Create tenant-private physical location metadata without adding stock.',
@@ -63,7 +93,14 @@ export const locationCreate = define('inventory.location.create', {
     output: Location,
 });
 
-/** Rename/reparent at an explicit revision; omitted fields remain unchanged and explicit null detaches the parent. */
+/**
+ * Action specification renaming or reparenting a location at an explicit revision; omitted fields remain unchanged and explicit `null` detaches the parent.
+ *
+ * @since 0.0.1
+ * @example
+ * import { locationUpdate } from '@eventiva/contracts/inventory-location';
+ * const actionName = locationUpdate.name;
+ */
 export const locationUpdate = define('inventory.location.update', {
     ...write,
     description: 'Rename or reparent a physical location at its expected revision.',
@@ -76,7 +113,14 @@ export const locationUpdate = define('inventory.location.update', {
     output: Location,
 });
 
-/** Read one strict current projection from the trusted tenant only, never a stock or availability assertion. */
+/**
+ * Action specification reading one strict current location projection from the trusted tenant only, never asserting stock or availability.
+ *
+ * @since 0.0.1
+ * @example
+ * import { locationGet } from '@eventiva/contracts/inventory-location';
+ * const actionName = locationGet.name;
+ */
 export const locationGet = define('inventory.location.get', {
     ...read,
     description: 'Read tenant-private physical location metadata.',
@@ -84,7 +128,14 @@ export const locationGet = define('inventory.location.get', {
     output: Location,
 });
 
-/** Exclusive-ID page, limit 1..100/default 50; omitted parent selects all, null selects roots, UUID selects exact children. */
+/**
+ * Action specification listing locations in exclusive-ID order (limit 1 to 100, default 50); omitted `parent` selects all, `null` selects roots, and a UUID selects exact children.
+ *
+ * @since 0.0.1
+ * @example
+ * import { locationList } from '@eventiva/contracts/inventory-location';
+ * const actionName = locationList.name;
+ */
 export const locationList = define('inventory.location.list', {
     ...read,
     description: 'List physical locations in exclusive UUID order, optionally filtering their exact parent.',
@@ -96,10 +147,24 @@ export const locationList = define('inventory.location.list', {
     output: Schema.Struct({ items: Schema.Array(Location), next: Schema.NullOr(UuidV7) }).annotations(strict),
 });
 
-/** No archive/delete exists until an authoritative ledger can enforce LocationNotEmpty. Import grants no authority. */
+/**
+ * Complete action specification tuple for physical locations; archive and delete stay absent until an authoritative ledger enforces `LocationNotEmpty`.
+ *
+ * @since 0.0.1
+ * @example
+ * import { locationActions } from '@eventiva/contracts/inventory-location';
+ * const names = locationActions.map((spec) => spec.name);
+ */
 export const locationActions = [locationCreate, locationUpdate, locationGet, locationList] as const;
 
-/** Declare the metadata and tenant-local graph lock through normalized Resources, without a new physical SQL schema. */
+/**
+ * Effect declaring the physical location metadata and tenant-local graph lock through normalized `Resources` without a custom physical SQL schema.
+ *
+ * @since 0.0.1
+ * @example
+ * import { locationResources } from '@eventiva/contracts/inventory-location';
+ * const declare = locationResources;
+ */
 export const locationResources = Effect.gen(
     /** A scalar parent sentinel stays feature-local because Resources deliberately has no nullable/unset field. */ function* () {
         // Parent uses text solely to represent a root as ''; public codecs still require UUIDv7 or null.

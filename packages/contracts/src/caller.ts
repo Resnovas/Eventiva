@@ -26,11 +26,35 @@ import { SessionId, SubjectId, TenantId } from './ids.ts';
  * privileged agent or UI route.
  */
 
-/** The kind of subject behind a call. */
+/**
+ * Schema for the category of subject initiating an action invocation.
+ *
+ * @since 0.0.1
+ * @example
+ * import { Schema } from 'effect';
+ * import { CallerKind } from '@eventiva/contracts/caller';
+ * const kind = Schema.decodeUnknownSync(CallerKind)('human');
+ */
 export const CallerKind = Schema.Literal('human', 'first-party-agent', 'external-agent', 'service');
+/**
+ * Subject classification distinguishing humans, first-party agents, external agents, and platform services.
+ *
+ * @since 0.0.1
+ * @example
+ * import type { CallerKind } from '@eventiva/contracts/caller';
+ * const kind: CallerKind = 'service';
+ */
 export type CallerKind = typeof CallerKind.Type;
 
-/** The identity of one call. It carries identifiers only, never credentials or personal data. */
+/**
+ * Schema for the identity of one call, carrying only canonical identifiers and never credentials or personal data.
+ *
+ * @since 0.0.1
+ * @example
+ * import { Schema } from 'effect';
+ * import { CallerIdentity } from '@eventiva/contracts/caller';
+ * const decodeCaller = Schema.decodeUnknownSync(CallerIdentity);
+ */
 export const CallerIdentity = Schema.Struct({
     subject: SubjectId,
     kind: CallerKind,
@@ -40,17 +64,37 @@ export const CallerIdentity = Schema.Struct({
     onBehalfOf: Schema.optional(SubjectId),
     session: SessionId,
 });
+/**
+ * Verified caller context attached to an invocation across UI, HTTP, MCP, ACP, and agent surfaces.
+ *
+ * @since 0.0.1
+ * @example
+ * import type { CallerIdentity } from '@eventiva/contracts/caller';
+ * const subjectOf = (caller: CallerIdentity) => caller.subject;
+ */
 export type CallerIdentity = typeof CallerIdentity.Type;
 
-/** The caller of the current invocation. A surface provides it per call. */
+/**
+ * Effect service tag supplying the current invocation's verified caller identity, provided per call by each surface.
+ *
+ * @since 0.0.1
+ * @example
+ * import { Effect } from 'effect';
+ * import { Caller } from '@eventiva/contracts/caller';
+ * const currentSubject = Effect.map(Caller, (caller) => caller.subject);
+ */
 export class Caller extends Context.Tag('@eventiva/contracts/Caller')<Caller, CallerIdentity>() {}
 
 /**
- * Decides whether a caller may run an action. The runtime asks twice per
- * call: `canInvoke` before decoding, from the specification's permission, and
- * `check` after decoding, so a policy can look at the target the input names.
- * It looks permissions up on every call, so a revoked grant stops working
- * inside a running session.
+ * Authorization service deciding whether a caller may run an action.
+ *
+ * The runtime asks twice per call: `canInvoke` before decoding from the specification's permission, and `check` after decoding so policy can inspect the named target. Permissions are evaluated live on every call so revoked grants take effect immediately inside a running session.
+ *
+ * @since 0.0.1
+ * @example
+ * import { Effect } from 'effect';
+ * import { Authorizer, Caller } from '@eventiva/contracts/caller';
+ * const guard = Effect.all([Caller, Authorizer]);
  */
 export class Authorizer extends Context.Tag('@eventiva/contracts/Authorizer')<
     Authorizer,

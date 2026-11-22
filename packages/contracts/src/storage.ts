@@ -18,19 +18,94 @@ import { type Cause, Context, Data, type Effect, Schema } from 'effect';
 import { TenantId } from './ids.ts';
 import { RunSnapshot } from './module-manifest.ts';
 
-/** Provider-neutral values. Integer quantities never pass through floating point arithmetic. */
+/**
+ * Schema for a lowercase RFC 9562 UUIDv7 identifier used for time-ordered storage record keys.
+ *
+ * @since 0.0.1
+ * @example
+ * import { Schema } from 'effect';
+ * import { UuidV7 } from '@eventiva/contracts/storage';
+ * const id = Schema.decodeUnknownSync(UuidV7)('019b0000-0000-7000-8000-000000000001');
+ */
 export const UuidV7 = Schema.UUID.pipe(
     Schema.pattern(/^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/)
 );
+/**
+ * Schema for UTC epoch milliseconds spanning ISO years 0001 through 9999 as exact safe integers.
+ *
+ * @since 0.0.1
+ * @example
+ * import { Schema } from 'effect';
+ * import { EpochMillis } from '@eventiva/contracts/storage';
+ * const now = Schema.decodeUnknownSync(EpochMillis)(Date.now());
+ */
 export const EpochMillis = Schema.Number.pipe(Schema.int(), Schema.between(-62135596800000, 253402300799999));
+/**
+ * Schema for a canonical base-10 decimal string avoiding binary floating-point rounding.
+ *
+ * @since 0.0.1
+ * @example
+ * import { Schema } from 'effect';
+ * import { ExactDecimal } from '@eventiva/contracts/storage';
+ * const rate = Schema.decodeUnknownSync(ExactDecimal)('12.50');
+ */
 export const ExactDecimal = Schema.String.pipe(Schema.pattern(/^-?(0|[1-9][0-9]*)(\.[0-9]+)?$/));
+/**
+ * Schema for a signed base-10 integer monetary string representing exact minor currency units.
+ *
+ * @since 0.0.1
+ * @example
+ * import { Schema } from 'effect';
+ * import { MinorUnits } from '@eventiva/contracts/storage';
+ * const cents = Schema.decodeUnknownSync(MinorUnits)('1995');
+ */
 export const MinorUnits = Schema.String.pipe(Schema.pattern(/^-?(0|[1-9][0-9]*)$/));
+/**
+ * Schema for a positive safe integer stock or item quantity without floating-point arithmetic.
+ *
+ * @since 0.0.1
+ * @example
+ * import { Schema } from 'effect';
+ * import { Quantity } from '@eventiva/contracts/storage';
+ * const count = Schema.decodeUnknownSync(Quantity)(5);
+ */
 export const Quantity = Schema.Number.pipe(Schema.int(), Schema.between(1, Number.MAX_SAFE_INTEGER));
+/**
+ * Schema for a non-negative safe integer optimistic-concurrency revision counter.
+ *
+ * @since 0.0.1
+ * @example
+ * import { Schema } from 'effect';
+ * import { Version } from '@eventiva/contracts/storage';
+ * const version = Schema.decodeUnknownSync(Version)(1);
+ */
 export const Version = Schema.Number.pipe(Schema.int(), Schema.between(0, Number.MAX_SAFE_INTEGER));
+/**
+ * Recursive readonly JSON value type excluding `undefined`, functions, symbols, and non-finite numbers.
+ *
+ * @since 0.0.1
+ * @example
+ * import type { JsonValue } from '@eventiva/contracts/storage';
+ * const payload: JsonValue = { ok: true, count: 1 };
+ */
 export type JsonValue =
     null | boolean | number | string | ReadonlyArray<JsonValue> | { readonly [key: string]: JsonValue };
+/**
+ * Recursive schema validating finite JSON values across primitives, arrays, and string-keyed objects.
+ *
+ * @since 0.0.1
+ * @example
+ * import { Schema } from 'effect';
+ * import { JsonValue } from '@eventiva/contracts/storage';
+ * const value = Schema.decodeUnknownSync(JsonValue)({ ready: true });
+ */
 export const JsonValue: Schema.Schema<JsonValue> = Schema.suspend(
-    /** Resolve recursive JSON containers lazily while excluding nonfinite numbers and non-JSON values. */ () =>
+    /**
+     * Resolve recursive JSON containers lazily while excluding nonfinite numbers and non-JSON values.
+     *
+     * @returns The recursive `Schema.Union` covering all valid JSON primitives, arrays, and records.
+     */
+    () =>
         Schema.Union(
             Schema.Null,
             Schema.Boolean,
@@ -40,6 +115,15 @@ export const JsonValue: Schema.Schema<JsonValue> = Schema.suspend(
             Schema.Record({ key: Schema.String, value: JsonValue })
         )
 );
+/**
+ * Codec transforming between a JSON-encoded string and a validated `JsonValue`.
+ *
+ * @since 0.0.1
+ * @example
+ * import { Schema } from 'effect';
+ * import { Json } from '@eventiva/contracts/storage';
+ * const parsed = Schema.decodeUnknownSync(Json)('{"ok":true}');
+ */
 export const Json: Schema.Schema<JsonValue, string> = Schema.parseJson(JsonValue);
 
 /** Sanitized storage operation and optional bounded failure reason; raw driver errors do not cross this port. */
@@ -87,14 +171,43 @@ const routingDeniedBase: new (
     'RoutingDenied'
 )<RoutingDeniedFields>;
 
-/** Diagnostics contain module-owned identifiers only, never database errors or rejected input. */
+/**
+ * Sanitized storage failure carrying only module-owned operation identifiers and optional closed reason codes, never raw database errors or rejected input.
+ *
+ * @since 0.0.1
+ * @example
+ * import { StorageFailure } from '@eventiva/contracts/storage';
+ * const err = new StorageFailure({ operation: 'storage.get', reason: 'database' });
+ */
 export class StorageFailure extends storageFailureBase {}
-/** An optimistic, expiry or deduplication conflict that the caller must resolve before retrying. */
+/**
+ * Recoverable optimistic-concurrency, expiry, transition, or deduplication conflict that callers must resolve before retrying.
+ *
+ * @since 0.0.1
+ * @example
+ * import { Conflict } from '@eventiva/contracts/storage';
+ * const stale = new Conflict({ id: 'rec-1', reason: 'stale' });
+ */
 export class Conflict extends conflictBase {}
-/** Tenant admission failed; no routed storage service is supplied by this error. */
+/**
+ * Tenant database routing refusal carrying no routed storage capability.
+ *
+ * @since 0.0.1
+ * @example
+ * import { RoutingDenied } from '@eventiva/contracts/storage';
+ * const denied = new RoutingDenied({ reason: 'unknown-tenant' });
+ */
 export class RoutingDenied extends routingDeniedBase {}
 
-/** A queued command is an intent, never evidence of a confirmed allocation. */
+/**
+ * Schema for a guarded state-machine mutation command; a queued command expresses intent only and never confirms an allocation.
+ *
+ * @since 0.0.1
+ * @example
+ * import { Schema } from 'effect';
+ * import { GuardedCommand } from '@eventiva/contracts/storage';
+ * const decodeCommand = Schema.decodeUnknownSync(GuardedCommand);
+ */
 export const GuardedCommand = Schema.Struct({
     id: UuidV7,
     expectedVersion: Version,
@@ -103,17 +216,48 @@ export const GuardedCommand = Schema.Struct({
     clientMutationId: UuidV7,
     deadline: EpochMillis,
 });
+/**
+ * Decoded compare-and-set transition command passed to `Storage.compareAndSet`.
+ *
+ * @since 0.0.1
+ * @example
+ * import type { GuardedCommand } from '@eventiva/contracts/storage';
+ * const expectedOf = (command: GuardedCommand) => command.expectedVersion;
+ */
 export type GuardedCommand = typeof GuardedCommand.Type;
+/**
+ * Schema for the lifecycle outcome of a queued client mutation intent (`pending`, `confirmed`, `rejected`, or `expired`).
+ *
+ * @since 0.0.1
+ * @example
+ * import { Schema } from 'effect';
+ * import { IntentOutcome } from '@eventiva/contracts/storage';
+ * const outcome = Schema.decodeUnknownSync(IntentOutcome)('confirmed');
+ */
 export const IntentOutcome = Schema.Literal('pending', 'confirmed', 'rejected', 'expired');
 
-/** Required server-side integrity capabilities; device storage cannot satisfy this durable port. */
+/**
+ * Required server-side durability capability flags; device storage cannot satisfy this authoritative port.
+ *
+ * @since 0.0.1
+ * @example
+ * import type { Capabilities } from '@eventiva/contracts/storage';
+ * const isServer = (caps: Capabilities) => !caps.device;
+ */
 export interface Capabilities {
     readonly transactions: true;
     readonly compareAndSet: true;
     readonly appendOnlyLedger: true;
     readonly device: false;
 }
-/** Tenant-local operational record with optimistic version, state-machine state and optional expiry lease. */
+/**
+ * Tenant-local operational record carrying its optimistic version, state-machine state, JSON payload, and optional lease expiry.
+ *
+ * @since 0.0.1
+ * @example
+ * import type { RecordValue } from '@eventiva/contracts/storage';
+ * const versionOf = (record: RecordValue) => record.version;
+ */
 export interface RecordValue {
     readonly id: string;
     readonly state: string;
@@ -121,30 +265,75 @@ export interface RecordValue {
     readonly payload: JsonValue;
     readonly leaseUntil: number | null;
 }
-/** Stable scoped idempotency identity plus canonical input digest used to reject changed-input replays. */
+/**
+ * Stable scoped idempotency identity, canonical input digest, and optional `RunFence` used by `Storage.commit` to reject changed-input replays.
+ *
+ * @since 0.0.1
+ * @example
+ * import type { CommitRequest } from '@eventiva/contracts/storage';
+ * const request: CommitRequest = { key: 'k1', inputHash: 'sha256:...' };
+ */
 export interface CommitRequest {
     /** Caller/action/version scope is part of the key, not hidden database state. */
     readonly key: string;
     readonly inputHash: string;
     readonly fence?: RunFence;
 }
-/** JSON-only mutation result and its receipt, persisted atomically for subsequent replay. */
+/**
+ * JSON-only mutation output and audit receipt persisted atomically by `Storage.commit` for deterministic replay.
+ *
+ * @since 0.0.1
+ * @example
+ * import type { CommitResult } from '@eventiva/contracts/storage';
+ * const outputOf = (result: CommitResult) => result.output;
+ */
 export interface CommitResult {
     readonly output: JsonValue;
     readonly receipt: JsonValue;
 }
 
-/** An attempt binding is not bearer authority; callers still need current tenant/action authorization. */
+/**
+ * Schema for a monotonic run-ownership fence; an attempt binding is never bearer authority and callers still require live tenant/action authorization.
+ *
+ * @since 0.0.1
+ * @example
+ * import { Schema } from 'effect';
+ * import { RunFence } from '@eventiva/contracts/storage';
+ * const decodeFence = Schema.decodeUnknownSync(RunFence);
+ */
 export const RunFence = Schema.Struct({
     tenant: TenantId,
     runId: UuidV7,
     owner: Schema.NonEmptyString,
     epoch: Version.pipe(Schema.positive()),
 }).annotations({ parseOptions: { onExcessProperty: 'error' } });
+/**
+ * Decoded run ownership fence pinning tenant, run UUID, owner token, and monotonic epoch.
+ *
+ * @since 0.0.1
+ * @example
+ * import type { RunFence } from '@eventiva/contracts/storage';
+ * const epochOf = (fence: RunFence) => fence.epoch;
+ */
 export type RunFence = typeof RunFence.Type;
-/** Trusted invocation context, explicitly transported between backend runners, never accepted in public action intent. */
+/**
+ * Effect service tag carrying the trusted `RunFence` between backend runners; never accepted from public action input.
+ *
+ * @since 0.0.1
+ * @example
+ * import { Effect } from 'effect';
+ * import { CurrentRunFence } from '@eventiva/contracts/storage';
+ * const epoch = Effect.map(CurrentRunFence, (fence) => fence.epoch);
+ */
 export class CurrentRunFence extends Context.Tag('@eventiva/contracts/CurrentRunFence')<CurrentRunFence, RunFence>() {}
-/** Immutable acceptance and mutable monotonic ownership are read together from the authenticated tenant database. */
+/**
+ * Persisted run acceptance record combining immutable input and `RunSnapshot` with mutable monotonic ownership (`epoch`, `owner`).
+ *
+ * @since 0.0.1
+ * @example
+ * import type { StoredRun } from '@eventiva/contracts/storage';
+ * const ownerOf = (run: StoredRun) => run.owner;
+ */
 export interface StoredRun {
     readonly input: JsonValue;
     readonly snapshot: RunSnapshot;
@@ -152,7 +341,15 @@ export interface StoredRun {
     readonly owner: string | null;
 }
 
-/** All methods are bound to exactly one authenticated tenant database. No raw query escape hatch. */
+/**
+ * Tenant-bound durable storage service with transactions, CAS state transitions, stock ledgers, reconciliation, outbox, and run fencing; exposes no raw SQL escape hatch.
+ *
+ * @since 0.0.1
+ * @example
+ * import { Effect } from 'effect';
+ * import { Storage } from '@eventiva/contracts/storage';
+ * const checkReady = Effect.flatMap(Storage, (storage) => storage.ready);
+ */
 export class Storage extends Context.Tag('@eventiva/contracts/Storage')<
     Storage,
     {
@@ -229,13 +426,29 @@ export class Storage extends Context.Tag('@eventiva/contracts/Storage')<
     }
 >() {}
 
-/** Set only by the router after live authentication/authorization, never from an untrusted tenant header. */
+/**
+ * Effect service tag identifying the authenticated routed tenant; supplied only by `TenantRouter` and never from an untrusted transport header.
+ *
+ * @since 0.0.1
+ * @example
+ * import { Effect } from 'effect';
+ * import { CurrentTenant } from '@eventiva/contracts/storage';
+ * const tenantId = Effect.map(CurrentTenant, (tenant) => tenant.id);
+ */
 export class CurrentTenant extends Context.Tag('@eventiva/contracts/CurrentTenant')<
     CurrentTenant,
     { readonly id: TenantId }
 >() {}
 
-/** Control plane owns routing metadata only. Authorization is checked for every scope, including reuse. */
+/**
+ * Control-plane tenant routing service re-checking authorization on every scope (including pooled route reuse) before supplying `Storage` and `CurrentTenant`.
+ *
+ * @since 0.0.1
+ * @example
+ * import { Effect } from 'effect';
+ * import { TenantRouter } from '@eventiva/contracts/storage';
+ * const route = Effect.flatMap(TenantRouter, (router) => router.run(tenantId, program));
+ */
 export class TenantRouter extends Context.Tag('@eventiva/contracts/TenantRouter')<
     TenantRouter,
     {

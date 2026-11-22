@@ -22,39 +22,88 @@ import { JsonValue } from './storage.ts';
  * and agent transports, so they are `Schema.TaggedError` classes that encode.
  */
 
-/** No action with this canonical name is registered. */
+/**
+ * Error returned when no action with the requested canonical name is registered.
+ *
+ * @since 0.0.1
+ * @example
+ * import { UnknownAction } from '@eventiva/contracts/errors';
+ * const err = new UnknownAction({ action: 'billing.missing' });
+ */
 export class UnknownAction extends Schema.TaggedError<UnknownAction>()('UnknownAction', {
     action: Schema.String,
 }) {}
 
-/** The wire input does not decode against the action's input schema. */
+/**
+ * Error returned when the wire input does not decode against the action's input schema.
+ *
+ * @since 0.0.1
+ * @example
+ * import { InvalidInput } from '@eventiva/contracts/errors';
+ * const err = new InvalidInput({ action: 'crm.org.create', message: 'Expected non-empty name' });
+ */
 export class InvalidInput extends Schema.TaggedError<InvalidInput>()('InvalidInput', {
     action: Schema.String,
     message: Schema.String,
 }) {}
 
-/** The action exists but its controlling feature flag is off. */
+/**
+ * Error returned when the action exists but its controlling feature flag is off.
+ *
+ * @since 0.0.1
+ * @example
+ * import { Unavailable } from '@eventiva/contracts/errors';
+ * const err = new Unavailable({ action: 'invoice.issue', reason: 'flag-off' });
+ */
 export class Unavailable extends Schema.TaggedError<Unavailable>()('Unavailable', {
     action: Schema.String,
     reason: Schema.Literal('flag-off'),
 }) {}
 
 /**
- * The caller may not invoke the action, or may not act on the target it named.
- * Raised before decoding when the caller lacks the permission, so an
- * unauthorised caller learns nothing about whether its input was valid.
+ * Error returned when the caller may not invoke the action or act on the named target.
+ *
+ * Raised before decoding when the caller lacks permission, so an unauthorized caller learns nothing about whether its input was valid.
+ *
+ * @since 0.0.1
+ * @example
+ * import { Forbidden } from '@eventiva/contracts/errors';
+ * const err = new Forbidden({ action: 'invoice.issue', reason: 'missing-permission' });
  */
 export class Forbidden extends Schema.TaggedError<Forbidden>()('Forbidden', {
     action: Schema.String,
     reason: Schema.String,
 }) {}
 
-/** The handler failed with one of the action's declared errors, carried encoded. */
+/**
+ * Error returned when an action handler failed with one of its declared domain errors, carried in JSON-encoded form.
+ *
+ * @since 0.0.1
+ * @example
+ * import { ActionFailed } from '@eventiva/contracts/errors';
+ * const err = new ActionFailed({ action: 'invoice.issue', error: { _tag: 'Conflict' } });
+ */
 export class ActionFailed extends Schema.TaggedError<ActionFailed>()('ActionFailed', {
     action: Schema.String,
     error: JsonValue,
 }) {}
 
-/** Every platform error an invocation can fail with. */
+/**
+ * Schema union of every platform error an action invocation can fail with across HTTP, RPC, MCP, and agent transports.
+ *
+ * @since 0.0.1
+ * @example
+ * import { Schema } from 'effect';
+ * import { PlatformError } from '@eventiva/contracts/errors';
+ * const decodeError = Schema.decodeUnknownSync(PlatformError);
+ */
 export const PlatformError = Schema.Union(UnknownAction, InvalidInput, Unavailable, Forbidden, ActionFailed);
+/**
+ * Union type of all encoded platform errors returned by action surfaces.
+ *
+ * @since 0.0.1
+ * @example
+ * import type { PlatformError } from '@eventiva/contracts/errors';
+ * const tagOf = (error: PlatformError) => error._tag;
+ */
 export type PlatformError = typeof PlatformError.Type;

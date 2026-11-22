@@ -53,10 +53,27 @@ interface KernelErrorFields {
 const KernelErrorBase: new (
     fields: KernelErrorFields
 ) => Cause.YieldableError & KernelErrorFields & { readonly _tag: 'KernelError' } = Data.TaggedError('KernelError');
-/** Report a closed lifecycle/admission failure without leaking module configuration or arbitrary causes. */
+/**
+ * Report a closed lifecycle or admission failure without leaking module configuration or arbitrary causes.
+ *
+ * @since 0.0.1
+ * @example
+ * import { KernelError } from '@eventiva/contracts/module-policy';
+ * const denied = new KernelError({ module: 'inventory', reason: 'denied' });
+ */
 export class KernelError extends KernelErrorBase {}
 
-/** No permissive default. Admission verifies provenance, not just the manifest's self-assertion. */
+/**
+ * Policy authority controlling kernel module admission and lifecycle authorization.
+ *
+ * No permissive default is supplied: admission verifies provenance rather than trusting the manifest's self-assertion.
+ *
+ * @since 0.0.1
+ * @example
+ * import { Effect } from 'effect';
+ * import { KernelAuthority } from '@eventiva/contracts/module-policy';
+ * const check = Effect.flatMap(KernelAuthority, (authority) => authority.admit(manifest));
+ */
 export class KernelAuthority extends Context.Tag('@eventiva/contracts/KernelAuthority')<
     KernelAuthority,
     {

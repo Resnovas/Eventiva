@@ -17,11 +17,34 @@
 import { type Cause, Data, Effect, Either, Option, Schema, SchemaAST } from 'effect';
 import type { ActionSchema } from './action.ts';
 
-/** Conservative tool-schema profiles, not provider request envelopes or strict-mode guarantees. */
+/**
+ * Schema for conservative LLM tool-schema provider profiles, not provider request envelopes or strict-mode guarantees.
+ *
+ * @since 0.0.1
+ * @example
+ * import { Schema } from 'effect';
+ * import { Provider } from '@eventiva/contracts/json-schema';
+ * const provider = Schema.decodeUnknownSync(Provider)('anthropic');
+ */
 export const Provider = Schema.Literal('anthropic', 'openai', 'google');
+/**
+ * Supported model provider target for conservative JSON Schema compilation.
+ *
+ * @since 0.0.1
+ * @example
+ * import type { Provider } from '@eventiva/contracts/json-schema';
+ * const target: Provider = 'google';
+ */
 export type Provider = typeof Provider.Type;
 
-/** Conservative JSON-valued tool-schema subset; optional keys remain optional and arbitrary provider keywords are absent. */
+/**
+ * Conservative JSON-valued tool-schema subset; optional keys remain optional and arbitrary provider keywords are excluded.
+ *
+ * @since 0.0.1
+ * @example
+ * import type { ProviderSchema } from '@eventiva/contracts/json-schema';
+ * const textSchema: ProviderSchema = { type: 'string', minLength: 1 };
+ */
 export interface ProviderSchema {
     readonly type: 'string' | 'number' | 'integer' | 'boolean' | 'null' | 'object' | 'array';
     readonly properties?: Readonly<Record<string, ProviderSchema>>;
@@ -54,7 +77,14 @@ const UnsupportedSchemaBase: new (args: UnsupportedSchemaFields) => Cause.Yielda
     UnsupportedSchemaFields & {
         readonly _tag: 'UnsupportedSchema';
     } = Data.TaggedError('UnsupportedSchema');
-/** Schema conversion failed closed rather than advertising a weakened provider contract. */
+/**
+ * Error returned when schema compilation fails closed rather than advertising a weakened provider contract.
+ *
+ * @since 0.0.1
+ * @example
+ * import { UnsupportedSchema } from '@eventiva/contracts/json-schema';
+ * const err = new UnsupportedSchema({ provider: 'google', path: '$.pattern', reason: 'Unsupported string keyword: pattern' });
+ */
 export class UnsupportedSchema extends UnsupportedSchemaBase {}
 
 const constraints: Readonly<Record<string, ReadonlyArray<string>>> = {
@@ -82,27 +112,49 @@ const isConstraint = Schema.is(Schema.keyof(Refinement));
 const uuidPattern = '^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$';
 const uuidV7Pattern = '^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$';
 
-/** Classify a JSON literal without treating null as an object; callers reject nonfinite numeric literals. */
+/**
+ * Classify a JSON literal without treating `null` as an object; callers reject nonfinite numeric literals beforehand.
+ *
+ * @param value - Finite JSON primitive literal being mapped to a JSON Schema type name.
+ * @returns The JSON Schema primitive keyword (`null`, `string`, `number`, or `boolean`).
+ */
 const primitiveType = (value: string | number | boolean | null) =>
     value === null ? 'null' : typeof value === 'string' ? 'string' : typeof value === 'number' ? 'number' : 'boolean';
 
 /**
- * Compile the structural, JSON-valued part of Effect Schema without executing user code.
- * Transformations, recursive schemas, unannotated filters, records, tuples and general
- * unions fail closed. Object composition via Schema.extend is already flattened in
- * the Effect AST. Explicit JSON Schema overrides are not trusted to replace the AST.
- * Refinement annotations are treated as the author's declared wire constraints.
- * encodedSchema is deliberately not used: it erases post-transform validation,
- * including the numeric-string constraint of NumberFromString.
- * Optional keys stay optional; callers must not enable OpenAI strict mode implicitly.
+ * Compile the structural, JSON-valued part of an Effect Schema for a provider without executing user code.
+ *
+ * Transformations, recursive schemas, unannotated filters, records, tuples, and general unions fail closed. Object composition via `Schema.extend` is already flattened in the Effect AST, and explicit JSON Schema overrides on non-refinement nodes are rejected. Refinement annotations are treated as declared wire constraints, `encodedSchema` is avoided so post-transform checks are never erased, and optional keys stay optional.
+ *
+ * @since 0.0.1
+ * @param schema - Effect schema wrapper exposing the `ast` to compile.
+ * @param provider - Target LLM provider profile whose supported keyword subset is enforced.
+ * @returns An Effect yielding the compiled `ProviderSchema`, or failing with `UnsupportedSchema` on any unrepresentable node or constraint.
+ * @fails {UnsupportedSchema} When the AST contains unsupported constructs, non-JSON literals, conflicting constraints, or provider-disallowed keywords.
+ * @example
+ * import { Schema } from 'effect';
+ * import { make } from '@eventiva/contracts/json-schema';
+ * const compiled = make(Schema.Struct({ id: Schema.String }), 'anthropic');
  */
 export const make = (
     schema: Pick<ActionSchema, 'ast'>,
     provider: Provider
 ): Effect.Effect<ProviderSchema, UnsupportedSchema> => {
-    /** Attribute unsupported syntax or constraints to the exact traversal path and requested provider. */
+    /**
+     * Attribute unsupported syntax or constraints to the exact traversal path and requested provider.
+     *
+     * @param path - JSONPath-like location (rooted at `$`) where compilation stopped.
+     * @param reason - Short diagnostic explaining which schema construct or keyword is rejected.
+     * @returns A failing Effect carrying `UnsupportedSchema` for the current `provider`.
+     */
     const fail = (path: string, reason: string) => Effect.fail(new UnsupportedSchema({ provider, path, reason }));
-    /** Recursively compile only explicitly supported structural nodes, never execute refinement predicates or transformations. */
+    /**
+     * Recursively compile only explicitly supported structural nodes without executing refinement predicates or transformations.
+     *
+     * @param ast - Current Effect `SchemaAST.AST` node under inspection.
+     * @param path - Traversal path from `$` to `ast` for error reporting.
+     * @returns An Effect yielding the compiled `ProviderSchema` subtree or failing with `UnsupportedSchema`.
+     */
     const visit = (ast: SchemaAST.AST, path: string): Effect.Effect<ProviderSchema, UnsupportedSchema> =>
         Effect.gen(
             /** Preserve supported wire constraints or reject the node instead of silently erasing validation. */ function* () {
@@ -136,8 +188,13 @@ export const make = (
                         if (
                             path === '$' ||
                             !ast.types.every(
-                                /** Only literal members can form this conservative nested enum subset. */ (member) =>
-                                    member._tag === 'Literal'
+                                /**
+                                 * Check whether a union member is a literal eligible for this conservative nested enum subset.
+                                 *
+                                 * @param member - Union arm AST node being inspected.
+                                 * @returns `true` when `member` is a `Literal` node.
+                                 */
+                                (member) => member._tag === 'Literal'
                             )
                         ) {
                             return yield* fail(path, 'Only nested homogeneous literal unions are supported');
@@ -173,9 +230,13 @@ export const make = (
                             if (property.isOptional && type._tag === 'Union') {
                                 // Missing optional keys have no JSON value; required undefined remains unsupported.
                                 const members = type.types.filter(
-                                    /** Remove only the undefined arm introduced for an optional property. */ (
-                                        member
-                                    ) => member._tag !== 'UndefinedKeyword'
+                                    /**
+                                     * Remove only the `UndefinedKeyword` arm introduced for an optional property.
+                                     *
+                                     * @param member - Union arm AST node on the optional property signature.
+                                     * @returns `true` for every arm other than `UndefinedKeyword`.
+                                     */
+                                    (member) => member._tag !== 'UndefinedKeyword'
                                 );
                                 type = SchemaAST.Union.make(members);
                             }

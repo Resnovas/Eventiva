@@ -24,43 +24,119 @@ import type { FlagKey } from './flags.ts';
  * specification in `@eventiva/runtime/action`.
  */
 
-/** A canonical action name: dotted and lower case, such as `events.create`. */
+/**
+ * Schema for a canonical lowercase dotted action name, such as `events.create`.
+ *
+ * @since 0.0.1
+ * @example
+ * import { Schema } from 'effect';
+ * import { ActionName } from '@eventiva/contracts/action';
+ * const name = Schema.decodeUnknownSync(ActionName)('events.create');
+ */
 export const ActionName = Schema.String.pipe(Schema.pattern(/^[a-z][a-z0-9-]*(\.[a-z][a-z0-9-]*)+$/));
+/**
+ * Validated lowercase dotted action name string.
+ *
+ * @since 0.0.1
+ * @example
+ * import type { ActionName } from '@eventiva/contracts/action';
+ * const name: ActionName = 'events.create';
+ */
 export type ActionName = typeof ActionName.Type;
 
 /**
- * The permission a caller needs to invoke an action, dotted and lower case,
- * such as `events.tickets.create`. The `Authorizer` decides who holds it.
+ * Schema for the lowercase dotted permission key a caller needs to invoke an action, such as `events.tickets.create`; `Authorizer` decides who holds it.
+ *
+ * @since 0.0.1
+ * @example
+ * import { Schema } from 'effect';
+ * import { Permission } from '@eventiva/contracts/action';
+ * const perm = Schema.decodeUnknownSync(Permission)('events.tickets.create');
  */
 export const Permission = Schema.String.pipe(Schema.pattern(/^[a-z][a-z0-9-]*(\.[a-z0-9-]+)+$/));
+/**
+ * Validated lowercase dotted permission identifier string.
+ *
+ * @since 0.0.1
+ * @example
+ * import type { Permission } from '@eventiva/contracts/action';
+ * const perm: Permission = 'crm.read';
+ */
 export type Permission = typeof Permission.Type;
 
-/** What running the action changes. */
+/**
+ * Classification of what running an action changes (`read`, `write`, or `external`).
+ *
+ * @since 0.0.1
+ * @example
+ * import type { SideEffect } from '@eventiva/contracts/action';
+ * const effect: SideEffect = 'write';
+ */
 export type SideEffect = 'read' | 'write' | 'external';
 
-/** How the action behaves offline (2026-11-11 offline-first decision). Every action declares it. */
+/**
+ * Offline execution policy declared by every action (`local`, `queued`, or `online-only`).
+ *
+ * @since 0.0.1
+ * @example
+ * import type { Offline } from '@eventiva/contracts/action';
+ * const offline: Offline = 'online-only';
+ */
 export type Offline = 'local' | 'queued' | 'online-only';
 
-/** Whether invocation needs an explicit approval decision. */
+/**
+ * Approval requirement controlling whether invocation needs an explicit human approval decision (`none`, `confirm`, or `always`).
+ *
+ * @since 0.0.1
+ * @example
+ * import type { ApprovalPolicy } from '@eventiva/contracts/action';
+ * const approval: ApprovalPolicy = 'always';
+ */
 export type ApprovalPolicy = 'none' | 'confirm' | 'always';
 
-/** The operational risk of an action, independent of its side effect. */
+/**
+ * Operational risk category of an action, tracked independently of its `SideEffect`.
+ *
+ * @since 0.0.1
+ * @example
+ * import type { Risk } from '@eventiva/contracts/action';
+ * const risk: Risk = 'financial';
+ */
 export type Risk = 'routine' | 'irreversible' | 'financial' | 'permission' | 'capacity' | 'stock' | 'live-production';
 
-/** Discovery needs the AST, not a widened decoder or encoder. */
+/**
+ * Minimal service-free Effect Schema contract required by action discovery (AST only, no widened decoder or encoder).
+ *
+ * @since 0.0.1
+ * @example
+ * import type { ActionSchema } from '@eventiva/contracts/action';
+ * const astOf = (schema: ActionSchema) => schema.ast;
+ */
 export interface ActionSchema {
     readonly ast: SchemaAST.AST;
     readonly Context: never;
 }
 
-/** Retain the exact schema while requiring a real, service-free Effect schema. */
+/**
+ * Retain the exact schema type while requiring a real, service-free Effect schema.
+ *
+ * @template S - Concrete `ActionSchema` subtype constrained to a service-free `Schema.Schema`.
+ */
 type Portable<S extends ActionSchema> = S & Schema.Schema<Schema.Schema.Type<S>, Schema.Schema.Encoded<S>>;
 
 /**
- * Describe one discoverable operation without coupling consumers to its handler.
- * Exact input/output/error schemas survive inference; authorization, approval and
- * offline metadata travel with the operation across every supported transport.
- * Registration and invocation, not this portable value, enforce those policies.
+ * Portable specification describing one discoverable operation without coupling consumers to its handler.
+ *
+ * Exact input, output, and error schemas survive inference; authorization, approval, and offline metadata travel with the specification across every transport, while registration and invocation enforce those policies.
+ *
+ * @since 0.0.1
+ * @template Name - Literal canonical action name string.
+ * @template In - Service-free Effect schema for the action's input payload.
+ * @template Out - Service-free Effect schema for the action's output payload.
+ * @template Err - Service-free Effect schema for the action's declared domain error union.
+ * @example
+ * import type { ActionSpec } from '@eventiva/contracts/action';
+ * const versionOf = (spec: ActionSpec) => spec.version;
  */
 export interface ActionSpec<
     Name extends string = string,
@@ -89,18 +165,67 @@ export interface ActionSpec<
     readonly flag: Option.Option<FlagKey>;
 }
 
-/** The decoded input of a specification. */
+/**
+ * Extract the decoded TypeScript input type of an `ActionSpec`.
+ *
+ * @since 0.0.1
+ * @template S - Concrete `ActionSpec` subtype whose `input` schema is inspected.
+ * @example
+ * import type { ActionSpec, Input } from '@eventiva/contracts/action';
+ * type AnyInput = Input<ActionSpec>;
+ */
 export type Input<S extends ActionSpec> = Schema.Schema.Type<S['input']>;
-/** The decoded output of a specification. */
+/**
+ * Extract the decoded TypeScript output type of an `ActionSpec`.
+ *
+ * @since 0.0.1
+ * @template S - Concrete `ActionSpec` subtype whose `output` schema is inspected.
+ * @example
+ * import type { ActionSpec, Output } from '@eventiva/contracts/action';
+ * type AnyOutput = Output<ActionSpec>;
+ */
 export type Output<S extends ActionSpec> = Schema.Schema.Type<S['output']>;
-/** The decoded error of a specification; `never` when it declares none. */
+/**
+ * Extract the decoded TypeScript domain error type of an `ActionSpec`, or `never` when the action declares no error schema.
+ *
+ * @since 0.0.1
+ * @template S - Concrete `ActionSpec` subtype whose optional `error` schema is inspected.
+ * @example
+ * import type { ActionSpec, Failure } from '@eventiva/contracts/action';
+ * type AnyFailure = Failure<ActionSpec>;
+ */
 export type Failure<S extends ActionSpec> =
     S['error'] extends Option.Option<infer E extends ActionSchema> ? Schema.Schema.Type<E> : never;
 
 /**
- * Build a portable specification while retaining the exact supplied schema types.
- * Omitted approval/risk/sensitivity metadata defaults to routine unconfirmed use;
- * this pure declaration neither grants permission nor validates registration.
+ * Build a portable `ActionSpec` while preserving the exact supplied input, output, and optional error schema types.
+ *
+ * Omitted `approval`, `risk`, and `sensitive` options default to routine unconfirmed non-sensitive use; this pure constructor neither grants permission nor validates registration.
+ *
+ * @since 0.0.1
+ * @template Name - Literal canonical action name string.
+ * @template In - Service-free input schema type preserved on the returned spec.
+ * @template Out - Service-free output schema type preserved on the returned spec.
+ * @template Err - Optional service-free domain error schema type (defaults to `never`).
+ * @param name - Canonical lowercase dotted action identifier.
+ * @param options - Declarative metadata and portable Effect schemas describing the action.
+ * @param options.version - Positive integer contract version bumped only on breaking changes.
+ * @param options.description - Agent- and operator-facing en-GB summary of what the action does.
+ * @param options.input - Service-free Effect schema validating the action's input object.
+ * @param options.output - Service-free Effect schema validating the action's return value.
+ * @param options.error - Optional service-free Effect schema describing declared domain errors.
+ * @param options.permission - Permission key checked by `Authorizer` before and after input decoding.
+ * @param options.sideEffect - Whether the action reads, writes, or triggers external side effects.
+ * @param options.offline - Offline behavior mode (`local`, `queued`, or `online-only`).
+ * @param options.approval - Approval requirement override (defaults to `'none'`).
+ * @param options.risk - Operational risk category override (defaults to `'routine'`).
+ * @param options.sensitive - Whether payloads carry sensitive data requiring redaction (defaults to `false`).
+ * @param options.flag - Optional feature flag key gating action availability.
+ * @returns An immutable `ActionSpec` retaining the exact schema types and normalized defaults.
+ * @example
+ * import { Schema } from 'effect';
+ * import { define } from '@eventiva/contracts/action';
+ * const ping = define('system.ping', { version: 1, description: 'Check liveness.', input: Schema.Struct({}), output: Schema.Boolean, permission: 'system.read', sideEffect: 'read', offline: 'local' });
  */
 export const define = <
     const Name extends string,
@@ -141,8 +266,15 @@ export const define = <
 });
 
 /**
- * Adapt a canonical dotted action name to a model-provider tool identifier.
- * The caller supplies a validated ActionName; this pure formatter does not
- * validate arbitrary input or authorize the operation behind the name.
+ * Adapt a canonical dotted action name to an underscore-separated model-provider tool identifier.
+ *
+ * Callers must pass a validated `ActionName`; this pure formatter neither validates arbitrary strings nor authorizes the underlying operation.
+ *
+ * @since 0.0.1
+ * @param name - Canonical dot-separated action name (for example `inventory.product.create`).
+ * @returns Tool identifier with every `.` replaced by `_` (for example `inventory_product_create`).
+ * @example
+ * import { wireName } from '@eventiva/contracts/action';
+ * const toolId = wireName('inventory.product.create');
  */
 export const wireName = (name: string): string => name.replaceAll('.', '_');

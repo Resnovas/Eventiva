@@ -21,26 +21,74 @@ import { UuidV7 } from './storage.ts';
 
 const strict = { parseOptions: { onExcessProperty: 'error' } } as const;
 
-/** Ordered composition metadata: counted units only, without substitution, rounding or implied stock. */
+/**
+ * Schema for one ordered kit component entry: counted units only, without substitution, rounding, or implied stock.
+ *
+ * @since 0.0.1
+ * @example
+ * import { Schema } from 'effect';
+ * import { KitComponent } from '@eventiva/contracts/inventory-kit';
+ * const decodeComponent = Schema.decodeUnknownSync(KitComponent);
+ */
 export const KitComponent = Schema.Struct({
     product: UuidV7,
     quantity: Schema.Int.pipe(Schema.between(1, 1000000)),
     optional: Schema.Boolean,
 }).annotations(strict);
+/**
+ * Decoded kit component pairing a component product UUID with a positive integer quantity and optionality flag.
+ *
+ * @since 0.0.1
+ * @example
+ * import type { KitComponent } from '@eventiva/contracts/inventory-kit';
+ * const isRequired = (component: KitComponent) => !component.optional;
+ */
 export type KitComponent = typeof KitComponent.Type;
 
-/** Empty explicitly defines a leaf kit; omission is never an implicit empty replacement. */
+/**
+ * Bounded list of kit components (at most 100 entries); an empty list explicitly defines a leaf kit and omission is never treated as empty.
+ *
+ * @since 0.0.1
+ * @example
+ * import { Schema } from 'effect';
+ * import { KitComponents } from '@eventiva/contracts/inventory-kit';
+ * const leaf = Schema.decodeUnknownSync(KitComponents)([]);
+ */
 export const KitComponents = Schema.Array(KitComponent).pipe(Schema.maxItems(100));
 
-/** The product keeps its identity; this independent positive revision belongs only to its composition. */
+/**
+ * Schema for a product's kit composition; the product keeps its identity while this independent positive revision tracks only its composition.
+ *
+ * @since 0.0.1
+ * @example
+ * import { Schema } from 'effect';
+ * import { Kit } from '@eventiva/contracts/inventory-kit';
+ * const decodeKit = Schema.decodeUnknownSync(Kit);
+ */
 export const Kit = Schema.Struct({
     id: UuidV7,
     revision: Schema.Int.pipe(Schema.between(1, 2147483647)),
     components: KitComponents,
 }).annotations(strict);
+/**
+ * Persisted kit composition record keyed by product UUID and composition revision.
+ *
+ * @since 0.0.1
+ * @example
+ * import type { Kit } from '@eventiva/contracts/inventory-kit';
+ * const componentCount = (kit: Kit) => kit.components.length;
+ */
 export type Kit = typeof Kit.Type;
 
-/** Fixed errors omit private conflicting rows, product metadata and storage diagnostics. */
+/**
+ * Closed union of kit action errors omitting private conflicting rows, product metadata, and storage diagnostics.
+ *
+ * @since 0.0.1
+ * @example
+ * import { Schema } from 'effect';
+ * import { KitFailure } from '@eventiva/contracts/inventory-kit';
+ * const cycle = Schema.decodeUnknownSync(KitFailure)({ _tag: 'KitCycle' });
+ */
 export const KitFailure = Schema.Union(
     Schema.TaggedStruct('KitCycle', {}),
     Schema.TaggedStruct('DuplicateComponent', {}),
@@ -52,6 +100,14 @@ export const KitFailure = Schema.Union(
     Schema.TaggedStruct('KitLimit', {}),
     Schema.TaggedStruct('KitUnavailable', {})
 );
+/**
+ * Tagged failure union returned by kit definition and lookup actions.
+ *
+ * @since 0.0.1
+ * @example
+ * import type { KitFailure } from '@eventiva/contracts/inventory-kit';
+ * const tagOf = (failure: KitFailure) => failure._tag;
+ */
 export type KitFailure = typeof KitFailure.Type;
 
 const shared = {
@@ -62,7 +118,14 @@ const shared = {
     error: KitFailure,
 } as const;
 
-/** Replace the entire list at a composition revision; zero creates, positive revisions compare-and-set. */
+/**
+ * Action specification replacing an entire kit component list at a composition revision; revision zero creates, and positive revisions compare-and-set.
+ *
+ * @since 0.0.1
+ * @example
+ * import { DefineKit } from '@eventiva/contracts/inventory-kit';
+ * const actionName = DefineKit.name;
+ */
 export const DefineKit = define('inventory.kit.define', {
     ...shared,
     description: 'Replace an existing private product kit composition without changing stock.',
@@ -76,7 +139,14 @@ export const DefineKit = define('inventory.kit.define', {
     output: Kit,
 });
 
-/** Read the recorded composition even after product archival; the result makes no fulfilment claim. */
+/**
+ * Action specification reading a recorded kit composition even after product archival; makes no stock or fulfilment claim.
+ *
+ * @since 0.0.1
+ * @example
+ * import { GetKit } from '@eventiva/contracts/inventory-kit';
+ * const actionName = GetKit.name;
+ */
 export const GetKit = define('inventory.kit.get', {
     ...shared,
     description: 'Read a recorded tenant-private kit composition, not available stock.',

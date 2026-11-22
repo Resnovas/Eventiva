@@ -31,7 +31,14 @@ const InvalidActionDefinitionBase: new (args: InvalidActionDefinitionFields) => 
     InvalidActionDefinitionFields & {
         readonly _tag: 'InvalidActionDefinition';
     } = Data.TaggedError('InvalidActionDefinition');
-/** Registration or inventory admission rejected one portable definition before deriving provider metadata. */
+/**
+ * Error raised when registration or inventory admission rejects a portable action definition before deriving provider metadata.
+ *
+ * @since 0.0.1
+ * @example
+ * import { InvalidActionDefinition } from '@eventiva/contracts/inventory';
+ * const err = new InvalidActionDefinition({ action: 'crm.bad', field: 'input', reason: 'Invalid input schema' });
+ */
 export class InvalidActionDefinition extends InvalidActionDefinitionBase {}
 
 /** Identify the repeated action name; version differences do not create separate registration identities. */
@@ -43,7 +50,14 @@ const DuplicateActionBase: new (args: DuplicateActionFields) => Cause.YieldableE
     DuplicateActionFields & {
         readonly _tag: 'DuplicateAction';
     } = Data.TaggedError('DuplicateAction');
-/** Reject ambiguous action-name registration instead of selecting a winner by ordering. */
+/**
+ * Error raised when two registrations claim the same canonical action name rather than letting ordering pick a winner.
+ *
+ * @since 0.0.1
+ * @example
+ * import { DuplicateAction } from '@eventiva/contracts/inventory';
+ * const err = new DuplicateAction({ action: 'crm.organisation.create' });
+ */
 export class DuplicateAction extends DuplicateActionBase {}
 
 /** Identify the surface/action mismatch found by build-time parity validation, not caller-filtered discovery. */
@@ -57,13 +71,43 @@ const InventoryParityErrorBase: new (args: InventoryParityErrorFields) => Cause.
     InventoryParityErrorFields & {
         readonly _tag: 'InventoryParityError';
     } = Data.TaggedError('InventoryParityError');
-/** An unfiltered surface omitted, duplicated or changed the canonical action contract. */
+/**
+ * Error raised when an unfiltered surface omits, duplicates, or alters a canonical action contract.
+ *
+ * @since 0.0.1
+ * @example
+ * import { InventoryParityError } from '@eventiva/contracts/inventory';
+ * const err = new InventoryParityError({ surface: 'mcp', action: 'crm.read', reason: 'Missing action' });
+ */
 export class InventoryParityError extends InventoryParityErrorBase {}
 
+/**
+ * Union of portable action definition errors raised during host registration or pre-inventory validation.
+ *
+ * @since 0.0.1
+ * @example
+ * import type { DefinitionError } from '@eventiva/contracts/inventory';
+ * const tagOf = (error: DefinitionError) => error._tag;
+ */
 export type DefinitionError = InvalidActionDefinition | DuplicateAction;
+/**
+ * Union of definition and provider JSON Schema compilation errors raised while building action inventory metadata.
+ *
+ * @since 0.0.1
+ * @example
+ * import type { InventoryError } from '@eventiva/contracts/inventory';
+ * const tagOf = (error: InventoryError) => error._tag;
+ */
 export type InventoryError = DefinitionError | UnsupportedSchema;
 
-/** JSON-valued metadata only: no handlers, Effect schemas, caller data or secrets. */
+/**
+ * JSON-valued action discovery metadata omitting handlers, Effect schemas, caller data, and secrets.
+ *
+ * @since 0.0.1
+ * @example
+ * import type { ActionMetadata } from '@eventiva/contracts/inventory';
+ * const idOf = (meta: ActionMetadata) => meta.id;
+ */
 export interface ActionMetadata {
     readonly id: string;
     readonly version: number;
@@ -86,11 +130,15 @@ export interface ActionMetadata {
 }
 
 /**
- * Runtime implements this over live host entries, never a separately maintained registry.
- * Both operations must refresh identity and filter through canInvoke for this caller
- * and current flag state on every call. Identity denial fails with Forbidden;
- * a permission-filtered, disabled or unknown action returns None from find.
- * Discovery does not authorise invocation or replace the post-decode permission check.
+ * Live caller-filtered action discovery service backed directly by host entries rather than a separate registry.
+ *
+ * Both operations refresh identity and filter through `canInvoke` and live feature-flag state on every call; identity denial fails with `Forbidden`, while hidden, disabled, or unknown actions return `None` from `find`. Discovery never authorizes invocation.
+ *
+ * @since 0.0.1
+ * @example
+ * import { Effect } from 'effect';
+ * import { ActionInventory } from '@eventiva/contracts/inventory';
+ * const listVisible = Effect.flatMap(ActionInventory, (inventory) => inventory.list(caller));
  */
 export class ActionInventory extends Context.Tag('@eventiva/contracts/ActionInventory')<
     ActionInventory,
@@ -120,7 +168,18 @@ const Definition = Schema.Struct({
     offline: Schema.Literal('local', 'queued', 'online-only'),
 });
 
-/** Pure, lazy validation shared by host registration and inventory construction. */
+/**
+ * Pure, lazy validation shared by host registration and action inventory construction.
+ *
+ * @since 0.0.1
+ * @param specs - Candidate portable `ActionSpec` entries to validate for metadata shape, schema identity, and name uniqueness.
+ * @returns An Effect succeeding when all specifications are valid and unique, or failing with `DefinitionError`.
+ * @fails {InvalidActionDefinition} When any specification's metadata or input/output schema identity is invalid.
+ * @fails {DuplicateAction} When two specifications share the same canonical action name.
+ * @example
+ * import { validateDefinitions } from '@eventiva/contracts/inventory';
+ * const check = validateDefinitions(specs);
+ */
 export const validateDefinitions = (specs: ReadonlyArray<ActionSpec>): Effect.Effect<void, DefinitionError> =>
     Effect.gen(
         /** Validate portable metadata and schema identities without executing handlers or schema filters. */ function* () {
@@ -148,7 +207,19 @@ export const validateDefinitions = (specs: ReadonlyArray<ActionSpec>): Effect.Ef
         }
     );
 
-/** Derive all provider profiles from the same validated portable specifications. No IO. */
+/**
+ * Validate action definitions and derive all provider tool-schema profiles from the same portable specifications without I/O.
+ *
+ * @since 0.0.1
+ * @param specs - Portable `ActionSpec` definitions whose metadata and provider schemas are validated together.
+ * @returns An Effect yielding handler-free `ActionMetadata` entries for every specification, or failing with `InventoryError`.
+ * @fails {InvalidActionDefinition} When any specification fails structural metadata or schema-identity checks.
+ * @fails {DuplicateAction} When any canonical action name is duplicated in `specs`.
+ * @fails {UnsupportedSchema} When an action's input is not an object or any schema cannot compile for Anthropic, OpenAI, or Google.
+ * @example
+ * import { validateInventory } from '@eventiva/contracts/inventory';
+ * const metadata = validateInventory(specs);
+ */
 export const validateInventory = (
     specs: ReadonlyArray<ActionSpec>
 ): Effect.Effect<ReadonlyArray<ActionMetadata>, InventoryError> =>
@@ -158,10 +229,21 @@ export const validateInventory = (
             yield* validateDefinitions(specs);
             return yield* Effect.forEach(
                 specs,
-                /** Derive handler-free metadata for one validated portable action. */ (spec) =>
+                /**
+                 * Derive handler-free discovery metadata and provider schemas for one validated portable action.
+                 *
+                 * @param spec - Validated `ActionSpec` whose input/output schemas are compiled for every provider.
+                 * @returns An Effect yielding the action's `ActionMetadata` or failing with `UnsupportedSchema`.
+                 */
+                (spec) =>
                     Effect.gen(
                         /** Compile every supported profile from this action's same input/output pair. */ function* () {
-                            /** Compile one provider's schemas, requiring object-shaped tool arguments but permitting scalar results. */
+                            /**
+                             * Compile one provider's input and output schemas, requiring object-shaped tool arguments while allowing scalar outputs.
+                             *
+                             * @param provider - Target LLM provider profile (`anthropic`, `openai`, or `google`).
+                             * @returns An Effect yielding `{ input, output }` `ProviderSchema` definitions for `provider`.
+                             */
                             const profile = (provider: Provider) =>
                                 Effect.gen(
                                     /** Reject unsupported tool inputs before exposing either half of a provider schema pair. */ function* () {
@@ -202,7 +284,14 @@ export const validateInventory = (
         }
     );
 
-/** What a surface advertises; permission is required, never inferred from the id. */
+/**
+ * Unfiltered surface advertisement entry; permission must be explicitly declared rather than inferred from `id`.
+ *
+ * @since 0.0.1
+ * @example
+ * import type { SurfaceAction } from '@eventiva/contracts/inventory';
+ * const advertised: SurfaceAction = { id: 'crm.organisation.get', version: 1, permission: 'crm.read' };
+ */
 export interface SurfaceAction {
     readonly id: string;
     readonly version: number;
@@ -210,9 +299,19 @@ export interface SurfaceAction {
 }
 
 /**
- * Compare unfiltered inventories in tests/build validation, not caller-filtered discovery.
- * Required surfaces are explicit so omitting a whole adapter cannot silently pass.
- * Every supplied surface must expose exactly the canonical ids, versions and permissions.
+ * Verify that every required unfiltered surface advertises exactly the canonical action ids, versions, and permissions.
+ *
+ * Intended for tests and build validation rather than caller-filtered discovery; required surface names are listed explicitly so omitting an entire adapter fails closed.
+ *
+ * @since 0.0.1
+ * @param inventory - Canonical validated `ActionMetadata` list acting as the source of truth.
+ * @param surfaces - Map from surface name (for example `http`, `mcp`, `ui`) to the unfiltered actions that surface exposes.
+ * @param requiredSurfaces - Surface names that must exist as own keys in `surfaces`.
+ * @returns An Effect succeeding when every surface matches `inventory` exactly, or failing with `InventoryParityError`.
+ * @fails {InventoryParityError} When a required surface is missing or any action is unknown, duplicated, omitted, or mismatched in version or permission.
+ * @example
+ * import { validateParity } from '@eventiva/contracts/inventory';
+ * const parity = validateParity(inventory, { http: httpActions, mcp: mcpActions }, ['http', 'mcp']);
  */
 export const validateParity = (
     inventory: ReadonlyArray<ActionMetadata>,
@@ -221,7 +320,14 @@ export const validateParity = (
 ): Effect.Effect<void, InventoryParityError> =>
     Effect.gen(
         /** Compare unique canonical actions and all explicit surface contracts without permission filtering. */ function* () {
-            /** Attribute the first parity failure to its surface and action without carrying implementation objects. */
+            /**
+             * Attribute the first parity mismatch to its surface and action without retaining implementation objects.
+             *
+             * @param surface - Name of the surface (or `'inventory'`) where the mismatch occurred.
+             * @param action - Canonical action id involved, or `''` when an entire surface is missing.
+             * @param reason - Concise explanation of the parity violation.
+             * @returns An `InventoryParityError` instance ready to yield into the Effect error channel.
+             */
             const fail = (surface: string, action: string, reason: string) =>
                 new InventoryParityError({ surface, action, reason });
             const canonical = new Map<string, ActionMetadata>();

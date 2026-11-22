@@ -20,7 +20,14 @@
  * never by a contract. Attribute values carry identifiers, never personal data.
  */
 
-/** Span and attribute names, in the style of the OpenTelemetry semantic conventions. */
+/**
+ * Span and attribute names following OpenTelemetry semantic conventions for action invocations and feature flags.
+ *
+ * @since 0.0.1
+ * @example
+ * import { Attributes } from '@eventiva/contracts/telemetry';
+ * const key = Attributes.actionName;
+ */
 export const Attributes = {
     actionName: 'eventiva.action.name',
     actionVersion: 'eventiva.action.version',
@@ -30,8 +37,24 @@ export const Attributes = {
     flagKey: 'feature_flag.key',
 } as const;
 
-/** The outcome recorded on an action span. */
+/**
+ * Closed set of action invocation outcomes recorded on an OpenTelemetry span.
+ *
+ * @since 0.0.1
+ * @example
+ * import type { Outcome } from '@eventiva/contracts/telemetry';
+ * const outcome: Outcome = 'succeeded';
+ */
 export type Outcome = 'succeeded' | 'failed' | 'invalid-input' | 'unavailable' | 'forbidden' | 'unknown-action';
 
-/** The span name for one invocation of an action. */
+/**
+ * Build the OpenTelemetry span name for one invocation of a named action.
+ *
+ * @since 0.0.1
+ * @param name - Canonical dot-separated action name (for example `inventory.product.create`).
+ * @returns The prefixed span name `action.<name>`.
+ * @example
+ * import { actionSpan } from '@eventiva/contracts/telemetry';
+ * const span = actionSpan('inventory.product.create');
+ */
 export const actionSpan = (name: string): string => `action.${name}`;

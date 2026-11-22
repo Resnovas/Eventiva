@@ -21,11 +21,45 @@ import type { JsonValue } from './storage.ts';
 
 const Namespace = Schema.String.pipe(Schema.maxLength(100), Schema.pattern(/^[a-z][a-z0-9]*(?:[.-][a-z0-9]+)*$/));
 const strict = { parseOptions: { onExcessProperty: 'error' } } as const;
+/**
+ * Schema for bounded non-secret preference values (text up to 4096 characters, integer, or boolean).
+ *
+ * @since 0.0.1
+ * @example
+ * import { Schema } from 'effect';
+ * import { SettingValue } from '@eventiva/contracts/settings';
+ * const value = Schema.decodeUnknownSync(SettingValue)(true);
+ */
 export const SettingValue = Schema.Union(Schema.String.pipe(Schema.maxLength(4096)), Schema.Int, Schema.Boolean);
+/**
+ * Decoded non-secret scalar preference value.
+ *
+ * @since 0.0.1
+ * @example
+ * import type { SettingValue } from '@eventiva/contracts/settings';
+ * const theme: SettingValue = 'compact';
+ */
 export type SettingValue = typeof SettingValue.Type;
+/**
+ * Schema for the three supported preference scopes (`user`, `tenant`, `app`).
+ *
+ * @since 0.0.1
+ * @example
+ * import { Schema } from 'effect';
+ * import { SettingScope } from '@eventiva/contracts/settings';
+ * const scope = Schema.decodeUnknownSync(SettingScope)('tenant');
+ */
 export const SettingScope = Schema.Literal('user', 'tenant', 'app');
 
-/** Explicit non-secret preference declarations only; there is no plaintext secret or arbitrary-key mode. */
+/**
+ * Schema for explicit non-secret preference declarations; plaintext secrets and arbitrary undeclared keys are rejected.
+ *
+ * @since 0.0.1
+ * @example
+ * import { Schema } from 'effect';
+ * import { SettingDefinition } from '@eventiva/contracts/settings';
+ * const decodeDefinition = Schema.decodeUnknownSync(SettingDefinition);
+ */
 export const SettingDefinition = Schema.Struct({
     module: Namespace,
     instance: Namespace,
@@ -36,9 +70,24 @@ export const SettingDefinition = Schema.Struct({
     type: Schema.Literal('text', 'integer', 'boolean'),
     default: SettingValue,
 }).annotations(strict);
+/**
+ * Validated declaration binding a setting key, scope, scalar type, and typed default value.
+ *
+ * @since 0.0.1
+ * @example
+ * import type { SettingDefinition } from '@eventiva/contracts/settings';
+ * const keyOf = (definition: SettingDefinition) => definition.key;
+ */
 export type SettingDefinition = typeof SettingDefinition.Type;
 
-/** Safe action/declaration diagnostics deliberately retain neither rejected input nor parser causes. */
+/**
+ * Bounded settings action and declaration failure deliberately retaining neither rejected inputs nor parser causes.
+ *
+ * @since 0.0.1
+ * @example
+ * import { SettingsFailure } from '@eventiva/contracts/settings';
+ * const undeclared = new SettingsFailure({ reason: 'undeclared' });
+ */
 export class SettingsFailure extends Schema.TaggedError<SettingsFailure>()('SettingsFailure', {
     reason: Schema.Literal(
         'invalid-definition',
@@ -51,37 +100,96 @@ export class SettingsFailure extends Schema.TaggedError<SettingsFailure>()('Sett
     ),
 }) {}
 
-/** Validate a declared scalar family in addition to the universal bounded non-secret wire shape. */
+/**
+ * Validate a candidate preference value against both its declaration's scalar family and the universal bounded non-secret wire shape.
+ *
+ * @since 0.0.1
+ * @param definition - Declared setting metadata specifying the expected scalar `type`.
+ * @param value - Candidate preference value to validate against `definition.type` and `SettingValue`.
+ * @returns An Effect yielding the validated `SettingValue`, or failing with `SettingsFailure` (`invalid-value`).
+ * @fails {SettingsFailure} With reason `invalid-value` when `value` violates the declared scalar type or length bounds.
+ * @example
+ * import { decodeSettingValue } from '@eventiva/contracts/settings';
+ * const decoded = decodeSettingValue(definition, true);
+ */
 export const decodeSettingValue = (definition: SettingDefinition, value: SettingValue) =>
     Schema.decodeUnknown(resourceFieldSchema({ type: definition.type, optional: false }))(value).pipe(
         Effect.flatMap(Schema.decodeUnknown(SettingValue)),
         Effect.mapError(
-            /** Never retain the rejected preference in public errors. */ () =>
-                new SettingsFailure({ reason: 'invalid-value' })
+            /**
+             * Map any schema decode error to a closed failure without retaining the rejected preference value.
+             *
+             * @returns A `SettingsFailure` with reason `invalid-value`.
+             */
+            () => new SettingsFailure({ reason: 'invalid-value' })
         )
     );
 
-/** Detach and validate declaration defaults before any registration or resource publication occurs. */
+/**
+ * Decode and validate a setting declaration alongside its explicit default value before registration or resource publication.
+ *
+ * @since 0.0.1
+ * @param input - Raw JSON declaration expected to match `SettingDefinition` with a default matching `type`.
+ * @returns An Effect yielding the validated `SettingDefinition`, or failing with `SettingsFailure` (`invalid-definition`).
+ * @fails {SettingsFailure} With reason `invalid-definition` when metadata or the default value fails validation.
+ * @example
+ * import { declareSetting } from '@eventiva/contracts/settings';
+ * const declared = declareSetting({ module: 'crm', instance: 'default', key: 'density', scope: 'user', classification: 'non-secret', purpose: 'preference', type: 'text', default: 'compact' });
+ */
 export const declareSetting = (input: JsonValue) =>
     Schema.decodeUnknown(SettingDefinition)(input).pipe(
         Effect.flatMap(
-            /** A declaration is unusable if its explicit default violates its own scalar schema. */ (definition) =>
-                decodeSettingValue(definition, definition.default).pipe(Effect.as(definition))
+            /**
+             * Reject any declaration whose explicit default value violates its own declared scalar type.
+             *
+             * @param definition - Decoded setting declaration whose `default` is being verified.
+             * @returns An Effect yielding `definition` once `definition.default` passes `decodeSettingValue`.
+             */
+            (definition) => decodeSettingValue(definition, definition.default).pipe(Effect.as(definition))
         ),
         Effect.mapError(
-            /** Invalid metadata must not disclose defaults or unsupported secret declarations. */ () =>
-                new SettingsFailure({ reason: 'invalid-definition' })
+            /**
+             * Collapse invalid metadata or default errors so defaults and unsupported secret fields are never disclosed.
+             *
+             * @returns A `SettingsFailure` with reason `invalid-definition`.
+             */
+            () => new SettingsFailure({ reason: 'invalid-definition' })
         )
     );
 
+/**
+ * Schema identifying one declared setting slot by module, instance, key, and scope.
+ *
+ * @since 0.0.1
+ * @example
+ * import { Schema } from 'effect';
+ * import { SettingsTarget } from '@eventiva/contracts/settings';
+ * const decodeTarget = Schema.decodeUnknownSync(SettingsTarget);
+ */
 export const SettingsTarget = Schema.Struct({
     module: Namespace,
     instance: Namespace,
     key: Namespace,
     scope: SettingScope,
 }).annotations(strict);
+/**
+ * Validated target addressing one declared setting within a scope.
+ *
+ * @since 0.0.1
+ * @example
+ * import type { SettingsTarget } from '@eventiva/contracts/settings';
+ * const scopeOf = (target: SettingsTarget) => target.scope;
+ */
 export type SettingsTarget = typeof SettingsTarget.Type;
-/** JSON-encoded scalar keeps generic action schemas within every current inventory provider's common subset. */
+/**
+ * Schema for a JSON-encoded scalar wire value (up to 24,578 characters) staying within every inventory provider's common JSON Schema subset.
+ *
+ * @since 0.0.1
+ * @example
+ * import { Schema } from 'effect';
+ * import { SettingWireValue } from '@eventiva/contracts/settings';
+ * const encoded = Schema.decodeUnknownSync(SettingWireValue)('"compact"');
+ */
 export const SettingWireValue = Schema.String.pipe(Schema.maxLength(24578));
 // Provider discovery deliberately supports no string constraints for every provider. Domain decoding below the host enforces names and byte-independent string bounds.
 const WireTarget = Schema.Struct({
@@ -90,13 +198,29 @@ const WireTarget = Schema.Struct({
     key: Schema.String,
     scope: SettingScope,
 });
+/**
+ * Schema for the result returned by `settings.read` and `settings.write`, carrying the JSON-encoded value, origin (`default` or `stored`), and integer revision.
+ *
+ * @since 0.0.1
+ * @example
+ * import { Schema } from 'effect';
+ * import { SettingsResult } from '@eventiva/contracts/settings';
+ * const decodeResult = Schema.decodeUnknownSync(SettingsResult);
+ */
 export const SettingsResult = Schema.Struct({
     value: Schema.String,
     source: Schema.Literal('default', 'stored'),
     revision: Schema.Int,
 }).annotations(strict);
 
-/** Existing Resources owns persistence and revisions; this declaration adds no SQL migration or alternate store. */
+/**
+ * Effect declaring the normalized `settings.value` resource backed by `Resources` without adding a custom SQL migration or alternate store.
+ *
+ * @since 0.0.1
+ * @example
+ * import { settingsResource } from '@eventiva/contracts/settings';
+ * const declare = settingsResource;
+ */
 export const settingsResource = declareResource({
     id: 'settings.value',
     owner: 'settings',
@@ -104,6 +228,14 @@ export const settingsResource = declareResource({
     fields: { binding: { type: 'text', optional: false }, value: { type: 'text', optional: false } },
 });
 
+/**
+ * Action specification reading a declared non-secret preference in the authenticated caller's scope.
+ *
+ * @since 0.0.1
+ * @example
+ * import { settingsRead } from '@eventiva/contracts/settings';
+ * const actionName = settingsRead.name;
+ */
 export const settingsRead = define('settings.read', {
     version: 1,
     description: 'Read a declared non-secret preference in the authenticated scope.',
@@ -115,6 +247,14 @@ export const settingsRead = define('settings.read', {
     offline: 'online-only',
     flag: 'settings.enabled',
 });
+/**
+ * Action specification replacing a declared non-secret preference at its expected revision.
+ *
+ * @since 0.0.1
+ * @example
+ * import { settingsWrite } from '@eventiva/contracts/settings';
+ * const actionName = settingsWrite.name;
+ */
 export const settingsWrite = define('settings.write', {
     version: 1,
     description: 'Replace a declared non-secret preference at its expected revision.',

@@ -20,7 +20,15 @@ import { TenantId } from './ids.ts';
 import { ModuleId, ModuleVersion } from './module-manifest.ts';
 import { TelemetryRecord, TelemetrySinkFailure } from './observability.ts';
 
-/** Authenticated host provenance, never derived from a record or plugin assertion. */
+/**
+ * Schema for authenticated host export provenance, never derived from a telemetry record or plugin assertion.
+ *
+ * @since 0.0.1
+ * @example
+ * import { Schema } from 'effect';
+ * import { TelemetryExportBinding } from '@eventiva/contracts/telemetry-export';
+ * const decodeBinding = Schema.decodeUnknownSync(TelemetryExportBinding);
+ */
 export const TelemetryExportBinding = Schema.Struct({
     tenantId: TenantId,
     moduleId: ModuleId,
@@ -33,23 +41,67 @@ export const TelemetryExportBinding = Schema.Struct({
     /** Host-approved opaque export pseudonym, not a tenant/principal identifier. */
     destinationId: Schema.UUID,
 }).annotations({ parseOptions: { onExcessProperty: 'error' } });
+/**
+ * Validated host provenance binding authorizing remote telemetry release to one destination pseudonym.
+ *
+ * @since 0.0.1
+ * @example
+ * import type { TelemetryExportBinding } from '@eventiva/contracts/telemetry-export';
+ * const destinationOf = (binding: TelemetryExportBinding) => binding.destinationId;
+ */
 export type TelemetryExportBinding = typeof TelemetryExportBinding.Type;
 
-/** Static reviewed source only. Input text and attributes never cross this boundary. */
+/**
+ * Schema for a static reviewed message catalog allowing at most 128 codes; raw input text and attributes never cross this boundary.
+ *
+ * @since 0.0.1
+ * @example
+ * import { Schema } from 'effect';
+ * import { TelemetryExportPolicy } from '@eventiva/contracts/telemetry-export';
+ * const decodePolicy = Schema.decodeUnknownSync(TelemetryExportPolicy);
+ */
 export const TelemetryExportPolicy = Schema.Struct({
     messages: Schema.Record({ key: TelemetryRecord.fields.code, value: TelemetryRecord.fields.text }).pipe(
         Schema.filter(
-            /** Bound reviewed catalog size independently of application log volume. */ (messages) =>
-                Object.keys(messages).length <= 128
+            /**
+             * Bound reviewed catalog size independently of application log volume.
+             *
+             * @param messages - Static map of allowed diagnostic codes to reviewed export texts.
+             * @returns `true` when `messages` defines at most 128 codes.
+             */
+            (messages) => Object.keys(messages).length <= 128
         )
     ),
 }).annotations({ parseOptions: { onExcessProperty: 'error' } });
+/**
+ * Decoded static telemetry export allowlist mapping reviewed codes to static messages.
+ *
+ * @since 0.0.1
+ * @example
+ * import type { TelemetryExportPolicy } from '@eventiva/contracts/telemetry-export';
+ * const hasCode = (policy: TelemetryExportPolicy, code: string) => Object.hasOwn(policy.messages, code);
+ */
 export type TelemetryExportPolicy = typeof TelemetryExportPolicy.Type;
 
-/** Every provider interaction, including a payload-free flush barrier, needs a fresh grant. */
+/**
+ * Operation kind checked against `TelemetryExportAuthority`; every provider interaction, including a payload-free flush barrier, requires a fresh grant.
+ *
+ * @since 0.0.1
+ * @example
+ * import type { TelemetryExportOperation } from '@eventiva/contracts/telemetry-export';
+ * const op: TelemetryExportOperation = 'flush';
+ */
 export type TelemetryExportOperation = TelemetryRecord['signal'] | 'flush';
 
-/** Must check live tenant/purpose/module-generation grants; registration grants nothing. */
+/**
+ * Live authorization port verifying tenant, purpose, and module-generation release grants; module registration alone grants no export authority.
+ *
+ * @since 0.0.1
+ * @example
+ * import { Effect } from 'effect';
+ * import { TelemetryExportAuthority } from '@eventiva/contracts/telemetry-export';
+ * const check = Effect.flatMap(TelemetryExportAuthority, (auth) => auth.authorize(binding, 'log'));
+ */
 export class TelemetryExportAuthority extends Context.Tag('@eventiva/contracts/TelemetryExportAuthority/v1')<
     TelemetryExportAuthority,
     {
@@ -61,15 +113,33 @@ export class TelemetryExportAuthority extends Context.Tag('@eventiva/contracts/T
     }
 >() {}
 
-/** No remote release is permitted until composition supplies an explicit live policy. */
+/**
+ * Fail-closed `TelemetryExportAuthority` layer refusing all remote telemetry release until composition supplies an explicit live policy.
+ *
+ * @since 0.0.1
+ * @example
+ * import { TelemetryExportDeny } from '@eventiva/contracts/telemetry-export';
+ * const defaultLayer = TelemetryExportDeny;
+ */
 export const TelemetryExportDeny = Layer.succeed(TelemetryExportAuthority, {
-    /** Missing release policy never permits diagnostic metadata to leave the host. */
+    /**
+     * Refuse export whenever no explicit release policy has been composed so diagnostic metadata never leaves the host.
+     *
+     * @returns A failing `TelemetrySinkFailure` with reason `unavailable`.
+     */
     authorize: () => new TelemetrySinkFailure({ reason: 'unavailable' }),
 });
 
 /**
- * Trusted composition-only port below the governed sink. No internal payload queue
- * or retry: flush/shutdown must never release records admitted under an old grant.
+ * Trusted composition-only telemetry exporter port below the governed sink.
+ *
+ * Implementations must keep no internal payload queue or retry buffer so flush and shutdown never release records admitted under a revoked grant.
+ *
+ * @since 0.0.1
+ * @example
+ * import { Effect } from 'effect';
+ * import { TelemetryExportProvider } from '@eventiva/contracts/telemetry-export';
+ * const flush = Effect.flatMap(TelemetryExportProvider, (provider) => provider.flush(binding));
  */
 export class TelemetryExportProvider extends Context.Tag('@eventiva/contracts/TelemetryExportProvider/v1')<
     TelemetryExportProvider,
@@ -84,10 +154,25 @@ export class TelemetryExportProvider extends Context.Tag('@eventiva/contracts/Te
     }
 >() {}
 
-/** UTC-aligned hourly linkage; token expiry can shorten but never extend this interval. */
+/**
+ * UTC-aligned hourly correlation rotation interval in milliseconds (`3,600,000` ms); token expiry may shorten but never extend this window.
+ *
+ * @since 0.0.1
+ * @example
+ * import { correlationEpochMs } from '@eventiva/contracts/telemetry-export';
+ * const epoch = Math.floor(Date.now() / correlationEpochMs);
+ */
 export const correlationEpochMs = 3_600_000;
 
-/** Pseudonyms only: never a credential, raw identity, key locator or arbitrary attribute channel. */
+/**
+ * Schema for rotated telemetry pseudonyms only; never carries credentials, raw identities, key locators, or arbitrary attributes.
+ *
+ * @since 0.0.1
+ * @example
+ * import { Schema } from 'effect';
+ * import { TelemetryCorrelation } from '@eventiva/contracts/telemetry-export';
+ * const decodeCorrelation = Schema.decodeUnknownSync(TelemetryCorrelation);
+ */
 export const TelemetryCorrelation = Schema.Struct({
     version: Schema.Literal(1),
     session: Schema.String.pipe(Schema.pattern(/^[0-9a-f]{64}$/)),
@@ -95,18 +180,50 @@ export const TelemetryCorrelation = Schema.Struct({
     epoch: Schema.Number.pipe(Schema.int(), Schema.between(0, Number.MAX_SAFE_INTEGER)),
     expiresAt: Schema.Number.pipe(Schema.int(), Schema.between(1, Number.MAX_SAFE_INTEGER)),
 }).annotations({ parseOptions: { onExcessProperty: 'error' } });
+/**
+ * Decoded hourly-rotated pseudonym pair (`session`, `person`) with epoch and expiry bound.
+ *
+ * @since 0.0.1
+ * @example
+ * import type { TelemetryCorrelation } from '@eventiva/contracts/telemetry-export';
+ * const epochOf = (correlation: TelemetryCorrelation) => correlation.epoch;
+ */
 export type TelemetryCorrelation = typeof TelemetryCorrelation.Type;
 
-/** Verified server identity only; an OIDC adapter supplies the exact issuer/subject and live session deadline. */
+/**
+ * Schema for verified server identity supplied by an OIDC adapter (`namespace`, `subject`, `session` redacted plus live `expiresAt`).
+ *
+ * @since 0.0.1
+ * @example
+ * import { Schema } from 'effect';
+ * import { CorrelationIdentity } from '@eventiva/contracts/telemetry-export';
+ * const decodeIdentity = Schema.decodeUnknownSync(CorrelationIdentity);
+ */
 export const CorrelationIdentity = Schema.Struct({
     namespace: Schema.Redacted(Schema.NonEmptyString.pipe(Schema.maxLength(2048))),
     subject: Schema.Redacted(Schema.NonEmptyString.pipe(Schema.maxLength(512))),
     session: Schema.Redacted(Schema.NonEmptyString.pipe(Schema.maxLength(512))),
     expiresAt: Schema.Number.pipe(Schema.int(), Schema.between(1, Number.MAX_SAFE_INTEGER)),
 }).annotations({ parseOptions: { onExcessProperty: 'error' } });
+/**
+ * Redacted server-verified identity tuple used to scope telemetry correlation consent.
+ *
+ * @since 0.0.1
+ * @example
+ * import type { CorrelationIdentity } from '@eventiva/contracts/telemetry-export';
+ * const expiresAtOf = (identity: CorrelationIdentity) => identity.expiresAt;
+ */
 export type CorrelationIdentity = typeof CorrelationIdentity.Type;
 
-/** Composition-only persistent consent, not a client API or a substitute for authenticated identity/release policy. */
+/**
+ * Composition-only persistent telemetry consent port; neither a client API nor a substitute for authenticated identity and release policy.
+ *
+ * @since 0.0.1
+ * @example
+ * import { Effect } from 'effect';
+ * import { TelemetryConsent } from '@eventiva/contracts/telemetry-export';
+ * const lookup = Effect.flatMap(TelemetryConsent, (store) => store.get(binding, identity));
+ */
 export class TelemetryConsent extends Context.Tag('@eventiva/contracts/TelemetryConsent/v1')<
     TelemetryConsent,
     {
@@ -125,7 +242,15 @@ export class TelemetryConsent extends Context.Tag('@eventiva/contracts/Telemetry
     }
 >() {}
 
-/** Trusted issuer client; no raw subject, key or trusting request-carried consent is part of this port. */
+/**
+ * Trusted server-side pseudonym issuer port; excludes raw subjects, signing keys, and client-asserted consent.
+ *
+ * @since 0.0.1
+ * @example
+ * import { Effect } from 'effect';
+ * import { CorrelationIssuer } from '@eventiva/contracts/telemetry-export';
+ * const issue = Effect.flatMap(CorrelationIssuer, (issuer) => issuer.issue(true));
+ */
 export class CorrelationIssuer extends Context.Tag('@eventiva/contracts/CorrelationIssuer/v1')<
     CorrelationIssuer,
     {
@@ -134,7 +259,15 @@ export class CorrelationIssuer extends Context.Tag('@eventiva/contracts/Correlat
     }
 >() {}
 
-/** Request-scoped policy must bind presented pseudonyms to the current subject/session and exact release scope. */
+/**
+ * Request-scoped correlation release gate binding presented pseudonyms to the current subject, session, and complete export binding.
+ *
+ * @since 0.0.1
+ * @example
+ * import { Effect } from 'effect';
+ * import { CorrelationAuthority } from '@eventiva/contracts/telemetry-export';
+ * const check = Effect.flatMap(CorrelationAuthority, (auth) => auth.authorize(binding, correlation));
+ */
 export class CorrelationAuthority extends Context.Tag('@eventiva/contracts/CorrelationAuthority/v1')<
     CorrelationAuthority,
     {
@@ -146,19 +279,42 @@ export class CorrelationAuthority extends Context.Tag('@eventiva/contracts/Corre
     }
 >() {}
 
-/** Missing trusted issuer or consent composition never permits correlation. */
+/**
+ * Fail-closed layer denying both `CorrelationIssuer` and `CorrelationAuthority` when no trusted issuer and consent store are composed.
+ *
+ * @since 0.0.1
+ * @example
+ * import { CorrelationDeny } from '@eventiva/contracts/telemetry-export';
+ * const defaultLayer = CorrelationDeny;
+ */
 export const CorrelationDeny = Layer.merge(
     Layer.succeed(CorrelationIssuer, {
-        /** No fixture or production identity is inferred from a client request. */
+        /**
+         * Refuse pseudonym issuance when no trusted issuer is composed so identity is never inferred from a client request.
+         *
+         * @returns A failing `TelemetrySinkFailure` with reason `unavailable`.
+         */
         issue: () => new TelemetrySinkFailure({ reason: 'unavailable' }),
     }),
     Layer.succeed(CorrelationAuthority, {
-        /** Pseudonym syntax/possession cannot stand in for a current grant. */
+        /**
+         * Refuse correlated export when no live consent authority is composed so pseudonym possession never substitutes for a grant.
+         *
+         * @returns A failing `TelemetrySinkFailure` with reason `unavailable`.
+         */
         authorize: () => new TelemetrySinkFailure({ reason: 'unavailable' }),
     })
 );
 
-/** Explicit correlated transport: old providers cannot silently ignore a new optional argument. */
+/**
+ * Explicit correlated telemetry transport port ensuring older providers cannot silently drop correlation or release-barrier parameters.
+ *
+ * @since 0.0.1
+ * @example
+ * import { Effect } from 'effect';
+ * import { CorrelationProvider } from '@eventiva/contracts/telemetry-export';
+ * const send = Effect.flatMap(CorrelationProvider, (provider) => provider.write(binding, record, correlation, release));
+ */
 export class CorrelationProvider extends Context.Tag('@eventiva/contracts/CorrelationProvider/v1')<
     CorrelationProvider,
     {

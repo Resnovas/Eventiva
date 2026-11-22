@@ -20,7 +20,15 @@ import { EpochMillis, type JsonValue } from './storage.ts';
 const day = 86_400_000;
 const strict = { parseOptions: { onExcessProperty: 'error' } } as const;
 
-/** Version-one calibration only; qualifying for a level requires a separate verified maturity assessment. */
+/**
+ * Version-one fulfilment calibration schema; qualifying for a maturity level requires a separate verified maturity assessment.
+ *
+ * @since 0.0.1
+ * @example
+ * import { Schema } from 'effect';
+ * import { FulfilmentAssessment } from '@eventiva/contracts/payment';
+ * const decodeAssessment = Schema.decodeUnknownSync(FulfilmentAssessment);
+ */
 export const FulfilmentAssessment = Schema.Struct({
     policyVersion: Schema.Literal(1),
     obligation: Schema.UUID,
@@ -35,14 +43,34 @@ export const FulfilmentAssessment = Schema.Struct({
     .annotations(strict)
     .pipe(
         Schema.filter(
-            /** Buyer acceptance cannot precede the supplier's fulfilment evidence for this obligation. */
+            /**
+             * Enforce that buyer acceptance cannot precede the supplier's fulfilment evidence for this obligation.
+             *
+             * @param value - Decoded fulfilment assessment candidate whose timestamps are being checked.
+             * @returns `true` when `confirmedAt` is absent or occurs at or after a non-null `fulfilledAt`.
+             */
             (value) =>
                 value.confirmedAt === null || (value.fulfilledAt !== null && value.confirmedAt >= value.fulfilledAt)
         )
     );
+/**
+ * Validated version-one fulfilment assessment record passed to `assessFulfilment`.
+ *
+ * @since 0.0.1
+ * @example
+ * import type { FulfilmentAssessment } from '@eventiva/contracts/payment';
+ * const maturityOf = (assessment: FulfilmentAssessment) => assessment.maturity;
+ */
 export type FulfilmentAssessment = typeof FulfilmentAssessment.Type;
 
-/** Advisory local result, never a provider release instruction or proof that funds moved. */
+/**
+ * Advisory local fulfilment decision, never a provider release instruction or proof that funds moved.
+ *
+ * @since 0.0.1
+ * @example
+ * import type { FulfilmentDecision } from '@eventiva/contracts/payment';
+ * const isBlocked = (decision: FulfilmentDecision) => decision.state === 'blocked';
+ */
 export type FulfilmentDecision =
     | {
           readonly state: 'blocked';
@@ -52,8 +80,16 @@ export type FulfilmentDecision =
 
 /**
  * Assess one obligation using the Effect clock and policy v1 (14/7/3 days).
- * Input is trusted evidence supplied by a future authorized action, not buyer-editable policy.
- * Provider capabilities, authorization and disputes must be checked again before any online release.
+ *
+ * Input is trusted evidence supplied by a future authorized action, not buyer-editable policy. Provider capabilities, authorization, and disputes must be rechecked before any online release.
+ *
+ * @since 0.0.1
+ * @param input - Wire JSON payload expected to conform to `FulfilmentAssessment`.
+ * @returns An Effect yielding an advisory `FulfilmentDecision`, or failing with `ParseError` if `input` does not decode.
+ * @fails {ParseError} When `input` fails `FulfilmentAssessment` schema or timestamp validation.
+ * @example
+ * import { assessFulfilment } from '@eventiva/contracts/payment';
+ * const decisionEffect = assessFulfilment(evidence);
  */
 export const assessFulfilment = (input: JsonValue) =>
     Effect.gen(

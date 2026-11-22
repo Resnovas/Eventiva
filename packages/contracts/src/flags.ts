@@ -23,13 +23,34 @@ import { Context, Effect, Layer, Schema } from 'effect';
  * error or offline cold start yields the flag's safe default.
  */
 
-/** A canonical flag key: dotted, lower case, such as `client.shell.offline-banner`. */
+/**
+ * Schema for a canonical lowercase dotted flag key, such as `client.shell.offline-banner`.
+ *
+ * @since 0.0.1
+ * @example
+ * import { Schema } from 'effect';
+ * import { FlagKey } from '@eventiva/contracts/flags';
+ * const key = Schema.decodeUnknownSync(FlagKey)('client.shell.offline-banner');
+ */
 export const FlagKey = Schema.String.pipe(Schema.pattern(/^[a-z][a-z0-9-]*(\.[a-z0-9-]+)+$/));
+/**
+ * Validated lowercase dotted feature-flag key string.
+ *
+ * @since 0.0.1
+ * @example
+ * import type { FlagKey } from '@eventiva/contracts/flags';
+ * const key: FlagKey = 'crm.enabled';
+ */
 export type FlagKey = typeof FlagKey.Type;
 
 /**
- * Where a flag value comes from, highest precedence first (2026-11-11 feature
- * configuration decision). A higher source always wins over a lower one.
+ * Schema for flag value provenance ordered highest precedence first; a higher source always overrides a lower one.
+ *
+ * @since 0.0.1
+ * @example
+ * import { Schema } from 'effect';
+ * import { FlagSource } from '@eventiva/contracts/flags';
+ * const source = Schema.decodeUnknownSync(FlagSource)('emergency-policy');
  */
 export const FlagSource = Schema.Literal(
     'core-invariant',
@@ -40,9 +61,25 @@ export const FlagSource = Schema.Literal(
     'remote',
     'targeting'
 );
+/**
+ * Flag resolution source literal ranked from `core-invariant` (highest) to `targeting` (lowest).
+ *
+ * @since 0.0.1
+ * @example
+ * import type { FlagSource } from '@eventiva/contracts/flags';
+ * const source: FlagSource = 'git-baseline';
+ */
 export type FlagSource = typeof FlagSource.Type;
 
-/** A boolean capability flag as declared in a module manifest. */
+/**
+ * Schema for a boolean capability flag declaration inside a module manifest.
+ *
+ * @since 0.0.1
+ * @example
+ * import { Schema } from 'effect';
+ * import { FlagDefinition } from '@eventiva/contracts/flags';
+ * const decodeFlag = Schema.decodeUnknownSync(FlagDefinition);
+ */
 export const FlagDefinition = Schema.Struct({
     key: FlagKey,
     description: Schema.NonEmptyTrimmedString,
@@ -52,15 +89,37 @@ export const FlagDefinition = Schema.Struct({
     /** ISO 8601 date after which the flag must be removed. */
     expires: Schema.optional(Schema.String.pipe(Schema.pattern(/^\d{4}-\d{2}-\d{2}$/))),
 });
+/**
+ * Decoded boolean capability flag declaration passed to `Flags.evaluate`.
+ *
+ * @since 0.0.1
+ * @example
+ * import type { Flag } from '@eventiva/contracts/flags';
+ * const defaultValue = (flag: Flag) => flag.safeDefault;
+ */
 export type Flag = typeof FlagDefinition.Type;
 
-/** Targeting input for one evaluation. It carries opaque identifiers only, never personal data. */
+/**
+ * Targeting input for one flag evaluation carrying opaque identifiers only, never personal data.
+ *
+ * @since 0.0.1
+ * @example
+ * import type { EvaluationContext } from '@eventiva/contracts/flags';
+ * const ctx: EvaluationContext = { targetingKey: 'tenant-1', attributes: { tier: 'pro' } };
+ */
 export interface EvaluationContext {
     readonly targetingKey?: string;
     readonly attributes?: Readonly<Record<string, string | number | boolean>>;
 }
 
-/** The outcome of one evaluation. */
+/**
+ * Resolved flag outcome including the evaluated boolean value, provider reason, and whether the safe default was used.
+ *
+ * @since 0.0.1
+ * @example
+ * import type { Evaluation } from '@eventiva/contracts/flags';
+ * const isEnabled = (evaluation: Evaluation) => evaluation.value;
+ */
 export interface Evaluation {
     readonly flag: FlagKey;
     readonly value: boolean;
@@ -70,7 +129,15 @@ export interface Evaluation {
     readonly fallback: boolean;
 }
 
-/** Evaluates flags. Implementations never fail and never block on the network for longer than they must. */
+/**
+ * Feature-flag evaluation service; implementations never fail and never block on network I/O beyond their budget, falling back to `safeDefault`.
+ *
+ * @since 0.0.1
+ * @example
+ * import { Effect } from 'effect';
+ * import { Flags } from '@eventiva/contracts/flags';
+ * const check = Effect.flatMap(Flags, (flags) => flags.evaluate(flag));
+ */
 export class Flags extends Context.Tag('@eventiva/contracts/Flags')<
     Flags,
     {
@@ -79,7 +146,17 @@ export class Flags extends Context.Tag('@eventiva/contracts/Flags')<
     }
 >() {}
 
-/** The evaluation that falls back to the flag's safe default. */
+/**
+ * Construct a fallback `Evaluation` returning the flag's declared `safeDefault`.
+ *
+ * @since 0.0.1
+ * @param flag - Declared feature flag whose key and `safeDefault` populate the evaluation.
+ * @param reason - Machine-readable fallback reason recorded on the evaluation (defaults to `'SAFE_DEFAULT'`).
+ * @returns An `Evaluation` marked `fallback: true` with `flag.safeDefault`.
+ * @example
+ * import { safeDefault } from '@eventiva/contracts/flags';
+ * const fallback = safeDefault(flag, 'OFFLINE');
+ */
 export const safeDefault = (flag: Flag, reason = 'SAFE_DEFAULT'): Evaluation => ({
     flag: flag.key,
     value: flag.safeDefault,
@@ -87,15 +164,43 @@ export const safeDefault = (flag: Flag, reason = 'SAFE_DEFAULT'): Evaluation => 
     fallback: true,
 });
 
-/** Orders sourced entries by precedence, highest first, keeping the given order within one source. */
+/**
+ * Sort sourced flag entries from highest to lowest `FlagSource` precedence while preserving input order within the same source.
+ *
+ * @since 0.0.1
+ * @template A - Entry shape carrying a readonly `source` tag from `FlagSource`.
+ * @param entries - Unordered list of sourced flag entries to sort without mutating the caller's array.
+ * @returns A new array ordered by ascending `FlagSource.literals` rank.
+ * @example
+ * import { byPrecedence } from '@eventiva/contracts/flags';
+ * const ordered = byPrecedence([{ source: 'remote' }, { source: 'core-invariant' }]);
+ */
 export const byPrecedence = <A extends { readonly source: FlagSource }>(entries: ReadonlyArray<A>): ReadonlyArray<A> =>
     [...entries].sort(
-        /** Compare only source rank so stable sorting preserves order among entries from the same source. */
+        /**
+         * Compare two entries solely by `FlagSource` rank so ties retain their original relative order.
+         *
+         * @param a - Left sourced entry being compared.
+         * @param b - Right sourced entry being compared.
+         * @returns Negative when `a.source` outranks `b.source`, zero when equal, positive otherwise.
+         */
         (a, b) => FlagSource.literals.indexOf(a.source) - FlagSource.literals.indexOf(b.source)
     );
 
-/** A `Flags` service that answers every flag with its safe default: tests, offline cold start, no provider. */
+/**
+ * `Flags` layer answering every evaluation with `safeDefault(flag)` for tests, offline cold starts, and unconfigured hosts.
+ *
+ * @since 0.0.1
+ * @example
+ * import { FlagsSafeDefaults } from '@eventiva/contracts/flags';
+ * const layer = FlagsSafeDefaults;
+ */
 export const FlagsSafeDefaults: Layer.Layer<Flags> = Layer.succeed(Flags, {
-    /** Ignore targeting when no provider is configured; the declaration remains the safe source of truth. */
+    /**
+     * Ignore targeting when no provider is configured; the declaration remains the safe source of truth.
+     *
+     * @param flag - Feature flag declaration being evaluated.
+     * @returns A succeeding Effect carrying `safeDefault(flag)`.
+     */
     evaluate: (flag) => Effect.succeed(safeDefault(flag)),
 });

@@ -22,7 +22,15 @@ const text = Schema.NonEmptyTrimmedString.pipe(Schema.maxLength(200));
 const revision = Schema.Int.pipe(Schema.between(1, 2147483646));
 const strict = { parseOptions: { onExcessProperty: 'error' } } as const;
 
-/** A private product describes a kind of equipment, never ownership, opening quantity or availability. */
+/**
+ * Schema for tenant-private product metadata describing a kind of equipment, never ownership, opening quantity, or availability.
+ *
+ * @since 0.0.1
+ * @example
+ * import { Schema } from 'effect';
+ * import { ProductFields } from '@eventiva/contracts/inventory-product';
+ * const decodeFields = Schema.decodeUnknownSync(ProductFields);
+ */
 export const ProductFields = Schema.Struct({
     name: text,
     sku: text,
@@ -30,21 +38,61 @@ export const ProductFields = Schema.Struct({
     tracking: Schema.Literal('serialised', 'bulk', 'consumable'),
     unit: text,
 }).annotations(strict);
+/**
+ * Editable fields describing one tenant-private product definition.
+ *
+ * @since 0.0.1
+ * @example
+ * import type { ProductFields } from '@eventiva/contracts/inventory-product';
+ * const skuOf = (fields: ProductFields) => fields.sku;
+ */
 export type ProductFields = typeof ProductFields.Type;
 
-/** Product identity and revision are tenant-private and separate from public manufacturer/model reference identities. */
+/**
+ * Schema for a persisted tenant-private product; identity and revision remain separate from public manufacturer/model reference records.
+ *
+ * @since 0.0.1
+ * @example
+ * import { Schema } from 'effect';
+ * import { Product } from '@eventiva/contracts/inventory-product';
+ * const decodeProduct = Schema.decodeUnknownSync(Product);
+ */
 export const Product = Schema.Struct({
     id: UuidV7,
     revision: Schema.Int.pipe(Schema.between(1, 2147483647)),
     ...ProductFields.fields,
     archived: Schema.Boolean,
 }).annotations(strict);
+/**
+ * Persisted tenant-private product record with positive revision and archive flag.
+ *
+ * @since 0.0.1
+ * @example
+ * import type { Product } from '@eventiva/contracts/inventory-product';
+ * const isActive = (product: Product) => !product.archived;
+ */
 export type Product = typeof Product.Type;
 
-/** Match import duplicate handling exactly: ignore case, retaining punctuation and internal spaces. */
+/**
+ * Normalize a SKU for case-insensitive duplicate detection while retaining punctuation and internal spaces to match catalogue import behavior.
+ *
+ * @since 0.0.1
+ * @param sku - Raw product SKU string supplied by a caller or import row.
+ * @returns Lowercased SKU key used for tenant-local uniqueness checks.
+ * @example
+ * import { canonicalSku } from '@eventiva/contracts/inventory-product';
+ * const key = canonicalSku('MIC-SM58 A');
+ */
 export const canonicalSku = (sku: string): string => sku.toLowerCase();
 
-/** Map the legacy issue label f6-inventory to a valid dotted key without changing the shared flag grammar. */
+/**
+ * Feature flag descriptor mapping the legacy `f6-inventory` label onto the dotted flag grammar; defaults off until explicitly enabled.
+ *
+ * @since 0.0.1
+ * @example
+ * import { inventoryFlag } from '@eventiva/contracts/inventory-product';
+ * const flagKey = inventoryFlag.key;
+ */
 export const inventoryFlag = {
     key: 'inventory.f6-inventory',
     description: 'Tenant-private product catalogue; issue label f6-inventory. Keep off until separately enabled.',
@@ -52,7 +100,15 @@ export const inventoryFlag = {
     safeDefault: false,
 };
 
-/** Fixed public failures never disclose a competing product, private SKU or database diagnostic. */
+/**
+ * Schema union of fixed public product errors omitting competing products, private SKUs, and database diagnostics.
+ *
+ * @since 0.0.1
+ * @example
+ * import { Schema } from 'effect';
+ * import { ProductFailure } from '@eventiva/contracts/inventory-product';
+ * const dup = Schema.decodeUnknownSync(ProductFailure)({ _tag: 'DuplicateSku' });
+ */
 export const ProductFailure = Schema.Union(
     Schema.TaggedStruct('DuplicateSku', {}),
     Schema.TaggedStruct('ProductNotFound', {}),
@@ -60,6 +116,14 @@ export const ProductFailure = Schema.Union(
     Schema.TaggedStruct('RevisionConflict', {}),
     Schema.TaggedStruct('ProductUnavailable', {})
 );
+/**
+ * Tagged failure union returned by tenant-private product actions.
+ *
+ * @since 0.0.1
+ * @example
+ * import type { ProductFailure } from '@eventiva/contracts/inventory-product';
+ * const tagOf = (failure: ProductFailure) => failure._tag;
+ */
 export type ProductFailure = typeof ProductFailure.Type;
 
 const shared = {
@@ -70,7 +134,14 @@ const shared = {
     flag: inventoryFlag.key,
 } as const;
 
-/** Create identity is client-generated UUIDv7; the action host owns mutation approval, authorization and durable replay. */
+/**
+ * Action specification creating a tenant-private product under a client-generated UUIDv7; the action host owns approval, authorization, and durable replay.
+ *
+ * @since 0.0.1
+ * @example
+ * import { CreateProduct } from '@eventiva/contracts/inventory-product';
+ * const name = CreateProduct.name;
+ */
 export const CreateProduct = define('inventory.product.create', {
     ...shared,
     description: 'Create a tenant-private product without adding stock.',
@@ -80,7 +151,14 @@ export const CreateProduct = define('inventory.product.create', {
     output: Product,
 });
 
-/** Replace editable product metadata only at the expected revision; archive and identity are not editable fields. */
+/**
+ * Action specification replacing editable product metadata at an expected revision; archive state and identity cannot be changed here.
+ *
+ * @since 0.0.1
+ * @example
+ * import { UpdateProduct } from '@eventiva/contracts/inventory-product';
+ * const name = UpdateProduct.name;
+ */
 export const UpdateProduct = define('inventory.product.update', {
     ...shared,
     description: 'Update tenant-private product metadata at the expected revision.',
@@ -90,7 +168,14 @@ export const UpdateProduct = define('inventory.product.update', {
     output: Product,
 });
 
-/** Archive preserves product identity and reserves its SKU; it never deletes stock or permits hidden SKU reuse. */
+/**
+ * Action specification archiving a product while preserving its identity and reserving its SKU so hidden SKU reuse cannot occur.
+ *
+ * @since 0.0.1
+ * @example
+ * import { ArchiveProduct } from '@eventiva/contracts/inventory-product';
+ * const name = ArchiveProduct.name;
+ */
 export const ArchiveProduct = define('inventory.product.archive', {
     ...shared,
     description: 'Archive a tenant-private product while retaining its identity and SKU.',
@@ -100,7 +185,14 @@ export const ArchiveProduct = define('inventory.product.archive', {
     output: Product,
 });
 
-/** Get may return an archived product for authorized historical inspection, but never looks across tenants. */
+/**
+ * Action specification fetching a single tenant-private product, including archived records for authorized historical inspection.
+ *
+ * @since 0.0.1
+ * @example
+ * import { GetProduct } from '@eventiva/contracts/inventory-product';
+ * const name = GetProduct.name;
+ */
 export const GetProduct = define('inventory.product.get', {
     ...shared,
     description: 'Get a tenant-private product, including its archive state.',
@@ -110,7 +202,14 @@ export const GetProduct = define('inventory.product.get', {
     output: Product,
 });
 
-/** Page through authorized products; archive filtering may yield an empty page with a continuation cursor. */
+/**
+ * Action specification paging through authorized products; archive filtering may yield an empty page alongside a continuation cursor.
+ *
+ * @since 0.0.1
+ * @example
+ * import { ListProducts } from '@eventiva/contracts/inventory-product';
+ * const name = ListProducts.name;
+ */
 export const ListProducts = define('inventory.product.list', {
     ...shared,
     description: 'List tenant-private products by optional exact category and archive visibility.',
@@ -125,5 +224,12 @@ export const ListProducts = define('inventory.product.list', {
     output: Schema.Struct({ products: Schema.Array(Product), next: Schema.NullOr(UuidV7) }).annotations(strict),
 });
 
-/** One canonical specification list drives module registration and action-inventory parity. No kit or stock action is registered. */
+/**
+ * Canonical specification tuple driving product module registration and action-inventory parity without registering kit or stock actions.
+ *
+ * @since 0.0.1
+ * @example
+ * import { productActions } from '@eventiva/contracts/inventory-product';
+ * const names = productActions.map((spec) => spec.name);
+ */
 export const productActions = [CreateProduct, UpdateProduct, ArchiveProduct, ListProducts, GetProduct] as const;
