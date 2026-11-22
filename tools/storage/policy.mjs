@@ -29,14 +29,30 @@ try {
         encoding: 'utf8',
     })
         .split('\0')
-        .filter((path) => path.endsWith('.sql'));
+        .filter(
+            /**
+             * Keep only SQL migration files from the git tree listing.
+             *
+             * @param {string} path - Repository-relative path emitted by `git ls-tree`.
+             * @returns {boolean} Whether the tracked file ends with `.sql`.
+             */
+            (path) => path.endsWith('.sql')
+        );
     const applied = Object.fromEntries(
-        paths.map((path) => [
-            path.slice('storage/migrations/'.length),
-            createHash('sha256')
-                .update(execFileSync('git', ['show', `${base}:${path}`]))
-                .digest('hex'),
-        ])
+        paths.map(
+            /**
+             * Pair each baseline migration path with the SHA-256 hex digest of its committed bytes.
+             *
+             * @param {string} path - Repository-relative path under `storage/migrations/`.
+             * @returns {[string, string]} Tuple of migration-relative SQL path and lowercase SHA-256 digest.
+             */
+            (path) => [
+                path.slice('storage/migrations/'.length),
+                createHash('sha256')
+                    .update(execFileSync('git', ['show', `${base}:${path}`]))
+                    .digest('hex'),
+            ]
+        )
     );
     const ledger = join(directory, 'applied.json');
     writeFileSync(ledger, JSON.stringify(applied), { mode: 0o400 });

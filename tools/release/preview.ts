@@ -9,13 +9,31 @@
 // commit, says what bump it calls for on its own, and renders what the
 // workflow writes to the job summary and the pull request comment.
 
-/** A semantic version bump, as nx.json's conventionalCommits types name them. */
+/**
+ * A semantic version bump, as nx.json's conventionalCommits types name them.
+ *
+ * @since 0.0.1
+ * @example
+ * const bump: Bump = 'minor'
+ */
 export type Bump = 'major' | 'minor' | 'patch' | 'none'
 
-/** The part of nx.json's `release.conventionalCommits.types` the bump reads. */
+/**
+ * The part of nx.json's `release.conventionalCommits.types` the bump reads.
+ *
+ * @since 0.0.1
+ * @example
+ * const types: CommitTypes = { feat: { semverBump: 'minor' }, fix: { semverBump: 'patch' } }
+ */
 export type CommitTypes = Readonly<Record<string, { readonly semverBump?: string } | boolean | undefined>>
 
-/** The hidden line that marks the comment, so each run updates one comment instead of adding another. */
+/**
+ * The hidden line that marks the comment, so each run updates one comment instead of adding another.
+ *
+ * @since 0.0.1
+ * @example
+ * const hasMarker = commentBody.includes(MARKER)
+ */
 export const MARKER = '<!-- house:release-preview -->'
 
 const STABLE = /^v\d+\.\d+\.\d+$/
@@ -26,26 +44,64 @@ const BREAKING = 'BREAKING CHANGE:'
 /**
  * Whether the next release is the first stable one, so it has no stable v* tag to count from.
  *
+ * @since 0.0.1
  * @param tags - Every tag in the repository.
  * @returns True when no `v<major>.<minor>.<patch>` tag exists; nightly and v1 tags do not count.
+ * @example
+ * isFirstRelease(['v1.0.0-nightly.20260401'])
  */
 export const isFirstRelease = (tags: ReadonlyArray<string>): boolean =>
-  !tags.some(/** Only a full stable version tag ends first-release mode. */ (tag) => STABLE.test(tag))
+  !tags.some(
+    /**
+     * Only a full stable version tag ends first-release mode.
+     *
+     * @param tag - One Git tag name from the repository.
+     * @returns Whether the tag matches a stable `v<major>.<minor>.<patch>` release.
+     */
+    (tag) => STABLE.test(tag),
+  )
 
 /**
  * The message of the commit a squash merge would land.
  *
+ * @since 0.0.1
  * @param title - The pull request's title, which the repository uses as the squash commit's title.
  * @param number - The pull request's number, which GitHub adds to the title.
  * @param messages - The full message of each of the pull request's commits, oldest first.
  * @returns The title with ` (#<number>)` added, then each commit message as a `* ` list item, as GitHub writes it.
+ * @example
+ * squashMessage('feat: add preview', 42, ['feat: initial draft'])
  */
 export const squashMessage = (title: string, number: number, messages: ReadonlyArray<string>): string => {
   // Preserve multiline bodies because Nx also detects breaking-change markers below the conventional title.
   const body = messages
-    .map(/** Normalize surrounding whitespace while preserving multiline commit bodies. */ (message) => message.trim())
-    .filter(/** Omit empty commits from the synthesized squash body. */ (message) => message !== '')
-    .map(/** Prefix each retained commit as GitHub's squash-message list item. */ (message) => `* ${message}`)
+    .map(
+      /**
+       * Normalize surrounding whitespace while preserving multiline commit bodies.
+       *
+       * @param message - One raw commit message from the pull request history.
+       * @returns The commit message with leading and trailing whitespace trimmed.
+       */
+      (message) => message.trim(),
+    )
+    .filter(
+      /**
+       * Omit empty commits from the synthesized squash body.
+       *
+       * @param message - One trimmed commit message from the pull request history.
+       * @returns Whether the message contains any non-empty content.
+       */
+      (message) => message !== '',
+    )
+    .map(
+      /**
+       * Prefix each retained commit as GitHub's squash-message list item.
+       *
+       * @param message - One non-empty commit message to include in the squash body.
+       * @returns The commit message formatted as a `* ` bullet item.
+       */
+      (message) => `* ${message}`,
+    )
     .join('\n\n')
   return body === '' ? `${title.trim()} (#${number})` : `${title.trim()} (#${number})\n\n${body}`
 }
@@ -53,9 +109,12 @@ export const squashMessage = (title: string, number: number, messages: ReadonlyA
 /**
  * The bump one commit calls for, by the rules Nx applies.
  *
+ * @since 0.0.1
  * @param message - The commit's full message.
- * @param types - nx.json's `release.conventionalCommits.types`.
+ * @param types - The `release.conventionalCommits.types` map from `nx.json`.
  * @returns `major` for a `!` or a `BREAKING CHANGE:` anywhere in the body, else the type's `semverBump` (`none` for a type it does not list), or `undefined` when the title is not a conventional commit.
+ * @example
+ * bumpOf('feat(cli): add flag', { feat: { semverBump: 'minor' } })
  */
 export const bumpOf = (message: string, types: CommitTypes): Bump | undefined => {
   // Only conventional headers count; breaking markers override the configured type-specific bump.
@@ -68,7 +127,13 @@ export const bumpOf = (message: string, types: CommitTypes): Bump | undefined =>
   return bump === 'major' || bump === 'minor' || bump === 'patch' ? bump : 'none'
 }
 
-/** What the release tooling worked out for a pull request. */
+/**
+ * What the release tooling worked out for a pull request.
+ *
+ * @since 0.0.1
+ * @example
+ * const preview: Preview = { version: '1.1.0', current: '1.0.0', firstRelease: false, commit: 'feat: add preview (#1)', bump: 'minor', notes: '' }
+ */
 export interface Preview {
   /** The version the next release would take, or `undefined` when no commit calls for one. */
   readonly version: string | undefined
@@ -94,7 +159,13 @@ const FOOTER =
   '<sub>Nothing is released by this pull request. A maintainer cuts releases from the release workflow; this preview shows what that would do if this pull request were merged now. It updates on every push and whenever the title changes.</sub>'
 
 // Cuts text to a limit at the last line break before it.
-/** Cut notes at the requested character limit or an earlier line break, then append a notice outside that limit. */
+/**
+ * Cut notes at the requested character limit or an earlier line break, then append a notice outside that limit.
+ *
+ * @param text - The rendered Markdown release notes to bound.
+ * @param limit - The maximum number of note characters kept before truncation.
+ * @returns The original text when within the limit, or the truncated prefix followed by a notice.
+ */
 const truncate = (text: string, limit: number) => {
   // Prefer a complete line, but still bound a single oversized line; the notice deliberately sits outside the budget.
   if (text.length <= limit) return text
@@ -102,15 +173,23 @@ const truncate = (text: string, limit: number) => {
   return `${text.slice(0, cut > 0 ? cut : limit).trimEnd()}\n\n_The notes are cut short here; the job summary of the release preview run has them in full._`
 }
 
-/** Render commit titles inline without letting embedded backticks close the code span. */
+/**
+ * Render commit titles inline without letting embedded backticks close the code span.
+ *
+ * @param text - The commit subject line to display inside inline Markdown code.
+ * @returns The subject wrapped in backticks with inner backticks replaced by single quotes.
+ */
 const inline = (text: string) => `\`${text.replaceAll('`', "'")}\``
 
 /**
  * The Markdown the workflow writes to the job summary and the pull request comment.
  *
+ * @since 0.0.1
  * @param preview - What the release tooling worked out.
  * @param limit - The most characters of release notes to include; longer notes are cut at a line break and say so. No limit when omitted.
  * @returns A report headed by {@link MARKER}: the next version, what this pull request's commit adds to it, and the release notes in a collapsed block.
+ * @example
+ * renderPreview({ version: '1.0.1', current: '1.0.0', firstRelease: false, commit: 'fix: handle edge case (#7)', bump: 'patch', notes: '' })
  */
 export const renderPreview = (preview: Preview, limit = Number.POSITIVE_INFINITY): string => {
   // Describe aggregate release impact separately from this PR's own bump so tooling-only changes do not promise a release.
@@ -149,8 +228,11 @@ export const renderPreview = (preview: Preview, limit = Number.POSITIVE_INFINITY
 /**
  * The Markdown written when the preview could not be made. The pull request is never failed for it.
  *
+ * @since 0.0.1
  * @param reason - What went wrong, in one line.
  * @returns A short report headed by {@link MARKER}.
+ * @example
+ * renderFailure('Could not read nx.json')
  */
 export const renderFailure = (reason: string): string =>
   [

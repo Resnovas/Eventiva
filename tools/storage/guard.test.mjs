@@ -26,9 +26,33 @@ import { fileURLToPath } from 'node:url';
 const guard = fileURLToPath(new URL('./guard.mjs', import.meta.url));
 const annotation = '-- migration-policy: allow-destructive old clients retired; restore rehearsal passed';
 
+/**
+ * Create a disposable temporary workspace with migrations, ledger, and CLI runners for one test case.
+ *
+ * @param {import('node:test').TestContext} t - Node test context used to register workspace cleanup.
+ * @param {object} [options] - Initial contents for the generated migration, applied ledger, and root scripts.
+ * @param {string} [options.sql] - SQL text written to `migrations/0001.sql`.
+ * @param {unknown} [options.applied] - JSON payload written to `applied.json`.
+ * @param {Record<string, unknown>} [options.scripts] - Package scripts object written to the root `package.json`.
+ * @returns {{ root: string, put: (name: string, value: string) => string, run: (...args: string[]) => import('node:child_process').SpawnSyncReturns<string>, check: () => import('node:child_process').SpawnSyncReturns<string> }} Fixture helpers bound to the temporary directory.
+ */
 function fixture(t, { sql = 'CREATE TABLE events (id TEXT PRIMARY KEY);\n', applied = {}, scripts = {} } = {}) {
     const root = mkdtempSync(join(tmpdir(), 'eventiva-migration-policy-'));
-    t.after(() => rmSync(root, { recursive: true, force: true }));
+    t.after(
+        /**
+         * Remove the temporary migration fixture directory once the test finishes.
+         *
+         * @returns {void} Cleanup completes synchronously via `rmSync`.
+         */
+        () => rmSync(root, { recursive: true, force: true })
+    );
+    /**
+     * Write a fixture file relative to the temporary workspace root, creating parent folders as needed.
+     *
+     * @param {string} name - Relative file path inside the temporary workspace.
+     * @param {string} value - UTF-8 content to write to the file.
+     * @returns {string} Absolute path to the written fixture file.
+     */
     const put = (name, value) => {
         const path = join(root, name);
         mkdirSync(dirname(path), { recursive: true });
@@ -38,24 +62,51 @@ function fixture(t, { sql = 'CREATE TABLE events (id TEXT PRIMARY KEY);\n', appl
     put('package.json', JSON.stringify({ scripts }));
     put('migrations/0001.sql', sql);
     put('applied.json', JSON.stringify(applied));
+    /**
+     * Spawn `tools/storage/guard.mjs` against the temporary workspace with extra CLI arguments.
+     *
+     * @param {...string} args - Additional command-line flags appended after `--root <dir>`.
+     * @returns {import('node:child_process').SpawnSyncReturns<string>} Captured process status, stdout, and stderr.
+     */
     const run = (...args) => spawnSync(process.execPath, [guard, '--root', root, ...args], { encoding: 'utf8' });
+    /**
+     * Invoke the guard script with the fixture's default `migrations` directory and `applied.json` ledger.
+     *
+     * @returns {import('node:child_process').SpawnSyncReturns<string>} Captured process status, stdout, and stderr.
+     */
     const check = () => run('--migrations', 'migrations', '--applied', 'applied.json');
     return { root, put, run, check };
 }
 
+/**
+ * Assert that a guard invocation exited cleanly with the passing summary and empty stderr.
+ *
+ * @param {import('node:child_process').SpawnSyncReturns<string>} result - Captured child process output from `guard.mjs`.
+ */
 function passes(result) {
     assert.equal(result.status, 0, result.stderr);
     assert.match(result.stdout, /Migration policy passed:/);
     assert.equal(result.stderr, '');
 }
 
+/**
+ * Assert that a guard invocation exited with code 1 and matched the expected error pattern.
+ *
+ * @param {import('node:child_process').SpawnSyncReturns<string>} result - Captured child process output from `guard.mjs`.
+ * @param {RegExp} message - Pattern expected in `result.stderr`.
+ */
 function fails(result, message) {
     assert.equal(result.status, 1, result.stdout + result.stderr);
     assert.match(result.stderr, message);
     assert.doesNotMatch(result.stdout, /Migration policy passed:/);
 }
 
-test('accepts forward-only migrations, backfills and tenant-isolated SQL without down files', (t) => {
+test('accepts forward-only migrations, backfills and tenant-isolated SQL without down files', /**
+                                                                                               * Verify non-destructive forward migrations and backfills pass across nested dialects without down files.
+                                                                                               *
+                                                                                               * @param {import('node:test').TestContext} t - Node test context for temporary fixture lifecycle.
+                                                                                               */
+(t) => {
     const f = fixture(t, { sql: 'CREATE TABLE events (id TEXT PRIMARY KEY); UPDATE events SET id = lower(id);' });
     f.put(
         'migrations/postgres/0002.sql',
@@ -68,7 +119,12 @@ test('accepts forward-only migrations, backfills and tenant-isolated SQL without
     assert.match(f.check().stdout, /3 SQL migrations, 0 applied checksums/);
 });
 
-test('checks exact applied bytes and permits appended migrations without rewriting the ledger', (t) => {
+test('checks exact applied bytes and permits appended migrations without rewriting the ledger', /**
+                                                                                                 * Verify exact SHA-256 verification of applied files while leaving the trusted ledger untouched on disk.
+                                                                                                 *
+                                                                                                 * @param {import('node:test').TestContext} t - Node test context for temporary fixture lifecycle.
+                                                                                                 */
+(t) => {
     const hash = 'ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad';
     const f = fixture(t, { sql: 'abc', applied: { '0001.sql': hash } });
     const ledger = readFileSync(join(f.root, 'applied.json'));
@@ -80,12 +136,22 @@ test('checks exact applied bytes and permits appended migrations without rewriti
     assert.deepEqual(readFileSync(join(f.root, 'applied.json')), ledger);
 });
 
-test('rejects deleted or renamed applied migrations, including nested paths', (t) => {
+test('rejects deleted or renamed applied migrations, including nested paths', /**
+                                                                               * Verify missing ledger entries fail the policy check even when nested under a dialect directory.
+                                                                               *
+                                                                               * @param {import('node:test').TestContext} t - Node test context for temporary fixture lifecycle.
+                                                                               */
+(t) => {
     const f = fixture(t, { applied: { 'postgres/0000.sql': '0'.repeat(64) } });
     fails(f.check(), /postgres\/0000.sql: applied migration is missing \(deleted or renamed\)/);
 });
 
-test('annotation cannot excuse checksum mutation of an applied destructive migration', (t) => {
+test('annotation cannot excuse checksum mutation of an applied destructive migration', /**
+                                                                                        * Verify destructive annotations never bypass checksum immutability for previously applied migrations.
+                                                                                        *
+                                                                                        * @param {import('node:test').TestContext} t - Node test context for temporary fixture lifecycle.
+                                                                                        */
+(t) => {
     const original = `${annotation}\nDROP TABLE obsolete;\n`;
     const hash = createHash('sha256').update(original).digest('hex');
     const f = fixture(t, { sql: original, applied: { '0001.sql': hash } });
@@ -94,7 +160,12 @@ test('annotation cannot excuse checksum mutation of an applied destructive migra
     fails(f.check(), /checksum changed/);
 });
 
-test('requires a separate preceding reason for each destructive statement', (t) => {
+test('requires a separate preceding reason for each destructive statement', /**
+                                                                             * Verify each destructive SQL statement requires its own immediately preceding annotation line.
+                                                                             *
+                                                                             * @param {import('node:test').TestContext} t - Node test context for temporary fixture lifecycle.
+                                                                             */
+(t) => {
     const f = fixture(t, { sql: `${annotation}\nDROP TABLE old;\nTRUNCATE TABLE events;` });
     const result = f.check();
     fails(result, /0001.sql:3: destructive statement requires/);
@@ -103,7 +174,12 @@ test('requires a separate preceding reason for each destructive statement', (t) 
     passes(f.check());
 });
 
-test('accepts CRLF annotations and a final destructive statement without a semicolon', (t) => {
+test('accepts CRLF annotations and a final destructive statement without a semicolon', /**
+                                                                                        * Verify Windows line endings on annotations and trailing statements without semicolons are accepted.
+                                                                                        *
+                                                                                        * @param {import('node:test').TestContext} t - Node test context for temporary fixture lifecycle.
+                                                                                        */
+(t) => {
     passes(fixture(t, { sql: `${annotation}\r\nDELETE FROM events` }).check());
 });
 
@@ -129,7 +205,12 @@ for (const sql of [
     'CREATE OR REPLACE PROCEDURE wipe() LANGUAGE sql AS $$ DELETE FROM events; $$;',
     'CREATE TRIGGER wipe AFTER INSERT ON events BEGIN DELETE FROM obsolete; END;',
 ]) {
-    test(`requires annotation for ${sql}`, (t) => {
+    test(`requires annotation for ${sql}`, /**
+                                            * Verify this destructive or opaque SQL statement fails without an annotation and passes once annotated.
+                                            *
+                                            * @param {import('node:test').TestContext} t - Node test context for temporary fixture lifecycle.
+                                            */
+    (t) => {
         const f = fixture(t, { sql });
         fails(f.check(), /destructive statement requires/);
         f.put('migrations/0001.sql', `${annotation}\n${sql}`);
@@ -137,7 +218,12 @@ for (const sql of [
     });
 }
 
-test('ignores keywords and semicolons in comments, strings, identifiers and dollar quotes', (t) => {
+test('ignores keywords and semicolons in comments, strings, identifiers and dollar quotes', /**
+                                                                                             * Verify SQL keywords appearing inside comments, string literals, quoted identifiers, or dollar quotes do not trigger false positives.
+                                                                                             *
+                                                                                             * @param {import('node:test').TestContext} t - Node test context for temporary fixture lifecycle.
+                                                                                             */
+(t) => {
     const sql = `/* DROP TABLE x; /* nested */ DELETE FROM x; */
 -- TRUNCATE events;
 SELECT 'DROP TABLE events; it''s text', "DELETE", \`DROP\`, [TRUNCATE],
@@ -157,7 +243,12 @@ for (const prefix of [
     `${annotation}\nSELECT 1;\n`,
     `${annotation}\n;\n`,
 ]) {
-    test(`rejects missing or misplaced annotation: ${JSON.stringify(prefix)}`, (t) => {
+    test(`rejects missing or misplaced annotation: ${JSON.stringify(prefix)}`, /**
+                                                                                * Verify malformed, blank-reason, block-comment, or stale annotations do not authorize a following destructive statement.
+                                                                                *
+                                                                                * @param {import('node:test').TestContext} t - Node test context for temporary fixture lifecycle.
+                                                                                */
+    (t) => {
         fails(fixture(t, { sql: `${prefix}DROP TABLE events;` }).check(), /destructive statement requires/);
     });
 }
@@ -171,7 +262,12 @@ for (const command of [
     'pnpm exec "drizzle-kit" \\\n push',
     'pnpm exec prisma db push --accept-data-loss',
 ]) {
-    test(`prohibits schema push: ${JSON.stringify(command)}`, (t) => {
+    test(`prohibits schema push: ${JSON.stringify(command)}`, /**
+                                                               * Verify schema push commands are rejected both in `package.json` scripts and via `--command`.
+                                                               *
+                                                               * @param {import('node:test').TestContext} t - Node test context for temporary fixture lifecycle.
+                                                               */
+    (t) => {
         const f = fixture(t, { scripts: { deploy: command } });
         fails(f.run(), /package.json#scripts.deploy: schema push is prohibited/);
         f.put('package.json', '{}');
@@ -179,7 +275,12 @@ for (const command of [
     });
 }
 
-test('scans nested active package scripts, not archive, vendor, hidden or build output', (t) => {
+test('scans nested active package scripts, not archive, vendor, hidden or build output', /**
+                                                                                          * Verify package script scanning skips ignored directories while inspecting active workspace packages.
+                                                                                          *
+                                                                                          * @param {import('node:test').TestContext} t - Node test context for temporary fixture lifecycle.
+                                                                                          */
+(t) => {
     const f = fixture(t, { scripts: { migrate: 'drizzle-kit migrate', generate: 'drizzle-kit generate && git push' } });
     for (const dir of ['examples/old', 'node_modules/vendor', 'dist', '.git', 'externals/vendor']) {
         f.put(`${dir}/package.json`, '{not even valid JSON');
@@ -198,18 +299,33 @@ for (const ledger of [
     { '../0001.sql': '0'.repeat(64) },
     { '/0001.sql': '0'.repeat(64) },
 ]) {
-    test(`rejects malformed ledger ${JSON.stringify(ledger)}`, (t) => {
+    test(`rejects malformed ledger ${JSON.stringify(ledger)}`, /**
+                                                                * Verify non-object ledgers, invalid hashes, and traversal paths fail validation.
+                                                                *
+                                                                * @param {import('node:test').TestContext} t - Node test context for temporary fixture lifecycle.
+                                                                */
+    (t) => {
         fails(fixture(t, { applied: ledger }).check(), /Applied ledger|Invalid applied migration entry/);
     });
 }
 
 for (const sql of ["SELECT 'unterminated", 'SELECT "unterminated', 'SELECT $$unterminated', '/* unclosed']) {
-    test(`fails closed on unterminated SQL: ${sql}`, (t) => {
+    test(`fails closed on unterminated SQL: ${sql}`, /**
+                                                      * Verify unclosed quotes, dollar-quoted strings, and block comments fail closed with a parse error.
+                                                      *
+                                                      * @param {import('node:test').TestContext} t - Node test context for temporary fixture lifecycle.
+                                                      */
+    (t) => {
         fails(fixture(t, { sql }).check(), /Unterminated SQL/);
     });
 }
 
-test('rejects invalid input and missing paths instead of reporting a vacuous pass', (t) => {
+test('rejects invalid input and missing paths instead of reporting a vacuous pass', /**
+                                                                                     * Verify unpaired flags, unknown CLI options, missing paths, and malformed manifests all fail closed.
+                                                                                     *
+                                                                                     * @param {import('node:test').TestContext} t - Node test context for temporary fixture lifecycle.
+                                                                                     */
+(t) => {
     const f = fixture(t);
     fails(f.run('--migrations', 'migrations'), /must be supplied together/);
     fails(f.run('--applied', 'applied.json'), /must be supplied together/);
@@ -226,7 +342,12 @@ test('rejects invalid input and missing paths instead of reporting a vacuous pas
     fails(f.run(), /Migration policy failed:/);
 });
 
-test('rejects migration symlinks including a symlinked migration root', (t) => {
+test('rejects migration symlinks including a symlinked migration root', /**
+                                                                         * Verify both individual symlinked SQL files and symlinked migration directories are rejected.
+                                                                         *
+                                                                         * @param {import('node:test').TestContext} t - Node test context for temporary fixture lifecycle.
+                                                                         */
+(t) => {
     const f = fixture(t);
     symlinkSync(join(f.root, 'migrations/0001.sql'), join(f.root, 'migrations/linked.sql'));
     fails(f.check(), /Migration symlinks are not allowed/);
@@ -234,7 +355,12 @@ test('rejects migration symlinks including a symlinked migration root', (t) => {
     fails(f.run('--migrations', 'linked', '--applied', 'applied.json'), /must not be a symlink/);
 });
 
-test('help documents the standalone integration contract without requiring input files', (t) => {
+test('help documents the standalone integration contract without requiring input files', /**
+                                                                                          * Verify `--help` prints the policy usage documentation and exits 0 even when `--root` does not exist.
+                                                                                          *
+                                                                                          * @param {import('node:test').TestContext} t - Node test context for temporary fixture lifecycle.
+                                                                                          */
+(t) => {
     const f = fixture(t);
     const result = f.run('--help', '--root', join(f.root, 'missing'));
     assert.equal(result.status, 0, result.stderr);

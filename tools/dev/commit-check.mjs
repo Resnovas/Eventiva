@@ -28,6 +28,14 @@ const POLICY = 'https://github.com/Resnovas/.github/blob/main'
 // The same AI identity patterns smartcloud uses (packages/feature.commits).
 const AI_EMAIL = /(?:@anthropic\.com|@openai\.com|@cursor\.(?:com|sh)|copilot|\.invalid)$/i
 const AI_NAME = /\b(?:claude|codex|chatgpt|gpt-?\d|copilot|cursor|gemini|devin|aider|windsurf|jules|codeium|tabnine)\b/i
+/**
+ * Determine whether a git identity matches an AI tool name or email domain pattern.
+ *
+ * @param {{ name: string, email: string }} root0 - Parsed git identity to inspect.
+ * @param {string} root0.name - Display name extracted from the git identity.
+ * @param {string} root0.email - Lowercase email address extracted from the git identity.
+ * @returns {boolean} True when either the email domain or display name matches an AI tool pattern.
+ */
 const isAi = ({ name, email }) => AI_EMAIL.test(email) || AI_NAME.test(name)
 
 const TYPES = 'feat|fix|perf|refactor|test|docs|chore|build|ci|style|revert'
@@ -46,6 +54,12 @@ const SKIP_PATH = /^(?:graphify-out\/|externals\/|docs\/reference\/|docs\/planni
 const TS_PATH = /\.tsx?$/
 const TS_SKIP_DIRECTORY = /(?:^|\/)(?:tests?|__tests__|scripts|tools)\//
 const TS_SKIP_FILE = /\.(?:test|spec|d)\.tsx?$/
+/**
+ * Check whether a staged file path is product TypeScript source covered by the code scan.
+ *
+ * @param {string} file - Repository-relative path from the staged diff header.
+ * @returns {boolean} True when the file is a non-test, non-declaration TypeScript source outside skipped directories.
+ */
 const isSource = (file) => TS_PATH.test(file) && !TS_SKIP_DIRECTORY.test(file) && !TS_SKIP_FILE.test(file)
 const ANY_TYPE = /(?::\s*any\b|\bas\s+any\b|<any[\s,>]|\bany\[\])/
 const PLAIN_PROMISE = /\basync\b|\bawait\b|\btry\s*\{|\bthrow\b|\bnew\s+Promise\b|\.then\(/
@@ -58,15 +72,27 @@ const GIT_GENERATED = /^(?:Merge |fixup! |squash! |Revert ")/
 const CUT_LINE = /^# -+ >8 -+$/m
 // String literals are not code: `"async"` in a label is not an async function.
 const STRINGS = /(["'`])(?:\\.|(?!\1).)*\1/g
+/**
+ * Replace quoted string literals with empty quotes so keywords inside strings do not trigger code checks.
+ *
+ * @param {string} text - Added source line to sanitize before scanning.
+ * @returns {string} Line text with single-quoted, double-quoted and template literals emptied.
+ */
 const withoutStrings = (text) => text.replace(STRINGS, '""')
 // Nor are comments after code, block comments or JSX text.
+/**
+ * Strip string literals, inline or block comments and JSX text content so only executable code remains.
+ *
+ * @param {string} text - Added TypeScript source line to sanitize.
+ * @returns {string} Executable syntax fragment with literals, comments and JSX text removed.
+ */
 const codeOnly = (text) => withoutStrings(text).replace(/\/\/.*$/, '').replace(/\/\*.*?\*\//g, ' ').replace(/>[^<>]*</g, '><')
 
 /**
- * Parses "Name <email>".
+ * Parse a git identity formatted as "Name <email>" into its display name and lowercase email address.
  *
- * @param {string} text
- * @returns {{ name: string, email: string } | undefined}
+ * @param {string} text - Raw git identity string such as an author header or trailer value.
+ * @returns {{ name: string, email: string } | undefined} Parsed identity object, or undefined when the input does not match.
  */
 const parseIdentity = (text) => {
   const match = /^\s*(.*?)\s*<([^>]+)>\s*$/.exec(text)
@@ -74,33 +100,62 @@ const parseIdentity = (text) => {
 }
 
 /**
- * Splits a message into its subject, body lines and trailers.
+ * Split a commit message into its subject line, non-comment body lines and trailing git trailer block.
  *
- * @param {string} message
+ * @param {string} message - Raw commit message text, optionally containing comments and a verbose diff cut line.
+ * @returns {{ subject: string, lines: string[], trailers: string[] }} Extracted subject, trimmed lines and trailer block lines.
  */
 const parseMessage = (message) => {
   const cut = CUT_LINE.exec(message)
   const lines = (cut ? message.slice(0, cut.index) : message)
     .split('\n')
-    .filter((line) => !line.startsWith('#'))
-    .map((line) => line.trimEnd())
+    .filter(
+      /**
+       * Exclude git comment lines starting with `#` from the commit message.
+       *
+       * @param {string} line - Candidate raw line from the commit message.
+       * @returns {boolean} True when the line is not a git comment.
+       */
+      (line) => !line.startsWith('#'),
+    )
+    .map(
+      /**
+       * Remove trailing whitespace from each retained commit message line.
+       *
+       * @param {string} line - Non-comment line from the commit message.
+       * @returns {string} Line with trailing whitespace trimmed.
+       */
+      (line) => line.trimEnd(),
+    )
   while (lines.length > 0 && lines[lines.length - 1] === '') lines.pop()
   const subject = lines[0] ?? ''
   // The trailer block is the last paragraph when every line in it is a trailer.
   let start = lines.length
   while (start > 0 && lines[start - 1] !== '') start -= 1
   const last = lines.slice(start)
+  /**
+   * Test whether a line in the final paragraph matches git trailer header or folded continuation syntax.
+   *
+   * @param {string} line - Candidate line from the last paragraph of the commit message.
+   * @returns {boolean} True when the line is formatted as a trailer header or indented continuation.
+   */
   const isTrailer = (line) => /^[A-Za-z][\w-]*: /.test(line) || /^\s+\S/.test(line)
   const trailers = start > 0 && last.length > 0 && last.every(isTrailer) ? last : []
   return { subject, lines, trailers }
 }
 
 /**
- * The rules a message and author break.
+ * Validate a commit message and its author identity against conventional commit, DCO sign-off and AI attribution rules.
  *
- * @param {string} message
- * @param {{ name: string, email: string }} author
- * @returns {string[]}
+ * @since 0.0.1
+ * @param {string} message - Raw commit message text to evaluate.
+ * @param {{ name: string, email: string }} author - Parsed git author identity for the commit.
+ * @returns {string[]} Deduplicated list of policy violation descriptions; empty when every rule passes.
+ * @example
+ * checkMessage('feat(dev): validate commits\n\nSigned-off-by: Ada Lovelace <ada@example.com>', {
+ *   name: 'Ada Lovelace',
+ *   email: 'ada@example.com',
+ * })
  */
 export const checkMessage = (message, author) => {
   const problems = []
@@ -118,21 +173,61 @@ export const checkMessage = (message, author) => {
   // (the pull request check exempts merge commits too, and fixups never land).
   if (subject === '' || GIT_GENERATED.test(subject)) return [...new Set(problems)]
 
+  /**
+   * Extract trimmed values for all trailers matching a given header name case-insensitively.
+   *
+   * @param {string} key - Trailer header name without the trailing colon.
+   * @returns {string[]} Trimmed values from every matching trailer line in order.
+   */
   const trailer = (key) =>
     trailers
-      .filter((line) => line.toLowerCase().startsWith(`${key.toLowerCase()}: `))
-      .map((line) => line.slice(key.length + 2).trim())
+      .filter(
+        /**
+         * Match trailer lines whose prefix equals the requested key case-insensitively.
+         *
+         * @param {string} line - One line from the parsed trailer block.
+         * @returns {boolean} True when the line starts with the trailer key followed by `: `.
+         */
+        (line) => line.toLowerCase().startsWith(`${key.toLowerCase()}: `),
+      )
+      .map(
+        /**
+         * Slice the value portion after the trailer key and colon separator.
+         *
+         * @param {string} line - Matching trailer line beginning with `key: `.
+         * @returns {string} Trimmed trailer value string.
+         */
+        (line) => line.slice(key.length + 2).trim(),
+      )
 
   if (isAi(author)) {
     problems.push(
       `The commit author "${author.name} <${author.email}>" is an AI tool. Set the author to the accountable human: git -c user.name="Name" -c user.email="you@example.com" commit ..., or GIT_AUTHOR_NAME and GIT_AUTHOR_EMAIL. See ${POLICY}/AI_POLICY.md#ai-03`,
     )
   }
-  const signOffs = trailer('Signed-off-by').map(parseIdentity).filter((identity) => identity !== undefined)
+  const signOffs = trailer('Signed-off-by').map(parseIdentity).filter(
+    /**
+     * Retain only sign-off trailers that parsed as a valid "Name <email>" identity.
+     *
+     * @param {{ name: string, email: string } | undefined} identity - Parsed sign-off identity or undefined.
+     * @returns {boolean} True when the sign-off identity parsed successfully.
+     */
+    (identity) => identity !== undefined,
+  )
   for (const signer of signOffs) {
     if (isAi(signer)) problems.push(`Signed-off-by "${signer.name} <${signer.email}>" names an AI tool; only a person certifies the DCO (AI-03). See ${POLICY}/AI_POLICY.md#ai-03`)
   }
-  if (!signOffs.some((signer) => !isAi(signer) && signer.email === author.email)) {
+  if (
+    !signOffs.some(
+      /**
+       * Check whether a parsed sign-off belongs to a human whose email matches the commit author.
+       *
+       * @param {{ name: string, email: string }} signer - Parsed identity from a Signed-off-by trailer.
+       * @returns {boolean} True when the signer is not an AI tool and shares the author's email.
+       */
+      (signer) => !isAi(signer) && signer.email === author.email,
+    )
+  ) {
     problems.push(
       `No Signed-off-by matching the author <${author.email}>. Commit with git commit -s as the accountable human; an agent adds someone's sign-off only where they set it up. See ${POLICY}/CONTRIBUTING.md#dco`,
     )
@@ -147,7 +242,19 @@ export const checkMessage = (message, author) => {
       )
     }
   }
-  for (const line of trailers.concat(lines.filter((line) => HOST_LINE.test(line)))) {
+  for (
+    const line of trailers.concat(
+      lines.filter(
+        /**
+         * Select commit message lines that match disallowed host-generated attribution prefixes.
+         *
+         * @param {string} line - Non-comment line from the commit message body.
+         * @returns {boolean} True when the line matches a disallowed host attribution line.
+         */
+        (line) => HOST_LINE.test(line),
+      ),
+    )
+  ) {
     if (HOST_LINE.test(line))
       problems.push(`Remove the host attribution line "${line.trim()}"; the Co-authored-by trailer and the sign-off are the only attribution (AI-02). See ${POLICY}/AI_POLICY.md#ai-02`)
   }
@@ -155,16 +262,23 @@ export const checkMessage = (message, author) => {
 }
 
 /**
- * Problems in the added lines of the staged diff, by file: an em or en dash
- * anywhere, and in TypeScript sources an `any` or plain Promise code outside
- * a marked vendor boundary. One report per file and kind.
+ * Scan added lines of a staged git diff for em or en dashes everywhere, and for `any` or plain Promise usage outside a marked vendor boundary in TypeScript sources.
  *
- * @param {string} diff - `git diff --cached --unified=1` output.
- * @returns {string[]}
+ * @since 0.0.1
+ * @param {string} diff - Unified diff output from `git diff --cached --unified=1`.
+ * @returns {string[]} Violation descriptions deduplicated to at most one report per file and violation kind.
+ * @example
+ * checkStagedText('+++ b/src/app.ts\n+const value: any = 1\n')
  */
 export const checkStagedText = (diff) => {
   const problems = []
   const seen = new Set()
+  /**
+   * Record a violation message at most once per unique file-and-kind key.
+   *
+   * @param {string} kind - Composite deduplication key in `<file>:<category>` form.
+   * @param {string} text - Human-readable violation message to append when unseen.
+   */
   const report = (kind, text) => {
     if (seen.has(kind)) return
     seen.add(kind)
@@ -205,8 +319,19 @@ export const checkStagedText = (diff) => {
 
 // A staged diff can run to many megabytes when a batch adds documentation,
 // so the buffer is well above Node's default of one megabyte.
+/**
+ * Execute a git subcommand synchronously with a large UTF-8 stdout buffer.
+ *
+ * @param {...string} args - Arguments forwarded directly to the `git` executable.
+ * @returns {string} Standard output captured from git as UTF-8 text.
+ */
 const git = (...args) => execFileSync('git', args, { encoding: 'utf8', maxBuffer: 512 * 1024 * 1024 })
 
+/**
+ * Parse CLI flags, check the commit message and staged diff against house rules, and return a process exit code.
+ *
+ * @returns {number} Exit status: 0 when checks pass or are skipped, 1 when violations exist, or 2 for missing arguments.
+ */
 const main = () => {
   if (process.env['HOUSE_SKIP_COMMIT_CHECK'] === '1') return 0
   const args = process.argv.slice(2)
@@ -232,7 +357,15 @@ const main = () => {
     if (author === undefined) throw new Error(`cannot read the author from git: "${ident}"`)
   }
   // A merge or revert in progress stages already-reviewed changes; only the message is checked.
-  if (scanDiff && ['MERGE_HEAD', 'REVERT_HEAD'].some((head) => existsSync(resolve(git('rev-parse', '--git-path', head).trim())))) scanDiff = false
+  if (scanDiff && ['MERGE_HEAD', 'REVERT_HEAD'].some(
+    /**
+     * Check whether a git operation state file exists inside the repository's git directory.
+     *
+     * @param {string} head - Git state filename such as `MERGE_HEAD` or `REVERT_HEAD`.
+     * @returns {boolean} True when the corresponding git state file is present on disk.
+     */
+    (head) => existsSync(resolve(git('rev-parse', '--git-path', head).trim())),
+  )) scanDiff = false
   const problems = [...checkMessage(message, author), ...(scanDiff ? checkStagedText(git('diff', '--cached', '--unified=1', '--no-color')) : [])]
   for (const problem of problems) console.error(`commit-check: ${problem}`)
   if (problems.length > 0) console.error('commit-check: the commit was not made. Fix the message or the staged text, or set HOUSE_SKIP_COMMIT_CHECK=1 for an emergency commit; the pull request check still applies.')

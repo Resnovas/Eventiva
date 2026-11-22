@@ -19,10 +19,23 @@ const tsc = join(root, 'node_modules', '.bin', 'tsc')
 
 const projects = readdirSync(join(root, 'tests'), { withFileTypes: true })
   .filter(
-    /** Select immediate test directories with an explicit TypeScript project configuration. */ (entry) =>
-      entry.isDirectory() && existsSync(join(root, 'tests', entry.name, 'tsconfig.json')),
+    /**
+     * Select immediate test directories with an explicit TypeScript project configuration.
+     *
+     * @param entry - One directory entry directly under `tests`.
+     * @returns Whether the entry is a directory containing a `tsconfig.json` file.
+     */
+    (entry) => entry.isDirectory() && existsSync(join(root, 'tests', entry.name, 'tsconfig.json')),
   )
-  .map(/** Keep compiler project paths workspace-relative for portable diagnostics. */ (entry) => `tests/${entry.name}`)
+  .map(
+    /**
+     * Keep compiler project paths workspace-relative for portable diagnostics.
+     *
+     * @param entry - A verified test project directory entry under `tests`.
+     * @returns The workspace-relative path to that test project directory.
+     */
+    (entry) => `tests/${entry.name}`,
+  )
 
 // The test projects reference the packages' declaration output, so build
 // everything first; Nx serves unchanged projects from its cache.

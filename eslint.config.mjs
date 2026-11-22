@@ -217,14 +217,7 @@ const jsdocAdoptedFiles = [
     'tests/schema/**/*.{ts,mts}',
     'tests/telemetry/{src/**/*.ts,fixtures/**/*.mjs,vitest.config.mts}',
     'tests/ui-modules/{src/**/*.{ts,tsx},vitest.config.mts}',
-    'tools/comments/**/*.mjs',
-    'tools/documentation/**/*.mjs',
-    'tools/function-telemetry/**/*.mjs',
-    'tools/references/**/*.mjs',
-    'tools/resources/**/*.mjs',
-    'tools/test-process/**/*.mjs',
-    'tools/toolchain/**/*.mjs',
-    'tools/verification/**/*.mjs',
+    'tools/**/*.{ts,mts,mjs,js}',
 ];
 const effectGenCallback =
     'CallExpression[callee.type="MemberExpression"][callee.object.name="Effect"][callee.property.name="gen"] > FunctionExpression';

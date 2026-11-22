@@ -80,26 +80,61 @@ const ignored = new Set([
     'release',
 ]);
 
+/**
+ * Recursively find active `package.json` manifests while skipping hidden, vendored, and build folders.
+ *
+ * @param {string} directory - Absolute directory path to traverse.
+ * @returns {string[]} Absolute paths to discovered `package.json` files.
+ */
 function packageFiles(directory) {
-    return readdirSync(directory, { withFileTypes: true }).flatMap((entry) => {
-        if (entry.name.startsWith('.') || ignored.has(entry.name)) return [];
-        const path = join(directory, entry.name);
-        if (entry.isDirectory()) return packageFiles(path);
-        return entry.isFile() && entry.name === 'package.json' ? [path] : [];
-    });
+    return readdirSync(directory, { withFileTypes: true }).flatMap(
+        /**
+         * Traverse non-ignored subdirectories and yield any `package.json` file encountered.
+         *
+         * @param {import('node:fs').Dirent} entry - One directory entry inside `directory`.
+         * @returns {string[]} Zero or more absolute paths to `package.json` files.
+         */
+        (entry) => {
+            if (entry.name.startsWith('.') || ignored.has(entry.name)) return [];
+            const path = join(directory, entry.name);
+            if (entry.isDirectory()) return packageFiles(path);
+            return entry.isFile() && entry.name === 'package.json' ? [path] : [];
+        }
+    );
 }
 
+/**
+ * Recursively read all `.sql` migration files under a directory while rejecting symbolic links.
+ *
+ * @param {string} directory - Absolute path to the migration directory being scanned.
+ * @param {string} [prefix] - Relative POSIX prefix accumulated from the migration root.
+ * @returns {Array<[string, Buffer]>} Pairs of migration-relative SQL paths and exact raw file bytes.
+ */
 function sqlFiles(directory, prefix = '') {
     if (!lstatSync(directory).isDirectory()) throw new Error(`Not a migration directory: ${directory}`);
-    return readdirSync(directory, { withFileTypes: true }).flatMap((entry) => {
-        const path = join(directory, entry.name);
-        const name = prefix + entry.name;
-        if (entry.isSymbolicLink()) throw new Error(`Migration symlinks are not allowed: ${name}`);
-        if (entry.isDirectory()) return sqlFiles(path, `${name}/`);
-        return entry.isFile() && /\.sql$/i.test(name) ? [[name, readFileSync(path)]] : [];
-    });
+    return readdirSync(directory, { withFileTypes: true }).flatMap(
+        /**
+         * Reject symlinks, descend into nested folders, and load raw bytes for `.sql` files.
+         *
+         * @param {import('node:fs').Dirent} entry - One directory entry inside the migration folder.
+         * @returns {Array<[string, Buffer]>} Pairs collected from this file or subdirectory.
+         */
+        (entry) => {
+            const path = join(directory, entry.name);
+            const name = prefix + entry.name;
+            if (entry.isSymbolicLink()) throw new Error(`Migration symlinks are not allowed: ${name}`);
+            if (entry.isDirectory()) return sqlFiles(path, `${name}/`);
+            return entry.isFile() && /\.sql$/i.test(name) ? [[name, readFileSync(path)]] : [];
+        }
+    );
 }
 
+/**
+ * Lex a SQL migration script into statements with starting line numbers and destructive-annotation flags.
+ *
+ * @param {string} sql - UTF-8 SQL text read from a migration file.
+ * @returns {Array<{ words: string[], annotated: boolean, line: number }>} Parsed token groups per SQL statement.
+ */
 function statements(sql) {
     const result = [];
     let words = [];
@@ -107,10 +142,18 @@ function statements(sql) {
     let line = 1;
     let startLine = 1;
     let i = 0;
+    /**
+     * Advance the lexer cursor to `end` while updating the current 1-based line counter.
+     *
+     * @param {number} end - Target character index inside `sql`.
+     */
     const consume = (end) => {
         line += (sql.slice(i, end).match(/\n/g) ?? []).length;
         i = end;
     };
+    /**
+     * Flush the accumulated tokens for the current SQL statement and reset annotation state.
+     */
     const finish = () => {
         if (words.length) result.push({ words, annotated, line: startLine });
         words = [];
@@ -182,9 +225,26 @@ function statements(sql) {
     return result;
 }
 
+/**
+ * Determine whether a lexed SQL statement performs a destructive or opaque executable operation.
+ *
+ * @param {string[]} words - Uppercased keywords, punctuation tokens, and `<quoted>` placeholders for one statement.
+ * @returns {boolean} Whether the statement requires an explicit `allow-destructive` annotation.
+ */
 function destructive(words) {
     const text = words.join(' ');
-    if (words.some((word) => word === 'DROP' || word === 'TRUNCATE')) return true;
+    if (
+        words.some(
+            /**
+             * Check whether a single SQL token is an unconditional drop or truncate keyword.
+             *
+             * @param {string} word - One uppercased token from the lexed statement.
+             * @returns {boolean} Whether the token is `DROP` or `TRUNCATE`.
+             */
+            (word) => word === 'DROP' || word === 'TRUNCATE'
+        )
+    )
+        return true;
     if (words[0] === 'DELETE' || words[0] === 'REPLACE') return true;
     if (['WITH', 'EXPLAIN'].includes(words[0]) && words.includes('DELETE')) return true;
     if (/\bINSERT OR REPLACE\b/.test(text)) return true;
@@ -203,6 +263,9 @@ function destructive(words) {
     );
 }
 
+/**
+ * Parse CLI arguments and enforce schema-push, checksum-immutability, and destructive-SQL migration policies.
+ */
 function main() {
     const { values } = parseArgs({
         options: {
@@ -222,7 +285,15 @@ function main() {
     }
     const root = resolve(values.root);
     const problems = [];
-    const commands = values.command.map((command) => ['--command', command]);
+    const commands = values.command.map(
+        /**
+         * Tag each CLI-supplied command string with its `--command` provenance label.
+         *
+         * @param {string} command - Proposed command text supplied via `--command`.
+         * @returns {[string, string]} Source label and command string pair.
+         */
+        (command) => ['--command', command]
+    );
     let packages = 0;
     for (const path of packageFiles(root)) {
         const manifest = JSON.parse(readFileSync(path, 'utf8'));

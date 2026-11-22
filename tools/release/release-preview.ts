@@ -46,10 +46,20 @@ const BOT = { name: 'github-actions[bot]', email: '41898282+github-actions[bot]@
 const root = join(dirname(fileURLToPath(import.meta.url)), '..', '..')
 // The version the first stable release takes, from release.config.json.
 const FIRST_RELEASE = loadReleaseConfig(root).firstRelease
-/** Execute required Git reads or temporary checkout mutations in the repository root, propagating failures. */
+/**
+ * Execute required Git reads or temporary checkout mutations in the repository root, propagating failures.
+ *
+ * @param args - The Git CLI arguments passed to `git`.
+ * @returns The trimmed UTF-8 standard output produced by the Git command.
+ */
 const git = (...args: string[]): string =>
   execFileSync('git', args, { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'inherit'] }).trim()
-/** Probe optional parents or tags; command failures become an absent result for preview fallback logic. */
+/**
+ * Probe optional parents or tags; command failures become an absent result for preview fallback logic.
+ *
+ * @param args - The Git CLI arguments for a read-only probe that may exit non-zero.
+ * @returns The trimmed UTF-8 output on success, or undefined when Git exits with an error.
+ */
 const tryGit = (...args: string[]): string | undefined => {
   // Missing merge parents or earlier tags are valid preview states, unlike required Git operations.
   try {
@@ -60,12 +70,22 @@ const tryGit = (...args: string[]): string | undefined => {
 }
 
 // Workflow command escaping, as in @actions/core.
-/** Escape warning text so a preview error cannot introduce another workflow command. */
+/**
+ * Escape warning text so a preview error cannot introduce another workflow command.
+ *
+ * @param text - The raw message text emitted inside a GitHub Actions workflow command.
+ * @returns The escaped string with percent signs and line breaks encoded.
+ */
 const escapeData = (text: string) => text.replaceAll('%', '%25').replaceAll('\r', '%0D').replaceAll('\n', '%0A')
 
 // Hands the full report to the job summary, and the comment's copy to the
 // comment job; no-ops outside GitHub Actions.
-/** Print the full report and optionally append summary/output files; use a unique delimiter for multiline comment output. */
+/**
+ * Print the full report and optionally append summary/output files; use a unique delimiter for multiline comment output.
+ *
+ * @param report - The full Markdown preview written to stdout and `GITHUB_STEP_SUMMARY`.
+ * @param comment - The size-bounded Markdown copy written to the `report` output for the pull request comment.
+ */
 const publish = (report: string, comment: string) => {
   // The comment may contain arbitrary release-note lines, so a fresh delimiter avoids ordinary content collisions.
   console.log(report)
@@ -80,7 +100,13 @@ const publish = (report: string, comment: string) => {
 
 // Replaces the merge commit with the squash commit, on the same tree, and
 // returns that commit's message.
-/** Replace a merge checkout with a synthetic squash commit on the same tree, or decline when either parent is missing. */
+/**
+ * Replace a merge checkout with a synthetic squash commit on the same tree, or decline when either parent is missing.
+ *
+ * @param title - The pull request title used as the squash commit subject.
+ * @param number - The pull request number appended to the squash commit subject.
+ * @returns The synthesized squash commit message, or undefined when HEAD is not a two-parent merge commit.
+ */
 const squash = (title: string, number: number): string | undefined => {
   // Keep the merged tree but change history shape so Nx sees the conventional title the queue would actually land.
   const base = tryGit('rev-parse', '--verify', '--quiet', 'HEAD^1')
@@ -108,7 +134,11 @@ const squash = (title: string, number: number): string | undefined => {
   return message
 }
 
-/** Compute Nx version and notes in dry-run mode, synthesizing squash history only in an explicitly identified CI PR checkout. */
+/**
+ * Compute Nx version and notes in dry-run mode, synthesizing squash history only in an explicitly identified CI PR checkout.
+ *
+ * @returns The computed release preview payload containing version, bump, commit, and Markdown notes.
+ */
 const preview = async (): Promise<Preview> => {
   const title = process.env['PR_TITLE'] ?? ''
   const number = Number(process.env['PR_NUMBER'] ?? '')

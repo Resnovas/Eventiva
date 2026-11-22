@@ -18,7 +18,13 @@ import { fileURLToPath } from 'node:url'
 const MINT_VERSION = '4.2.939'
 const root = join(dirname(fileURLToPath(import.meta.url)), '..', '..')
 const builds = ['sharp', 'keytar', '@scarf/scarf'].flatMap(
-  /** Permit install scripts only for the three CLI dependencies listed here. */ (name) => ['--allow-build', name],
+  /**
+   * Permit install scripts only for the three CLI dependencies listed here.
+   *
+   * @param name - The npm package name whose build script is allowed during dlx install.
+   * @returns The `--allow-build` flag pair passed to `pnpm dlx`.
+   */
+  (name) => ['--allow-build', name],
 )
 
 const result = spawnSync('pnpm', ['dlx', ...builds, `mint@${MINT_VERSION}`, 'dev', ...process.argv.slice(2)], {

@@ -61,10 +61,20 @@ const specifier = values.specifier === undefined || values.specifier.trim() === 
 // The release commit is authored and signed off by the Actions bot, for the DCO check.
 const BOT = { name: 'github-actions[bot]', email: '41898282+github-actions[bot]@users.noreply.github.com' }
 
-/** Execute a required Git command in the release checkout and propagate its failure. */
+/**
+ * Execute a required Git command in the release checkout and propagate its failure.
+ *
+ * @param args - The Git CLI arguments passed to `git`.
+ * @returns The trimmed UTF-8 standard output produced by the Git command.
+ */
 const git = (...args: string[]): string =>
   execFileSync('git', args, { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'inherit'] }).trim()
-/** Probe optional tags, returning undefined for any command failure without masking required release mutations. */
+/**
+ * Probe optional tags, returning undefined for any command failure without masking required release mutations.
+ *
+ * @param args - The Git CLI arguments for a probe that may exit non-zero.
+ * @returns The trimmed UTF-8 output on success, or undefined when Git exits with an error.
+ */
 const tryGit = (...args: string[]): string | undefined => {
   // Absence is allowed for tag discovery; writes and required reads always use the throwing helper.
   try {
@@ -73,12 +83,22 @@ const tryGit = (...args: string[]): string | undefined => {
     return undefined
   }
 }
-/** Run the pinned workspace Nx binary with visible diagnostics and fail the release on command failure. */
+/**
+ * Run the pinned workspace Nx binary with visible diagnostics and fail the release on command failure.
+ *
+ * @param args - The Nx CLI arguments passed to the workspace `nx` executable.
+ * @returns The raw stdout buffer returned by `execFileSync` (null when stdio is inherited).
+ */
 const nx = (...args: string[]) =>
   execFileSync(join(root, 'node_modules', '.bin', 'nx'), args, { cwd: root, stdio: 'inherit' })
 
 // Hands values to later workflow steps; a no-op outside GitHub Actions.
-/** Append a caller-provided single-line workflow output when a destination is configured. */
+/**
+ * Append a caller-provided single-line workflow output when a destination is configured.
+ *
+ * @param name - The GitHub Actions output variable name.
+ * @param value - The single-line string value assigned to the output variable.
+ */
 const output = (name: string, value: string) => {
   // Local runs have no workflow destination; an empty path must not become a filesystem write.
   const file = process.env['GITHUB_OUTPUT']
@@ -125,7 +145,15 @@ if (config.bundles.length > 0) {
     [
       join(root, 'tools/release/sourcemaps.ts'),
       workspaceVersion,
-      ...config.bundles.map(/** Select built artifacts for source-map removal or upload. */ (bundle) => bundle.output),
+      ...config.bundles.map(
+        /**
+         * Select built artifacts for source-map removal or upload.
+         *
+         * @param bundle - A configured release bundle descriptor.
+         * @returns The repository-relative output path of the built bundle.
+         */
+        (bundle) => bundle.output,
+      ),
     ],
     { cwd: root, stdio: 'inherit', env: dryRun ? withoutKey : process.env },
   )
@@ -136,7 +164,13 @@ if (config.bundles.length > 0) {
 const from = firstRelease ? tryGit('describe', '--tags', '--abbrev=0', 'HEAD') : undefined
 
 const outputs = config.bundles.map(
-  /** Preserve configured artifact order for release staging and the dry-run plan. */ (bundle) => bundle.output,
+  /**
+   * Preserve configured artifact order for release staging and the dry-run plan.
+   *
+   * @param bundle - A configured release bundle descriptor.
+   * @returns The repository-relative output path of the built bundle.
+   */
+  (bundle) => bundle.output,
 )
 if (dryRun) {
   console.log(

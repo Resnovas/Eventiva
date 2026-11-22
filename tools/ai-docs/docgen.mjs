@@ -47,8 +47,20 @@ const OUT = join(ROOT, 'LLMS.md')
 
 // Files are read with LF endings whatever the checkout used, so the output is
 // the same on every platform.
+/**
+ * Read a UTF-8 file and normalize CRLF line endings to LF.
+ *
+ * @param {string} path - Absolute path to the source file.
+ * @returns {string} File contents using LF line endings only.
+ */
 const read = (path) => readFileSync(path, 'utf8').replace(/\r\n/g, '\n')
 // Reads a file, or null when it does not exist: read first, no exists check to race.
+/**
+ * Read a normalized UTF-8 file or return `null` when it does not exist.
+ *
+ * @param {string} path - Absolute path to the file to read.
+ * @returns {string | null} Normalized file text, or `null` when `ENOENT` occurs.
+ */
 const readIfExists = (path) => {
   try {
     return read(path)
@@ -58,13 +70,30 @@ const readIfExists = (path) => {
   }
 }
 
+/**
+ * Print a prefixed error message to stderr and terminate the process with exit code 1.
+ *
+ * @param {string} message - Human-readable diagnostic describing the generation or check failure.
+ * @returns {never} Does not return because the process exits immediately.
+ */
 const fail = (message) => {
   console.error(`ai-docs: ${message}`)
   process.exit(1)
 }
 
+/**
+ * Strip a leading numeric ordering prefix such as `05_` or `10_` from a file or section name.
+ *
+ * @param {string} name - File or directory name that may start with digits and an underscore.
+ * @returns {string} The name without its leading numeric prefix.
+ */
 const unprefixed = (name) => name.replace(/^\d+_/, '')
 
+/**
+ * Resolve the document heading from `package.json` `name` or fall back to the repository directory name.
+ *
+ * @returns {string} Non-empty title string for the generated `LLMS.md` heading.
+ */
 const title = () => {
   const manifest = join(ROOT, 'package.json')
   const text = readIfExists(manifest)
@@ -76,15 +105,36 @@ const title = () => {
 }
 
 const marker = /^\s*<!--\s*house:(?:managed:begin|managed:end|local)(?![\w:-]).*-->\s*$/
+/**
+ * Remove house sync HTML comment markers from markdown prose while preserving surrounding lines.
+ *
+ * @param {string} text - Raw markdown text read from a section `index.md`.
+ * @returns {string} Markdown text with `house:managed` and `house:local` marker lines removed.
+ */
 const withoutMarkers = (text) =>
   text
     .split('\n')
-    .filter((line) => !marker.test(line))
+    .filter(
+      /**
+       * Exclude lines matching a house sync HTML marker comment.
+       *
+       * @param {string} line - One line from a section `index.md` file.
+       * @returns {boolean} Whether the line should remain in the rendered markdown.
+       */
+      (line) => !marker.test(line),
+    )
     .join('\n')
 
 // Splits an example into its title, the text above the code and the code. The
 // JSDoc header is not repeated in the code block, because the reader has just
 // seen it as the heading and the text above it.
+/**
+ * Extract the heading, prose description, and runnable TypeScript body from an example file.
+ *
+ * @param {string} source - Full UTF-8 TypeScript example source with LF endings.
+ * @param {string} fallback - Default heading used when no `@title` JSDoc tag is present.
+ * @returns {{ title: string, description: string, body: string }} Parsed heading, prose above the fence, and code body.
+ */
 const splitExample = (source, fallback) => {
   // Leading block comments without a @title are licence headers, whichever
   // opener they use (the house header starts with /** @file), so they go.
@@ -97,7 +147,15 @@ const splitExample = (source, fallback) => {
 
   const lines = match[1]
     .split('\n')
-    .map((line) => line.replace(/^\s*\*\s?/, '').trimEnd())
+    .map(
+      /**
+       * Strip the leading JSDoc asterisk gutter and trailing spaces from one comment line.
+       *
+       * @param {string} line - Raw line inside the example's leading JSDoc block.
+       * @returns {string} Cleaned comment line ready for `@title` and prose extraction.
+       */
+      (line) => line.replace(/^\s*\*\s?/, '').trimEnd(),
+    )
   let heading = fallback
   const description = []
   for (const line of lines) {
@@ -112,27 +170,93 @@ const splitExample = (source, fallback) => {
   }
 }
 
+/**
+ * Test whether a filesystem path exists and points to a directory without throwing on missing entries.
+ *
+ * @param {string} path - Absolute filesystem path to inspect.
+ * @returns {boolean} Whether the path exists and is a directory.
+ */
 const isDirectory = (path) => statSync(path, { throwIfNoEntry: false })?.isDirectory() === true
 
 // Orders by the numeric prefix (so 100_ follows 20_), then by name.
+/**
+ * Parse the leading numeric sort prefix from a section or example name.
+ *
+ * @param {string} name - Directory or file name to inspect.
+ * @returns {number} Parsed integer prefix, or `Infinity` when unprefixed.
+ */
 const prefix = (name) => {
   const match = /^(\d+)_/.exec(name)
   return match === null ? Number.POSITIVE_INFINITY : Number(match[1])
 }
+/**
+ * Compare two section or example names numerically by prefix, breaking ties lexicographically.
+ *
+ * @param {string} a - First entry name to compare.
+ * @param {string} b - Second entry name to compare.
+ * @returns {number} Negative when `a` precedes `b`, positive when `b` precedes `a`, or `0` when equal.
+ */
 const byPrefix = (a, b) => prefix(a) - prefix(b) || (a < b ? -1 : a > b ? 1 : 0)
 
 // Collapses runs of blank lines in prose only; example code is kept exactly.
+/**
+ * Normalize prose spacing by collapsing three or more consecutive newlines into a single blank line.
+ *
+ * @param {string} text - Markdown prose block to normalize.
+ * @returns {string} Trimmed markdown with excess blank lines collapsed.
+ */
 const prose = (text) => text.replace(/\n{3,}/g, '\n\n').trim()
 
 // A fence longer than any run of backticks in the code, so none closes it early.
-const fence = (code) => '`'.repeat(Math.max(3, ...(code.match(/`+/g) ?? []).map((run) => run.length + 1)))
+/**
+ * Build a Markdown backtick fence longer than any consecutive backtick run inside the snippet.
+ *
+ * @param {string} code - Example source code to wrap inside a fenced block.
+ * @returns {string} Backtick delimiter string of at least three characters.
+ */
+const fence = (code) =>
+  '`'.repeat(
+    Math.max(
+      3,
+      ...(code.match(/`+/g) ?? []).map(
+        /**
+         * Compute the minimum fence length needed to safely wrap one backtick run.
+         *
+         * @param {string} run - Consecutive backtick sequence found inside the code snippet.
+         * @returns {number} Length of the run plus one additional backtick.
+         */
+        (run) => run.length + 1,
+      ),
+    ),
+  )
 
+/**
+ * Assemble the complete `LLMS.md` document from all ordered sections and TypeScript examples under `ai-docs/src`.
+ *
+ * @returns {{ content: string, sections: number, examples: number }} Generated markdown text and section/example counts.
+ */
 const generate = () => {
   if (!isDirectory(SRC)) fail('no ai-docs/src directory')
 
   const sections = readdirSync(SRC, { withFileTypes: true })
-    .filter((entry) => entry.isDirectory() && entry.name !== 'fixtures')
-    .map((entry) => entry.name)
+    .filter(
+      /**
+       * Select immediate section subdirectories under `ai-docs/src`, excluding shared `fixtures`.
+       *
+       * @param {import('node:fs').Dirent} entry - Direct child entry inside `ai-docs/src`.
+       * @returns {boolean} Whether the entry is a renderable section directory.
+       */
+      (entry) => entry.isDirectory() && entry.name !== 'fixtures',
+    )
+    .map(
+      /**
+       * Extract the directory name from each matched section entry.
+       *
+       * @param {import('node:fs').Dirent} entry - Verified section directory entry.
+       * @returns {string} Section folder name used for ordering and path construction.
+       */
+      (entry) => entry.name,
+    )
     .sort(byPrefix)
   if (sections.length === 0) fail('no sections under ai-docs/src')
 
@@ -159,8 +283,24 @@ const generate = () => {
     parts.push('---', '', prose(withoutMarkers(read(index))), '')
 
     const files = readdirSync(dir, { withFileTypes: true })
-      .filter((entry) => entry.isFile() && entry.name.endsWith('.ts'))
-      .map((entry) => entry.name)
+      .filter(
+        /**
+         * Select immediate TypeScript example files inside a section directory.
+         *
+         * @param {import('node:fs').Dirent} entry - Directory entry inside one section folder.
+         * @returns {boolean} Whether the entry is a regular `.ts` file.
+         */
+        (entry) => entry.isFile() && entry.name.endsWith('.ts'),
+      )
+      .map(
+        /**
+         * Extract the file name from each matched TypeScript example entry.
+         *
+         * @param {import('node:fs').Dirent} entry - Verified TypeScript file entry.
+         * @returns {string} Example file name used for ordering and reading.
+         */
+        (entry) => entry.name,
+      )
       .sort(byPrefix)
     for (const file of files) {
       const example = splitExample(read(join(dir, file)), unprefixed(file).replace(/\.ts$/, ''))

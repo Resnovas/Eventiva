@@ -28,6 +28,12 @@ const SOURCE = /\.(ts|mts|cts|js|mjs|cjs|tsx|jsx)$/
 const GENERATED_ROOT = /^(?:graphify-out|node_modules|dist|externals|coverage|test-output|out-tsc|release|tmp|\.nx)\//
 const GENERATED_NESTED = /\/(?:dist|node_modules|coverage|test-output|out-tsc)\//
 const TYPING = /\.d\.ts$/
+/**
+ * Decide whether a repository-relative path belongs to generated, vendored, or declaration output.
+ *
+ * @param {string} file - Repository-relative path using forward slashes.
+ * @returns {boolean} Whether the file should be excluded from licence header checks.
+ */
 const generated = (file) => GENERATED_ROOT.test(file) || GENERATED_NESTED.test(file) || TYPING.test(file)
 const SYNCED = /Synced from Resnovas\/\.github/
 // A header already present, possibly for another file name or year.
@@ -37,18 +43,25 @@ const IGNORED_DIRECTORIES = new Set(['.git', '.nx', 'node_modules', 'dist', 'rel
 /**
  * The header a file must start with.
  *
+ * @since 0.0.1
  * @param {string} template - The contents of header.txt.
  * @param {string} file - The path from the repository root.
  * @param {string} year - The current year.
+ * @returns {string} The rendered licence header block for the target file and year.
+ * @example
+ * const header = headerFor(template, 'tools/example.mjs', '2026')
  */
 export const headerFor = (template, file, year) => template.trimEnd().replace('__FILE__', file).replace('__YEAR__', year)
 
 /**
  * Checks, and with fix rewrites, the source files under root.
  *
+ * @since 0.0.1
  * @param {string} root - The repository root.
- * @param {{ fix?: boolean, year?: string, files?: string[] }} options
+ * @param {{ fix?: boolean, year?: string, files?: string[] }} [options] - Configuration controlling header rewriting, target year, and candidate file list.
  * @returns {{ checked: number, wrong: string[] }} The files without the current header.
+ * @example
+ * const report = checkHeaders(process.cwd(), { fix: false })
  */
 export const checkHeaders = (root, { fix = false, year = String(new Date().getFullYear()), files } = {}) => {
   const template = readFileSync(join(root, 'tools/license/header.txt'), 'utf8')
@@ -56,12 +69,58 @@ export const checkHeaders = (root, { fix = false, year = String(new Date().getFu
   const extra = existsSync(ignore)
     ? readFileSync(ignore, 'utf8')
         .split('\n')
-        .map((line) => line.trim())
-        .filter((line) => line !== '' && !line.startsWith('#'))
-        .map((line) => new RegExp(line))
+        .map(
+          /**
+           * Trim surrounding whitespace from one line of the ignore file.
+           *
+           * @param {string} line - Raw line read from `tools/license/ignore`.
+           * @returns {string} The trimmed pattern or comment line.
+           */
+          (line) => line.trim(),
+        )
+        .filter(
+          /**
+           * Discard blank lines and `#`-prefixed comments from the ignore rules.
+           *
+           * @param {string} line - Trimmed line from `tools/license/ignore`.
+           * @returns {boolean} Whether the line contains an active regular expression pattern.
+           */
+          (line) => line !== '' && !line.startsWith('#'),
+        )
+        .map(
+          /**
+           * Compile one ignore-file line into a regular expression matched against relative paths.
+           *
+           * @param {string} line - Non-empty ignore pattern string.
+           * @returns {RegExp} Compiled regular expression for path exclusion.
+           */
+          (line) => new RegExp(line),
+        )
     : []
-  const skip = (file) => generated(file) || extra.some((pattern) => pattern.test(file))
-  const candidates = (files ?? listFiles(root)).filter((file) => SOURCE.test(file) && !skip(file))
+  /**
+   * Check whether a candidate path matches generated exclusions or custom ignore patterns.
+   *
+   * @param {string} file - Repository-relative path to evaluate.
+   * @returns {boolean} Whether the file must be skipped by the licence check.
+   */
+  const skip = (file) => generated(file) || extra.some(
+    /**
+     * Test whether one custom ignore pattern matches the candidate file path.
+     *
+     * @param {RegExp} pattern - Compiled regular expression from `tools/license/ignore`.
+     * @returns {boolean} Whether the pattern matches `file`.
+     */
+    (pattern) => pattern.test(file),
+  )
+  const candidates = (files ?? listFiles(root)).filter(
+    /**
+     * Retain only non-skipped source files that require licence header verification.
+     *
+     * @param {string} file - Repository-relative candidate path.
+     * @returns {boolean} Whether the file is a source file that is not excluded.
+     */
+    (file) => SOURCE.test(file) && !skip(file),
+  )
   const wrong = []
   let checked = 0
   for (const file of candidates) {
@@ -84,6 +143,12 @@ export const checkHeaders = (root, { fix = false, year = String(new Date().getFu
 }
 
 // Walks the tree when there is no git checkout, skipping what git would ignore.
+/**
+ * Read a UTF-8 file from disk or return `null` when it does not exist.
+ *
+ * @param {string} path - Absolute path to the file to read.
+ * @returns {string | null} File contents, or `null` when the file is missing (`ENOENT`).
+ */
 const readIfExists = (path) => {
   try {
     return readFileSync(path, 'utf8')
@@ -93,13 +158,34 @@ const readIfExists = (path) => {
   }
 }
 
+/**
+ * Recursively list repository-relative file paths while skipping ignored directories.
+ *
+ * @param {string} root - Absolute path to the repository root.
+ * @param {string} directory - Relative subdirectory currently being traversed, or `''` at root.
+ * @returns {string[]} Repository-relative file paths found under `directory`.
+ */
 const walk = (root, directory) =>
-  readdirSync(join(root, directory), { withFileTypes: true }).flatMap((entry) => {
-    const path = directory === '' ? entry.name : `${directory}/${entry.name}`
-    if (entry.isDirectory()) return IGNORED_DIRECTORIES.has(entry.name) ? [] : walk(root, path)
-    return entry.isFile() ? [path] : []
-  })
+  readdirSync(join(root, directory), { withFileTypes: true }).flatMap(
+    /**
+     * Expand subdirectories recursively and collect regular files as relative paths.
+     *
+     * @param {import('node:fs').Dirent} entry - Directory entry inside the current folder.
+     * @returns {string[]} Relative file paths yielded by this entry.
+     */
+    (entry) => {
+      const path = directory === '' ? entry.name : `${directory}/${entry.name}`
+      if (entry.isDirectory()) return IGNORED_DIRECTORIES.has(entry.name) ? [] : walk(root, path)
+      return entry.isFile() ? [path] : []
+    },
+  )
 
+/**
+ * List tracked and unignored repository files via `git ls-files`, falling back to a directory walk.
+ *
+ * @param {string} root - Absolute path to the repository root.
+ * @returns {string[]} Repository-relative file paths to inspect.
+ */
 const listFiles = (root) => {
   try {
     return execFileSync('git', ['ls-files', '--cached', '--others', '--exclude-standard'], {
@@ -112,6 +198,11 @@ const listFiles = (root) => {
   }
 }
 
+/**
+ * Execute the licence header CLI against the repository root and report status to stdout or stderr.
+ *
+ * @returns {number} Exit status code (`0` on success or `--fix`, `1` when headers are missing or outdated).
+ */
 const main = () => {
   const root = join(dirname(fileURLToPath(import.meta.url)), '..', '..')
   const fix = process.argv.includes('--fix')
