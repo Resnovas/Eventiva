@@ -37,9 +37,22 @@ import {
     canonicalJson,
 } from './invocation.ts';
 
+/**
+ * Bounded error union emitted when executing an action invocation fails.
+ *
+ * @since 0.0.1
+ * @example
+ * type ExecutionFailure = InvocationError;
+ */
 export type InvocationError = PlatformError | InvocationDenied | AuditUnavailable;
 
-/** Captured action binding whose availability must remain valid across live rechecks and transaction waits. */
+/**
+ * Captured action binding whose availability must remain valid across live rechecks and transaction waits.
+ *
+ * @since 0.0.1
+ * @example
+ * const lookup: Effect.Effect<Executable, PlatformError> = resolveAction;
+ */
 export interface Executable extends ActionBinding {
     readonly available: Effect.Effect<void, PlatformError>;
 }
@@ -55,10 +68,28 @@ const Intent = Schema.Struct({
 });
 
 const rank: Readonly<Record<ApprovalPolicy, number>> = { none: 0, confirm: 1, always: 2 };
-/** Identify agent principals subject to stricter routine-mutation and independent human-approval floors. */
+/**
+ * Identify agent principals subject to stricter routine-mutation and independent human-approval floors.
+ *
+ * @param caller - Resolved caller identity inspected for autonomous principal status.
+ * @returns True when the caller is a first-party or external agent principal.
+ */
 const agent = (caller: CallerIdentity) => caller.kind === 'first-party-agent' || caller.kind === 'external-agent';
 
-/** Enforce fresh authority constraints; commit checks omit only business preconditions the admitted mutation may consume. */
+/**
+ * Enforce fresh authority constraints; commit checks omit only business preconditions the admitted mutation may consume.
+ *
+ * @param caller - Verified caller identity subject to risk and approval policy checks.
+ * @param spec - Target action specification defining baseline risk, offline and approval requirements.
+ * @param intent - Decoded invocation intent carrying deadlines, version preconditions and approval identifier.
+ * @param live - Current execution requirements evaluated against target state and capacity.
+ * @param hash - Canonical hexadecimal SHA-256 input digest bound to approval records.
+ * @param now - Trusted current epoch milliseconds used to enforce schedule and expiry windows.
+ * @param approvals - Approval port queried when explicit consent proof is required.
+ * @param target - Effect computing the target descriptor and canonical wire input for approval checks.
+ * @param phase - Evaluation boundary distinguishing admission preconditions from post-wait commit checks.
+ * @returns Effect resolving to whether explicit approval proof was required and verified.
+ */
 const checkExecution = (
     caller: CallerIdentity,
     spec: ActionSpec,
@@ -72,7 +103,12 @@ const checkExecution = (
 ): Effect.Effect<boolean, InvocationDenied> =>
     Effect.gen(
         /** Reject intent or approval that cannot justify execution at this instant, including replay revalidation. */ function* () {
-            /** Retain only a safe gate identifier and action name in public denial evidence. */
+            /**
+             * Retain only a safe gate identifier and action name in public denial evidence.
+             *
+             * @param reason - Fixed machine-readable denial code attributed to the invocation.
+             * @returns Newly constructed InvocationDenied error without sensitive context.
+             */
             const deny = (reason: string) => new InvocationDenied({ action: spec.name, reason });
             // Offline and scheduled intent cannot relax live state checks or manufacture a valid execution window.
             if (intent.notBefore !== undefined && now < intent.notBefore) return yield* deny('not-before');
@@ -156,7 +192,12 @@ const checkExecution = (
         }
     );
 
-/** Classify execution for receipts without exposing handler payloads, arbitrary defects or cause text. */
+/**
+ * Classify execution for receipts without exposing handler payloads, arbitrary defects or cause text.
+ *
+ * @param exit - Completed Effect Exit value produced by executing or refusing an action.
+ * @returns Normalized audit outcome category derived solely from Exit shape and error tags.
+ */
 const outcome = <A>(exit: Exit.Exit<A, InvocationError>): Receipt['outcome'] => {
     if (Exit.isSuccess(exit)) return 'succeeded';
     if (Cause.isInterruptedOnly(exit.cause)) return 'interrupted';
@@ -166,7 +207,13 @@ const outcome = <A>(exit: Exit.Exit<A, InvocationError>): Receipt['outcome'] => 
     return error.value._tag === 'ActionFailed' ? 'failed' : 'denied';
 };
 
-/** One engine for every surface; invoke is only a convenience projection of execute. */
+/**
+ * One engine for every surface; invoke is only a convenience projection of execute.
+ *
+ * @since 0.0.1
+ * @example
+ * const execute = yield* makeExecutor;
+ */
 export const makeExecutor = Effect.gen(
     /** Capture the host's trusted execution services once; identity and policy observations remain per invocation. */ function* () {
         const identity = yield* IdentityResolver;
@@ -177,18 +224,28 @@ export const makeExecutor = Effect.gen(
         const integrity = yield* Integrity;
         const digest = yield* InputDigest;
 
-        return /** Execute untrusted wire input through refreshed authority and durable receipt handling; audit failure stays on the outer channel. */ <
-            Wire,
-        >(
+        /**
+         * Execute untrusted wire input through refreshed authority and durable receipt handling; audit failure stays on the outer channel.
+         *
+         * @param action - Registered action name requested by the caller.
+         * @param input - Untrusted wire payload validated and digested prior to execution.
+         * @param lookup - Effect resolving the registered Executable binding on every invocation.
+         * @param options - Optional execution intent controls including idempotency and approval keys.
+         * @returns Effect resolving to the InvocationResult carrying exit state, receipt, replay flag and audit state.
+         */
+        const execute = <Wire>(
             action: string,
             input: Wire,
             lookup: Effect.Effect<Executable, PlatformError>,
             options: InvokeOptions = {}
         ) =>
             Effect.uninterruptibleMask(
-                /** Keep receipt finalization masked while allowing the execution body to inherit caller interruption. */ (
-                    restore
-                ) =>
+                /**
+                 * Keep receipt finalization masked while allowing the execution body to inherit caller interruption.
+                 *
+                 * @param restore - Function restoring parent interruption semantics for the guarded invocation body.
+                 * @returns Effect running the masked action lifecycle and recording durable audit evidence.
+                 */ (restore) =>
                     Effect.gen(
                         /** Retain bounded invocation evidence even when lookup, execution or interruption prevents a normal handler result. */ function* () {
                             const presented = yield* Caller;
@@ -199,13 +256,22 @@ export const makeExecutor = Effect.gen(
                             let inputHash = yield* digest.digest(
                                 Either.getOrElse(
                                     canonicalJson(input),
-                                    /** Hash a fixed marker for rejected non-JSON wire input rather than coercing arbitrary values. */ () =>
-                                        '<non-json>'
+                                    /**
+                                     * Hash a fixed marker for rejected non-JSON wire input rather than coercing arbitrary values.
+                                     *
+                                     * @returns Fixed sentinel string hashed when wire input cannot be canonicalized.
+                                     */ () => '<non-json>'
                                 )
                             );
                             let committed: { readonly receipt: Receipt; readonly replayed: boolean } | undefined;
                             let approvalProtected = false;
-                            /** Snapshot receipt metadata using the latest trusted caller/spec/hash, never raw input or failure details. */
+                            /**
+                             * Snapshot receipt metadata using the latest trusted caller/spec/hash, never raw input or failure details.
+                             *
+                             * @param exit - Final Exit outcome of the action invocation body.
+                             * @param ended - Completion timestamp in epoch milliseconds.
+                             * @returns Canonical Receipt object persisted by audit storage.
+                             */
                             const receipt = <A>(exit: Exit.Exit<A, InvocationError>, ended: number): Receipt => ({
                                 id,
                                 caller,
@@ -227,8 +293,11 @@ export const makeExecutor = Effect.gen(
                                             yield* authorizer.canInvoke(caller, spec);
                                             const intent = yield* Schema.decodeUnknown(Intent)(options).pipe(
                                                 Effect.mapError(
-                                                    /** Hide untrusted intent decoding diagnostics behind a bounded public denial. */ () =>
-                                                        new InvocationDenied({ action, reason: 'invalid-intent' })
+                                                    /**
+                                                     * Hide untrusted intent decoding diagnostics behind a bounded public denial.
+                                                     *
+                                                     * @returns Invalid-intent InvocationDenied hiding schema details.
+                                                     */ () => new InvocationDenied({ action, reason: 'invalid-intent' })
                                                 )
                                             );
                                             const prepared = yield* entry.prepare(input);
@@ -242,11 +311,23 @@ export const makeExecutor = Effect.gen(
                                             const approvalTarget = Schema.decode(Json)(canonical).pipe(
                                                 Effect.orDie,
                                                 Effect.map(
-                                                    /** Supply exact registered wire input and the target key, never the consent transport key. */
-                                                    (wire) => ({ action: entry, input: wire, writeKey: intent.idempotencyKey ?? '' })
+                                                    /**
+                                                     * Supply exact registered wire input and the target key, never the consent transport key.
+                                                     *
+                                                     * @param wire - Freshly decoded canonical JSON wire input.
+                                                     * @returns Target descriptor linking action, wire input and idempotency key.
+                                                     */
+                                                    (wire) => ({
+                                                        action: entry,
+                                                        input: wire,
+                                                        writeKey: intent.idempotencyKey ?? '',
+                                                    })
                                                 )
                                             );
-                                            approvalProtected = spec.approval !== 'none' || live.approval !== 'none' || spec.risk !== 'routine';
+                                            approvalProtected =
+                                                spec.approval !== 'none' ||
+                                                live.approval !== 'none' ||
+                                                spec.risk !== 'routine';
                                             let proofRequired = yield* checkExecution(
                                                 caller,
                                                 spec,
@@ -262,7 +343,12 @@ export const makeExecutor = Effect.gen(
                                             if (protectedCall) yield* audit.ready(action);
                                             // Integrity may wait for a competing transaction. Recheck inside
                                             // its callback, not just before waiting; a deadline or grant can expire.
-                                            /** Refresh common authority at admission/replay or before committing new effects, without reapplying consumed preconditions. */
+                                            /**
+                                             * Refresh common authority at admission/replay or before committing new effects, without reapplying consumed preconditions.
+                                             *
+                                             * @param phase - Revalidation phase indicating initial admission or post-handler commit check.
+                                             * @returns Effect succeeding when identity, availability, authorization and consent remain valid.
+                                             */
                                             const revalidate = (phase: 'admission' | 'commit') =>
                                                 Effect.gen(
                                                     /** Recheck captured action, identity and current policy at the selected transaction boundary. */ function* () {
@@ -308,9 +394,9 @@ export const makeExecutor = Effect.gen(
                                                 function* () {
                                                     // A failed use remains inside the paired transaction and rolls back domain and success evidence.
                                                     if (proofRequired && intent.approvalId !== undefined)
-                                                        yield* approvals.use(intent.approvalId, yield* approvalTarget).pipe(
-                                                            Effect.provideService(Caller, caller)
-                                                        );
+                                                        yield* approvals
+                                                            .use(intent.approvalId, yield* approvalTarget)
+                                                            .pipe(Effect.provideService(Caller, caller));
                                                 }
                                             );
                                             if (spec.sideEffect === 'read') {
@@ -324,7 +410,10 @@ export const makeExecutor = Effect.gen(
                                                             const output = yield* run;
                                                             yield* revalidate('commit');
                                                             yield* use;
-                                                            const successful = receipt(Exit.succeed(output), yield* Clock.currentTimeMillis);
+                                                            const successful = receipt(
+                                                                Exit.succeed(output),
+                                                                yield* Clock.currentTimeMillis
+                                                            );
                                                             if ((yield* audit.record(successful, false)) !== 'durable')
                                                                 return yield* new AuditUnavailable({ action });
                                                             return { output, receipt: successful, replayed: false };
@@ -377,8 +466,11 @@ export const makeExecutor = Effect.gen(
                                         }
                                     ).pipe(
                                         Effect.catchAllDefect(
-                                            /** Sanitize arbitrary implementation defects before retaining the execution Exit. */ () =>
-                                                Effect.dieMessage('Action execution defect.')
+                                            /**
+                                             * Sanitize arbitrary implementation defects before retaining the execution Exit.
+                                             *
+                                             * @returns Sanitized defect effect masking untrusted defect causes.
+                                             */ () => Effect.dieMessage('Action execution defect.')
                                         )
                                     )
                                 )
@@ -409,5 +501,6 @@ export const makeExecutor = Effect.gen(
                         }
                     )
             );
+        return execute;
     }
 );

@@ -35,7 +35,13 @@ import { Data, Effect, Option, Schema } from 'effect';
 import { implement } from './action.ts';
 import { IdentityResolver } from './invocation.ts';
 
-/** Declare the private product and serialization guard together; only common product actions may mutate either resource. */
+/**
+ * Declare the private product and serialization guard together; only common product actions may mutate either resource.
+ *
+ * @since 0.0.1
+ * @example
+ * const resources = yield* productResources;
+ */
 export const productResources = Effect.gen(
     /** Retain canonical SKU separately from presentation; the guard's revision is the lock, not its boolean payload. */ function* () {
         // Existing Resources has no unique-field contract; a separate guard must serialize uniqueness reads.
@@ -70,6 +76,10 @@ class GuardConflict extends Data.TaggedError('ProductGuardConflict') {}
  * Compose inside an authenticated tenant/session route with its Resources provider and live policy services.
  * Tenant routing is pinned, never selectable by product input. Refresh identity and authorization on every attempt.
  * Register the returned module on that route's common ActionHost; this is not an alternate invocation surface.
+ *
+ * @since 0.0.1
+ * @example
+ * const mod = yield* productModule;
  */
 export const productModule = Effect.gen(
     /** Capture trusted routing capabilities, not caller-supplied tenant or backend selection. */ function* () {
@@ -80,7 +90,12 @@ export const productModule = Effect.gen(
         const authorizer = yield* Authorizer;
         const flags = yield* Flags;
         const { products, guard } = yield* productResources;
-        /** Decode stored metadata and deliberately omit the internal canonical SKU column from public output. */
+        /**
+         * Decode stored metadata and deliberately omit the internal canonical SKU column from public output.
+         *
+         * @param row - Stored product resource row from tenant storage.
+         * @returns Effect resolving to the public Product projection without internal SKU key fields.
+         */
         const output = (row: ResourceRecord<typeof products.fields>) =>
             Schema.decodeUnknown(Product)({
                 id: row.id,
@@ -92,7 +107,15 @@ export const productModule = Effect.gen(
                 unit: row.value.unit,
                 archived: row.value.archived,
             });
-        /** Authorize fresh identity inside each transaction before taking the guard; arbitrary failures never become retryable conflicts. */
+        /**
+         * Authorize fresh identity inside each transaction before taking the guard; arbitrary failures never become retryable conflicts.
+         *
+         * @param spec - Target action specification checked during admission and reauthorization.
+         * @param input - Decoded product action payload.
+         * @param work - Transactional effect executed after lock acquisition and authorization recheck.
+         * @param write - Whether the operation acquires the product serialization guard.
+         * @returns Effect resolving to the work output or failing with bounded ProductFailure.
+         */
         const run = <S extends ActionSpec, A, E>(
             spec: S & { readonly input: Schema.Schema<Input<S>, Schema.Schema.Encoded<S['input']>> },
             input: Input<S>,
@@ -146,9 +169,13 @@ export const productModule = Effect.gen(
                                                 : resources.create(guard, guardId, { marker: true })
                                         ).pipe(
                                             Effect.mapError(
-                                                /** Retry only a recognized guard CAS/initialization conflict, after the enclosing transaction rolls back. */ (
-                                                    error
-                                                ) => (error.reason === 'conflict' ? new GuardConflict() : error)
+                                                /**
+                                                 * Retry only a recognized guard CAS/initialization conflict, after the enclosing transaction rolls back.
+                                                 *
+                                                 * @param error - Resource write error raised while taking the product guard.
+                                                 * @returns GuardConflict for optimistic lock collisions, or the original error.
+                                                 */ (error) =>
+                                                    error.reason === 'conflict' ? new GuardConflict() : error
                                             )
                                         );
                                     }
@@ -163,16 +190,31 @@ export const productModule = Effect.gen(
                 // Only CAS conflicts retry a complete transaction, at most four total attempts. Storage/deadlock failures fail closed.
                 Effect.retry({
                     times: 3,
-                    /** Never retry policy, domain or arbitrary storage failure. */
+                    /**
+                     * Never retry policy, domain or arbitrary storage failure.
+                     *
+                     * @param error - Candidate error checked for retry eligibility.
+                     * @returns True only when retrying a GuardConflict error.
+                     */
                     while: (error) => error instanceof GuardConflict,
                 }),
                 Effect.mapError(
-                    /** Preserve declared domain outcomes, hiding all policy/storage/decoder diagnostics. */ (
-                        error
-                    ): ProductFailure => (Schema.is(ProductFailure)(error) ? error : { _tag: 'ProductUnavailable' })
+                    /**
+                     * Preserve declared domain outcomes, hiding all policy/storage/decoder diagnostics.
+                     *
+                     * @param error - Unmapped failure escaping transaction execution.
+                     * @returns Preserved ProductFailure or sanitized ProductUnavailable.
+                     */ (error): ProductFailure =>
+                        Schema.is(ProductFailure)(error) ? error : { _tag: 'ProductUnavailable' }
                 )
             );
-        /** Resolve one exact tenant record; missing identity and stale revision remain distinct public outcomes. */
+        /**
+         * Resolve one exact tenant record; missing identity and stale revision remain distinct public outcomes.
+         *
+         * @param id - Target product record identifier.
+         * @param revision - Optional expected revision checked for optimistic concurrency and active status.
+         * @returns Effect resolving to the stored product row or failing with not-found, conflict or archived errors.
+         */
         const existing = (id: string, revision?: number) =>
             Effect.gen(
                 /** Archive is terminal in this slice and cannot be changed through metadata replacement. */ function* () {
@@ -186,20 +228,34 @@ export const productModule = Effect.gen(
                     return row;
                 }
             );
-        /** Query only after guard acquisition; archived records retain their key and rename may keep its own key. */
+        /**
+         * Query only after guard acquisition; archived records retain their key and rename may keep its own key.
+         *
+         * @param sku - Candidate SKU checked for canonical uniqueness across the tenant.
+         * @param own - Optional product identifier excluded during an in-place rename.
+         * @returns Effect succeeding when SKU is unique or failing with DuplicateSku.
+         */
         const unique = (sku: string, own?: string) =>
-            resources
-                .query(products, { where: { field: 'skuKey', equals: canonicalSku(sku) }, limit: 2 })
-                .pipe(
-                    Effect.flatMap(
-                        /** A competing identity, even archived, owns this key until a separately authorized future policy changes it. */ (
-                            rows
-                        ) =>
-                            rows.some(/** Ignore only the exact product being renamed. */ (row) => row.id !== own)
-                                ? Effect.fail({ _tag: 'DuplicateSku' } as const)
-                                : Effect.void
-                    )
-                );
+            resources.query(products, { where: { field: 'skuKey', equals: canonicalSku(sku) }, limit: 2 }).pipe(
+                Effect.flatMap(
+                    /**
+                     * A competing identity, even archived, owns this key until a separately authorized future policy changes it.
+                     *
+                     * @param rows - Matching stored product records sharing the canonical SKU key.
+                     * @returns Effect succeeding when uncontested or failing with DuplicateSku.
+                     */ (rows) =>
+                        rows.some(
+                            /**
+                             * Ignore only the exact product being renamed.
+                             *
+                             * @param row - Stored product row returned from SKU query.
+                             * @returns True when the row belongs to a different product identifier.
+                             */ (row) => row.id !== own
+                        )
+                            ? Effect.fail({ _tag: 'DuplicateSku' } as const)
+                            : Effect.void
+                )
+            );
         return {
             manifest: {
                 format: 1,
@@ -207,12 +263,24 @@ export const productModule = Effect.gen(
                 version: '1.0.0',
                 description: 'Tenant-private product metadata, without stock.',
                 flags: [inventoryFlag],
-                actions: productActions.map(/** Register the exact portable action list. */ (action) => action.name),
+                actions: productActions.map(
+                    /**
+                     * Register the exact portable action list.
+                     *
+                     * @param action - Inventory product action specification entry.
+                     * @returns Action name registered in the module manifest.
+                     */ (action) => action.name
+                ),
             },
             actions: [
                 implement(
                     CreateProduct,
-                    /** Creation and uniqueness share the guard transaction. */ (input) =>
+                    /**
+                     * Creation and uniqueness share the guard transaction.
+                     *
+                     * @param input - Decoded product creation payload supplying identifier and product fields.
+                     * @returns Effect resolving to the created Product snapshot or failing closed.
+                     */ (input) =>
                         run(
                             CreateProduct,
                             input,
@@ -236,7 +304,12 @@ export const productModule = Effect.gen(
                 ),
                 implement(
                     UpdateProduct,
-                    /** Replace metadata at the caller's revision, never archive state. */ (input) =>
+                    /**
+                     * Replace metadata at the caller's revision, never archive state.
+                     *
+                     * @param input - Decoded product update payload with expected revision and new metadata.
+                     * @returns Effect resolving to the updated Product snapshot or failing closed.
+                     */ (input) =>
                         run(
                             UpdateProduct,
                             input,
@@ -258,7 +331,12 @@ export const productModule = Effect.gen(
                 ),
                 implement(
                     ArchiveProduct,
-                    /** Archive retains both private identity and reserved SKU. */ (input) =>
+                    /**
+                     * Archive retains both private identity and reserved SKU.
+                     *
+                     * @param input - Product archive request carrying target id and expected revision.
+                     * @returns Effect resolving to the archived Product snapshot or failing closed.
+                     */ (input) =>
                         run(
                             ArchiveProduct,
                             input,
@@ -276,14 +354,21 @@ export const productModule = Effect.gen(
                 ),
                 implement(
                     GetProduct,
-                    /** Historical inspection may return archived products. */ (input) =>
-                        run(GetProduct, input, existing(input.id).pipe(Effect.flatMap(output)))
+                    /**
+                     * Historical inspection may return archived products.
+                     *
+                     * @param input - Product lookup payload specifying target identifier.
+                     * @returns Effect resolving to the stored Product projection or failing with ProductNotFound.
+                     */ (input) => run(GetProduct, input, existing(input.id).pipe(Effect.flatMap(output)))
                 ),
                 implement(
                     ListProducts,
-                    /** Bound scans before archive filtering; preserve cursor even when a page filters empty. */ (
-                        input
-                    ) =>
+                    /**
+                     * Bound scans before archive filtering; preserve cursor even when a page filters empty.
+                     *
+                     * @param input - Pagination, category filter and archive inclusion options.
+                     * @returns Effect resolving to visible products and next cursor token.
+                     */ (input) =>
                         run(
                             ListProducts,
                             input,
@@ -298,8 +383,12 @@ export const productModule = Effect.gen(
                                             : {}),
                                     });
                                     const visible = rows.filter(
-                                        /** Archived products appear only on explicit authorized request. */ (row) =>
-                                            input.includeArchived || !row.value.archived
+                                        /**
+                                         * Archived products appear only on explicit authorized request.
+                                         *
+                                         * @param row - Raw stored product resource row.
+                                         * @returns True when unarchived or archived rows are requested.
+                                         */ (row) => input.includeArchived || !row.value.archived
                                     );
                                     return {
                                         products: yield* Effect.forEach(visible, output),

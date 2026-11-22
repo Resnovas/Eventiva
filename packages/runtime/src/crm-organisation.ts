@@ -45,7 +45,12 @@ import { implement } from './action.ts';
 import type { ServerModule } from './host.ts';
 import { IdentityResolver } from './invocation.ts';
 
-/** Translate resource errors into a finite private-data-free feature vocabulary. */
+/**
+ * Translate resource errors into a finite private-data-free feature vocabulary.
+ *
+ * @param error - Low-level resource storage error to map.
+ * @returns Sanitized OrganisationFailure matching the public domain reason taxonomy.
+ */
 const resourceError = (error: ResourceFailure) =>
     new OrganisationFailure({
         reason: error.reason === 'conflict' ? 'conflict' : error.reason === 'denied' ? 'denied' : 'unavailable',
@@ -55,6 +60,12 @@ const resourceError = (error: ResourceFailure) =>
  * Assemble within a trusted tenant route using the same Resources/Storage owner as durable Integrity.
  * Composition supplies live crm.read/write action and resource policy; this module never grants authority.
  * Caller is read at execution, not captured at registration. No import registers or activates the capability.
+ *
+ * @since 0.0.1
+ * @example
+ * ```ts
+ * import { crmOrganisationModule } from '@eventiva/runtime/crm-organisation';
+ * ```
  */
 export const crmOrganisationModule = Effect.gen(
     /** Capture tenant persistence and live security services, never a registration-time Caller snapshot. */ function* () {
@@ -65,7 +76,12 @@ export const crmOrganisationModule = Effect.gen(
         const authorizer = yield* Authorizer;
         const flags = yield* Flags;
         const { party, organisation, contactPoint, emailPrimary, phonePrimary } = yield* organisationResources;
-        /** Bind current caller scope without making an absent or mismatched host identity authoritative. */
+        /**
+         * Bind current caller scope without making an absent or mismatched host identity authoritative.
+         *
+         * @param operation - Resource-scoped effect to run under verified caller and tenant context.
+         * @returns Effect resolving to the operation result with mapped ResourceFailure errors.
+         */
         const run = <A>(operation: Effect.Effect<A, ResourceFailure | OrganisationFailure, ResourceScope>) =>
             Effect.gen(
                 /** Refuse direct handler execution without canonical host context, then sanitize storage failures. */ function* () {
@@ -80,7 +96,12 @@ export const crmOrganisationModule = Effect.gen(
                     );
                 }
             );
-        /** Read a consistent pair; a missing half, unsupported Party kind or diverged revision is never repaired silently. */
+        /**
+         * Read a consistent pair; a missing half, unsupported Party kind or diverged revision is never repaired silently.
+         *
+         * @param id - Organisation identifier shared by the party and organisation resource rows.
+         * @returns Effect resolving to the validated Organisation record or failing with OrganisationFailure.
+         */
         const load = (id: string) =>
             Effect.gen(
                 /** Validate persistence projections before they can become action output or input to another mutation. */ function* () {
@@ -97,30 +118,59 @@ export const crmOrganisationModule = Effect.gen(
                         ...o.value,
                     }).pipe(
                         Effect.mapError(
-                            /** Corrupt stored names and identities must not enter public schema-error diagnostics. */ () =>
-                                new OrganisationFailure({ reason: 'unavailable' })
+                            /**
+                             * Corrupt stored names and identities must not enter public schema-error diagnostics.
+                             *
+                             * @returns An unavailable OrganisationFailure masking schema parser details.
+                             */
+                            () => new OrganisationFailure({ reason: 'unavailable' })
                         )
                     );
                 }
             );
-        /** Decode contact storage without exposing corrupt values or parser diagnostics. */
+        /**
+         * Decode contact storage without exposing corrupt values or parser diagnostics.
+         *
+         * @param row - Raw persisted contact-point resource record.
+         * @returns Effect resolving to the validated ContactPoint projection.
+         */
         const contactOutput = (row: ResourceRecord<typeof contactPoint.fields>) =>
             Schema.decodeUnknown(ContactPoint)({ id: row.id, revision: row.revision, ...row.value }).pipe(
                 Effect.mapError(
-                    /** Stored contact corruption is not a public validation diagnostic. */ () =>
-                        new OrganisationFailure({ reason: 'unavailable' })
+                    /**
+                     * Stored contact corruption is not a public validation diagnostic.
+                     *
+                     * @returns An unavailable OrganisationFailure hiding malformed contact values.
+                     */
+                    () => new OrganisationFailure({ reason: 'unavailable' })
                 )
             );
-        /** Every fresh contact operation reads its active parent under the same provider transaction and live policy. */
+        /**
+         * Every fresh contact operation reads its active parent under the same provider transaction and live policy.
+         *
+         * @param organisationId - Parent organisation identifier owning the contact group.
+         * @returns Effect succeeding when the parent organisation exists and is not archived.
+         */
         const activeParent = (organisationId: string) =>
             load(organisationId).pipe(
                 Effect.flatMap(
-                    /** Archived parents hide contacts; an authorized durable replay is deliberately not this fresh read. */ (
-                        parent
-                    ) => (parent.archived ? Effect.fail(new OrganisationFailure({ reason: 'not-found' })) : Effect.void)
+                    /**
+                     * Archived parents hide contacts; an authorized durable replay is deliberately not this fresh read.
+                     *
+                     * @param parent - Loaded parent organisation record.
+                     * @returns Void effect when active, or a failing not-found OrganisationFailure when archived.
+                     */
+                    (parent) =>
+                        parent.archived ? Effect.fail(new OrganisationFailure({ reason: 'not-found' })) : Effect.void
                 )
             );
-        /** Refuse reparenting and tombstones before a contact can become mutation input or a public live result. */
+        /**
+         * Refuse reparenting and tombstones before a contact can become mutation input or a public live result.
+         *
+         * @param id - Contact point identifier.
+         * @param organisationId - Expected owning parent organisation identifier.
+         * @returns Effect resolving to the live ContactPoint belonging to the given parent.
+         */
         const loadContact = (id: string, organisationId: string) =>
             Effect.gen(
                 /** Compare the stored parent, never trusting a submitted organisation to authorize a foreign contact. */ function* () {
@@ -133,7 +183,13 @@ export const crmOrganisationModule = Effect.gen(
                     return contact;
                 }
             );
-        /** Acquire the kind-specific organisation CAS guard; losers fail closed and roll back their complete invocation. */
+        /**
+         * Acquire the kind-specific organisation CAS guard; losers fail closed and roll back their complete invocation.
+         *
+         * @param organisationId - Parent organisation identifier locking primary selection.
+         * @param kind - Contact point channel kind determining which guard resource is locked.
+         * @returns Effect completing once the primary guard write succeeds.
+         */
         const lockContacts = (organisationId: string, kind: ContactPoint['kind']) =>
             Effect.gen(
                 /** Use separate declarations, not derived UUID hashes, to keep groups independent without touching parent revisions. */ function* () {
@@ -145,7 +201,14 @@ export const crmOrganisationModule = Effect.gen(
                         : api.create(guard, organisationId, { marker: true });
                 }
             );
-        /** Read every relevant storage page; filtering after a single limited page cannot prove primary uniqueness. */
+        /**
+         * Read every relevant storage page; filtering after a single limited page cannot prove primary uniqueness.
+         *
+         * @param organisationId - Parent organisation whose active contacts are listed.
+         * @param after - Exclusive cursor identifier to resume pagination from.
+         * @param maximum - Maximum number of non-removed contacts to collect.
+         * @returns Effect resolving to the filtered array of active ContactPoint records.
+         */
         const contacts = (organisationId: string, after?: string, maximum = Number.POSITIVE_INFINITY) =>
             Effect.gen(
                 /** Apply live/tombstone filtering before the public limit, advancing through even fully filtered storage pages. */ function* () {
@@ -169,7 +232,14 @@ export const crmOrganisationModule = Effect.gen(
                     return items;
                 }
             );
-        /** Refresh identity, flag and target policy on entry and after guard waits without changing durable replay semantics. */
+        /**
+         * Refresh identity, flag and target policy on entry and after guard waits without changing durable replay semantics.
+         *
+         * @param spec - Action specification defining target authorization rules and input codec.
+         * @param input - Decoded action input payload.
+         * @param work - Callback receiving the post-lock refresh effect to execute inside the resource transaction.
+         * @returns Effect running the transaction with canonical authorization refreshes.
+         */
         const contactRun = <S extends ActionSpec, A>(
             spec: S & { readonly input: Schema.Schema<Input<S>, Schema.Schema.Encoded<S['input']>> },
             input: Input<S>,
@@ -185,8 +255,12 @@ export const crmOrganisationModule = Effect.gen(
                         const presented = yield* Caller;
                         const encoded = yield* Schema.encode(Schema.parseJson(spec.input))(input).pipe(
                             Effect.mapError(
-                                /** Broken internal encoding must not disclose contact bytes. */ () =>
-                                    new OrganisationFailure({ reason: 'unavailable' })
+                                /**
+                                 * Broken internal encoding must not disclose contact bytes.
+                                 *
+                                 * @returns An unavailable OrganisationFailure masking encoding diagnostics.
+                                 */
+                                () => new OrganisationFailure({ reason: 'unavailable' })
                             )
                         );
                         const refresh = Effect.gen(
@@ -211,15 +285,30 @@ export const crmOrganisationModule = Effect.gen(
                             }
                         ).pipe(
                             Effect.mapError(
-                                /** Identity, flag and target-policy diagnostics stay outside the public contact error. */ () =>
-                                    new OrganisationFailure({ reason: 'denied' })
+                                /**
+                                 * Identity, flag and target-policy diagnostics stay outside the public contact error.
+                                 *
+                                 * @returns A denied OrganisationFailure hiding upstream policy reasons.
+                                 */
+                                () => new OrganisationFailure({ reason: 'denied' })
                             )
                         );
                         return yield* api.transaction(refresh.pipe(Effect.zipRight(work(refresh))));
                     }
                 )
             );
-        /** Serialize every contact mutation with its primary group, preserving immutable identity and unrelated parent revisions. */
+        /**
+         * Serialize every contact mutation with its primary group, preserving immutable identity and unrelated parent revisions.
+         *
+         * @param input - Contact mutation coordinates and optional replacement value.
+         * @param input.id - Target contact point identifier.
+         * @param input.organisationId - Owning organisation identifier.
+         * @param input.expectedRevision - Expected optimistic revision of the contact row.
+         * @param input.value - Optional replacement contact value for update operations.
+         * @param mode - Mutation operation kind to apply to the contact row.
+         * @param refresh - Authorization recheck executed after acquiring the primary guard.
+         * @returns Effect resolving to the updated ContactPoint projection.
+         */
         const changeContact = (
             input: {
                 readonly id: string;
@@ -246,8 +335,12 @@ export const crmOrganisationModule = Effect.gen(
                             : { primary: mode === 'primary', removed: mode === 'remove' }),
                     }).pipe(
                         Effect.mapError(
-                            /** Validate replacement syntax against immutable stored kind without leaking the submitted value. */ () =>
-                                new OrganisationFailure({ reason: 'invalid-value' })
+                            /**
+                             * Validate replacement syntax against immutable stored kind without leaking the submitted value.
+                             *
+                             * @returns An invalid-value OrganisationFailure hiding submitted text.
+                             */
+                            () => new OrganisationFailure({ reason: 'invalid-value' })
                         )
                     );
                     if (mode === 'primary') {
@@ -265,7 +358,19 @@ export const crmOrganisationModule = Effect.gen(
                     );
                 }
             );
-        /** Advance both halves at one optimistic revision, including archive-only changes, inside the provider transaction. */
+        /**
+         * Advance both halves at one optimistic revision, including archive-only changes, inside the provider transaction.
+         *
+         * @param input - Target record identity and optimistic revision.
+         * @param input.id - Target organisation identifier.
+         * @param input.expectedRevision - Expected optimistic revision shared by party and organisation records.
+         * @param fields - Optional updated display, legal and trading names.
+         * @param fields.displayName - Optional updated party display name.
+         * @param fields.legalName - Optional updated legal organisation name.
+         * @param fields.tradingName - Optional updated trading name.
+         * @param archived - Resulting archived state for the party header row.
+         * @returns Effect resolving to the reloaded Organisation after updating both rows.
+         */
         const change = (
             input: { readonly id: string; readonly expectedRevision: number },
             fields: {
@@ -309,13 +414,25 @@ export const crmOrganisationModule = Effect.gen(
                 flag: crmFlag.key,
                 flags: [crmFlag],
                 actions: [...organisationActions, ...contactPointActions].map(
-                    /** Keep registration bound to the exported portable specifications. */ (spec) => spec.name
+                    /**
+                     * Keep registration bound to the exported portable specifications.
+                     *
+                     * @param spec - Exported action specification entry.
+                     * @returns Unique action name string registered in the manifest.
+                     */
+                    (spec) => spec.name
                 ),
             },
             actions: [
                 implement(
                     organisationCreate,
-                    /** Create distinct records even when another organisation has identical names. */ (input) =>
+                    /**
+                     * Create distinct records even when another organisation has identical names.
+                     *
+                     * @param input - Validated organisation creation payload.
+                     * @returns Effect creating the paired party and organisation resources.
+                     */
+                    (input) =>
                         run(
                             api.transaction(
                                 Effect.gen(
@@ -344,24 +461,43 @@ export const crmOrganisationModule = Effect.gen(
                 ),
                 implement(
                     organisationUpdate,
-                    /** Omitted trading name retains its stored value; names never change Party identity. */ (input) =>
-                        change(input, input, false)
+                    /**
+                     * Omitted trading name retains its stored value; names never change Party identity.
+                     *
+                     * @param input - Validated update payload with expected revision.
+                     * @returns Effect applying updated name fields while keeping archived false.
+                     */
+                    (input) => change(input, input, false)
                 ),
                 implement(
                     organisationArchive,
-                    /** Preserve the paired immutable history while hiding the record from default reads. */ (input) =>
-                        change(input, {}, true)
+                    /**
+                     * Preserve the paired immutable history while hiding the record from default reads.
+                     *
+                     * @param input - Organisation identity and expected revision to archive.
+                     * @returns Effect marking the organisation archived.
+                     */
+                    (input) => change(input, {}, true)
                 ),
                 implement(
                     organisationRestore,
-                    /** Restore only a currently archived record at the expected revision. */ (input) =>
-                        change(input, {}, false)
+                    /**
+                     * Restore only a currently archived record at the expected revision.
+                     *
+                     * @param input - Organisation identity and expected revision to restore.
+                     * @returns Effect unarchiving the organisation.
+                     */
+                    (input) => change(input, {}, false)
                 ),
                 implement(
                     organisationGet,
-                    /** Read inside the provider transaction; reject diverged revisions rather than return a torn pair. */ (
-                        input
-                    ) =>
+                    /**
+                     * Read inside the provider transaction; reject diverged revisions rather than return a torn pair.
+                     *
+                     * @param input - Query options specifying target identifier and archive visibility.
+                     * @returns Effect resolving to the loaded Organisation if permitted.
+                     */
+                    (input) =>
                         run(
                             api.transaction(
                                 Effect.gen(
@@ -378,7 +514,13 @@ export const crmOrganisationModule = Effect.gen(
                 ),
                 implement(
                     organisationList,
-                    /** Return a bounded ID-ordered page; its last ID is an exclusive continuation cursor. */ (input) =>
+                    /**
+                     * Return a bounded ID-ordered page; its last ID is an exclusive continuation cursor.
+                     *
+                     * @param input - Pagination cursor, limit and archive inclusion flags.
+                     * @returns Effect resolving to the decoded page of organisations and next cursor.
+                     */
+                    (input) =>
                         run(
                             api.transaction(
                                 Effect.gen(
@@ -393,9 +535,13 @@ export const crmOrganisationModule = Effect.gen(
                                         });
                                         const items = yield* Effect.forEach(
                                             rows,
-                                            /** Validate the matching subtype under the same read transaction before returning any page. */ (
-                                                row
-                                            ) => load(row.id)
+                                            /**
+                                             * Validate the matching subtype under the same read transaction before returning any page.
+                                             *
+                                             * @param row - Listed party header resource row.
+                                             * @returns Effect resolving to the paired Organisation projection.
+                                             */
+                                            (row) => load(row.id)
                                         );
                                         const last = rows.at(-1);
                                         return { items, ...(last === undefined ? {} : { after: last.id }) };
@@ -406,15 +552,23 @@ export const crmOrganisationModule = Effect.gen(
                 ),
                 implement(
                     contactPointAdd,
-                    /** Creation never deduplicates values or infers primary/verified status from submitted text. */ (
-                        input
-                    ) =>
+                    /**
+                     * Creation never deduplicates values or infers primary/verified status from submitted text.
+                     *
+                     * @param input - Validated new contact point attributes.
+                     * @returns Effect creating the contact point under the parent's channel guard.
+                     */
+                    (input) =>
                         contactRun(
                             contactPointAdd,
                             input,
-                            /** Guard before checking parent state; all contact/history writes join the existing durable owner. */ (
-                                refresh
-                            ) =>
+                            /**
+                             * Guard before checking parent state; all contact/history writes join the existing durable owner.
+                             *
+                             * @param refresh - Authorization recheck executed after acquiring the guard.
+                             * @returns Effect persisting the created ContactPoint.
+                             */
+                            (refresh) =>
                                 Effect.gen(
                                     /** Keep parent validation and contact persistence in one provider transaction without rewriting the parent. */ function* () {
                                         // All mutations use guard-first ordering so add/remove and primary selection share one concurrency boundary.
@@ -437,45 +591,85 @@ export const crmOrganisationModule = Effect.gen(
                 ),
                 implement(
                     contactPointUpdate,
-                    /** Retain parent, kind, label and primary state while revisioning only the value. */ (input) =>
+                    /**
+                     * Retain parent, kind, label and primary state while revisioning only the value.
+                     *
+                     * @param input - Validated contact value replacement payload.
+                     * @returns Effect applying the guarded contact update.
+                     */
+                    (input) =>
                         contactRun(
                             contactPointUpdate,
                             input,
-                            /** Reauthorize after acquiring this contact's immutable group. */ (refresh) =>
-                                changeContact(input, 'update', refresh)
+                            /**
+                             * Reauthorize after acquiring this contact's immutable group.
+                             *
+                             * @param refresh - Post-lock identity and policy recheck.
+                             * @returns Effect applying the value update mutation.
+                             */
+                            (refresh) => changeContact(input, 'update', refresh)
                         )
                 ),
                 implement(
                     contactPointRemove,
-                    /** Tombstone the contact without promoting a replacement. */ (input) =>
+                    /**
+                     * Tombstone the contact without promoting a replacement.
+                     *
+                     * @param input - Contact coordinates and expected revision for removal.
+                     * @returns Effect applying the guarded tombstone mutation.
+                     */
+                    (input) =>
                         contactRun(
                             contactPointRemove,
                             input,
-                            /** Removal uses the same group as primary selection so it cannot race a new selection. */ (
-                                refresh
-                            ) => changeContact(input, 'remove', refresh)
+                            /**
+                             * Removal uses the same group as primary selection so it cannot race a new selection.
+                             *
+                             * @param refresh - Post-lock identity and policy recheck.
+                             * @returns Effect applying the remove mutation.
+                             */
+                            (refresh) => changeContact(input, 'remove', refresh)
                         )
                 ),
                 implement(
                     contactPointSetPrimary,
-                    /** Atomically clear all previous live same-kind primaries before selecting this revision. */ (
-                        input
-                    ) =>
+                    /**
+                     * Atomically clear all previous live same-kind primaries before selecting this revision.
+                     *
+                     * @param input - Contact identifier, organisation owner and expected revision.
+                     * @returns Effect promoting the contact to primary under its channel lock.
+                     */
+                    (input) =>
                         contactRun(
                             contactPointSetPrimary,
                             input,
-                            /** Never use a registration-time authority snapshot after waiting for the guard. */ (
-                                refresh
-                            ) => changeContact(input, 'primary', refresh)
+                            /**
+                             * Never use a registration-time authority snapshot after waiting for the guard.
+                             *
+                             * @param refresh - Post-lock identity and policy recheck.
+                             * @returns Effect applying the atomic primary transition.
+                             */
+                            (refresh) => changeContact(input, 'primary', refresh)
                         )
                 ),
                 implement(
                     contactPointGet,
-                    /** Fresh reads refuse archived/denied parents and removed or foreign contacts. */ (input) =>
+                    /**
+                     * Fresh reads refuse archived/denied parents and removed or foreign contacts.
+                     *
+                     * @param input - Target contact and organisation identifiers.
+                     * @returns Effect resolving to the verified ContactPoint projection.
+                     */
+                    (input) =>
                         contactRun(
                             contactPointGet,
                             input,
-                            /** Parent and contact reads share the transaction, with all storage projections decoded. */ () =>
+                            /**
+                             * Parent and contact reads share the transaction, with all storage projections decoded.
+                             *
+                             * @returns Effect loading the validated active contact.
+                             */
+                            () =>
                                 Effect.gen(
                                     /** Require the parent route before looking up a possibly foreign contact identity. */ function* () {
                                         // A contact ID alone never authorizes bypassing current organisation visibility or archive state.
@@ -487,11 +681,22 @@ export const crmOrganisationModule = Effect.gen(
                 ),
                 implement(
                     contactPointList,
-                    /** Return live contacts only, with an exclusive last-returned-ID cursor. */ (input) =>
+                    /**
+                     * Return live contacts only, with an exclusive last-returned-ID cursor.
+                     *
+                     * @param input - Organisation identifier, continuation cursor and page size limit.
+                     * @returns Effect resolving to active ContactPoint items and optional continuation cursor.
+                     */
+                    (input) =>
                         contactRun(
                             contactPointList,
                             input,
-                            /** Scan past tombstones before applying the caller's bounded page size. */ () =>
+                            /**
+                             * Scan past tombstones before applying the caller's bounded page size.
+                             *
+                             * @returns Effect querying active contacts for the verified parent organisation.
+                             */
+                            () =>
                                 Effect.gen(
                                     /** Fresh parent authority is required even for empty pages, preventing a contact-existence oracle. */ function* () {
                                         // Check the parent before scanning, including after an exclusive cursor beyond the last contact.

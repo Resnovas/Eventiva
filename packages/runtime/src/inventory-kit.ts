@@ -26,7 +26,13 @@ import { implement } from './action.ts';
 import { productResources } from './inventory-product.ts';
 import { IdentityResolver } from './invocation.ts';
 
-/** Kit composition and its tenant-local serialization guard have no product or stock write capability. */
+/**
+ * Kit composition and its tenant-local serialization guard have no product or stock write capability.
+ *
+ * @since 0.0.1
+ * @example
+ * const resources = yield* kitResources;
+ */
 export const kitResources = Effect.gen(
     /** Store the whole ordered list in one scalar text field so replacement and history have one atomic revision. */ function* () {
         // JSON is a private codec for a fixed bounded array, never an arbitrary JSON action field or a new SQL field kind.
@@ -50,7 +56,13 @@ const storedComponents = Schema.String.pipe(Schema.maxLength(16384), Schema.comp
 /** Only a recognized guard initialization/CAS conflict permits a bounded full-transaction retry. */
 class GuardConflict extends Data.TaggedError('KitGuardConflict') {}
 
-/** Compose with productModule on the same tenant Resources/Integrity owner; this module never mutates Product. */
+/**
+ * Compose with productModule on the same tenant Resources/Integrity owner; this module never mutates Product.
+ *
+ * @since 0.0.1
+ * @example
+ * const mod = yield* kitModule;
+ */
 export const kitModule = Effect.gen(
     /** Retain infrastructure only; resolve and recheck caller authority separately for every invocation and lock wait. */ function* () {
         // A second module ID lets kit actions coexist with the existing inventory module without replacing registration.
@@ -62,10 +74,23 @@ export const kitModule = Effect.gen(
         const { definitions, guard } = yield* kitResources;
         const { products } = yield* productResources;
 
-        /** Decode only our fixed bounded persisted codec; never return stored JSON or parser diagnostics unchecked. */
+        /**
+         * Decode only our fixed bounded persisted codec; never return stored JSON or parser diagnostics unchecked.
+         *
+         * @param text - Serialized component list JSON read from the kit resource record.
+         * @returns Effect resolving to the validated kit component list.
+         */
         const components = (text: string) => Schema.decodeUnknown(storedComponents)(text);
 
-        /** Supply disposable policy targets and recheck after contention, preserving the handler's detached input. */
+        /**
+         * Supply disposable policy targets and recheck after contention, preserving the handler's detached input.
+         *
+         * @param spec - Target action specification invoked inside the transaction.
+         * @param input - Decoded action input snapshot.
+         * @param work - Transactional domain effect executed after guard acquisition and reauthorization.
+         * @param write - Whether the operation acquires the write serialization guard.
+         * @returns Effect resolving to the work output or failing with bounded KitFailure.
+         */
         const run = <S extends ActionSpec, A, E>(
             spec: S & { readonly input: Schema.Schema<Input<S>, Schema.Schema.Encoded<S['input']>> },
             input: Input<S>,
@@ -118,9 +143,13 @@ export const kitModule = Effect.gen(
                                                 : resources.create(guard, guardId, { marker: true })
                                         ).pipe(
                                             Effect.mapError(
-                                                /** Retry only this known serialization boundary, never graph or SQL failures. */ (
-                                                    error
-                                                ) => (error.reason === 'conflict' ? new GuardConflict() : error)
+                                                /**
+                                                 * Retry only this known serialization boundary, never graph or SQL failures.
+                                                 *
+                                                 * @param error - Resource update/create error caught while acquiring the guard.
+                                                 * @returns GuardConflict for optimistic locking collisions, or the original error.
+                                                 */ (error) =>
+                                                    error.reason === 'conflict' ? new GuardConflict() : error
                                             )
                                         );
                                     }
@@ -134,13 +163,20 @@ export const kitModule = Effect.gen(
             ).pipe(
                 Effect.retry({
                     times: 3,
-                    /** Do not retry deadlocks, SQLite busy, policy or domain refusal. */ while: (error) =>
-                        error instanceof GuardConflict,
+                    /**
+                     * Do not retry deadlocks, SQLite busy, policy or domain refusal.
+                     *
+                     * @param error - Candidate error caught by the retry policy.
+                     * @returns True only when retrying an explicit GuardConflict.
+                     */ while: (error) => error instanceof GuardConflict,
                 }),
                 Effect.mapError(
-                    /** Hide provider/decoder failures and retain only the declared bounded domain category. */ (
-                        error
-                    ): KitFailure => (Schema.is(KitFailure)(error) ? error : { _tag: 'KitUnavailable' })
+                    /**
+                     * Hide provider/decoder failures and retain only the declared bounded domain category.
+                     *
+                     * @param error - Unmapped failure escaping transaction execution.
+                     * @returns Preserved KitFailure or sanitized KitUnavailable.
+                     */ (error): KitFailure => (Schema.is(KitFailure)(error) ? error : { _tag: 'KitUnavailable' })
                 )
             );
 
@@ -162,7 +198,12 @@ export const kitModule = Effect.gen(
             }
         );
 
-        /** Iterative color DFS checks every edge, including optional ones, without a recursion-depth escape. */
+        /**
+         * Iterative color DFS checks every edge, including optional ones, without a recursion-depth escape.
+         *
+         * @param nodes - Complete tenant kit adjacency map indexed by kit ID.
+         * @returns Effect succeeding when the graph is acyclic or failing with KitCycle.
+         */
         const acyclic = (nodes: ReadonlyMap<string, ReadonlyArray<KitComponent>>) =>
             Effect.gen(
                 /** A gray revisit is a cycle; black revisits preserve DAG sharing without multiplying work. */ function* () {
@@ -190,7 +231,13 @@ export const kitModule = Effect.gen(
                 }
             );
 
-        /** Revalidate counted-unit products reachable from this replacement, with a distinct-product work ceiling. */
+        /**
+         * Revalidate counted-unit products reachable from this replacement, with a distinct-product work ceiling.
+         *
+         * @param id - Root kit product identifier under replacement validation.
+         * @param nodes - Tenant kit graph adjacency map containing the candidate replacement.
+         * @returns Effect succeeding when all reachable products exist, are active and use unit `'each'`.
+         */
         const eligible = (id: string, nodes: ReadonlyMap<string, ReadonlyArray<KitComponent>>) =>
             Effect.gen(
                 /** Nested products must still exist and be unarchived now; historical get deliberately does not make that claim. */ function* () {
@@ -233,7 +280,12 @@ export const kitModule = Effect.gen(
             actions: [
                 implement(
                     DefineKit,
-                    /** Snapshot through host decoding; replacement never mutates a product or its guard. */ (input) =>
+                    /**
+                     * Snapshot through host decoding; replacement never mutates a product or its guard.
+                     *
+                     * @param input - Decoded kit definition payload supplying id, expected revision and components.
+                     * @returns Effect resolving to the stored kit snapshot or failing with KitFailure.
+                     */ (input) =>
                         run(
                             DefineKit,
                             input,
@@ -266,9 +318,12 @@ export const kitModule = Effect.gen(
                 ),
                 implement(
                     GetKit,
-                    /** Preserve recorded composition through later product archive; never infer fulfilment. */ (
-                        input
-                    ) =>
+                    /**
+                     * Preserve recorded composition through later product archive; never infer fulfilment.
+                     *
+                     * @param input - Kit lookup request containing the kit identifier.
+                     * @returns Effect resolving to the stored kit composition snapshot or failing closed.
+                     */ (input) =>
                         run(
                             GetKit,
                             input,

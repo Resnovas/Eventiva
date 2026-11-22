@@ -23,7 +23,13 @@ import {
 } from '@eventiva/contracts/invoice';
 import { Context, Effect, Layer, Schema } from 'effect';
 
-/** Test controls are deliberately separate from the neutral port and must never be registered as business actions. */
+/**
+ * Test controls are deliberately separate from the neutral port and must never be registered as business actions.
+ *
+ * @since 0.0.1
+ * @example
+ * const sandbox = yield* PaymentSandbox;
+ */
 export class PaymentSandbox extends Context.Tag('@eventiva/runtime/PaymentSandbox')<
     PaymentSandbox,
     {
@@ -38,11 +44,23 @@ export class PaymentSandbox extends Context.Tag('@eventiva/runtime/PaymentSandbo
  * Create one isolated, volatile fake merchant connection. Both card and bank-transfer are simulations only.
  * Issue/refund keys are connection-scoped; changed-input replay refuses and successful replay returns its original result.
  * No persistence, webhook signature proof, accounting event or application registration is provided.
+ *
+ * @since 0.0.1
+ * @param merchant - Static connection and supplier identifiers scoping this sandbox provider.
+ * @param merchant.connection - Logical merchant connection identifier bound to issued invoices.
+ * @param merchant.supplier - Authorized supplier identifier permitted to issue invoices on this connection.
+ * @returns Layer providing both neutral InvoiceProvider and isolated PaymentSandbox controls.
+ * @example
+ * const sandboxLayer = fakeInvoiceProviderLayer({ connection: 'conn-1', supplier: 'sup-1' });
  */
 export const fakeInvoiceProviderLayer = (merchant: { readonly connection: string; readonly supplier: string }) =>
     Layer.effectContext(
         Effect.sync(
-            /** Own private records and idempotency snapshots for this Layer acquisition only. */
+            /**
+             * Own private records and idempotency snapshots for this Layer acquisition only.
+             *
+             * @returns Context containing bound InvoiceProvider and PaymentSandbox service instances.
+             */
             () => {
                 // Each acquired fake isolates merchant records and replay results; no state survives a new layer acquisition.
                 const connection = merchant.connection;
@@ -56,9 +74,19 @@ export const fakeInvoiceProviderLayer = (merchant: { readonly connection: string
                 >();
                 const commands = new Map<string, { readonly input: string; readonly result: ProviderInvoice }>();
                 let available = true;
-                /** Return detached scalar state so callers cannot rewrite retained mapping or refund totals. */
+                /**
+                 * Return detached scalar state so callers cannot rewrite retained mapping or refund totals.
+                 *
+                 * @param value - Stored provider invoice snapshot to clone cleanly.
+                 * @returns Detached shallow copy of the invoice record and its mapping object.
+                 */
                 const copy = (value: ProviderInvoice): ProviderInvoice => ({ ...value, mapping: { ...value.mapping } });
-                /** Inspect only this merchant's exact historical mapping, refusing stale revisions and forged references. */
+                /**
+                 * Inspect only this merchant's exact historical mapping, refusing stale revisions and forged references.
+                 *
+                 * @param mapping - Invoice connection, revision and provider reference pair.
+                 * @returns Matching stored invoice entry or undefined on mismatch.
+                 */
                 const lookup = (mapping: InvoiceMapping) => {
                     const record = records.get(mapping.invoice);
                     return mapping.connection === connection &&
@@ -67,10 +95,19 @@ export const fakeInvoiceProviderLayer = (merchant: { readonly connection: string
                         ? record
                         : undefined;
                 };
-                /** Simulate one validated command atomically; no Effect suspension occurs between checking and publishing state. */
+                /**
+                 * Simulate one validated command atomically; no Effect suspension occurs between checking and publishing state.
+                 *
+                 * @param command - Decoded invoice command targeting issue, refund, or read operations.
+                 * @returns Effect resolving to a detached ProviderInvoice snapshot or typed provider failure.
+                 */
                 const apply = (command: InvoiceCommand): Effect.Effect<ProviderInvoice, InvoiceProviderFailure> =>
                     Effect.suspend(
-                        /** Keep read-back, replay and transition checks in the same synchronous critical section. */
+                        /**
+                         * Keep read-back, replay and transition checks in the same synchronous critical section.
+                         *
+                         * @returns Effect synchronously applying the invoice command against sandbox state.
+                         */
                         () => {
                             if (!available) return Effect.fail(new InvoiceProviderFailure({ reason: 'unavailable' }));
                             const scopedConnection =
@@ -140,21 +177,38 @@ export const fakeInvoiceProviderLayer = (merchant: { readonly connection: string
                         }
                     );
                 return Context.make(InvoiceProvider, {
-                    /** Decode a detached snapshot and sanitize schema failures before touching private provider state. */
+                    /**
+                     * Decode a detached snapshot and sanitize schema failures before touching private provider state.
+                     *
+                     * @param command - Wire invoice command decoded before entering sandbox state transitions.
+                     * @returns Effect resolving to the resulting ProviderInvoice or failing with InvoiceProviderFailure.
+                     */
                     execute: (command) =>
                         Schema.decodeUnknown(InvoiceCommand)(command).pipe(
                             Effect.mapError(
-                                /** Never expose submitted invoice contents through parser diagnostics. */ () =>
-                                    new InvoiceProviderFailure({ reason: 'invalid' })
+                                /**
+                                 * Never expose submitted invoice contents through parser diagnostics.
+                                 *
+                                 * @returns Invalid InvoiceProviderFailure hiding raw decode issues.
+                                 */ () => new InvoiceProviderFailure({ reason: 'invalid' })
                             ),
                             Effect.flatMap(apply)
                         ),
                 }).pipe(
                     Context.add(PaymentSandbox, {
-                        /** Repeated confirmations converge and cannot reverse an already refunded payment. */
+                        /**
+                         * Repeated confirmations converge and cannot reverse an already refunded payment.
+                         *
+                         * @param mapping - Invoice mapping identifying the sandbox invoice to mark paid.
+                         * @returns Effect resolving to the updated or existing ProviderInvoice snapshot.
+                         */
                         settle: (mapping) =>
                             Effect.suspend(
-                                /** A fake confirmation changes only one exact stored mapping, never the issue snapshot. */
+                                /**
+                                 * A fake confirmation changes only one exact stored mapping, never the issue snapshot.
+                                 *
+                                 * @returns Effect advancing an open invoice to paid or failing closed.
+                                 */
                                 () => {
                                     // Only open invoices advance to paid; repeated confirmation must preserve refunded state.
                                     if (!available)
@@ -170,7 +224,12 @@ export const fakeInvoiceProviderLayer = (merchant: { readonly connection: string
                                     return Effect.succeed(copy(value));
                                 }
                             ),
-                        /** Change only the isolated fixture's availability; this is not a runtime rollout toggle. */
+                        /**
+                         * Change only the isolated fixture's availability; this is not a runtime rollout toggle.
+                         *
+                         * @param value - Boolean toggling simulated provider availability.
+                         * @returns Effect updating sandbox availability synchronously.
+                         */
                         availability: (value) =>
                             Effect.sync(
                                 /** Preserve retained records and replay results across a simulated outage. */ () => {

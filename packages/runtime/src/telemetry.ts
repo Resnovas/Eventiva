@@ -35,13 +35,22 @@ import {
     Tracer,
 } from 'effect';
 
-/** Trusted static deployment declarations, not user text or remotely supplied templates. */
+/**
+ * Trusted static deployment declarations, not user text or remotely supplied templates.
+ *
+ * @since 0.0.1
+ * @example
+ * const policy: TelemetryPolicy = { messages: { 'app.ready': 'Application started.' }, attributes: {} };
+ */
 export const TelemetryPolicy = Schema.Struct({
     messages: Schema.Record({ key: TelemetryRecord.fields.code, value: TelemetryRecord.fields.text }).pipe(
         Schema.filter(
-            /** Bound the number of static code-to-message declarations rather than accepting an unbounded lookup policy. */ (
-                messages
-            ) => Object.keys(messages).length <= 128
+            /**
+             * Bound the number of static code-to-message declarations rather than accepting an unbounded lookup policy.
+             *
+             * @param messages - Code-to-message lookup table configured for telemetry minimization.
+             * @returns True when at most 128 static message declarations exist.
+             */ (messages) => Object.keys(messages).length <= 128
         )
     ),
     attributes: Schema.Record({
@@ -51,34 +60,68 @@ export const TelemetryPolicy = Schema.Struct({
         ),
     }).pipe(
         Schema.filter(
-            /** Limit approved attribute dimensions independently of each dimension's allowed values. */ (attributes) =>
-                Object.keys(attributes).length <= 16
+            /**
+             * Limit approved attribute dimensions independently of each dimension's allowed values.
+             *
+             * @param attributes - Allowed telemetry attribute value map indexed by attribute key.
+             * @returns True when at most 16 attribute dimensions are declared.
+             */ (attributes) => Object.keys(attributes).length <= 16
         )
     ),
 });
+/**
+ * Runtime policy schema type describing approved static telemetry message codes and attributes.
+ *
+ * @since 0.0.1
+ * @example
+ * const policy: TelemetryPolicy = { messages: {}, attributes: {} };
+ */
 export type TelemetryPolicy = typeof TelemetryPolicy.Type;
 
+/**
+ * Effect configuration descriptor bounding telemetry enablement, queue capacity and worker timeouts.
+ *
+ * @since 0.0.1
+ * @example
+ * const layer = telemetryLayer(policy, telemetryConfig);
+ */
 export const telemetryConfig = Config.all({
     enabled: Config.boolean('enabled').pipe(Config.withDefault(true)),
     capacity: Config.integer('capacity').pipe(
         Config.withDefault(256),
         Config.validate({
             message: 'invalid capacity',
-            /** Bound queued minimized records to the supported memory budget. */
-            validation: (n) => n >= 1 && n <= 4096
+            /**
+             * Bound queued minimized records to the supported memory budget.
+             *
+             * @param n - Configured telemetry queue capacity.
+             * @returns True when the capacity lies between 1 and 4096 inclusive.
+             */
+            validation: (n) => n >= 1 && n <= 4096,
         })
     ),
     timeoutMs: Config.integer('timeoutMs').pipe(
         Config.withDefault(1000),
         Config.validate({
             message: 'invalid timeout',
-            /** Bound sink waits so telemetry cannot indefinitely delay lifecycle cleanup. */
-            validation: (n) => n >= 1 && n <= 10000
+            /**
+             * Bound sink waits so telemetry cannot indefinitely delay lifecycle cleanup.
+             *
+             * @param n - Configured timeout duration in milliseconds.
+             * @returns True when the timeout lies between 1 and 10000 milliseconds inclusive.
+             */
+            validation: (n) => n >= 1 && n <= 10000,
         })
     ),
 }).pipe(Config.nested('telemetry'));
 
-/** Layer-local delivery counters; completion includes failed writes and shutdown failure is reported separately. */
+/**
+ * Layer-local delivery counters; completion includes failed writes and shutdown failure is reported separately.
+ *
+ * @since 0.0.1
+ * @example
+ * const status: TelemetryHealth = yield* control.health;
+ */
 export interface TelemetryHealth {
     readonly accepted: number;
     readonly completed: number;
@@ -88,7 +131,13 @@ export interface TelemetryHealth {
     readonly shutdownFailed: boolean;
 }
 
-/** Flush accepted records and observe bounded delivery health without exposing queued payloads or the raw exporter. */
+/**
+ * Flush accepted records and observe bounded delivery health without exposing queued payloads or the raw exporter.
+ *
+ * @since 0.0.1
+ * @example
+ * const control = yield* TelemetryControl;
+ */
 export class TelemetryControl extends Context.Tag('@eventiva/runtime/TelemetryControl/v1')<
     TelemetryControl,
     {
@@ -110,11 +159,21 @@ const bootstrapPolicy: TelemetryPolicy = {
 /** Private wrapper identity prevents nested installations from chaining exporters. */
 class CentralTracer implements Tracer.Tracer {
     readonly [Tracer.TracerTypeId]: Tracer.TracerTypeId = Tracer.TracerTypeId;
-    /** Execute in the current context without adding a vendor-specific ambient context manager. */
+    /**
+     * Execute in the current context without adding a vendor-specific ambient context manager.
+     *
+     * @param f - Callback invoked synchronously in the active fiber context.
+     * @returns Unmodified return value from invoking the wrapped callback.
+     */
     readonly context: Tracer.Tracer['context'] = (f) => f();
     readonly original: Tracer.Tracer;
     readonly span: Tracer.Tracer['span'];
-    /** Retain the original native tracer and the minimizing span factory so nested installations unwrap instead of chaining exporters. */
+    /**
+     * Retain the original native tracer and the minimizing span factory so nested installations unwrap instead of chaining exporters.
+     *
+     * @param original - Underlying Effect tracer preserved for unwrapping nested installations.
+     * @param span - Minimizing span factory attached to this tracer instance.
+     */
     constructor(original: Tracer.Tracer, span: Tracer.Tracer['span']) {
         this.original = original;
         this.span = span;
@@ -124,6 +183,13 @@ class CentralTracer implements Tracer.Tracer {
 /**
  * Only these private callbacks see Effect's opaque vendor messages/annotations.
  * It never inspects objects, calls toString, or traverses Cause/config/errors.
+ *
+ * @since 0.0.1
+ * @param policy - Static lookup table permitting only reviewed message codes and attribute allowlists.
+ * @param configuration - Optional configuration descriptor overriding capacity and sink timeout bounds.
+ * @returns Layer providing TelemetryControl while minimizing scoped logs and trace spans.
+ * @example
+ * const layer = telemetryLayer(policy);
  */
 export const telemetryLayer = (
     policy: TelemetryPolicy,
@@ -138,14 +204,20 @@ export const telemetryLayer = (
             /** Install a bounded worker, minimizing logger/tracer and scoped shutdown around the supplied sink. */ function* () {
                 const decoded = yield* Schema.decode(TelemetryPolicy)(policy).pipe(
                     Effect.mapError(
-                        /** Reject policy shape without retaining the rejected static text in diagnostics. */ () =>
-                            new TelemetrySinkFailure({ reason: 'configuration' })
+                        /**
+                         * Reject policy shape without retaining the rejected static text in diagnostics.
+                         *
+                         * @returns Configuration TelemetrySinkFailure masking invalid policy text.
+                         */ () => new TelemetrySinkFailure({ reason: 'configuration' })
                     )
                 );
                 const config = yield* configuration.pipe(
                     Effect.mapError(
-                        /** Keep configuration parse details and environment contents out of telemetry errors. */ () =>
-                            new TelemetrySinkFailure({ reason: 'configuration' })
+                        /**
+                         * Keep configuration parse details and environment contents out of telemetry errors.
+                         *
+                         * @returns Configuration TelemetrySinkFailure hiding raw config parse issues.
+                         */ () => new TelemetrySinkFailure({ reason: 'configuration' })
                     )
                 );
                 // Also validate injected Config values, not only the environment descriptor.
@@ -169,7 +241,11 @@ export const telemetryLayer = (
                     shutdownFailed: false,
                 };
                 let changed = yield* Deferred.make<void>();
-                /** Enqueue an already minimized record synchronously, dropping on capacity rather than blocking application logging. */
+                /**
+                 * Enqueue an already minimized record synchronously, dropping on capacity rather than blocking application logging.
+                 *
+                 * @param record - Already minimized telemetry record queued for bounded background delivery.
+                 */
                 const offer = (record: TelemetryRecord): void => {
                     // Logger/tracer callbacks cannot await backpressure; overflow is a counted drop, not a second unbounded buffer.
                     if (!config.enabled || health.closed) return;
@@ -183,9 +259,12 @@ export const telemetryLayer = (
                             const result = yield* sink.write(record).pipe(
                                 Effect.timeoutFail({
                                     duration: config.timeoutMs,
-                                    /** Report a fixed timeout reason without retaining sink details. */
-                                    onTimeout: () =>
-                                            new TelemetrySinkFailure({ reason: 'timeout' }),
+                                    /**
+                                     * Report a fixed timeout reason without retaining sink details.
+                                     *
+                                     * @returns Bounded timeout TelemetrySinkFailure error.
+                                     */
+                                    onTimeout: () => new TelemetrySinkFailure({ reason: 'timeout' }),
                                 }),
                                 Effect.exit
                             );
@@ -201,21 +280,38 @@ export const telemetryLayer = (
                         }
                     )
                 ).pipe(Effect.interruptible, Effect.forkScoped);
-                /** Wait for completion of an accepted-record count snapshot, not for an ever-moving empty-queue condition. */
+                /**
+                 * Wait for completion of an accepted-record count snapshot, not for an ever-moving empty-queue condition.
+                 *
+                 * @param target - Monotonic accepted-record counter target awaited before flushing sink.
+                 * @returns Effect resolving once worker completion count reaches or exceeds target.
+                 */
                 const waitFor = (target: number): Effect.Effect<void> =>
                     Effect.suspend(
-                        /** Reobserve the current completion signal after each worker notification to avoid capturing an obsolete Deferred. */ () =>
+                        /**
+                         * Reobserve the current completion signal after each worker notification to avoid capturing an obsolete Deferred.
+                         *
+                         * @returns Effect resolving immediately once completed count reaches target, or awaiting next change.
+                         */ () =>
                             health.completed >= target
                                 ? Effect.void
                                 : Deferred.await(changed).pipe(Effect.zipRight(waitFor(target)))
                     );
                 const flush = Effect.suspend(
-                    /** Drain the accepted-count snapshot and sink, failing if writes failed or the bounded flush is interrupted. */ () =>
+                    /**
+                     * Drain the accepted-count snapshot and sink, failing if writes failed or the bounded flush is interrupted.
+                     *
+                     * @returns Effect resolving once queued writes and sink flush complete within configured timeout.
+                     */ () =>
                         waitFor(health.accepted).pipe(
                             Effect.zipRight(sink.flush),
                             Effect.zipRight(
                                 Effect.suspend(
-                                    /** Report accumulated write failure after sink flushing rather than silently acknowledging dropped delivery attempts. */ () =>
+                                    /**
+                                     * Report accumulated write failure after sink flushing rather than silently acknowledging dropped delivery attempts.
+                                     *
+                                     * @returns Effect failing with write TelemetrySinkFailure if any queued write failed, otherwise void.
+                                     */ () =>
                                         health.failed > 0
                                             ? Effect.fail(new TelemetrySinkFailure({ reason: 'write' }))
                                             : Effect.void
@@ -224,18 +320,28 @@ export const telemetryLayer = (
                             Effect.interruptible,
                             Effect.timeoutFail({
                                 duration: config.timeoutMs,
-                                /** Bound flush completion independently of the worker's per-write timeout. */
-                                onTimeout: () =>
-                                        new TelemetrySinkFailure({ reason: 'timeout' }),
+                                /**
+                                 * Bound flush completion independently of the worker's per-write timeout.
+                                 *
+                                 * @returns Bounded timeout TelemetrySinkFailure when flush exceeds deadline.
+                                 */
+                                onTimeout: () => new TelemetrySinkFailure({ reason: 'timeout' }),
                             }),
                             Effect.catchAllCause(
-                                /** Collapse interruption, defects and typed sink errors to the closed flush-failure reason. */ () =>
-                                    Effect.fail(new TelemetrySinkFailure({ reason: 'flush' }))
+                                /**
+                                 * Collapse interruption, defects and typed sink errors to the closed flush-failure reason.
+                                 *
+                                 * @returns Closed flush TelemetrySinkFailure shielding underlying causes.
+                                 */ () => Effect.fail(new TelemetrySinkFailure({ reason: 'flush' }))
                             )
                         )
                 );
                 yield* Effect.addFinalizer(
-                    /** Close admission before flushing and stopping this layer's worker/queue. */ () =>
+                    /**
+                     * Close admission before flushing and stopping this layer's worker/queue.
+                     *
+                     * @returns Effect flushing accepted records and tearing down the worker fiber and queue.
+                     */ () =>
                         Effect.gen(
                             /** Record final flush failure without preventing worker interruption and queue shutdown. */ function* () {
                                 // Stop accepting records first; teardown must drain a fixed set instead of racing new application logs.
@@ -247,7 +353,12 @@ export const telemetryLayer = (
                             }
                         )
                 );
-                /** Copy only statically allowlisted string key/value pairs; arbitrary annotations never become exporter attributes. */
+                /**
+                 * Copy only statically allowlisted string key/value pairs; arbitrary annotations never become exporter attributes.
+                 *
+                 * @param entries - Key-value string pairs collected from annotations or span options.
+                 * @returns Plain string dictionary containing only allowlisted attributes and permitted scalar values.
+                 */
                 const attributes = (entries: Iterable<readonly [string, string]>): Readonly<Record<string, string>> => {
                     // Validate both dimension and value; checking a key alone would leak user-controlled annotation strings.
                     const safe: Record<string, string> = {};
@@ -261,18 +372,36 @@ export const telemetryLayer = (
                     }
                     return safe;
                 };
-                /** Resolve trusted static display text only; unrecognized codes never become fallback message text. */
+                /**
+                 * Resolve trusted static display text only; unrecognized codes never become fallback message text.
+                 *
+                 * @param code - Candidate diagnostic code matched against the static policy table.
+                 * @returns Static message string matching code, or literal `'[redacted]'`.
+                 */
                 const text = (code: string): string =>
                     Object.hasOwn(decoded.messages, code) ? (decoded.messages[code] ?? '[redacted]') : '[redacted]';
-                /** Emit only declared message codes or the fixed redaction marker, never an arbitrary log/span name. */
+                /**
+                 * Emit only declared message codes or the fixed redaction marker, never an arbitrary log/span name.
+                 *
+                 * @param code - Candidate diagnostic code emitted by logger or span creation.
+                 * @returns Approved code string or literal `'redacted'`.
+                 */
                 const safeCode = (code: string): string => (Object.hasOwn(decoded.messages, code) ? code : 'redacted');
-                /** Retain only exact-length lowercase hexadecimal trace identifiers; invalid identifiers become empty. */
+                /**
+                 * Retain only exact-length lowercase hexadecimal trace identifiers; invalid identifiers become empty.
+                 *
+                 * @param value - Raw trace or span identifier read from parent context.
+                 * @param size - Exact lowercase hexadecimal character count required.
+                 * @returns Validated lowercase hex identifier or empty string when invalid.
+                 */
                 const id = (value: string, size: number): string =>
                     new RegExp(`^[a-f0-9]{${size}}$`).test(value) ? value : '';
                 const logger = Logger.make(
-                    /** Minimize opaque Effect logging input into a closed record without stringifying arbitrary messages or causes. */ (
-                        options
-                    ) => {
+                    /**
+                     * Minimize opaque Effect logging input into a closed record without stringifying arbitrary messages or causes.
+                     *
+                     * @param options - Effect Logger dispatch options carrying log message, context, annotations and level.
+                     */ (options) => {
                         // A recognized single code selects static text; neither user message objects nor Cause payloads are traversed.
                         const rawCode = Schema.is(Schema.Tuple(TelemetryRecord.fields.code))(options.message)
                             ? options.message[0]
@@ -314,22 +443,29 @@ export const telemetryLayer = (
                 const native = installed instanceof CentralTracer ? installed.original : installed;
                 const tracer = new CentralTracer(
                     native,
-                    /** Wrap native spans with minimized identifiers, bounded attributes and payload-free completion. */ (
-                        name,
-                        parent,
-                        _context,
-                        _links,
-                        start,
-                        kind,
-                        options
-                    ) => {
+                    /**
+                     * Wrap native spans with minimized identifiers, bounded attributes and payload-free completion.
+                     *
+                     * @param name - Raw span operation name filtered through static code approval.
+                     * @param parent - Optional Effect parent span minimized to trace and span identifiers.
+                     * @param _context - Ambient FiberRefs unused so caller context cannot leak into vendor spans.
+                     * @param _links - Initial span links ignored so arbitrary context is not forwarded.
+                     * @param start - High-resolution monotonic start timestamp in nanoseconds.
+                     * @param kind - OpenTelemetry span kind classification forwarded to native tracer.
+                     * @param options - Span creation options supplying initial attributes filtered by allowlist.
+                     * @returns Wrapped native Span enforcing attribute allowlists and sanitized exit completion.
+                     */ (name, parent, _context, _links, start, kind, options) => {
                         // Only minimized identifiers may reach an ambient vendor tracer, never a parent
                         // object (attributes/status/Exit) or a caller-supplied Context carrying secrets.
                         const safeParent = Option.map(
                             parent,
-                            /** Rebuild an external parent from validated identifiers, not its potentially sensitive status/attributes. */ (
-                                parent
-                            ) => Tracer.externalSpan({ traceId: id(parent.traceId, 32), spanId: id(parent.spanId, 16) })
+                            /**
+                             * Rebuild an external parent from validated identifiers, not its potentially sensitive status/attributes.
+                             *
+                             * @param parent - Native Effect parent span descriptor.
+                             * @returns ExternalSpan stripped of mutable status and arbitrary attributes.
+                             */ (parent) =>
+                                Tracer.externalSpan({ traceId: id(parent.traceId, 32), spanId: id(parent.spanId, 16) })
                         );
                         const span = native.span(safeCode(name), safeParent, Context.empty(), [], start, kind, {
                             captureStackTrace: false,
@@ -338,7 +474,12 @@ export const telemetryLayer = (
                         let profile: TelemetryRecord['profile'] = 'baseline';
                         const approved = new Map<string, string>();
                         // Vendor callback values are narrowed here, never exposed on the service boundary.
-                        /** Retain only allowlisted strings and a validated profile; invalid profile evidence selects the most restrictive mode. */
+                        /**
+                         * Retain only allowlisted strings and a validated profile; invalid profile evidence selects the most restrictive mode.
+                         *
+                         * @param key - Attribute name submitted onto the span.
+                         * @param value - Attribute value accepted only when statically allowlisted.
+                         */
                         const attribute: Tracer.Span['attribute'] = (key, value) => {
                             // Profile is control metadata, not an exportable free-text attribute; arbitrary vendor values remain private.
                             if (key === 'eventiva.profile')
@@ -356,17 +497,34 @@ export const telemetryLayer = (
                         }
                         return {
                             ...span,
-                            /** Reflect the native span's status without accepting caller-controlled status mutation. */
+                            /**
+                             * Reflect the native span's status without accepting caller-controlled status mutation.
+                             *
+                             * @returns Underlying native span status object.
+                             */
                             get status() {
                                 return span.status;
                             },
                             // No untrusted attributes/events/links or Exit payload reach the underlying tracer/exporter.
                             attribute,
-                            /** Discard caller events so opaque event payloads never reach the native tracer. */
+                            /**
+                             * Discard caller events so opaque event payloads never reach the native tracer.
+                             *
+                             * @returns Always undefined because raw span events are dropped.
+                             */
                             event: () => undefined,
-                            /** Discard caller links rather than forward arbitrary linked span context. */
+                            /**
+                             * Discard caller links rather than forward arbitrary linked span context.
+                             *
+                             * @returns Always undefined because untrusted span links are dropped.
+                             */
                             addLinks: () => undefined,
-                            /** End once using a payload-free native Exit, then emit only minimized timing, identifiers and outcome. */
+                            /**
+                             * End once using a payload-free native Exit, then emit only minimized timing, identifiers and outcome.
+                             *
+                             * @param end - High-resolution monotonic completion timestamp in nanoseconds.
+                             * @param exit - Span completion Exit inspected solely for overall success vs failure.
+                             */
                             end: (end, exit) => {
                                 if (ended) return;
                                 // Native end must never inspect the action's Exit value/cause; only its success bit enters our record.
@@ -408,16 +566,27 @@ export const telemetryLayer = (
                     Layer.succeed(TelemetryControl, {
                         flush,
                         health: Effect.sync(
-                            /** Return a detached counter snapshot rather than the mutable internal health object. */ () => ({
-                                ...health
+                            /**
+                             * Return a detached counter snapshot rather than the mutable internal health object.
+                             *
+                             * @returns Shallow copy of current TelemetryHealth delivery metrics.
+                             */ () => ({
+                                ...health,
                             })
-                        )
+                        ),
                     })
                 );
             }
         )
     );
 
-/** Install around acquisition of the main Config/Layer, not alongside it. Needs no application Config. */
+/**
+ * Install around acquisition of the main Config/Layer, not alongside it. Needs no application Config.
+ *
+ * @since 0.0.1
+ * @returns Layer providing TelemetryControl backed by the static bootstrap diagnostic policy.
+ * @example
+ * const layer = bootstrapTelemetryLayer();
+ */
 export const bootstrapTelemetryLayer = (): Layer.Layer<TelemetryControl, TelemetrySinkFailure, TelemetrySink> =>
     telemetryLayer(bootstrapPolicy, Config.succeed({ enabled: true, capacity: 32, timeoutMs: 1000 }));

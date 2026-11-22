@@ -43,7 +43,15 @@ import { implement, type ActionBinding } from './action.ts';
 import { ActionHost } from './host.ts';
 import { canonicalJson, IdentityResolver, InputDigest, InvocationDenied } from './invocation.ts';
 
-/** Private review projection only; readiness is neither a durable import token nor authorization for later writes. */
+/**
+ * Private review projection only; readiness is neither a durable import token nor authorization for later writes.
+ *
+ * @since 0.0.1
+ * @example
+ * ```ts
+ * import type { StockImportPreparation } from '@eventiva/runtime/catalogue-import';
+ * ```
+ */
 export interface StockImportPreparation {
     readonly source: string;
     readonly evidence: StockImportEvidence;
@@ -53,12 +61,22 @@ export interface StockImportPreparation {
 
 const header = ['supplierSku', 'manufacturer', 'model', 'variant', 'quantity'];
 
-/** Decode the bounded canonical template, preserving quoted commas, escaped quotes and embedded newlines without evaluation. */
+/**
+ * Decode the bounded canonical template, preserving quoted commas, escaped quotes and embedded newlines without evaluation.
+ *
+ * @param input - Raw CSV string retrieved from the import source authority.
+ * @returns Effect resolving to five-column tuples or failing with an invalid-csv StockImportFailure.
+ */
 const parseCsv = (
     input: string
 ): Effect.Effect<ReadonlyArray<readonly [string, string, string, string, string]>, StockImportFailure> =>
     Effect.suspend(
-        /** Parse one complete source or refuse it; never guess column alignment after malformed quoting. */ () => {
+        /**
+         * Parse one complete source or refuse it; never guess column alignment after malformed quoting.
+         *
+         * @returns Effect resolving to parsed row tuples or failing when the CSV structure is invalid.
+         */
+        () => {
             if (input.length > 1_000_000) return Effect.fail(new StockImportFailure({ reason: 'invalid-csv' }));
             const csv = input.startsWith('\uFEFF') ? input.slice(1) : input;
             const rows: Array<Array<string>> = [];
@@ -107,7 +125,13 @@ const parseCsv = (
                 rows.length > 1001 ||
                 rows[0]?.length !== header.length ||
                 !header.every(
-                    /** Header spelling and order are explicit; an unknown supplier export requires mapping, not a guess. */
+                    /**
+                     * Header spelling and order are explicit; an unknown supplier export requires mapping, not a guess.
+                     *
+                     * @param column - Expected column header name.
+                     * @param index - Zero-based header column offset.
+                     * @returns True when the parsed first row matches the canonical header column.
+                     */
                     (column, index) => rows[0]?.[index] === column
                 )
             )
@@ -117,8 +141,12 @@ const parseCsv = (
                 Schema.Array(Schema.Tuple(Schema.String, Schema.String, Schema.String, Schema.String, Schema.String))
             )(rows.slice(1), { onExcessProperty: 'error' }).pipe(
                 Effect.mapError(
-                    /** Ragged records are whole-file failures; private cell values never leave in parser diagnostics. */ () =>
-                        new StockImportFailure({ reason: 'invalid-csv' })
+                    /**
+                     * Ragged records are whole-file failures; private cell values never leave in parser diagnostics.
+                     *
+                     * @returns An invalid-csv StockImportFailure hiding row content.
+                     */
+                    () => new StockImportFailure({ reason: 'invalid-csv' })
                 )
             );
         }
@@ -128,6 +156,15 @@ const parseCsv = (
  * Prepare a private bulk-stock CSV for review using router-owned CurrentTenant and a trusted source authority.
  * Rights must be current, unrevoked and reviewed within 30 days. No source, evidence or tenant is accepted beside caller CSV.
  * This performs no stock write; a later commit must reauthorize/reload current rights and use the existing Resources path.
+ *
+ * @param sourceId - UUID string identifying the registered stock import source.
+ * @param references - JSON array of product references used to preview row matches.
+ * @returns Effect resolving to a StockImportPreparation preview projection.
+ * @since 0.0.1
+ * @example
+ * ```ts
+ * import { prepareStockImport } from '@eventiva/runtime/catalogue-import';
+ * ```
  */
 export const prepareStockImport = (
     sourceId: string,
@@ -138,16 +175,24 @@ export const prepareStockImport = (
             // Detach references before source IO; a retained request must not change the reviewed match while loading rights.
             const id = yield* Schema.decodeUnknown(Schema.UUID)(sourceId).pipe(
                 Effect.mapError(
-                    /** Discard parser context; public error channels must never echo submitted values. */ () =>
-                        new StockImportFailure({ reason: 'invalid' })
+                    /**
+                     * Discard parser context; public error channels must never echo submitted values.
+                     *
+                     * @returns An invalid StockImportFailure masking malformed UUID input.
+                     */
+                    () => new StockImportFailure({ reason: 'invalid' })
                 )
             );
             const catalogue = yield* Schema.decodeUnknown(Schema.Array(ProductReference).pipe(Schema.maxItems(10000)))(
                 references
             ).pipe(
                 Effect.mapError(
-                    /** Even a mistaken private field in the reference container must not leak in diagnostics. */ () =>
-                        new StockImportFailure({ reason: 'invalid' })
+                    /**
+                     * Even a mistaken private field in the reference container must not leak in diagnostics.
+                     *
+                     * @returns An invalid StockImportFailure masking reference validation details.
+                     */
+                    () => new StockImportFailure({ reason: 'invalid' })
                 )
             );
             const source = yield* checkedSource(id);
@@ -155,7 +200,12 @@ export const prepareStockImport = (
             const records = yield* parseCsv(source.csv);
             const rows = yield* previewStockImport(
                 records.map(
-                    /** Blank variant means no variant; strict integer text rejects exponent, decimal and leading-zero coercion. */
+                    /**
+                     * Blank variant means no variant; strict integer text rejects exponent, decimal and leading-zero coercion.
+                     *
+                     * @param record - Parsed five-column CSV row tuple.
+                     * @returns Normalized stock preview item with parsed non-negative integer quantity or sentinel.
+                     */
                     (record) => ({
                         supplierSku: record[0],
                         manufacturer: record[1],
@@ -167,15 +217,24 @@ export const prepareStockImport = (
                 catalogue
             ).pipe(
                 Effect.mapError(
-                    /** Container/ref failures are bounded here; invalid individual rows retain the existing correction states. */ () =>
-                        new StockImportFailure({ reason: 'invalid' })
+                    /**
+                     * Container/ref failures are bounded here; invalid individual rows retain the existing correction states.
+                     *
+                     * @returns An invalid StockImportFailure for malformed preview arguments.
+                     */
+                    () => new StockImportFailure({ reason: 'invalid' })
                 )
             );
             return {
                 source: id,
                 evidence,
                 state: rows.every(
-                    /** Only an exact match for every row may proceed to human review, never directly to an inventory write. */
+                    /**
+                     * Only an exact match for every row may proceed to human review, never directly to an inventory write.
+                     *
+                     * @param row - Evaluated preview row status.
+                     * @returns True when the row matched cleanly.
+                     */
                     (row) => row.state === 'matched'
                 )
                     ? 'reviewable'
@@ -185,7 +244,12 @@ export const prepareStockImport = (
         }
     );
 
-/** Recheck coherent rights and content after each authority suspension; return detached strictly decoded source data. */
+/**
+ * Recheck coherent rights and content after each authority suspension; return detached strictly decoded source data.
+ *
+ * @param id - Validated source UUID string.
+ * @returns Effect resolving to the verified StockImportSource within the current tenant and clock window.
+ */
 const checkedSource = (id: string) =>
     Effect.gen(
         /** Validate routing and exact clock boundaries before any private projection or source digest can escape. */ function* () {
@@ -193,8 +257,12 @@ const checkedSource = (id: string) =>
             const authority = yield* StockImportSources;
             const source = yield* Schema.decodeUnknown(StockImportSource)(yield* authority.load(tenant, id)).pipe(
                 Effect.mapError(
-                    /** Never expose malformed authority values through decoder diagnostics. */ () =>
-                        new StockImportFailure({ reason: 'invalid' })
+                    /**
+                     * Never expose malformed authority values through decoder diagnostics.
+                     *
+                     * @returns An invalid StockImportFailure masking malformed source responses.
+                     */
+                    () => new StockImportFailure({ reason: 'invalid' })
                 )
             );
             if (source.csv.length > 1_000_000) return yield* new StockImportFailure({ reason: 'invalid-csv' });
@@ -214,7 +282,15 @@ const checkedSource = (id: string) =>
         }
     );
 
-/** Only normalized scalar records are persisted; import owns no product or stock resource. */
+/**
+ * Only normalized scalar records are persisted; import owns no product or stock resource.
+ *
+ * @since 0.0.1
+ * @example
+ * ```ts
+ * import { importResources } from '@eventiva/runtime/catalogue-import';
+ * ```
+ */
 export const importResources = Effect.gen(
     /** Bind immutable review provenance separately from mutable row progress and optimistic plan revision. */ function* () {
         // Normalize into scalar declarations so import does not invent a generic JSON field or bypass Resources validation.
@@ -260,14 +336,32 @@ export const importResources = Effect.gen(
     }
 );
 
-/** Bind ownership to canonical principal/session/delegation, never to the request's ambient Caller object. */
+/**
+ * Bind ownership to canonical principal/session/delegation, never to the request's ambient Caller object.
+ *
+ * @param caller - Resolved caller identity to canonicalize into an ownership key.
+ * @returns Serialized tuple string identifying tenant, subject, session, kind and delegation.
+ */
 const actorKey = (caller: CallerIdentity) =>
     JSON.stringify([caller.tenant, caller.subject, caller.session, caller.kind, caller.onBehalfOf ?? null]);
 
-/** Fixed feature errors retain no private competing value or underlying storage diagnostic. */
+/**
+ * Fixed feature errors retain no private competing value or underlying storage diagnostic.
+ *
+ * @param reason - Domain failure reason code from the ImportFailure union.
+ * @returns Constructed ImportFailure error value.
+ */
 const refused = (reason: ImportFailure['reason']): ImportFailure => ({ _tag: 'ImportFailure', reason });
 
-/** Compose an uninstalled import module on the SAME tenant Resources, durable Integrity and common host as products. */
+/**
+ * Compose an uninstalled import module on the SAME tenant Resources, durable Integrity and common host as products.
+ *
+ * @since 0.0.1
+ * @example
+ * ```ts
+ * import { stockImportModule } from '@eventiva/runtime/catalogue-import';
+ * ```
+ */
 export const stockImportModule = Effect.gen(
     /** Capture provider capabilities only; each prepared invocation captures its own refreshed canonical authority. */ function* () {
         // The captured host and Resources must share the durable provider owner; sharing a database name alone is insufficient.
@@ -280,17 +374,35 @@ export const stockImportModule = Effect.gen(
         const authority = yield* Authorizer;
         const host = yield* ActionHost;
         const { plans, rows } = yield* importResources;
+        /** Persisted import plan record shape bound to the declared plan schema. */
         type Plan = ResourceRecord<typeof plans.fields>;
 
-        /** Hash canonical detached source/evidence bytes, not caller-supplied claims or lossy CSV projections. */
+        /**
+         * Hash canonical detached source/evidence bytes, not caller-supplied claims or lossy CSV projections.
+         *
+         * @param id - Validated source UUID string.
+         * @returns Effect resolving to the verified source and its cryptographic digest.
+         */
         const sourceBinding = (id: string) =>
             checkedSource(id).pipe(
                 Effect.flatMap(
-                    /** Retain the exact validated evidence alongside its cryptographic binding. */ (source) =>
+                    /**
+                     * Retain the exact validated evidence alongside its cryptographic binding.
+                     *
+                     * @param source - Verified stock import source record.
+                     * @returns Effect resolving to the source paired with its SHA digest.
+                     */
+                    (source) =>
                         canonicalJson(source).pipe(
                             Effect.flatMap(digest.digest),
                             Effect.map(
-                                /** Private bytes never enter resource values or public diagnostics. */ (hash) => ({
+                                /**
+                                 * Private bytes never enter resource values or public diagnostics.
+                                 *
+                                 * @param hash - Hex or encoded digest of the canonical source payload.
+                                 * @returns Object pairing the source object with its computed digest.
+                                 */
+                                (hash) => ({
                                     source,
                                     hash,
                                 })
@@ -301,20 +413,37 @@ export const stockImportModule = Effect.gen(
                 Effect.provideService(StockImportSources, sources)
             );
 
-        /** Refuse absent or foreign-principal plans without disclosing which condition occurred. */
+        /**
+         * Refuse absent or foreign-principal plans without disclosing which condition occurred.
+         *
+         * @param id - Persisted import plan identifier.
+         * @param caller - Live caller identity claiming ownership of the plan.
+         * @returns Effect resolving to the owned plan record or failing with a denied ImportFailure.
+         */
         const owned = (id: string, caller: CallerIdentity) =>
-            resources
-                .get(plans, id)
-                .pipe(
-                    Effect.flatMap(
-                        /** Ownership includes the authenticated tenant and delegation/session identity. */ (plan) =>
-                            plan && plan.value.actor === actorKey(caller)
-                                ? Effect.succeed(plan)
-                                : Effect.fail(refused('denied'))
-                    )
-                );
+            resources.get(plans, id).pipe(
+                Effect.flatMap(
+                    /**
+                     * Ownership includes the authenticated tenant and delegation/session identity.
+                     *
+                     * @param plan - Persisted plan record if found.
+                     * @returns Succeeding effect with the plan when owned, or failing denied ImportFailure.
+                     */
+                    (plan) =>
+                        plan && plan.value.actor === actorKey(caller)
+                            ? Effect.succeed(plan)
+                            : Effect.fail(refused('denied'))
+                )
+            );
 
-        /** Enforce both default-off gates and exact current source binding, including host commit replay. */
+        /**
+         * Enforce both default-off gates and exact current source binding, including host commit replay.
+         *
+         * @param id - Import plan identifier being validated.
+         * @param caller - Live caller identity scoped to the current tenant.
+         * @param stagingSource - Optional source UUID provided when staging a new import plan.
+         * @returns Effect succeeding when feature flags, ownership and source digest match.
+         */
         const validate = (id: string, caller: CallerIdentity, stagingSource?: string) =>
             Effect.gen(
                 /** A refreshed source cannot silently replace reviewed bytes, evidence identity or expiry under the same source ID. */ function* () {
@@ -338,7 +467,12 @@ export const stockImportModule = Effect.gen(
                 }
             ).pipe(Effect.provideService(Caller, caller), Effect.provideService(CurrentTenant, tenant));
 
-        /** Read all bounded normalized rows in one transaction; never truncate a staged review at a query page boundary. */
+        /**
+         * Read all bounded normalized rows in one transaction; never truncate a staged review at a query page boundary.
+         *
+         * @param plan - Persisted import plan record whose rows are projected.
+         * @returns Effect resolving to the decoded ImportPlan view including sorted rows.
+         */
         const output = (plan: Plan) =>
             Effect.gen(
                 /** Exact count and row membership are internal integrity invariants, not caller-controlled filters. */ function* () {
@@ -378,13 +512,23 @@ export const stockImportModule = Effect.gen(
                         state: plan.value.state,
                         rows: found
                             .sort(
-                                /** Preserve source position independently from UUID allocation order. */ (a, b) =>
-                                    a.value.position - b.value.position
+                                /**
+                                 * Preserve source position independently from UUID allocation order.
+                                 *
+                                 * @param a - First persisted row record.
+                                 * @param b - Second persisted row record.
+                                 * @returns Position difference ordering rows by CSV sequence.
+                                 */
+                                (a, b) => a.value.position - b.value.position
                             )
                             .map(
-                                /** Expose metadata progress with explicit unapplied quantities; no stock record is ever created. */ (
-                                    row
-                                ) => ({
+                                /**
+                                 * Expose metadata progress with explicit unapplied quantities; no stock record is ever created.
+                                 *
+                                 * @param row - Persisted normalized import row record.
+                                 * @returns Projected ImportPlan row entry with pending stock status.
+                                 */
+                                (row) => ({
                                     id: row.id,
                                     revision: row.revision,
                                     row: row.value.position,
@@ -405,10 +549,21 @@ export const stockImportModule = Effect.gen(
                 }
             );
 
-        /** Attach source reauthorization to the host's existing replay-safe hook, not just its skipped-on-replay handler. */
+        /**
+         * Attach source reauthorization to the host's existing replay-safe hook, not just its skipped-on-replay handler.
+         *
+         * @param spec - Public action specification being bound.
+         * @param binding - Implemented action binding providing base prepare/run behavior.
+         * @returns Wrapped ActionBinding enforcing source, flag and transaction invariants.
+         */
         const bind = (spec: ActionSpec, binding: ActionBinding<Caller | CurrentTenant>): ActionBinding => ({
             spec,
-            /** Capture an immutable encoded target before any external authorizer can retain decoded references. */
+            /**
+             * Capture an immutable encoded target before any external authorizer can retain decoded references.
+             *
+             * @param wire - Raw unvalidated action payload submitted to the host.
+             * @returns Effect resolving to a prepared invocation guarded by live source rechecks.
+             */
             prepare: (wire) =>
                 Effect.gen(
                     /** Scope canonical authority to this preparation and invalidate it before every potentially suspended check. */ function* () {
@@ -425,7 +580,12 @@ export const stockImportModule = Effect.gen(
                             )
                         )(encoded).pipe(Effect.orDie);
                         let admitted: CallerIdentity | undefined;
-                        /** Reload source first, then refresh identity/grants/gates after that possibly suspended authority call. */
+                        /**
+                         * Reload source first, then refresh identity/grants/gates after that possibly suspended authority call.
+                         *
+                         * @param caller - Snapshotted caller identity presented during admission.
+                         * @returns Effect succeeding only when source, identity, flags and policy remain valid.
+                         */
                         const recheck = (caller: CallerIdentity) =>
                             Effect.gen(
                                 /** Post-wait authority cannot inherit an earlier source lookup's principal or gate snapshot. */ function* () {
@@ -444,7 +604,13 @@ export const stockImportModule = Effect.gen(
                             );
                         return {
                             ...prepared,
-                            /** Recheck source rights on first execution, after host waits and on identical saved-result replay. */
+                            /**
+                             * Recheck source rights on first execution, after host waits and on identical saved-result replay.
+                             *
+                             * @param authorizer - Policy authorizer evaluated for base invocation permission.
+                             * @param caller - Live caller identity presented for this attempt.
+                             * @returns Effect succeeding when both base and import source checks pass.
+                             */
                             authorize: (authorizer, caller) =>
                                 Effect.gen(
                                     /** Disposable authority prevents a mutating policy adapter from changing plan ownership. */ function* () {
@@ -454,14 +620,25 @@ export const stockImportModule = Effect.gen(
                                         yield* prepared.authorize(authorizer, { ...snapshot });
                                         yield* recheck(snapshot).pipe(
                                             Effect.mapError(
-                                                /** A denial never discloses source identity, contents or persistence diagnostics. */ () =>
-                                                    new Forbidden({ action: spec.name, reason: 'import-authority' })
+                                                /**
+                                                 * A denial never discloses source identity, contents or persistence diagnostics.
+                                                 *
+                                                 * @returns A Forbidden error identifying the import-authority denial reason.
+                                                 */
+                                                () => new Forbidden({ action: spec.name, reason: 'import-authority' })
                                             )
                                         );
                                         admitted = snapshot;
                                     }
                                 ),
-                            /** Require exactly the preallocated row key so acknowledgement loss cannot generate a replacement mutation. */
+                            /**
+                             * Require exactly the preallocated row key so acknowledgement loss cannot generate a replacement mutation.
+                             *
+                             * @param policy - Execution policy inspected for row idempotency constraints.
+                             * @param caller - Authorized caller identity.
+                             * @param intent - Invocation execution intent containing idempotency metadata.
+                             * @returns Effect resolving to inspection output or failing with row-key-required InvocationDenied.
+                             */
                             inspect: (policy, caller, intent) =>
                                 spec.name === ApplyImportRow.name && intent.idempotencyKey !== target.row
                                     ? Effect.fail(
@@ -469,7 +646,12 @@ export const stockImportModule = Effect.gen(
                                       )
                                     : prepared.inspect(policy, caller, intent),
                             run: Effect.suspend(
-                                /** Consume canonical authority once; the host still refreshes identity and policy before each run/replay. */ () => {
+                                /**
+                                 * Consume canonical authority once; the host still refreshes identity and policy before each run/replay.
+                                 *
+                                 * @returns Effect executing the handler transaction with final source revalidation.
+                                 */
+                                () => {
                                     // Feature transactions deliberately join the outer Integrity owner, including nested product savepoints.
                                     const caller = admitted;
                                     admitted = undefined;
@@ -478,8 +660,12 @@ export const stockImportModule = Effect.gen(
                                         .transaction(
                                             prepared.run.pipe(
                                                 Effect.tap(
-                                                    /** Recheck immediately before transaction completion, including source revocation during nested product writes. */ () =>
-                                                        recheck(caller)
+                                                    /**
+                                                     * Recheck immediately before transaction completion, including source revocation during nested product writes.
+                                                     *
+                                                     * @returns Effect validating source authority before commit.
+                                                     */
+                                                    () => recheck(caller)
                                                 )
                                             )
                                         )
@@ -487,9 +673,13 @@ export const stockImportModule = Effect.gen(
                                             Effect.provideService(Caller, caller),
                                             Effect.provideService(CurrentTenant, tenant),
                                             Effect.mapError(
-                                                /** Retain declared wire failures; sanitize post-handler validation and transaction failures. */ (
-                                                    error
-                                                ) =>
+                                                /**
+                                                 * Retain declared wire failures; sanitize post-handler validation and transaction failures.
+                                                 *
+                                                 * @param error - Failure caught from the inner handler or transaction.
+                                                 * @returns Preserved ActionFailed or sanitized unavailable ActionFailed.
+                                                 */
+                                                (error) =>
                                                     error instanceof ActionFailed
                                                         ? error
                                                         : new ActionFailed({
@@ -505,13 +695,22 @@ export const stockImportModule = Effect.gen(
                 ),
         });
 
-        /** Sanitize infrastructure errors while preserving bounded conflicts and declared feature failures. */
+        /**
+         * Sanitize infrastructure errors while preserving bounded conflicts and declared feature failures.
+         *
+         * @param effect - Inner import handler effect to normalize errors from.
+         * @returns Effect whose failure channel is strictly ImportFailure.
+         */
         const safe = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
             effect.pipe(
                 Effect.mapError(
-                    /** Raw schema, source and SQL failures never become action error payloads. */ (
-                        error
-                    ): ImportFailure =>
+                    /**
+                     * Raw schema, source and SQL failures never become action error payloads.
+                     *
+                     * @param error - Unmapped failure emitted during an import action.
+                     * @returns Preserved ImportFailure, mapped conflict failure or unavailable fallback.
+                     */
+                    (error): ImportFailure =>
                         Schema.is(ImportFailure)(error)
                             ? error
                             : typeof error === 'object' &&
@@ -532,7 +731,13 @@ export const stockImportModule = Effect.gen(
                 flags: [inventoryFlag, stockImportFlag],
                 flag: inventoryFlag.key,
                 actions: importActions.map(
-                    /** Retain the portable action registration list. */ (action) => action.name
+                    /**
+                     * Retain the portable action registration list.
+                     *
+                     * @param action - Exported import action specification.
+                     * @returns Canonical action name string.
+                     */
+                    (action) => action.name
                 ),
             },
             actions: [
@@ -540,9 +745,13 @@ export const stockImportModule = Effect.gen(
                     StageImport,
                     implement(
                         StageImport,
-                        /** Persist one immutable reviewed plan and its normalized rows in the host's existing transaction. */ (
-                            input
-                        ) =>
+                        /**
+                         * Persist one immutable reviewed plan and its normalized rows in the host's existing transaction.
+                         *
+                         * @param input - Validated staging payload containing source, references and reviewed rows.
+                         * @returns Effect resolving to the newly staged ImportPlan projection.
+                         */
+                        (input) =>
                             safe(
                                 Effect.gen(
                                     /** Source binding and product proposals are snapshots; all rows must match before any durable review exists. */ function* () {
@@ -555,7 +764,11 @@ export const stockImportModule = Effect.gen(
                                             input.references
                                         ).pipe(
                                             Effect.provideService(StockImportSources, {
-                                                /** Reuse the exact validated authority snapshot, avoiding a second incoherent source load. */
+                                                /**
+                                                 * Reuse the exact validated authority snapshot, avoiding a second incoherent source load.
+                                                 *
+                                                 * @returns Effect succeeding with the snapshot source bound for staging.
+                                                 */
                                                 load: () => Effect.succeed(binding.source),
                                             })
                                         );
@@ -625,9 +838,13 @@ export const stockImportModule = Effect.gen(
                     GetImport,
                     implement(
                         GetImport,
-                        /** Read private progress only through the replay-safe canonical ownership/source check. */ (
-                            input
-                        ) =>
+                        /**
+                         * Read private progress only through the replay-safe canonical ownership/source check.
+                         *
+                         * @param input - Import plan lookup identifier.
+                         * @returns Effect resolving to the owned ImportPlan state and row statuses.
+                         */
+                        (input) =>
                             safe(
                                 Effect.gen(
                                     /** Read plan and rows on the same provider transaction for a coherent revision. */ function* () {
@@ -641,9 +858,13 @@ export const stockImportModule = Effect.gen(
                     CancelImport,
                     implement(
                         CancelImport,
-                        /** Advance only the plan revision; committed row/product history is deliberately retained. */ (
-                            input
-                        ) =>
+                        /**
+                         * Advance only the plan revision; committed row/product history is deliberately retained.
+                         *
+                         * @param input - Import plan identifier and expected optimistic revision.
+                         * @returns Effect resolving to the cancelled ImportPlan projection.
+                         */
+                        (input) =>
                             safe(
                                 Effect.gen(
                                     /** Compete with row confirmation through the plan CAS, not a second uncoordinated status store. */ function* () {
@@ -665,9 +886,13 @@ export const stockImportModule = Effect.gen(
                     ApplyImportRow,
                     implement(
                         ApplyImportRow,
-                        /** Invoke the sole product writer and atomically confirm this row; never call a product driver directly. */ (
-                            input
-                        ) =>
+                        /**
+                         * Invoke the sole product writer and atomically confirm this row; never call a product driver directly.
+                         *
+                         * @param input - Target plan, row and optimistic revisions to confirm.
+                         * @returns Effect resolving to the updated ImportPlan projection.
+                         */
+                        (input) =>
                             safe(
                                 Effect.gen(
                                     /** Plan CAS precedes product lock acquisition so cancel/apply use one lock order without partial progress. */ function* () {

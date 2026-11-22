@@ -43,6 +43,10 @@ class GraphConflict extends Data.TaggedError('LocationGraphConflict') {}
  * Compose on a trusted tenant route with the same Resources/Storage owner as durable Integrity.
  * The tenant-local guard serializes all graph changes, including disjoint rows on separate connections.
  * No import registers actions, enables the flag or grants permission; no stock authority is inferred.
+ *
+ * @since 0.0.1
+ * @example
+ * const mod = yield* inventoryLocationModule;
  */
 export const inventoryLocationModule = Effect.gen(
     /** Capture routing/infrastructure only; identity, permissions and flag are refreshed for each invocation and guard wait. */ function* () {
@@ -53,7 +57,12 @@ export const inventoryLocationModule = Effect.gen(
         const authorizer = yield* Authorizer;
         const flags = yield* Flags;
         const { locations, guard } = yield* locationResources;
-        /** Decode every persisted projection strictly; internal root representation never escapes this feature boundary. */
+        /**
+         * Decode every persisted projection strictly; internal root representation never escapes this feature boundary.
+         *
+         * @param row - Stored location resource row from tenant storage.
+         * @returns Effect resolving to the validated public Location snapshot or failing closed.
+         */
         const output = (row: ResourceRecord<typeof locations.fields>) =>
             Schema.decodeUnknown(Location)({
                 id: row.id,
@@ -62,22 +71,37 @@ export const inventoryLocationModule = Effect.gen(
                 parent: row.value.parent === '' ? null : row.value.parent,
             }).pipe(
                 Effect.mapError(
-                    /** Corrupt persisted metadata must not become schema-error diagnostics containing private values. */ () =>
-                        new LocationFailure({ reason: 'unavailable' })
+                    /**
+                     * Corrupt persisted metadata must not become schema-error diagnostics containing private values.
+                     *
+                     * @returns Unavailable LocationFailure shielding schema diagnostics.
+                     */ () => new LocationFailure({ reason: 'unavailable' })
                 )
             );
-        /** Require an exact current tenant row before either projecting or mutating it. */
+        /**
+         * Require an exact current tenant row before either projecting or mutating it.
+         *
+         * @param id - Target location record identifier.
+         * @returns Effect resolving to the decoded Location or failing with LocationFailure.
+         */
         const load = (id: string) =>
-            api
-                .get(locations, id)
-                .pipe(
-                    Effect.flatMap(
-                        /** Missing location identity is not fabricated or resolved through another tenant's provider. */ (
-                            row
-                        ) => (row ? output(row) : Effect.fail(new LocationFailure({ reason: 'not-found' })))
-                    )
-                );
-        /** Walk exact ancestors, not a query page, while the shared guard is held; overlong/invalid graphs fail closed. */
+            api.get(locations, id).pipe(
+                Effect.flatMap(
+                    /**
+                     * Missing location identity is not fabricated or resolved through another tenant's provider.
+                     *
+                     * @param row - Optional stored location resource record.
+                     * @returns Effect resolving to the decoded Location or failing with not-found.
+                     */ (row) => (row ? output(row) : Effect.fail(new LocationFailure({ reason: 'not-found' })))
+                )
+            );
+        /**
+         * Walk exact ancestors, not a query page, while the shared guard is held; overlong/invalid graphs fail closed.
+         *
+         * @param own - Identifier of the location node being created or updated.
+         * @param parent - Candidate parent location identifier or null for root nodes.
+         * @returns Effect succeeding when the parent chain is finite, existing and acyclic.
+         */
         const parentChain = (own: string, parent: string | null) =>
             Effect.gen(
                 /** Follow every edge up to a bounded 1024 ancestors, refusing repetition, self-reference or genuine absence. */ function* () {
@@ -94,7 +118,15 @@ export const inventoryLocationModule = Effect.gen(
                     }
                 }
             );
-        /** Join the existing transaction owner and reauthorize after serialization; guard retries never replay a committed mutation. */
+        /**
+         * Join the existing transaction owner and reauthorize after serialization; guard retries never replay a committed mutation.
+         *
+         * @param spec - Target action specification checked during admission and reauthorization.
+         * @param input - Decoded location action payload.
+         * @param work - Transactional effect executed after lock acquisition and authorization recheck.
+         * @param write - Whether to acquire the graph serialization guard inside the transaction.
+         * @returns Effect resolving to the work output or failing with bounded LocationFailure.
+         */
         const run = <S extends ActionSpec, A, E>(
             spec: S & { readonly input: Schema.Schema<Input<S>, Schema.Schema.Encoded<S['input']>> },
             input: Input<S>,
@@ -146,9 +178,13 @@ export const inventoryLocationModule = Effect.gen(
                                                 : api.create(guard, guardId, { marker: true })
                                         ).pipe(
                                             Effect.mapError(
-                                                /** Only a recognized guard conflict permits a bounded rollback/retry. */ (
-                                                    error
-                                                ) => (error.reason === 'conflict' ? new GraphConflict() : error)
+                                                /**
+                                                 * Only a recognized guard conflict permits a bounded rollback/retry.
+                                                 *
+                                                 * @param error - Guard write error returned by Resources.
+                                                 * @returns GraphConflict for optimistic lock conflicts, otherwise the original error.
+                                                 */ (error) =>
+                                                    error.reason === 'conflict' ? new GraphConflict() : error
                                             )
                                         );
                                     }
@@ -162,14 +198,21 @@ export const inventoryLocationModule = Effect.gen(
             ).pipe(
                 Effect.retry({
                     times: 3,
-                    /** Do not retry location CAS, policy failure, interruption or database uncertainty. */ while: (
-                        error
-                    ) => error instanceof GraphConflict,
+                    /**
+                     * Do not retry location CAS, policy failure, interruption or database uncertainty.
+                     *
+                     * @param error - Failure evaluated for guard-conflict retry eligibility.
+                     * @returns True only for explicit GraphConflict errors.
+                     */ while: (error) => error instanceof GraphConflict,
                 }),
                 Effect.mapError(
-                    /** Hide all undeclared policy/codec/database diagnostics behind a fixed feature failure. */ (
-                        error
-                    ) => (error instanceof LocationFailure ? error : new LocationFailure({ reason: 'unavailable' }))
+                    /**
+                     * Hide all undeclared policy/codec/database diagnostics behind a fixed feature failure.
+                     *
+                     * @param error - Unmapped failure escaping transaction execution.
+                     * @returns Preserved LocationFailure or sanitized unavailable failure.
+                     */ (error) =>
+                        error instanceof LocationFailure ? error : new LocationFailure({ reason: 'unavailable' })
                 )
             );
         return {
@@ -180,13 +223,23 @@ export const inventoryLocationModule = Effect.gen(
                 description: 'Tenant-private physical location metadata without stock.',
                 flags: [inventoryFlag],
                 actions: locationActions.map(
-                    /** Register only these four canonical metadata specifications. */ (spec) => spec.name
+                    /**
+                     * Register only these four canonical metadata specifications.
+                     *
+                     * @param spec - Inventory location action specification entry.
+                     * @returns Action name registered in the module manifest.
+                     */ (spec) => spec.name
                 ),
             },
             actions: [
                 implement(
                     locationCreate,
-                    /** Preserve client identity and validate ancestry before the first tentative write. */ (input) =>
+                    /**
+                     * Preserve client identity and validate ancestry before the first tentative write.
+                     *
+                     * @param input - Decoded location creation payload.
+                     * @returns Effect resolving to the created Location snapshot or failing with LocationFailure.
+                     */ (input) =>
                         run(
                             locationCreate,
                             input,
@@ -210,9 +263,12 @@ export const inventoryLocationModule = Effect.gen(
                 ),
                 implement(
                     locationUpdate,
-                    /** Retain omitted values, never permit identity/kind mutation, and fence at the supplied revision. */ (
-                        input
-                    ) =>
+                    /**
+                     * Retain omitted values, never permit identity/kind mutation, and fence at the supplied revision.
+                     *
+                     * @param input - Decoded location update payload specifying expected revision and mutable fields.
+                     * @returns Effect resolving to the updated Location snapshot or failing with LocationFailure.
+                     */ (input) =>
                         run(
                             locationUpdate,
                             input,
@@ -237,14 +293,21 @@ export const inventoryLocationModule = Effect.gen(
                 ),
                 implement(
                     locationGet,
-                    /** Public read failures contain no private persistence diagnostics. */ (input) =>
-                        run(locationGet, input, load(input.id))
+                    /**
+                     * Public read failures contain no private persistence diagnostics.
+                     *
+                     * @param input - Location lookup payload containing the target identifier.
+                     * @returns Effect resolving to the stored Location snapshot or failing closed.
+                     */ (input) => run(locationGet, input, load(input.id))
                 ),
                 implement(
                     locationList,
-                    /** Translate null roots into a single declared scalar equality filter, never a shared Resources change. */ (
-                        input
-                    ) =>
+                    /**
+                     * Translate null roots into a single declared scalar equality filter, never a shared Resources change.
+                     *
+                     * @param input - Pagination and parent filter parameters for location listing.
+                     * @returns Effect resolving to a decoded page of locations and next cursor.
+                     */ (input) =>
                         run(
                             locationList,
                             input,

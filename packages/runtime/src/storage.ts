@@ -19,29 +19,54 @@ import { Conflict, CurrentRunFence, CurrentTenant, Json, Storage, StorageFailure
 import { Effect, Layer, Option, Schema } from 'effect';
 import { Audit, AuditUnavailable, canonicalJson, Integrity, InvocationDenied } from './invocation.ts';
 
-/** Build inside a tenant route. No drivers, global client, external effects or in-memory audit fallback. */
+/**
+ * Build inside a tenant route. No drivers, global client, external effects or in-memory audit fallback.
+ *
+ * @since 0.0.1
+ * @example
+ * const layer = durable.pipe(Layer.provide(tenantStorageLayer));
+ */
 export const durable = Layer.unwrapEffect(
     Effect.gen(
         /** Bind audit and mutation-integrity services to this route's storage owner and tenant, with no spool fallback. */ function* () {
             // Capture tenant and storage together at route composition; invocation must not select a different tenant's durable owner.
             const storage = yield* Storage;
             const tenant = yield* CurrentTenant;
-            /** Encode validated receipt structure into portable JSON for the storage boundary without preserving class instances. */
+            /**
+             * Encode validated receipt structure into portable JSON for the storage boundary without preserving class instances.
+             *
+             * @param receipt - Validated invocation receipt record.
+             * @returns Effect resolving with canonical JSON representation of the receipt.
+             */
             const receiptJson = (receipt: Receipt) =>
                 Schema.encode(Schema.parseJson(Receipt))(receipt).pipe(Effect.flatMap(Schema.decodeUnknown(Json)));
             return Layer.mergeAll(
                 Layer.succeed(
                     Audit,
                     Audit.of({
-                        /** Translate storage readiness failures to the bounded action audit failure. */
+                        /**
+                         * Translate storage readiness failures to the bounded action audit failure.
+                         *
+                         * @param action - Target action name attributed on audit failure.
+                         * @returns Effect succeeding when storage is ready or failing with AuditUnavailable.
+                         */
                         ready: (action) =>
                             storage.ready.pipe(
                                 Effect.mapError(
-                                    /** Keep storage diagnostics out of invocation evidence. */ () =>
-                                        new AuditUnavailable({ action })
+                                    /**
+                                     * Keep storage diagnostics out of invocation evidence.
+                                     *
+                                     * @returns Bounded AuditUnavailable failure without infrastructure details.
+                                     */ () => new AuditUnavailable({ action })
                                 )
                             ),
-                        /** Persist a tenant-bound receipt durably; allowSpool does not enable an unimplemented fallback. */
+                        /**
+                         * Persist a tenant-bound receipt durably; allowSpool does not enable an unimplemented fallback.
+                         *
+                         * @param receipt - Invocation audit receipt persisted to tenant storage.
+                         * @param _allowSpool - Spool fallback flag intentionally ignored because durable writes are required.
+                         * @returns Effect resolving to literal 'durable' or failing with AuditUnavailable.
+                         */
                         record: (receipt, _allowSpool) =>
                             Effect.gen(
                                 /** Validate tenant ownership and receipt serialization before acknowledging durable audit insertion. */ function* () {
@@ -50,8 +75,11 @@ export const durable = Layer.unwrapEffect(
                                         return yield* new AuditUnavailable({ action: receipt.action });
                                     const body = yield* receiptJson(receipt).pipe(
                                         Effect.mapError(
-                                            /** Treat an unencodable receipt as unavailable audit, never a successful acknowledgment. */ () =>
-                                                new AuditUnavailable({ action: receipt.action })
+                                            /**
+                                             * Treat an unencodable receipt as unavailable audit, never a successful acknowledgment.
+                                             *
+                                             * @returns AuditUnavailable failure rejecting invalid receipt encoding.
+                                             */ () => new AuditUnavailable({ action: receipt.action })
                                         )
                                     );
                                     const attempt = yield* Effect.serviceOption(CurrentRunFence);
@@ -63,8 +91,11 @@ export const durable = Layer.unwrapEffect(
                                             : write
                                     ).pipe(
                                         Effect.mapError(
-                                            /** Hide persistence failure details while failing receipt delivery closed. */ () =>
-                                                new AuditUnavailable({ action: receipt.action })
+                                            /**
+                                             * Hide persistence failure details while failing receipt delivery closed.
+                                             *
+                                             * @returns AuditUnavailable failure shielding SQL or fencing errors.
+                                             */ () => new AuditUnavailable({ action: receipt.action })
                                         )
                                     );
                                     return 'durable' as const;
@@ -75,7 +106,13 @@ export const durable = Layer.unwrapEffect(
                 Layer.succeed(
                     Integrity,
                     Integrity.of({
-                        /** Scope deduplication to routed authority and atomically commit validated output/receipt with handler writes. */
+                        /**
+                         * Scope deduplication to routed authority and atomically commit validated output/receipt with handler writes.
+                         *
+                         * @param request - Commit envelope holding caller, action metadata, key and optional fence.
+                         * @param execute - Transactional effect producing handler output and receipt evidence.
+                         * @returns Effect resolving with committed output and decoded receipt record.
+                         */
                         commit: (request, execute) =>
                             Effect.gen(
                                 /** Delegate mutation atomicity to Storage and recover the typed receipt from its durable JSON representation. */ function* () {
@@ -110,8 +147,11 @@ export const durable = Layer.unwrapEffect(
                                                         result.receipt
                                                     ).pipe(
                                                         Effect.mapError(
-                                                            /** Reject malformed success evidence before the transaction can commit it. */ () =>
-                                                                new AuditUnavailable({ action: request.action })
+                                                            /**
+                                                             * Reject malformed success evidence before the transaction can commit it.
+                                                             *
+                                                             * @returns AuditUnavailable failure rejecting invalid transaction receipt.
+                                                             */ () => new AuditUnavailable({ action: request.action })
                                                         )
                                                     );
                                                     // Receipt fields must agree with the request, not merely pass the portable receipt schema.
@@ -133,14 +173,20 @@ export const durable = Layer.unwrapEffect(
                                                         Schema.decodeUnknown(Json)
                                                     ).pipe(
                                                         Effect.mapError(
-                                                            /** Roll back instead of retaining output that cannot be represented as canonical JSON. */ () =>
-                                                                new AuditUnavailable({ action: request.action })
+                                                            /**
+                                                             * Roll back instead of retaining output that cannot be represented as canonical JSON.
+                                                             *
+                                                             * @returns AuditUnavailable failure rolling back non-JSON output.
+                                                             */ () => new AuditUnavailable({ action: request.action })
                                                         )
                                                     );
                                                     const body = yield* receiptJson(receipt).pipe(
                                                         Effect.mapError(
-                                                            /** Fail the atomic mutation when its bound receipt cannot cross the JSON storage boundary. */ () =>
-                                                                new AuditUnavailable({ action: request.action })
+                                                            /**
+                                                             * Fail the atomic mutation when its bound receipt cannot cross the JSON storage boundary.
+                                                             *
+                                                             * @returns AuditUnavailable failure when receipt serialization fails.
+                                                             */ () => new AuditUnavailable({ action: request.action })
                                                         )
                                                     );
                                                     return { output, receipt: body };
@@ -149,9 +195,12 @@ export const durable = Layer.unwrapEffect(
                                         )
                                         .pipe(
                                             Effect.mapError(
-                                                /** Sanitize infrastructure failures, expose bounded conflicts, and preserve the handler's typed failures. */ (
-                                                    error
-                                                ) =>
+                                                /**
+                                                 * Sanitize infrastructure failures, expose bounded conflicts, and preserve the handler's typed failures.
+                                                 *
+                                                 * @param error - Failure caught across the storage commit transaction boundary.
+                                                 * @returns Sanitized AuditUnavailable, InvocationDenied, or preserved handler failure.
+                                                 */ (error) =>
                                                     error instanceof StorageFailure
                                                         ? new AuditUnavailable({ action: request.action })
                                                         : error instanceof Conflict
@@ -164,8 +213,11 @@ export const durable = Layer.unwrapEffect(
                                         );
                                     const receipt = yield* Schema.decodeUnknown(Receipt)(committed.receipt).pipe(
                                         Effect.mapError(
-                                            /** Refuse malformed durable replay evidence rather than returning an unchecked receipt. */ () =>
-                                                new AuditUnavailable({ action: request.action })
+                                            /**
+                                             * Refuse malformed durable replay evidence rather than returning an unchecked receipt.
+                                             *
+                                             * @returns AuditUnavailable failure when replayed receipt decoding fails.
+                                             */ () => new AuditUnavailable({ action: request.action })
                                         )
                                     );
                                     return { ...committed, receipt };

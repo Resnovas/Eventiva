@@ -37,7 +37,13 @@ import { implement } from './action.ts';
 import type { ServerModule } from './host.ts';
 import { IdentityResolver, type InvocationDenied } from './invocation.ts';
 
-/** One complete canonical snapshot per resource revision; existing Resources owns immutable history and transactions. */
+/**
+ * One complete canonical snapshot per resource revision; existing Resources owns immutable history and transactions.
+ *
+ * @since 0.0.1
+ * @example
+ * const drafts = yield* invoiceDraftResources;
+ */
 export const invoiceDraftResources = declareResource({
     id: 'accounting.invoice-draft',
     owner: 'accounting.drafts',
@@ -55,7 +61,12 @@ const stored = Schema.Struct({ format: Schema.Literal(1), snapshot: InvoiceRevis
 const codec = Schema.parseJson(stored);
 const maxBytes = 1024 * 1024;
 
-/** Count actual UTF-8 bytes without DOM/Node dependencies; JSON encoding has already escaped lone surrogates. */
+/**
+ * Count actual UTF-8 bytes without DOM/Node dependencies; JSON encoding has already escaped lone surrogates.
+ *
+ * @param text - UTF-16 string measured across scalar code points.
+ * @returns Total UTF-8 encoded byte length.
+ */
 const utf8Bytes = (text: string) => {
     // Iteration visits Unicode code points, so supplementary characters count once at four bytes.
     let bytes = 0;
@@ -66,7 +77,13 @@ const utf8Bytes = (text: string) => {
     return bytes;
 };
 
-/** Assemble on the exact tenant Resources/Storage/Integrity owner; importing this module never registers or activates actions. */
+/**
+ * Assemble on the exact tenant Resources/Storage/Integrity owner; importing this module never registers or activates actions.
+ *
+ * @since 0.0.1
+ * @example
+ * const mod = yield* invoiceDraftModule;
+ */
 export const invoiceDraftModule = Effect.gen(
     /** Retain infrastructure only, never the user who assembles the module or mutable policy snapshots. */ function* () {
         // The provider route cannot be redirected by ambient identity replacement during an invocation.
@@ -78,7 +95,12 @@ export const invoiceDraftModule = Effect.gen(
         const drafts = yield* invoiceDraftResources;
         const { party, organisation } = yield* organisationResources;
 
-        /** Strictly decode the fixed persisted codec, with an actual UTF-8 bound before JSON parsing. */
+        /**
+         * Strictly decode the fixed persisted codec, with an actual UTF-8 bound before JSON parsing.
+         *
+         * @param text - Stored canonical JSON snapshot string.
+         * @returns Effect resolving to the decoded InvoiceRevision snapshot or failing with limit.
+         */
         const decode = (text: string) =>
             Effect.gen(
                 /** Refuse oversized or corrupt history instead of truncating financial data. */ function* () {
@@ -88,7 +110,12 @@ export const invoiceDraftModule = Effect.gen(
                 }
             );
 
-        /** Validate current stored state and alignment; never silently repair corrupt canonical/resource revisions. */
+        /**
+         * Validate current stored state and alignment; never silently repair corrupt canonical/resource revisions.
+         *
+         * @param row - Raw stored draft resource row retrieved from tenant storage.
+         * @returns Effect resolving to the public InvoiceDraft projection or failing closed.
+         */
         const project = (row: ResourceRecord<Fields>) =>
             Effect.gen(
                 /** Keep the persisted projection schema-checked before returning any private financial content. */ function* () {
@@ -109,7 +136,12 @@ export const invoiceDraftModule = Effect.gen(
                 }
             );
 
-        /** Require accessible active paired Organisation records; references are not legal or merchant-ownership evidence. */
+        /**
+         * Require accessible active paired Organisation records; references are not legal or merchant-ownership evidence.
+         *
+         * @param id - CRM Organisation party identifier referenced by the invoice snapshot.
+         * @returns Effect succeeding when an unarchived paired Organisation record exists or failing with reference.
+         */
         const reference = (id: string) =>
             Effect.gen(
                 /** Reuse the canonical CRM declaration without writing or inventing Party data. */ function* () {
@@ -128,7 +160,14 @@ export const invoiceDraftModule = Effect.gen(
                 }
             );
 
-        /** Bind a detached per-invocation identity/input and refresh all policy gates inside the owned transaction. */
+        /**
+         * Bind a detached per-invocation identity/input and refresh all policy gates inside the owned transaction.
+         *
+         * @param spec - Target invoice draft action specification.
+         * @param input - Decoded action request payload.
+         * @param work - Callback executed inside the tenant transaction with isolated input and recheck effect.
+         * @returns Effect resolving to the callback output or normalized InvoiceDraftFailure.
+         */
         const run = <S extends ActionSpec, A, E>(
             spec: S & { readonly input: Schema.Schema<Input<S>, Schema.Schema.Encoded<S['input']>> },
             input: Input<S>,
@@ -188,9 +227,12 @@ export const invoiceDraftModule = Effect.gen(
                 }
             ).pipe(
                 Effect.mapError(
-                    /** Domain categories are safe; raw parser, SQL and identity diagnostics are not feature output. */ (
-                        error
-                    ): InvoiceDraftFailure =>
+                    /**
+                     * Domain categories are safe; raw parser, SQL and identity diagnostics are not feature output.
+                     *
+                     * @param error - Unmapped failure emitted by authorization, schema or resource transaction layers.
+                     * @returns Bounded InvoiceDraftFailure preserving conflict or sanitized unavailable reason.
+                     */ (error): InvoiceDraftFailure =>
                         Schema.is(InvoiceDraftFailure)(error)
                             ? error
                             : new InvoiceDraftFailure({
@@ -207,7 +249,14 @@ export const invoiceDraftModule = Effect.gen(
                 )
             );
 
-        /** Complete replacement only; no totals, tax, currency, commission or identity may be inferred or corrected. */
+        /**
+         * Complete replacement only; no totals, tax, currency, commission or identity may be inferred or corrected.
+         *
+         * @param snapshot - Complete invoice revision snapshot persisted or created.
+         * @param expected - Expected prior resource revision checked for optimistic concurrency.
+         * @param recheck - Effect revalidating live caller identity, flags and policy gates before writing.
+         * @returns Effect resolving to the stored InvoiceDraft projection.
+         */
         const save = (
             snapshot: InvoiceRevision,
             expected: number,
@@ -258,37 +307,73 @@ export const invoiceDraftModule = Effect.gen(
                 description: 'Private preparation-only canonical invoice drafts.',
                 flags: [invoiceDraftFlag],
                 actions: invoiceDraftActions.map(
-                    /** Use portable declarations as inventory authority. */ (a) => a.name
+                    /**
+                     * Use portable declarations as inventory authority.
+                     *
+                     * @param a - Invoice draft action specification entry.
+                     * @returns Action name registered in the module manifest.
+                     */ (a) => a.name
                 ),
             },
             actions: [
                 implement(
                     invoiceDraft,
-                    /** Creation is revision one, not an implicit upsert. */ (input) =>
+                    /**
+                     * Creation is revision one, not an implicit upsert.
+                     *
+                     * @param input - Initial draft creation request containing revision-one snapshot.
+                     * @returns Effect resolving to the created InvoiceDraft projection.
+                     */ (input) =>
                         run(
                             invoiceDraft,
                             input,
-                            /** Work receives only the private decoded invocation snapshot. */ (value, check) =>
-                                save(value.snapshot, 0, check)
+                            /**
+                             * Work receives only the private decoded invocation snapshot.
+                             *
+                             * @param value - Detached draft creation payload.
+                             * @param check - Live authorization revalidation effect.
+                             * @returns Effect persisting and projecting the new invoice draft.
+                             */ (value, check) => save(value.snapshot, 0, check)
                         )
                 ),
                 implement(
                     invoiceUpdate,
-                    /** Preserve immutable prior snapshots at each optimistic next revision. */ (input) =>
+                    /**
+                     * Preserve immutable prior snapshots at each optimistic next revision.
+                     *
+                     * @param input - Draft replacement request with expected prior revision.
+                     * @returns Effect resolving to the updated InvoiceDraft projection.
+                     */ (input) =>
                         run(
                             invoiceUpdate,
                             input,
-                            /** Expected revision is an explicit complete-replacement precondition. */ (value, check) =>
-                                save(value.snapshot, value.expectedRevision, check)
+                            /**
+                             * Expected revision is an explicit complete-replacement precondition.
+                             *
+                             * @param value - Detached draft update payload.
+                             * @param check - Live authorization revalidation effect.
+                             * @returns Effect replacing the invoice draft at the expected revision.
+                             */ (value, check) => save(value.snapshot, value.expectedRevision, check)
                         )
                 ),
                 implement(
                     invoiceGet,
-                    /** Reads do not revalidate archived party contents or claim legal validity. */ (input) =>
+                    /**
+                     * Reads do not revalidate archived party contents or claim legal validity.
+                     *
+                     * @param input - Draft lookup request specifying invoice UUIDv7 identifier.
+                     * @returns Effect resolving to the stored InvoiceDraft projection or failing with not-found.
+                     */ (input) =>
                         run(
                             invoiceGet,
                             input,
-                            /** Return a strict private projection under current access. */ (value, check) =>
+                            /**
+                             * Return a strict private projection under current access.
+                             *
+                             * @param value - Detached draft lookup request.
+                             * @param check - Live authorization revalidation effect run after storage read.
+                             * @returns Effect resolving to the validated InvoiceDraft record.
+                             */ (value, check) =>
                                 Effect.gen(
                                     /** Recheck after the read before returning content, without changing historical references. */ function* () {
                                         // A missing row and inaccessible content must not disclose stored financial fields.
@@ -302,13 +387,22 @@ export const invoiceDraftModule = Effect.gen(
                 ),
                 implement(
                     invoiceList,
-                    /** Exclusive bounded pages use existing tenant resource policy, never a process-local index. */ (
-                        input
-                    ) =>
+                    /**
+                     * Exclusive bounded pages use existing tenant resource policy, never a process-local index.
+                     *
+                     * @param input - Pagination cursor and limit options for listing tenant invoice drafts.
+                     * @returns Effect resolving to decoded draft items and optional next cursor.
+                     */ (input) =>
                         run(
                             invoiceList,
                             input,
-                            /** Preserve exact ID ordering and fail closed on corrupt rows. */ (value, check) =>
+                            /**
+                             * Preserve exact ID ordering and fail closed on corrupt rows.
+                             *
+                             * @param value - Detached draft listing parameters.
+                             * @param check - Live authorization revalidation effect run before releasing items.
+                             * @returns Effect resolving to a bounded page of InvoiceDraft projections.
+                             */ (value, check) =>
                                 Effect.gen(
                                     /** All rows are read and validated on the same tenant transaction owner. */ function* () {
                                         // Do not filter after paging or silently truncate invalid stored documents.

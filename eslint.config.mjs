@@ -206,10 +206,7 @@ const eventivaPlugin = {
 
 const jsdocAdoptedFiles = [
     'apps/**/*.{ts,tsx,mts,mjs,js}',
-    'packages/contracts/src/**/*.ts',
-    'packages/integrations/*/src/**/*.{ts,tsx}',
-    'packages/schema/src/**/*.ts',
-    'packages/ui-modules/src/**/*.{ts,tsx}',
+    'packages/**/*.{ts,tsx,mts,mjs,js}',
     'tests/boundaries/{src/**/*.ts,vitest.config.mts}',
     'tests/contracts/{src/**/*.ts,vitest.config.mts}',
     'tests/integrations/*/{src/**/*.ts,vitest.config.mts}',
