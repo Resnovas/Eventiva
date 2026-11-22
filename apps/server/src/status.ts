@@ -22,8 +22,11 @@ import { Effect, Schema } from 'effect';
 /**
  * The foundation's one built-in module: a read-only status action that proves
  * the action path end to end. Feature modules replace it with their own.
+ *
+ * @since 0.0.1
+ * @example
+ * const name = Status.name;
  */
-
 export const Status = define('platform.status', {
     version: 1,
     description: 'Report the running Eventiva runtime and its registered actions. Reads nothing else.',
@@ -34,7 +37,15 @@ export const Status = define('platform.status', {
     offline: 'local',
 });
 
-/** Build a read-only module whose status handler samples the supplied registered-action effect at invocation. */
+/**
+ * Build a read-only module whose status handler samples the supplied registered-action effect at invocation.
+ *
+ * @since 0.0.1
+ * @param actions - Effect reading the currently registered action names from the host registry.
+ * @returns The built-in platform `ServerModule` exposing `platform.status`.
+ * @example
+ * const mod = platformModule(Effect.succeed(['platform.status']));
+ */
 export const platformModule = (actions: Effect.Effect<ReadonlyArray<string>>): ServerModule => ({
     manifest: {
         format: 1,
@@ -47,12 +58,23 @@ export const platformModule = (actions: Effect.Effect<ReadonlyArray<string>>): S
     actions: [
         implement(
             Status,
-            /** Report the current registry rather than caching names at module creation. */ () =>
+            /**
+             * Report the current registry rather than caching names at module creation.
+             *
+             * @returns An Effect yielding the runtime tag and current registered action list.
+             */
+            () =>
                 Effect.map(
                     actions,
-                    /** Preserve registry ordering in the status response. */ (names) => ({
+                    /**
+                     * Preserve registry ordering in the status response.
+                     *
+                     * @param names - Registered action names sampled from the host.
+                     * @returns Status payload pairing `'eventiva'` with `names`.
+                     */
+                    (names) => ({
                         runtime: 'eventiva' as const,
-                        actions: names
+                        actions: names,
                     })
                 )
         ),

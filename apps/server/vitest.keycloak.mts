@@ -22,4 +22,10 @@ const keycloakConfig: ReturnType<typeof testProject> = {
     ...config,
     test: { ...config.test, include: ['tests/**/*.conformance.ts'] },
 };
+/**
+ * Vitest configuration for live Keycloak conformance tests under `apps/server/tests`.
+ *
+ * @example
+ * export default keycloakConfig;
+ */
 export default keycloakConfig;

@@ -35,14 +35,26 @@ import { governedCorrelationSinkLayer, pseudonymousCorrelationFlag } from '@even
 import { governedTelemetrySinkLayer, telemetryExportFlag } from '@eventiva/runtime/telemetry-export';
 import { Clock, Config, Context, Effect, Layer, Option, Redacted, Schema } from 'effect';
 
-/** Verified output seam for authenticateTokenSession; raw OIDC sub/headers are deliberately absent. */
+/**
+ * Verified output seam for authenticateTokenSession; raw OIDC sub/headers are deliberately absent.
+ *
+ * @since 0.0.1
+ * @example
+ * const session: TelemetrySession = yield* authenticateTokenSession(token, policy);
+ */
 export interface TelemetrySession {
     readonly caller: CallerIdentity;
     readonly issuer: string;
     readonly sessionExpiresAt: number;
 }
 
-/** Explicit local/staging tenant catalogue. Neither tenant is a production route or an implicit consent grant. */
+/**
+ * Explicit local/staging tenant catalogue. Neither tenant is a production route or an implicit consent grant.
+ *
+ * @since 0.0.1
+ * @example
+ * const devTenant = telemetryTenants.development.tenantId;
+ */
 export const telemetryTenants = {
     development: {
         tenantId: TenantId.make('019a95c0-0000-7000-8000-000000000001'),
@@ -54,7 +66,12 @@ export const telemetryTenants = {
     },
 } as const;
 
-/** Validate trusted deployment routing and immutable protection floors for both consent management and export. */
+/**
+ * Validate trusted deployment routing and immutable protection floors for both consent management and export.
+ *
+ * @param hostBinding - Export binding metadata supplied by the server host composition.
+ * @returns Effect yielding deployment environment, matching destination and decoded binding, or fails with `TelemetrySinkFailure`.
+ */
 const admittedBinding = (hostBinding: TelemetryExportBinding) =>
     Effect.gen(
         /** Neither a raw request tenant nor an unknown/production environment may select the consent database. */ function* () {
@@ -64,14 +81,22 @@ const admittedBinding = (hostBinding: TelemetryExportBinding) =>
                 'staging'
             )('EVENTIVA_ENVIRONMENT').pipe(
                 Effect.mapError(
-                    /** Keep provider diagnostics and rejected values outside optional telemetry errors. */ () =>
-                        new TelemetrySinkFailure({ reason: 'configuration' })
+                    /**
+                     * Keep provider diagnostics and rejected values outside optional telemetry errors.
+                     *
+                     * @returns Sanitized `TelemetrySinkFailure` with reason `'configuration'`.
+                     */
+                    () => new TelemetrySinkFailure({ reason: 'configuration' })
                 )
             );
             const binding = yield* Schema.decode(TelemetryExportBinding)(hostBinding).pipe(
                 Effect.mapError(
-                    /** Reject malformed provenance without retaining caller data. */ () =>
-                        new TelemetrySinkFailure({ reason: 'configuration' })
+                    /**
+                     * Reject malformed provenance without retaining caller data.
+                     *
+                     * @returns Sanitized `TelemetrySinkFailure` with reason `'configuration'`.
+                     */
+                    () => new TelemetrySinkFailure({ reason: 'configuration' })
                 )
             );
             const destination = telemetryTenants[environment];
@@ -87,7 +112,13 @@ const admittedBinding = (hostBinding: TelemetryExportBinding) =>
         }
     );
 
-/** Convert verified canonical identity only; this is not token verification or a client-facing credential parser. */
+/**
+ * Convert verified canonical identity only; this is not token verification or a client-facing credential parser.
+ *
+ * @param binding - Validated non-production telemetry export binding identifying the owning tenant.
+ * @param session - Verified human caller session produced by token authentication.
+ * @returns Effect yielding redacted `CorrelationIdentity`, or fails with `TelemetrySinkFailure`.
+ */
 const principalFor = (
     binding: TelemetryExportBinding,
     session: TelemetrySession
@@ -110,6 +141,15 @@ const principalFor = (
 /**
  * Trusted local consent command, not an HTTP action. Authenticate the subject again and compare the displayed revision.
  * Grants last at most one hour or the live session deadline. Revoke retains the row revision and needs no ingest key.
+ *
+ * @since 0.0.1
+ * @param hostBinding - Validated deployment export binding identifying tenant and destination.
+ * @param currentSession - Effect re-authenticating the human caller session for consent updates.
+ * @param grant - True to grant temporary export consent, false to revoke consent immediately.
+ * @param expectedVersion - Expected storage row version for optimistic concurrency, or null when creating/unpinned.
+ * @returns Updated consent record read back from `TelemetryConsent`, or `undefined`.
+ * @example
+ * const state = yield* updateTelemetryConsent(binding, authSession, true, 1);
  */
 export const updateTelemetryConsent = <E, R>(
     hostBinding: TelemetryExportBinding,
@@ -123,8 +163,12 @@ export const updateTelemetryConsent = <E, R>(
             const { binding } = yield* admittedBinding(hostBinding);
             const session = yield* currentSession.pipe(
                 Effect.mapError(
-                    /** Avoid emitting raw OIDC/SQL failure details through operator output. */ () =>
-                        new TelemetrySinkFailure({ reason: 'unavailable' })
+                    /**
+                     * Avoid emitting raw OIDC/SQL failure details through operator output.
+                     *
+                     * @returns Sanitized `TelemetrySinkFailure` with reason `'unavailable'`.
+                     */
+                    () => new TelemetrySinkFailure({ reason: 'unavailable' })
                 )
             );
             const identity = yield* principalFor(binding, session);
@@ -146,6 +190,15 @@ export const updateTelemetryConsent = <E, R>(
  * Supply SQL TelemetryConsent and the normal remote Flags service. currentSession must authenticate again on each
  * evaluation using trusted tenant routing, live SQL session/membership and the server-configured OIDC expectations.
  * Optional acquisition failure must omit telemetry, not retry/replay the business effect.
+ *
+ * @since 0.0.1
+ * @param hostBinding - Validated deployment export binding governing consent and destination policy.
+ * @param currentSession - Fresh Effect re-authenticating caller identity on each release gate evaluation.
+ * @param optIn - Explicit per-request opt-in flag required in addition to feature flags and user consent.
+ * @param policy - Governed telemetry export policy specifying safe messages and attributes.
+ * @returns Scoped Layer providing `TelemetrySink` for governed event and OTLP trace emission.
+ * @example
+ * const layer = requestTelemetryLayer(binding, authSession, true, policy);
  */
 export const requestTelemetryLayer = <E, R>(
     hostBinding: TelemetryExportBinding,
@@ -160,15 +213,24 @@ export const requestTelemetryLayer = <E, R>(
                 if (optIn !== true) return yield* new TelemetrySinkFailure({ reason: 'unavailable' });
                 const local = yield* telemetryConfig.pipe(
                     Effect.mapError(
-                        /** Invalid local opt-out configuration must not contact any remote provider. */ () =>
-                            new TelemetrySinkFailure({ reason: 'configuration' })
+                        /**
+                         * Invalid local opt-out configuration must not contact any remote provider.
+                         *
+                         * @returns Sanitized `TelemetrySinkFailure` with reason `'configuration'`.
+                         */
+                        () => new TelemetrySinkFailure({ reason: 'configuration' })
                     )
                 );
                 if (!local.enabled) return yield* new TelemetrySinkFailure({ reason: 'unavailable' });
                 const { binding, environment, destination } = yield* admittedBinding(hostBinding);
                 const flags = yield* Flags;
                 const targeted = Flags.of({
-                    /** Host-owned deployment targeting cannot be replaced by a client-supplied flag context. */
+                    /**
+                     * Host-owned deployment targeting cannot be replaced by a client-supplied flag context.
+                     *
+                     * @param flag - Feature flag descriptor evaluated for remote telemetry gating.
+                     * @returns Flag evaluation result bound to deployment destination and environment attributes.
+                     */
                     evaluate: (flag) =>
                         flags.evaluate(
                             { ...flag, key: telemetryFlagKeys[flag.key] ?? flag.key },
@@ -185,13 +247,21 @@ export const requestTelemetryLayer = <E, R>(
                     return yield* new TelemetrySinkFailure({ reason: 'unavailable' });
                 const identity = currentSession.pipe(
                     Effect.mapError(
-                        /** OIDC and SQL causes never cross the optional telemetry boundary. */ () =>
-                            new TelemetrySinkFailure({ reason: 'unavailable' })
+                        /**
+                         * OIDC and SQL causes never cross the optional telemetry boundary.
+                         *
+                         * @returns Sanitized `TelemetrySinkFailure` with reason `'unavailable'`.
+                         */
+                        () => new TelemetrySinkFailure({ reason: 'unavailable' })
                     ),
                     Effect.flatMap(
-                        /** Bind canonical Eventiva IDs, not raw sub, email, token sid or untrusted tenant claims. */ (
-                            session
-                        ) => principalFor(binding, session)
+                        /**
+                         * Bind canonical Eventiva IDs, not raw sub, email, token sid or untrusted tenant claims.
+                         *
+                         * @param session - Verified telemetry session returned by `currentSession`.
+                         * @returns Redacted `CorrelationIdentity` validated for `binding.tenantId`.
+                         */
+                        (session) => principalFor(binding, session)
                     )
                 );
                 const principal = yield* identity;
@@ -200,8 +270,12 @@ export const requestTelemetryLayer = <E, R>(
                 const token = yield* Context.get(authority, CorrelationIssuer).issue(true);
                 const settings = yield* postHogOptions.pipe(
                     Effect.mapError(
-                        /** Discard invalid credential/host configuration rather than exposing Config diagnostics. */ () =>
-                            new TelemetrySinkFailure({ reason: 'configuration' })
+                        /**
+                         * Discard invalid credential/host configuration rather than exposing Config diagnostics.
+                         *
+                         * @returns Sanitized `TelemetrySinkFailure` with reason `'configuration'`.
+                         */
+                        () => new TelemetrySinkFailure({ reason: 'configuration' })
                     )
                 );
                 if (
@@ -241,7 +315,12 @@ export const requestTelemetryLayer = <E, R>(
                     TelemetrySink
                 );
                 return TelemetrySink.of({
-                    /** Reuse the existing minimizers and live release gates separately for diagnostic events and OTLP spans. */
+                    /**
+                     * Reuse the existing minimizers and live release gates separately for diagnostic events and OTLP spans.
+                     *
+                     * @param record - Minimized log or trace telemetry record emitted by runtime layers.
+                     * @returns Effect writing to events and conditionally OTLP traces without recursive tracing.
+                     */
                     write: (record) =>
                         events.write(record).pipe(
                             Effect.zipRight(record.signal === 'span' ? traces.write(record) : Effect.void),

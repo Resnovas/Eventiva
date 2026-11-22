@@ -29,13 +29,24 @@ const tenant = TenantId.make('019b0000-0000-7000-8000-000000000001');
 const otherTenant = TenantId.make('019b0000-0000-7000-8000-000000000002');
 const explicit = { tenant, sessionLifetimeMs: 7_200_000, approvalWindowMs: 900_000 };
 
-/** Build one tenant-bound service without substituting policy validation or calculating expectations through production helpers. */
+/**
+ * Build one tenant-bound service without substituting policy validation or calculating expectations through production helpers.
+ *
+ * @param source - Policy JSON reader effect backing the constructed service instance.
+ * @param expectedTenant - Routed tenant identity bound to `CurrentTenant`; defaults to `tenant`.
+ * @returns Scoped Effect yielding the constructed `IdentitySessionPolicy` service.
+ */
 const build = (source: Effect.Effect<JsonValue | undefined, SessionPolicyFailure>, expectedTenant = tenant) =>
     Layer.build(
         identitySessionPolicy(source).pipe(Layer.provide(Layer.succeed(CurrentTenant, { id: expectedTenant })))
     ).pipe(
         Effect.map(
-            /** Keep the same service instance across repeated uses to detect accidental layer-time policy capture. */
+            /**
+             * Keep the same service instance across repeated uses to detect accidental layer-time policy capture.
+             *
+             * @param context - Built layer context providing `IdentitySessionPolicy`.
+             * @returns The extracted `IdentitySessionPolicy` service.
+             */
             (context) => Context.get(context, IdentitySessionPolicy)
         )
     );
@@ -43,7 +54,12 @@ const build = (source: Effect.Effect<JsonValue | undefined, SessionPolicyFailure
 describe('required trusted tenant session policy', /** Deadlines express policy only; these tests do not authenticate sessions or activate a provider. */ () => {
     it.scoped(
         'uses asymmetric explicit limits and caps consent by the actual earlier session expiry',
-        /** A one-hour fallback, reversed minimum or ignored actual expiry produces different exact values. */ () =>
+        /**
+         * A one-hour fallback, reversed minimum or ignored actual expiry produces different exact values.
+         *
+         * @returns Scoped Effect asserting dynamic clock reading and session-expiry capping.
+         */
+        () =>
             Effect.gen(
                 /** Exercise the same service at two clock instants so cached absolute deadlines cannot pass. */
                 function* () {
@@ -62,7 +78,12 @@ describe('required trusted tenant session policy', /** Deadlines express policy 
 
     it.scoped(
         'accepts exactly five minutes and a shorter remaining live session, but denies the exact expired boundary',
-        /** Five minutes constrains the configured window, not the remaining life of an already authenticated session. */ () =>
+        /**
+         * Five minutes constrains the configured window, not the remaining life of an already authenticated session.
+         *
+         * @returns Scoped Effect verifying lower duration limits and exact expiration rejection.
+         */
+        () =>
             Effect.gen(
                 /** Do not silently reject usable near-expiry sessions or accept one at its expiry instant. */
                 function* () {
@@ -86,7 +107,12 @@ describe('required trusted tenant session policy', /** Deadlines express policy 
 
     it.scoped(
         'denies absent and malformed policy, both duration boundaries and unavailable trusted sources',
-        /** Test rejected trusted-source values without choosing any production policy default. */ () =>
+        /**
+         * Test rejected trusted-source values without choosing any production policy default.
+         *
+         * @returns Scoped Effect verifying strict rejection of malformed policy inputs and unavailable errors.
+         */
+        () =>
             Effect.gen(
                 /** Invalid values must not be coerced, rounded, capped into validity or replaced by one hour. */
                 function* () {
@@ -101,7 +127,12 @@ describe('required trusted tenant session policy', /** Deadlines express policy 
                         { ...explicit, sessionLifetimeMs: '7200000' },
                         { ...explicit, preference: 'must-not-be-policy' },
                         ...invalidDurations.flatMap(
-                            /** Distinguish validation of the maximum from validation of only the tenant window. */
+                            /**
+                             * Distinguish validation of the maximum from validation of only the tenant window.
+                             *
+                             * @param value - Invalid duration boundary value injected into each duration field.
+                             * @returns Pair of invalid policy payloads testing `sessionLifetimeMs` and `approvalWindowMs` separately.
+                             */
                             (value) => [
                                 { ...explicit, sessionLifetimeMs: value },
                                 { ...explicit, approvalWindowMs: value },
@@ -127,7 +158,12 @@ describe('required trusted tenant session policy', /** Deadlines express policy 
 
     it.scoped(
         'binds both policy and supplied live deadline to the routed tenant',
-        /** Neither a valid foreign policy nor an earlier foreign session expiry confers authority. */ () =>
+        /**
+         * Neither a valid foreign policy nor an earlier foreign session expiry confers authority.
+         *
+         * @returns Scoped Effect verifying cross-tenant policy and session mismatches are rejected.
+         */
+        () =>
             Effect.gen(
                 /** Two separately built routes make tenant identity observable without importing any unpublished provider. */
                 function* () {
@@ -149,7 +185,12 @@ describe('required trusted tenant session policy', /** Deadlines express policy 
 
     it.scoped(
         'rereads changed trusted policy on the same service and refuses later foreign or absent policy',
-        /** A policy snapshot captured during layer construction or initial approval must fail this scenario. */ () =>
+        /**
+         * A policy snapshot captured during layer construction or initial approval must fail this scenario.
+         *
+         * @returns Scoped Effect proving live re-evaluation of the underlying `source` effect.
+         */
+        () =>
             Effect.gen(
                 /** Change the source without rebuilding its layer and prove every public operation observes it. */
                 function* () {
@@ -174,7 +215,12 @@ describe('required trusted tenant session policy', /** Deadlines express policy 
 
     it.scoped(
         'rejects unsafe absolute deadlines and overflow rather than relying on an earlier cap to conceal them',
-        /** Independent extreme values distinguish safe-integer checks from merely finite or positive checks. */ () =>
+        /**
+         * Independent extreme values distinguish safe-integer checks from merely finite or positive checks.
+         *
+         * @returns Scoped Effect verifying safe-integer overflow and negative-timestamp guards.
+         */
+        () =>
             Effect.gen(
                 /** The source is valid first, so failures specifically exercise deadline and arithmetic validation. */
                 function* () {
@@ -201,7 +247,12 @@ describe('required trusted tenant session policy', /** Deadlines express policy 
 
     it.effect(
         'requires every explicit Config field and sanitizes unparseable or invalid settings without a fallback',
-        /** Config keys are an unactivated adapter contract, not the selection of production configuration authority. */ () =>
+        /**
+         * Config keys are an unactivated adapter contract, not the selection of production configuration authority.
+         *
+         * @returns Effect exercising `sessionPolicyFromConfig` validation and redaction rules.
+         */
+        () =>
             Effect.gen(
                 /** Load independently controlled providers rather than reading the orb environment. */
                 function* () {

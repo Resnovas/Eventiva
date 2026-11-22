@@ -22,16 +22,31 @@ import { Effect, Layer } from 'effect';
 /**
  * Expose one discovered OIDC verifier as the runtime's provider-neutral token seam. Only the normalized claims the
  * runtime policy reads cross the boundary; provider refusal reasons become a fixed `InvocationDenied` reason.
+ *
+ * @since 0.0.1
+ * @param verifier - Configured OIDC token verifier produced by `@eventiva/integrations.oidc`.
+ * @returns Layer providing `StandardsTokenVerifier` backed by `verifier`.
+ * @example
+ * const layer = oidcStandardsVerifier(verifier);
  */
 export const oidcStandardsVerifier = (verifier: OidcVerifier): Layer.Layer<StandardsTokenVerifier> =>
     Layer.succeed(StandardsTokenVerifier, {
-        /** Verify with the adapter, then hand the runtime exactly the claim fields its policy checks. */
+        /**
+         * Verify with the adapter, then hand the runtime exactly the claim fields its policy checks.
+         *
+         * @param token - Redacted bearer token supplied by the caller.
+         * @returns Normalized token claims on verification, or `InvocationDenied` on rejection.
+         */
         verify: (token) =>
             verifier.verify(token).pipe(
                 Effect.map(
-                    /** Drop provider-only fields such as the client ID before the runtime decodes the claims. */ (
-                        claims
-                    ) => ({
+                    /**
+                     * Drop provider-only fields such as the client ID before the runtime decodes the claims.
+                     *
+                     * @param claims - Verified OIDC token claims from the integration adapter.
+                     * @returns Provider-neutral subset of claims inspected by runtime policy.
+                     */
+                    (claims) => ({
                         issuer: claims.issuer,
                         subject: claims.subject,
                         audiences: claims.audiences,
@@ -42,8 +57,13 @@ export const oidcStandardsVerifier = (verifier: OidcVerifier): Layer.Layer<Stand
                     })
                 ),
                 Effect.mapError(
-                    /** Keep the refusal class but never the token or library diagnostics. */ (error) =>
-                        new InvocationDenied({ action: '<token>', reason: `oidc-${error.reason}` })
+                    /**
+                     * Keep the refusal class but never the token or library diagnostics.
+                     *
+                     * @param error - Adapter error containing only the bounded failure reason.
+                     * @returns Sanitized `InvocationDenied` carrying the `oidc-` prefixed reason.
+                     */
+                    (error) => new InvocationDenied({ action: '<token>', reason: `oidc-${error.reason}` })
                 )
             ),
     });
@@ -51,6 +71,10 @@ export const oidcStandardsVerifier = (verifier: OidcVerifier): Layer.Layer<Stand
 /**
  * Build the token seam from `OIDC_*` configuration. Not wired into the shell: the server stays fail-closed until a
  * transport, tenant routing and the `identity.foundation-enabled` flag are composed together.
+ *
+ * @since 0.0.1
+ * @example
+ * const program = authenticateTokenSession(token, policy).pipe(Effect.provide(OidcStandardsVerifierLive));
  */
 export const OidcStandardsVerifierLive = Layer.unwrapEffect(
     Effect.gen(

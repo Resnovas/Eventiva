@@ -31,44 +31,82 @@ if (resolve(bootstrap) !== fileURLToPath(new URL('./sql-fixture.mjs', import.met
     throw new Error('Only the reviewed Phase B SQL/action fixture is supported.');
 const { makeBackend, commands: extraCommands } = await import('./sql-fixture.mjs');
 
-const program = Effect.gen(function* () {
-    const profile = yield* deploymentProfile;
-    const context = yield* Layer.build(makeBackend(profile));
-    const status = yield* ClusterStatus.pipe(Effect.provide(context));
-    const actions = yield* ClusterActions.pipe(Effect.provide(context));
-    const sharding = yield* Sharding.pipe(Effect.provide(context));
-    const commands = yield* FiberSet.make();
-    const runFork = yield* FiberSet.runtime(commands)();
-    const respond = (message) => {
-        const operation =
-            message?.command === 'status'
-                ? status.snapshot
-                : message?.command === 'execute'
-                  ? Schema.decodeUnknown(ClusterInvocation)(message.request).pipe(Effect.flatMap(actions.execute))
-                  : message?.command === 'shard'
-                    ? Effect.succeed(sharding.getShardId(message.entityId, 'eventiva-actions').id)
-                    : extraCommands?.[message?.command]
-                      ? extraCommands[message.command](message.request ?? message.executionId).pipe(
-                            Effect.provide(context)
-                        )
-                      : Effect.fail(new Error('Unknown harness command'));
-        runFork(
-            operation.pipe(
-                Effect.matchCause({
-                    onFailure: (cause) => {
-                        process.send?.({ id: message.id, error: Cause.pretty(cause) });
-                    },
-                    onSuccess: (value) => process.send?.({ id: message.id, value }),
-                })
-            )
+const program = Effect.gen(
+    /** Boot the cluster runner worker with the reviewed SQL fixture and serve IPC commands. */ function* () {
+        const profile = yield* deploymentProfile;
+        const context = yield* Layer.build(makeBackend(profile));
+        const status = yield* ClusterStatus.pipe(Effect.provide(context));
+        const actions = yield* ClusterActions.pipe(Effect.provide(context));
+        const sharding = yield* Sharding.pipe(Effect.provide(context));
+        const commands = yield* FiberSet.make();
+        const runFork = yield* FiberSet.runtime(commands)();
+        /**
+         * Execute one parent harness IPC command against the running cluster runner instance.
+         *
+         * @param message - IPC command packet identifying the operation and request payload.
+         */
+        const respond = (message) => {
+            const operation =
+                message?.command === 'status'
+                    ? status.snapshot
+                    : message?.command === 'execute'
+                      ? Schema.decodeUnknown(ClusterInvocation)(message.request).pipe(Effect.flatMap(actions.execute))
+                      : message?.command === 'shard'
+                        ? Effect.succeed(sharding.getShardId(message.entityId, 'eventiva-actions').id)
+                        : extraCommands?.[message?.command]
+                          ? extraCommands[message.command](message.request ?? message.executionId).pipe(
+                                Effect.provide(context)
+                            )
+                          : Effect.fail(new Error('Unknown harness command'));
+            runFork(
+                operation.pipe(
+                    Effect.matchCause({
+                        /**
+                         * Send formatted failure cause diagnostics back to the parent test harness.
+                         *
+                         * @param cause - Full Effect cause from running the requested command.
+                         */
+                        onFailure: (cause) => {
+                            process.send?.({ id: message.id, error: Cause.pretty(cause) });
+                        },
+                        /**
+                         * Return the resolved operation result over IPC to the parent harness.
+                         *
+                         * @param value - Result yielded by the cluster runner operation.
+                         * @returns Boolean result of IPC `process.send`, or `undefined`.
+                         */
+                        onSuccess: (value) => process.send?.({ id: message.id, value }),
+                    })
+                )
+            );
+        };
+        yield* Effect.acquireRelease(
+            Effect.sync(
+                /**
+                 * Attach the IPC command listener when the runner scope starts.
+                 *
+                 * @returns The Node process event emitter reference.
+                 */
+                () => process.on('message', respond)
+            ),
+            /**
+             * Remove the IPC listener cleanly during worker shutdown.
+             *
+             * @returns Effect unsubscribing `respond` from `process`.
+             */
+            () =>
+                Effect.sync(
+                    /**
+                     * Detach `respond` from `process` message events.
+                     *
+                     * @returns The Node process event emitter reference.
+                     */
+                    () => process.off('message', respond)
+                )
         );
-    };
-    yield* Effect.acquireRelease(
-        Effect.sync(() => process.on('message', respond)),
-        () => Effect.sync(() => process.off('message', respond))
-    );
-    process.send?.({ ready: true, pid: process.pid, port: profile.port });
-    yield* Effect.never;
-});
+        process.send?.({ ready: true, pid: process.pid, port: profile.port });
+        yield* Effect.never;
+    }
+);
 
 NodeRuntime.runMain(program.pipe(Effect.scoped));

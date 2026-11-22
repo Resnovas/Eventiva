@@ -50,7 +50,12 @@ import { httpActionsFlag } from '../src/http-actions.ts';
 import { serveLocalHttp } from '../src/http-entry.ts';
 import { oidcStandardsVerifier } from '../src/identity-oidc.ts';
 
-/** Stable test-only UUIDs keep canonical identity visibly different from provider subjects. */
+/**
+ * Stable test-only UUIDs keep canonical identity visibly different from provider subjects.
+ *
+ * @param value - Numeric seed distinguishing fixture UUIDs.
+ * @returns Deterministically formatted UUIDv7 string ending in `value`.
+ */
 const id = (value: number) => `019b0000-0000-7000-8000-${value.toString(16).padStart(12, '0')}`;
 const tenant = TenantId.make(id(401));
 const subject = SubjectId.make(id(402));
@@ -90,7 +95,12 @@ const fixture = Effect.gen(
         );
         expect(['localhost', '127.0.0.1', '[::1]']).toContain(target.hostname);
         expect(target.pathname).toBe('/eventiva_test');
-        /** Keep every SQL connection's credential in a scoped configuration provider, not logs. */
+        /**
+         * Keep every SQL connection's credential in a scoped configuration provider, not logs.
+         *
+         * @param url - PostgreSQL connection URI targeting the admin or disposable database.
+         * @returns `SqlClient` layer configured via isolated `ConfigProvider`.
+         */
         const pg = (url: string) =>
             client.pipe(
                 Layer.provide(Layer.setConfigProvider(ConfigProvider.fromMap(new Map([['DATABASE_URL', url]]))))
@@ -99,7 +109,12 @@ const fixture = Effect.gen(
         const database = `http_test_${randomUUID().replaceAll('-', '')}`;
         yield* admin`CREATE DATABASE ${admin(database)} TEMPLATE template0`;
         yield* Effect.addFinalizer(
-            /** Terminate only the fixture role's sessions before plain DROP; do not terminate roleless server processes. */ () =>
+            /**
+             * Terminate only the fixture role's sessions before plain DROP; do not terminate roleless server processes.
+             *
+             * @returns Uninterruptible finalizer dropping the disposable database.
+             */
+            () =>
                 admin`SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = ${database} AND usename = current_user AND pid <> pg_backend_pid()`.pipe(
                     Effect.zipRight(admin`DROP DATABASE ${admin(database)}`),
                     Effect.orDie
@@ -137,13 +152,24 @@ const fixture = Effect.gen(
         const enabled = yield* Ref.make(true);
         const fault = { flags: false };
         const flags = Layer.succeed(Flags, {
-            /** Enable only this local HTTP fixture capability; undeclared/disabled flags retain safe defaults. */
+            /**
+             * Enable only this local HTTP fixture capability; undeclared/disabled flags retain safe defaults.
+             *
+             * @param flag - Feature flag descriptor evaluated by HTTP routes and discovery.
+             * @returns Effect yielding controlled test value or defecting when `fault.flags` is set.
+             */
             evaluate: (flag) =>
                 fault.flags
                     ? Effect.dieMessage('RAW_INPUT_CANARY')
                     : Ref.get(enabled).pipe(
                           Effect.map(
-                              /** Preserve module flags independently of the transport flag. */ (on) => ({
+                              /**
+                               * Preserve module flags independently of the transport flag.
+                               *
+                               * @param on - Current boolean value of `enabled`.
+                               * @returns Static flag evaluation carrying `on` for `httpActionsFlag.key`.
+                               */
+                              (on) => ({
                                   flag: flag.key,
                                   value: flag.key === httpActionsFlag.key ? on : flag.safeDefault,
                                   fallback: false,
@@ -157,32 +183,72 @@ const fixture = Effect.gen(
             flags,
             Layer.succeed(Authorizer, {
                 canInvoke: live.canInvoke,
-                /** The synthetic module owns exactly an organization target; delegate its current grant check to live SQL identity. */
+                /**
+                 * The synthetic module owns exactly an organization target; delegate its current grant check to live SQL identity.
+                 *
+                 * @param caller - Authenticated caller identity undergoing resource check.
+                 * @param spec - Target action descriptor checked against fixture entries.
+                 * @param input - Decoded action input validated with `Input`.
+                 * @returns Effect delegating valid entries to live `organizationGet` check or failing with `Forbidden`.
+                 */
                 check: (caller, spec, input) =>
                     registered.some(
-                        /** Accept only definitions this fixture actually registers. */ (entry) =>
-                            entry.name === spec.name
+                        /**
+                         * Accept only definitions this fixture actually registers.
+                         *
+                         * @param entry - Registered fixture action contract.
+                         * @returns Whether `entry.name` matches `spec.name`.
+                         */
+                        (entry) => entry.name === spec.name
                     ) && Schema.is(Input)(input)
                         ? live.check(caller, { ...spec, name: organizationGet.name }, input)
                         : Effect.fail(new Forbidden({ action: spec.name, reason: 'resource-policy-required' })),
             }),
             Layer.succeed(InputDigest, {
-                /** Exercise real canonical SHA-256 binding in the existing durable executor. */ digest: (value) =>
+                /**
+                 * Exercise real canonical SHA-256 binding in the existing durable executor.
+                 *
+                 * @param value - Canonical JSON input serialized for durable receipt hashing.
+                 * @returns Effect resolving to hexadecimal SHA-256 digest of `value`.
+                 */
+                digest: (value) =>
                     Effect.sync(
-                        /** No input text is retained by the hash service. */ () =>
-                            createHash('sha256').update(value).digest('hex')
+                        /**
+                         * No input text is retained by the hash service.
+                         *
+                         * @returns Lowercase SHA-256 hex digest string.
+                         */
+                        () => createHash('sha256').update(value).digest('hex')
                     ),
             }),
             Layer.succeed(Approvals, {
-                /** No synthetic approval can satisfy a protected operation. */ get: () =>
-                    Effect.fail(new InvocationDenied({ action: '<approval>', reason: 'approval-unavailable' })),
-                /** Keep accepting use unavailable under the same denying fixture contract. */ use: () =>
-                    Effect.fail(new InvocationDenied({ action: '<approval>', reason: 'approval-unavailable' })),
-                /** No approved read can acquire a transaction through this denying fixture. */ transaction: () =>
+                /**
+                 * No synthetic approval can satisfy a protected operation.
+                 *
+                 * @returns Failing Effect raising `InvocationDenied` with `'approval-unavailable'`.
+                 */
+                get: () => Effect.fail(new InvocationDenied({ action: '<approval>', reason: 'approval-unavailable' })),
+                /**
+                 * Keep accepting use unavailable under the same denying fixture contract.
+                 *
+                 * @returns Failing Effect raising `InvocationDenied` with `'approval-unavailable'`.
+                 */
+                use: () => Effect.fail(new InvocationDenied({ action: '<approval>', reason: 'approval-unavailable' })),
+                /**
+                 * No approved read can acquire a transaction through this denying fixture.
+                 *
+                 * @returns Failing Effect raising `InvocationDenied` with `'approval-unavailable'`.
+                 */
+                transaction: () =>
                     Effect.fail(new InvocationDenied({ action: '<approval>', reason: 'approval-unavailable' })),
             })
         );
-        /** Reuse this exact module initializer for discovery and for the backend's independently routed execution host. */
+        /**
+         * Reuse this exact module initializer for discovery and for the backend's independently routed execution host.
+         *
+         * @param host - Target `ActionHost` receiving the fixture actions.
+         * @returns Effect verifying routed tenant ownership and registering the `fixture` module.
+         */
         const initialize = (host: ActionHost['Type']) =>
             Effect.gen(
                 /** Capture only the router-selected Storage, not a transport-selected client or caller. */ function* () {
@@ -197,19 +263,33 @@ const fixture = Effect.gen(
                             version: '1.0.0',
                             description: 'HTTP fixture.',
                             actions: registered.map(
-                                /** Derive discovery from actual registered bindings. */ (action) => action.name
+                                /**
+                                 * Derive discovery from actual registered bindings.
+                                 *
+                                 * @param action - Registered fixture action contract.
+                                 * @returns Action identifier name string.
+                                 */
+                                (action) => action.name
                             ),
                             flags: [disabledFlag],
                         },
                         actions: registered.map(
-                            /** The host still decodes the declared input and writes its durable receipt/integrity record. */ (
-                                spec
-                            ) =>
+                            /**
+                             * The host still decodes the declared input and writes its durable receipt/integrity record.
+                             *
+                             * @param spec - Fixture action specification implemented for `write` or `read` paths.
+                             * @returns Registered action handler bound to `routed` storage.
+                             */
+                            (spec) =>
                                 implement(
                                     spec,
-                                    /** Prove the mutation is not executed twice on replay, and keep read output asymmetric. */ (
-                                        input
-                                    ) =>
+                                    /**
+                                     * Prove the mutation is not executed twice on replay, and keep read output asymmetric.
+                                     *
+                                     * @param input - Decoded numeric action argument object.
+                                     * @returns Effect persisting row on `write`, or returning `input.value + 3` for read actions.
+                                     */
+                                    (input) =>
                                         spec.name === write.name
                                             ? routed
                                                   .create({
@@ -247,7 +327,13 @@ const fixture = Effect.gen(
         });
         const captured: string[] = [];
         const logger = Logger.make(
-            /** Capture structured logger inputs to independently reject token and raw-input canaries. */ (options) =>
+            /**
+             * Capture structured logger inputs to independently reject token and raw-input canaries.
+             *
+             * @param options - Effect logger entry payload containing message, cause and annotations.
+             * @returns New length of the captured log line array.
+             */
+            (options) =>
                 captured.push(
                     JSON.stringify({
                         message: options.message,
@@ -261,13 +347,23 @@ const fixture = Effect.gen(
                 Layer.provide(
                     sqlRouter(
                         'postgres',
-                        /** A second tenant is not another name for this database. */ (candidate) =>
+                        /**
+                         * A second tenant is not another name for this database.
+                         *
+                         * @param candidate - Requested tenant identifier inspected by the SQL router.
+                         * @returns Succeeds with `sql` for `tenant`, else fails with `RoutingDenied`.
+                         */
+                        (candidate) =>
                             candidate === tenant
                                 ? Effect.succeed(sql)
                                 : Effect.fail(new RoutingDenied({ reason: 'unknown tenant' })),
-                        /** This synthetic fixture owns only its explicitly provisioned trusted route. */ (
-                            candidate
-                        ) =>
+                        /**
+                         * This synthetic fixture owns only its explicitly provisioned trusted route.
+                         *
+                         * @param candidate - Requested tenant identifier under route admission check.
+                         * @returns Void for `tenant`, else fails with `RoutingDenied`.
+                         */
+                        (candidate) =>
                             candidate === tenant
                                 ? Effect.void
                                 : Effect.fail(new RoutingDenied({ reason: 'unknown tenant' }))
@@ -281,14 +377,25 @@ const fixture = Effect.gen(
         yield* status.snapshot.pipe(
             Effect.repeat({
                 schedule: Schedule.spaced('25 millis'),
-                /** Dispatch only after real SQL shard ownership. */ until: (value) => value.status === 'healthy',
+                /**
+                 * Dispatch only after real SQL shard ownership.
+                 *
+                 * @param value - Polled cluster status snapshot.
+                 * @returns Whether the cluster status has transitioned to `'healthy'`.
+                 */
+                until: (value) => value.status === 'healthy',
             }),
             Effect.timeout('10 seconds')
         );
         expect(Context.getOption(runner, ActionHost)._tag).toBe('None');
         const { privateKey, publicKey } = generateKeyPairSync('rsa', { modulusLength: 2048 });
         const now = Math.floor(Date.now() / 1000);
-        /** Mint real signed access credentials for negative claims as well as the allowed identity. */
+        /**
+         * Mint real signed access credentials for negative claims as well as the allowed identity.
+         *
+         * @param overrides - Partial JWT claim overrides used to exercise validation refusals.
+         * @returns Signed compact RS256 bearer JWT string.
+         */
         const mint = (overrides: object = {}) => {
             // Sign overridden claims too, so negative cases test claim enforcement rather than merely a broken signature.
             const header = Buffer.from(JSON.stringify({ alg: 'RS256', typ: 'at+jwt', kid: 'http-test' })).toString(
@@ -321,9 +428,13 @@ const fixture = Effect.gen(
                 allowInsecureLoopback: false,
             },
             {
-                /** Serve only public discovery/JWKS. Signature verification remains the actual OIDC adapter, never an accepting stub. */ fetch: (
-                    url
-                ) =>
+                /**
+                 * Serve only public discovery/JWKS. Signature verification remains the actual OIDC adapter, never an accepting stub.
+                 *
+                 * @param url - Requested OIDC metadata or JWKS endpoint URL.
+                 * @returns Promise resolving to a JSON discovery or JWKS `Response`.
+                 */
+                fetch: (url) =>
                     Promise.resolve(
                         Response.json(
                             url.endsWith('/.well-known/openid-configuration')
@@ -350,7 +461,13 @@ const fixture = Effect.gen(
             Layer.succeed(ActionInventory, Context.get(hostContext, ActionInventory)),
             Layer.succeed(ClusterActions, Context.get(runner, ClusterActions))
         );
-        /** Isolate listener settings from ambient dev credentials and prohibit production composition. */
+        /**
+         * Isolate listener settings from ambient dev credentials and prohibit production composition.
+         *
+         * @param environment - Value bound to `EVENTIVA_ENVIRONMENT` (`development`, `staging`, `test` or `production`).
+         * @param port - Bound `HTTP_PORT` string; defaults to `'0'` for ephemeral port selection.
+         * @returns Isolated map-backed `ConfigProvider`.
+         */
         const config = (environment: string, port = '0') =>
             ConfigProvider.fromMap(
                 new Map([
@@ -367,7 +484,18 @@ const fixture = Effect.gen(
         const base = address._tag === 'TcpAddress' ? `http://127.0.0.1:${address.port}` : '';
         const http = yield* HttpClient.HttpClient;
         const token = mint();
-        /** Make a real loopback request and fully consume its public response before releasing resources. */
+        /**
+         * Make a real loopback request and fully consume its public response before releasing resources.
+         *
+         * @param path - Target HTTP route path sent to the loopback server.
+         * @param options - Optional HTTP request overrides for method, headers and body.
+         * @param options.method - HTTP method (`'GET'` or `'POST'`); defaults to `'POST'`.
+         * @param options.authorization - Explicit Authorization header; defaults to valid bearer token.
+         * @param options.body - Raw JSON request payload string.
+         * @param options.contentType - Explicit Content-Type header; defaults to `'application/json'`.
+         * @param options.tenantHeader - Untrusted tenant header probe value verifying transport ignores client tenant hints.
+         * @returns Effect resolving to consumed `{ status, text, headers }`.
+         */
         const request = (
             path: string,
             options: {
@@ -399,10 +527,22 @@ const fixture = Effect.gen(
                 )
                 .pipe(
                     Effect.flatMap(
-                        /** Consume error bodies too, so hidden diagnostics cannot escape assertion. */ (reply) =>
+                        /**
+                         * Consume error bodies too, so hidden diagnostics cannot escape assertion.
+                         *
+                         * @param reply - HTTP client response emitted by the local HTTP server.
+                         * @returns Effect reading full response text paired with status and headers.
+                         */
+                        (reply) =>
                             reply.text.pipe(
                                 Effect.map(
-                                    /** Preserve wire evidence, not internal error objects. */ (text) => ({
+                                    /**
+                                     * Preserve wire evidence, not internal error objects.
+                                     *
+                                     * @param text - Consumed response payload string.
+                                     * @returns Normalized HTTP response snapshot `{ status, text, headers }`.
+                                     */
+                                    (text) => ({
                                         status: reply.status,
                                         text,
                                         headers: reply.headers,
@@ -432,7 +572,12 @@ const fixture = Effect.gen(
 describe('authenticated local HTTP through real SQL Cluster', /** Transport acceptance never substitutes the diagnostic shell for credential proof. */ () => {
     it.scopedLive(
         'denies invalid proof, routes canonical identity, replays safely, and reconciles OpenAPI from registered inventory',
-        /** Exercise both successful routes and all security boundaries over actual sockets. */ () =>
+        /**
+         * Exercise both successful routes and all security boundaries over actual sockets.
+         *
+         * @returns Scoped Effect validating token denial, OpenAPI schema filtering, durable replay and live revocation.
+         */
+        () =>
             Effect.gen(
                 /** Reuse one owned runner so revocation tests distinguish live reads from cached authority. */ function* () {
                     // Mutate authority behind the same socket and token to expose transport or runner authorization caches.
@@ -462,10 +607,26 @@ describe('authenticated local HTTP through real SQL Cluster', /** Transport acce
                     }
                     const caller = { subject, session, tenant, kind: 'human' as const };
                     const projected = (yield* f.inventory.list(caller)).filter(
-                        /** Match the documented non-sensitive HTTP projection. */ (entry) => !entry.sensitive
+                        /**
+                         * Match the documented non-sensitive HTTP projection.
+                         *
+                         * @param entry - Registered action metadata item returned by `ActionInventory`.
+                         * @returns True when the action is non-sensitive.
+                         */
+                        (entry) => !entry.sensitive
                     );
                     expect(
-                        projected.map(/** Compare complete names, not a success count. */ (entry) => entry.id).sort()
+                        projected
+                            .map(
+                                /**
+                                 * Compare complete names, not a success count.
+                                 *
+                                 * @param entry - Visible action descriptor.
+                                 * @returns Action identifier string.
+                                 */
+                                (entry) => entry.id
+                            )
+                            .sort()
                     ).toEqual(['fixture.read', 'fixture.write']);
                     const document = yield* f.request(documentPath, { method: 'GET' });
                     expect(document.status).toBe(200);
@@ -483,9 +644,13 @@ describe('authenticated local HTTP through real SQL Cluster', /** Transport acce
                     expect(Object.keys(decoded.paths).sort()).toEqual(
                         projected
                             .map(
-                                /** Derive the complete expected route set independently from the registered host. */ (
-                                    entry
-                                ) => `${prefix}/actions/${entry.id}`
+                                /**
+                                 * Derive the complete expected route set independently from the registered host.
+                                 *
+                                 * @param entry - Visible action descriptor.
+                                 * @returns Tenant-prefixed POST action route path.
+                                 */
+                                (entry) => `${prefix}/actions/${entry.id}`
                             )
                             .sort()
                     );
@@ -587,22 +752,34 @@ describe('authenticated local HTTP through real SQL Cluster', /** Transport acce
                     const receipts = yield* f.identity.audit(100);
                     expect(
                         receipts.filter(
-                            /** Require actual successful durable evidence before inspecting its identity. */ (
-                                receipt
-                            ) => receipt.outcome === 'succeeded'
+                            /**
+                             * Require actual successful durable evidence before inspecting its identity.
+                             *
+                             * @param receipt - Audited invocation receipt persisted in tenant SQL storage.
+                             * @returns True when the audited outcome succeeded.
+                             */
+                            (receipt) => receipt.outcome === 'succeeded'
                         ).length
                     ).toBeGreaterThanOrEqual(3);
                     expect(
                         receipts
                             .filter(
-                                /** Inspect exact server-owned identity from durable SQL evidence, not request echo. */ (
-                                    receipt
-                                ) => receipt.outcome === 'succeeded'
+                                /**
+                                 * Inspect exact server-owned identity from durable SQL evidence, not request echo.
+                                 *
+                                 * @param receipt - Audited invocation receipt persisted in tenant SQL storage.
+                                 * @returns True when the audited outcome succeeded.
+                                 */
+                                (receipt) => receipt.outcome === 'succeeded'
                             )
                             .every(
-                                /** Raw OIDC sub must never substitute for the tenant-local canonical identity. */ (
-                                    receipt
-                                ) =>
+                                /**
+                                 * Raw OIDC sub must never substitute for the tenant-local canonical identity.
+                                 *
+                                 * @param receipt - Successful receipt whose recorded caller identity is checked.
+                                 * @returns Whether caller subject, session and tenant match canonical SQL identity.
+                                 */
+                                (receipt) =>
                                     receipt.caller.subject === subject &&
                                     receipt.caller.session === session &&
                                     receipt.caller.tenant === tenant
@@ -646,8 +823,12 @@ describe('authenticated local HTTP through real SQL Cluster', /** Transport acce
                                     actions: [
                                         implement(
                                             unsupported,
-                                            /** Runtime-valid arrays are deliberately unsupported for advertised object tool arguments. */ () =>
-                                                Effect.succeed({ value: 0 })
+                                            /**
+                                             * Runtime-valid arrays are deliberately unsupported for advertised object tool arguments.
+                                             *
+                                             * @returns Succeeding Effect yielding `{ value: 0 }`.
+                                             */
+                                            () => Effect.succeed({ value: 0 })
                                         ),
                                     ],
                                 });

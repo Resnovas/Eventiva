@@ -19,9 +19,22 @@ import { RunnerAddress } from '@effect/cluster/RunnerAddress';
 import { defaults, type ShardingConfig } from '@effect/cluster/ShardingConfig';
 
 const positiveInt = Schema.Int.pipe(Schema.between(1, 2147483647));
-/** Supply a schema-validated setting when omitted; explicit invalid values still fail decoding. */
+/**
+ * Supply a schema-validated setting when omitted; explicit invalid values still fail decoding.
+ *
+ * @param schema - Inner schema validating explicitly provided configuration values.
+ * @param value - Default fallback returned when the field is absent from input.
+ * @returns Optional property signature carrying the fallback value.
+ */
 const defaulted = <A, I>(schema: Schema.Schema<A, I>, value: A) =>
-    Schema.optionalWith(schema, { /** Reuse the configured fallback only for missing input. */ default: () => value });
+    Schema.optionalWith(schema, {
+        /**
+         * Reuse the configured fallback only for missing input.
+         *
+         * @returns The default field value `value`.
+         */
+        default: () => value,
+    });
 
 const settings = {
     host: defaulted(Schema.NonEmptyTrimmedString, '127.0.0.1'),
@@ -42,7 +55,13 @@ const settings = {
     storage: defaulted(Schema.Literal('sql'), 'sql'),
 };
 
-/** Deployment size changes, not execution semantics. No local/noop storage profile. */
+/**
+ * Deployment size changes, not execution semantics. No local/noop storage profile.
+ *
+ * @since 0.0.1
+ * @example
+ * const decoded = Schema.decodeUnknownSync(DeploymentProfile)({ edition: 'community' });
+ */
 export const DeploymentProfile = Schema.Union(
     Schema.Struct({
         edition: Schema.Literal('community'),
@@ -56,20 +75,45 @@ export const DeploymentProfile = Schema.Union(
     }).annotations({ parseOptions: { onExcessProperty: 'error' } })
 ).pipe(
     Schema.filter(
-        /** Leave lease-refresh headroom and at least one shard per expected runner. */ (profile) =>
+        /**
+         * Leave lease-refresh headroom and at least one shard per expected runner.
+         *
+         * @param profile - Candidate community or cloud cluster profile.
+         * @returns `true` when invariants hold, or a validation error message otherwise.
+         */
+        (profile) =>
             profile.lockExpiryMs > profile.lockRefreshMs * 3 && profile.shards >= profile.expectedRunners
                 ? true
                 : 'Require lockExpiryMs > 3 * lockRefreshMs and shards >= expectedRunners'
     )
 );
+/**
+ * Validated community or cloud deployment profile controlling cluster runner counts and shard sizing.
+ *
+ * @since 0.0.1
+ * @example
+ * const profile: DeploymentProfile = Schema.decodeUnknownSync(DeploymentProfile)({ edition: 'community' });
+ */
 export type DeploymentProfile = typeof DeploymentProfile.Type;
 
-/** Closed configuration diagnostics exclude rejected values, provider messages and underlying causes. */
+/**
+ * Closed configuration diagnostics exclude rejected values, provider messages and underlying causes.
+ *
+ * @since 0.0.1
+ * @example
+ * const err = new DeploymentProfileFailure({ reason: 'configuration' });
+ */
 export class DeploymentProfileFailure extends Data.TaggedError('DeploymentProfileFailure')<{
     readonly reason: 'configuration';
 }> {}
 
-/** Validate configuration without disabling Cluster or exposing private Config/Schema failures to callers. */
+/**
+ * Validate configuration without disabling Cluster or exposing private Config/Schema failures to callers.
+ *
+ * @since 0.0.1
+ * @example
+ * const profile = yield* deploymentProfile;
+ */
 export const deploymentProfile: Effect.Effect<DeploymentProfile, DeploymentProfileFailure> = Config.string(
     'EVENTIVA_CLUSTER_PROFILE'
 ).pipe(
@@ -77,12 +121,24 @@ export const deploymentProfile: Effect.Effect<DeploymentProfile, DeploymentProfi
     Effect.flatMap(Schema.decodeUnknown(Schema.parseJson(DeploymentProfile))),
     // Sanitize at the exported boundary: outer bootstrap logging cannot protect other callers' Cause/Exit rendering.
     Effect.mapError(
-        /** Replace both provider and decoder failures without retaining their input, message or cause. */ () =>
-            new DeploymentProfileFailure({ reason: 'configuration' })
+        /**
+         * Replace both provider and decoder failures without retaining their input, message or cause.
+         *
+         * @returns Sanitized `DeploymentProfileFailure` with reason `'configuration'`.
+         */
+        () => new DeploymentProfileFailure({ reason: 'configuration' })
     )
 );
 
-/** Full config, not partial env overrides, so unvalidated upstream env cannot alter topology. */
+/**
+ * Full config, not partial env overrides, so unvalidated upstream env cannot alter topology.
+ *
+ * @since 0.0.1
+ * @param profile - Validated cluster deployment profile defining host, port and shard sizing.
+ * @returns Complete Effect Cluster `ShardingConfig` record with advisory shard locks disabled.
+ * @example
+ * const sharding = shardingConfig(profile);
+ */
 export const shardingConfig = (profile: DeploymentProfile): ShardingConfig['Type'] => ({
     ...defaults,
     runnerAddress: Option.some(RunnerAddress.make({ host: profile.host, port: profile.port })),

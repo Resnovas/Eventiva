@@ -56,7 +56,12 @@ import { httpActionsFlag } from '../src/http-actions.ts';
 import { serveLocalHttp } from '../src/http-entry.ts';
 import { oidcStandardsVerifier } from '../src/identity-oidc.ts';
 
-/** Stable UUIDv7-shaped synthetic identities keep provider subjects distinct from canonical identities. */
+/**
+ * Stable UUIDv7-shaped synthetic identities keep provider subjects distinct from canonical identities.
+ *
+ * @param n - Numeric suffix encoded into the trailing twelve hexadecimal characters.
+ * @returns Synthetic UUID string derived from the suffix.
+ */
 const id = (n: number) => `019b0000-0000-7000-8000-${n.toString(16).padStart(12, '0')}`;
 const tenant = TenantId.make(id(501));
 const subject = SubjectId.make(id(502));
@@ -103,7 +108,12 @@ const fixture = Effect.gen(
         );
         expect(['localhost', '127.0.0.1', '[::1]']).toContain(target.hostname);
         expect(target.pathname).toBe('/eventiva_test');
-        /** Keep connection credentials inside Effect configuration rather than command arguments or output. */
+        /**
+         * Keep connection credentials inside Effect configuration rather than command arguments or output.
+         *
+         * @param url - PostgreSQL connection URI provided via DATABASE_URL configuration.
+         * @returns PostgreSQL client Layer bound to the given URI.
+         */
         const pg = (url: string) =>
             client.pipe(
                 Layer.provide(Layer.setConfigProvider(ConfigProvider.fromMap(new Map([['DATABASE_URL', url]]))))
@@ -112,7 +122,11 @@ const fixture = Effect.gen(
         const database = `http_client_${randomUUID().replaceAll('-', '')}`;
         yield* admin`CREATE DATABASE ${admin(database)} TEMPLATE template0`;
         yield* Effect.addFinalizer(
-            /** Close only this role's fixture sessions before dropping its owned disposable database. */ () =>
+            /**
+             * Close only this role's fixture sessions before dropping its owned disposable database.
+             *
+             * @returns Finalizer effect terminating active sessions and dropping the test database.
+             */ () =>
                 admin`SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = ${database} AND usename = current_user AND pid <> pg_backend_pid()`.pipe(
                     Effect.zipRight(admin`DROP DATABASE ${admin(database)}`),
                     Effect.orDie
@@ -159,7 +173,12 @@ const fixture = Effect.gen(
         const dependencies = Layer.mergeAll(
             Layer.succeedContext(security),
             Layer.succeed(Flags, {
-                /** Enable only the existing local transport; every unrelated flag retains its safe default. */
+                /**
+                 * Enable only the existing local transport; every unrelated flag retains its safe default.
+                 *
+                 * @param flag - Feature flag definition queried by transport and action handlers.
+                 * @returns Effect resolving to the synthetic flag evaluation result.
+                 */
                 evaluate: (flag) =>
                     Effect.succeed({
                         flag: flag.key,
@@ -174,45 +193,85 @@ const fixture = Effect.gen(
             }),
             Layer.succeed(Authorizer, {
                 canInvoke: live.canInvoke,
-                /** The fixture owns an organization resource; retain real SQL authorization for every attempt, including replay. */
+                /**
+                 * The fixture owns an organization resource; retain real SQL authorization for every attempt, including replay.
+                 *
+                 * @param caller - Resolved caller identity requesting invocation.
+                 * @param spec - Target action specification under authorization.
+                 * @param value - Decoded invocation payload checked against schema bounds.
+                 * @returns Effect succeeding when authorized or failing with Forbidden.
+                 */
                 check: (caller, spec, value) =>
                     (
                         spec.name === batchLabel.name
                             ? Schema.is(LabelInput)(value) && !control.denySecond
                             : registered.some(
-                                  /** Do not admit unregistered definitions to the synthetic resource policy. */ (
-                                      entry
-                                  ) => entry.name === spec.name
+                                  /**
+                                   * Do not admit unregistered definitions to the synthetic resource policy.
+                                   *
+                                   * @param entry - Registered fixture action specification.
+                                   * @returns True when the entry name matches the requested specification.
+                                   */ (entry) => entry.name === spec.name
                               ) && Schema.is(ActionInput)(value)
                     )
                         ? live.check(caller, { ...spec, name: organizationGet.name }, value)
                         : Effect.fail(new Forbidden({ action: spec.name, reason: 'resource-policy-required' })),
             }),
             Layer.succeed(InputDigest, {
-                /** Bind the existing durable executor to real canonical input bytes. */
+                /**
+                 * Bind the existing durable executor to real canonical input bytes.
+                 *
+                 * @param value - Canonical UTF-8 payload serialized for hashing.
+                 * @returns Effect producing the hexadecimal SHA-256 digest.
+                 */
                 digest: (value) =>
                     Effect.sync(
-                        /** Retain only the digest, never input text in diagnostic state. */ () =>
-                            createHash('sha256').update(value).digest('hex')
+                        /**
+                         * Retain only the digest, never input text in diagnostic state.
+                         *
+                         * @returns Hexadecimal SHA-256 digest of the input bytes.
+                         */ () => createHash('sha256').update(value).digest('hex')
                     ),
             }),
             Layer.succeed(Approvals, {
-                /** No test approval may satisfy an operation requiring protected authorization. */
+                /**
+                 * No test approval may satisfy an operation requiring protected authorization.
+                 *
+                 * @returns Failed approval lookup effect denying privileged operations.
+                 */
                 get: () => Effect.fail(new InvocationDenied({ action: '<approval>', reason: 'approval-unavailable' })),
-                /** The same missing capability denies accepting use, not just admission. */
+                /**
+                 * The same missing capability denies accepting use, not just admission.
+                 *
+                 * @returns Failed approval consumption effect denying privileged use.
+                 */
                 use: () => Effect.fail(new InvocationDenied({ action: '<approval>', reason: 'approval-unavailable' })),
-                /** Preserve denial for protected reads without manufacturing a transaction. */
+                /**
+                 * Preserve denial for protected reads without manufacturing a transaction.
+                 *
+                 * @returns Failed approval transaction effect denying protected reads.
+                 */
                 transaction: () =>
                     Effect.fail(new InvocationDenied({ action: '<approval>', reason: 'approval-unavailable' })),
             })
         );
-        /** Register identical definitions in discovery and the independently tenant-routed durable backend. */
+        /**
+         * Register identical definitions in discovery and the independently tenant-routed durable backend.
+         *
+         * @param host - ActionHost service receiving the fixture manifest and handlers.
+         * @returns Effect registering the test actions against tenant-routed storage.
+         */
         const initialize = (host: ActionHost['Type']) =>
             Effect.gen(
                 /** Capture the backend-selected store, not a transport-provided SQL handle. */ function* () {
                     // Repeated handler execution collides on one fixed record, exposing a broken durable replay path.
                     const routed = yield* Storage;
-                    /** Persist an ordered sequence through the same tenant-routed transaction as the durable action commit. */
+                    /**
+                     * Persist an ordered sequence through the same tenant-routed transaction as the durable action commit.
+                     *
+                     * @param marker - Numeric operation marker appended to the durable order list.
+                     * @returns Effect resolving to the pre-append length of the recorded sequence.
+                     */
                     const record = (marker: number) =>
                         Effect.gen(
                             /** Unique markers and retained order detect prefix reexecution and parallel dispatch independently of wire receipts. */ function* () {
@@ -253,26 +312,40 @@ const fixture = Effect.gen(
                             version: '1.0.0',
                             description: 'Client conformance.',
                             actions: [...registered, batchLabel].map(
-                                /** Reflect actual registered bindings in the manifest. */ (spec) => spec.name
+                                /**
+                                 * Reflect actual registered bindings in the manifest.
+                                 *
+                                 * @param spec - Fixture action specification.
+                                 * @returns Action identifier registered in the manifest.
+                                 */ (spec) => spec.name
                             ),
                             flags: [writeFlag],
                         },
                         actions: [
                             ...registered.map(
-                                /** Use canonical codecs and durable host execution instead of a test HTTP result echo. */ (
-                                    spec
-                                ) =>
+                                /**
+                                 * Use canonical codecs and durable host execution instead of a test HTTP result echo.
+                                 *
+                                 * @param spec - Fixture action specification bound to a durable handler.
+                                 * @returns Implemented action binding for host registration.
+                                 */ (spec) =>
                                     implement(
                                         spec,
-                                        /** A repeated execution would collide on this fixed record; asymmetric output catches swapped or echoed fields. */ (
-                                            value
-                                        ) =>
+                                        /**
+                                         * A repeated execution would collide on this fixed record; asymmetric output catches swapped or echoed fields.
+                                         *
+                                         * @param value - Decoded action input units and adjustment.
+                                         * @returns Effect resolving to the computed total response object.
+                                         */ (value) =>
                                             spec.name === batchWrite.name
                                                 ? record(value.units).pipe(
                                                       Effect.map(
-                                                          /** The prior durable sequence length makes dispatch order observable in the result. */ (
-                                                              position
-                                                          ) => ({
+                                                          /**
+                                                           * The prior durable sequence length makes dispatch order observable in the result.
+                                                           *
+                                                           * @param position - Zero-based position of this write in the recorded order.
+                                                           * @returns Order-dependent total response object.
+                                                           */ (position) => ({
                                                               total: value.units * 5 + value.adjustment + position,
                                                           })
                                                       )
@@ -293,14 +366,20 @@ const fixture = Effect.gen(
                             ),
                             implement(
                                 batchLabel,
-                                /** A structurally distinct action shares ordered durable evidence, never a transport echo. */ (
-                                    value
-                                ) =>
+                                /**
+                                 * A structurally distinct action shares ordered durable evidence, never a transport echo.
+                                 *
+                                 * @param value - Decoded label and numeric marker input.
+                                 * @returns Effect resolving to the position-annotated label output.
+                                 */ (value) =>
                                     record(value.marker).pipe(
                                         Effect.map(
-                                            /** Distinct output shape proves positional decoding over actual HTTP. */ (
-                                                position
-                                            ) => ({ label: `${value.label}:${position}` })
+                                            /**
+                                             * Distinct output shape proves positional decoding over actual HTTP.
+                                             *
+                                             * @param position - Zero-based sequence position of the marker write.
+                                             * @returns Label output embedding the sequence position.
+                                             */ (position) => ({ label: `${value.label}:${position}` })
                                         )
                                     )
                             ),
@@ -321,9 +400,12 @@ const fixture = Effect.gen(
         );
         const captured: string[] = [];
         const logger = Logger.make(
-            /** Independently reject credential and raw-value leakage from client/server structured logs. */ (
-                options
-            ) =>
+            /**
+             * Independently reject credential and raw-value leakage from client/server structured logs.
+             *
+             * @param options - Structured Effect log event metadata.
+             * @returns Updated length of the captured log array.
+             */ (options) =>
                 captured.push(
                     JSON.stringify({
                         message: options.message,
@@ -349,13 +431,21 @@ const fixture = Effect.gen(
                 Layer.provide(
                     sqlRouter(
                         'postgres',
-                        /** Another tenant cannot select this fixture's storage through a header or URL. */ (
-                            candidate
-                        ) =>
+                        /**
+                         * Another tenant cannot select this fixture's storage through a header or URL.
+                         *
+                         * @param candidate - Tenant identifier requested for routing.
+                         * @returns Effect resolving to the fixture SQL client or failing with RoutingDenied.
+                         */ (candidate) =>
                             candidate === tenant
                                 ? Effect.succeed(sql)
                                 : Effect.fail(new RoutingDenied({ reason: 'unknown tenant' })),
-                        /** Release checks retain the same independently owned route. */ (candidate) =>
+                        /**
+                         * Release checks retain the same independently owned route.
+                         *
+                         * @param candidate - Tenant identifier verified prior to executing an action.
+                         * @returns Effect succeeding for the owned fixture tenant or failing with RoutingDenied.
+                         */ (candidate) =>
                             candidate === tenant
                                 ? Effect.void
                                 : Effect.fail(new RoutingDenied({ reason: 'unknown tenant' }))
@@ -368,14 +458,24 @@ const fixture = Effect.gen(
         yield* Context.get(runner, ClusterStatus).snapshot.pipe(
             Effect.repeat({
                 schedule: Schedule.spaced('25 millis'),
-                /** Dispatch only after actual PostgreSQL shard ownership. */
+                /**
+                 * Dispatch only after actual PostgreSQL shard ownership.
+                 *
+                 * @param value - Current cluster status snapshot.
+                 * @returns True when the single cluster host reports healthy status.
+                 */
                 until: (value) => value.status === 'healthy',
             }),
             Effect.timeout('10 seconds')
         );
         const { privateKey, publicKey } = generateKeyPairSync('rsa', { modulusLength: 2048 });
         const now = Math.floor(Date.now() / 1000);
-        /** Mint valid signatures around both allowed and deliberately expired claims, never an accepting verifier. */
+        /**
+         * Mint valid signatures around both allowed and deliberately expired claims, never an accepting verifier.
+         *
+         * @param overrides - Partial JWT claim overrides merged into the signed token payload.
+         * @returns Signed RS256 bearer token string.
+         */
         const mint = (overrides: object = {}) => {
             // Claim overrides stay inside the signature so negative controls exercise validation, not broken cryptography.
             const header = Buffer.from(JSON.stringify({ alg: 'RS256', typ: 'at+jwt', kid: 'client-test' })).toString(
@@ -408,7 +508,12 @@ const fixture = Effect.gen(
                 allowInsecureLoopback: false,
             },
             {
-                /** Only discovery/JWKS is synthetic; pinned standards validation verifies every signed request. */
+                /**
+                 * Only discovery/JWKS is synthetic; pinned standards validation verifies every signed request.
+                 *
+                 * @param url - Requested OIDC discovery or JWKS document URI.
+                 * @returns Promise resolving with the synthetic metadata or JWK set JSON response.
+                 */
                 fetch: (url) =>
                     Promise.resolve(
                         Response.json(
@@ -451,7 +556,16 @@ const fixture = Effect.gen(
         if (address._tag !== 'TcpAddress') return yield* Effect.dieMessage('missing loopback address');
         const baseUrl = `http://127.0.0.1:${address.port}`;
         const token = mint();
-        /** Execute the public portable client over real sockets while changing only synthetic caller proof and target. */
+        /**
+         * Execute the public portable client over real sockets while changing only synthetic caller proof and target.
+         *
+         * @param spec - Action specification to invoke.
+         * @param value - Typed payload accepted by the action specification.
+         * @param key - Idempotency key sent on the HTTP request.
+         * @param credential - Bearer token used to authenticate the call.
+         * @param route - Tenant identifier targeted in the URL path.
+         * @returns Effect resolving with the decoded action outcome or client failure.
+         */
         const invoke = <S extends ActionSpec>(
             spec: S,
             value: NoInfer<Input<S>>,
@@ -464,7 +578,15 @@ const fixture = Effect.gen(
                 Effect.provideService(HttpActionCredentials, { proof: Effect.succeed(Redacted.make(credential)) }),
                 Effect.provide(Logger.replace(Logger.defaultLogger, logger))
             );
-        /** Invoke the new public batch client over real JWT/HTTP/SQL/Cluster with no accepting verifier or executor stub. */
+        /**
+         * Invoke the new public batch client over real JWT/HTTP/SQL/Cluster with no accepting verifier or executor stub.
+         *
+         * @param specs - Ordered action specifications for the batch.
+         * @param calls - Ordered input payloads and idempotency keys matching the specs tuple.
+         * @param credential - Bearer token used to authenticate the batch call.
+         * @param route - Tenant identifier targeted in the URL path.
+         * @returns Effect resolving with ordered batch results or a client failure.
+         */
         const batch = <const S extends readonly ActionSpec[]>(
             specs: S,
             calls: NoInfer<HttpActionBatchCalls<S>>,
@@ -476,7 +598,13 @@ const fixture = Effect.gen(
                 Effect.provideService(HttpActionCredentials, { proof: Effect.succeed(Redacted.make(credential)) }),
                 Effect.provide(Logger.replace(Logger.defaultLogger, logger))
             );
-        /** Fetch caller-private current inventory over the actual signed-proof HTTP boundary, never an in-process document adapter. */
+        /**
+         * Fetch caller-private current inventory over the actual signed-proof HTTP boundary, never an in-process document adapter.
+         *
+         * @param credential - Bearer token authenticating the discovery GET request.
+         * @param route - Tenant identifier whose OpenAPI document is fetched.
+         * @returns Effect resolving with the decoded OpenAPI document or a client failure.
+         */
         const discover = (credential = token, route = tenant) =>
             discoverHttpActions({ baseUrl, tenant: route }).pipe(
                 Effect.provide(FetchHttpClient.layer),
@@ -503,7 +631,11 @@ const fixture = Effect.gen(
 describe('portable client versus authenticated HTTP and real SQL Cluster', /** New client conformance leaves the original HTTP source and original conformance unchanged. */ () => {
     it.scopedLive(
         'discovers exact current non-sensitive inventory and refreshes after action, transport and SQL authority revocation',
-        /** A previously disclosed route remains only historical data; every later GET and invocation rechecks authority. */ () =>
+        /**
+         * A previously disclosed route remains only historical data; every later GET and invocation rechecks authority.
+         *
+         * @returns Effectful test verifying OpenAPI discovery and dynamic authority revocation.
+         */ () =>
             Effect.gen(
                 /** Compare complete provider schemas, then revoke independent gates on the same real host and signed session. */ function* () {
                     // Neither possession of a document nor the client fixture's canonical specs may bypass live SQL authority.
@@ -520,20 +652,30 @@ describe('portable client versus authenticated HTTP and real SQL Cluster', /** N
                         'unavailable'
                     );
                     const projected = (yield* f.inventory.list({ subject, session, tenant, kind: 'human' })).filter(
-                        /** Match the existing HTTP boundary, not a separately maintained client catalogue. */ (
-                            entry
-                        ) => !entry.sensitive
+                        /**
+                         * Match the existing HTTP boundary, not a separately maintained client catalogue.
+                         *
+                         * @param entry - Inventory action descriptor returned by the server.
+                         * @returns True when the action is non-sensitive and eligible for discovery output.
+                         */ (entry) => !entry.sensitive
                     );
                     const expected = projected.map(
-                        /** Include every actually disclosed registered action, not just a known successful route. */ (
-                            entry
-                        ) => `${prefix}/actions/${entry.id}`
+                        /**
+                         * Include every actually disclosed registered action, not just a known successful route.
+                         *
+                         * @param entry - Non-sensitive inventory action descriptor.
+                         * @returns HTTP path for invoking the advertised action.
+                         */ (entry) => `${prefix}/actions/${entry.id}`
                     );
                     expect(
                         projected
                             .map(
-                                /** Assert the fixture's asymmetric complete inventory independently. */ (entry) =>
-                                    entry.id
+                                /**
+                                 * Assert the fixture's asymmetric complete inventory independently.
+                                 *
+                                 * @param entry - Non-sensitive inventory action descriptor.
+                                 * @returns Action identifier string.
+                                 */ (entry) => entry.id
                             )
                             .sort()
                     ).toEqual([batchLabel.name, batchWrite.name, write.name].sort());
@@ -663,8 +805,11 @@ describe('portable client versus authenticated HTTP and real SQL Cluster', /** N
                                     actions: [
                                         implement(
                                             unsupported,
-                                            /** A failed discovery never grants execution. */ () =>
-                                                Effect.succeed({ total: 999 })
+                                            /**
+                                             * A failed discovery never grants execution.
+                                             *
+                                             * @returns Effect returning an unreachable stub total.
+                                             */ () => Effect.succeed({ total: 999 })
                                         ),
                                     ],
                                 });
@@ -690,7 +835,11 @@ describe('portable client versus authenticated HTTP and real SQL Cluster', /** N
 
     it.scopedLive(
         'preserves heterogeneous order, durable replay and explicit same-key recovery after a refused second item',
-        /** Public client calls cross actual JWT, SQL authority and Cluster before independent durable-state assertions. */ () =>
+        /**
+         * Public client calls cross actual JWT, SQL authority and Cluster before independent durable-state assertions.
+         *
+         * @returns Effectful test verifying heterogeneous batch ordering, replay and suffix recovery.
+         */ () =>
             Effect.gen(
                 /** A transient resource refusal is server-side, not a client codec defect or invented rollback. */ function* () {
                     // Asymmetric markers and outputs expose reordering, duplicates and an incorrectly dispatched third item.
@@ -722,9 +871,12 @@ describe('portable client versus authenticated HTTP and real SQL Cluster', /** N
                     const first = yield* f.batch(specs, calls);
                     expect(
                         first.map(
-                            /** Compare only domain outputs here; durable receipts are independently read below. */ (
-                                result
-                            ) => result.output
+                            /**
+                             * Compare only domain outputs here; durable receipts are independently read below.
+                             *
+                             * @param result - Batch invocation result entry.
+                             * @returns Decoded domain output payload.
+                             */ (result) => result.output
                         )
                     ).toEqual([{ total: 33 }, { label: 'middle:1' }, { total: 44 }]);
                     expect((yield* f.store.get(id(800)))?.payload).toEqual([7, 2, 9]);
@@ -735,7 +887,14 @@ describe('portable client versus authenticated HTTP and real SQL Cluster', /** N
                     expect(commits).toHaveLength(3);
                     const replay = yield* f.batch(specs, calls);
                     expect(
-                        replay.map(/** Stable outputs accompany fresh invocation receipts. */ (result) => result.output)
+                        replay.map(
+                            /**
+                             * Stable outputs accompany fresh invocation receipts.
+                             *
+                             * @param result - Replayed batch invocation result entry.
+                             * @returns Decoded domain output payload.
+                             */ (result) => result.output
+                        )
                     ).toEqual([{ total: 33 }, { label: 'middle:1' }, { total: 44 }]);
                     for (let index = 0; index < 3; index++)
                         expect(replay[index]?.receiptId).not.toBe(first[index]?.receiptId);
@@ -764,9 +923,12 @@ describe('portable client versus authenticated HTTP and real SQL Cluster', /** N
                     const recovered = yield* f.batch(specs, recovery);
                     expect(
                         recovered.map(
-                            /** Recovery retains the original input/key tuple rather than constructing a new intent. */ (
-                                result
-                            ) => result.output
+                            /**
+                             * Recovery retains the original input/key tuple rather than constructing a new intent.
+                             *
+                             * @param result - Recovered batch invocation result entry.
+                             * @returns Decoded domain output payload.
+                             */ (result) => result.output
                         )
                     ).toEqual([{ total: 54 }, { label: 'recover:4' }, { total: 72 }]);
                     expect((yield* f.store.get(id(800)))?.payload).toEqual([7, 2, 9, 11, 22, 13]);
@@ -795,7 +957,11 @@ describe('portable client versus authenticated HTTP and real SQL Cluster', /** N
 
     it.scopedLive(
         'preserves canonical output, durable replay and live denial without treating spec possession as authority',
-        /** Exercise all acceptance through the client, then inspect independent durable SQL evidence. */ () =>
+        /**
+         * Exercise all acceptance through the client, then inspect independent durable SQL evidence.
+         *
+         * @returns Effectful test verifying canonical single-action wire invocation, replay and denial.
+         */ () =>
             Effect.gen(
                 /** Own one live host so later policy/session changes must invalidate earlier successful calls. */ function* () {
                     const f = yield* fixture;
@@ -848,13 +1014,20 @@ describe('portable client versus authenticated HTTP and real SQL Cluster', /** N
                     expect(
                         (yield* f.identity.audit(100))
                             .filter(
-                                /** Require independent persisted receipts for both successful invocations. */ (
-                                    receipt
-                                ) => receipt.outcome === 'succeeded'
+                                /**
+                                 * Require independent persisted receipts for both successful invocations.
+                                 *
+                                 * @param receipt - Persisted SQL audit receipt record.
+                                 * @returns True when the audited invocation succeeded.
+                                 */ (receipt) => receipt.outcome === 'succeeded'
                             )
                             .map(
-                                /** Raw provider subjects cannot substitute for canonical SQL identity. */ (receipt) =>
-                                    receipt.caller
+                                /**
+                                 * Raw provider subjects cannot substitute for canonical SQL identity.
+                                 *
+                                 * @param receipt - Successful persisted SQL audit receipt record.
+                                 * @returns Canonical caller identity stored on the receipt.
+                                 */ (receipt) => receipt.caller
                             )
                     ).toEqual([
                         { subject, session, tenant, kind: 'human' },
@@ -880,8 +1053,11 @@ describe('portable client versus authenticated HTTP and real SQL Cluster', /** N
                                     actions: [
                                         implement(
                                             unsupported,
-                                            /** This handler must never become reachable through failed discovery. */ () =>
-                                                Effect.succeed({ total: 999 })
+                                            /**
+                                             * This handler must never become reachable through failed discovery.
+                                             *
+                                             * @returns Effect resolving to a reachable canary total.
+                                             */ () => Effect.succeed({ total: 999 })
                                         ),
                                     ],
                                 });

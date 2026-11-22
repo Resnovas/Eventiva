@@ -81,14 +81,24 @@ interface FixtureOptions {
     readonly outputFailure?: boolean;
 }
 
-/** Volatile protocol fixture only; the independent SQL harness supplies all durability and kill evidence. */
+/**
+ * Volatile protocol fixture only; the independent SQL harness supplies all durability and kill evidence.
+ *
+ * @param options - Optional overrides for storage records, failures, identity and host adapters.
+ * @returns Effect resolving to the scoped agent-run test harness and inspection state.
+ */
 const fixture = (options: FixtureOptions = {}) =>
     Effect.gen(
         /** Compose volatile protocol services with the real ClusterWorkflowEngine implementation. */ function* () {
             // Only the independent process harness may establish SQL transaction/recovery evidence.
             const records = new Map<string, RecordValue>(
                 options.records?.map(
-                    /** Seed only adapter-visible storage, never the Workflow's private result cache. */
+                    /**
+                     * Seed only adapter-visible storage, never the Workflow's private result cache.
+                     *
+                     * @param record - Initial storage record seeded into the volatile map.
+                     * @returns Key-value tuple indexed by record identifier.
+                     */
                     (record) => [record.id, record]
                 )
             );
@@ -96,22 +106,56 @@ const fixture = (options: FixtureOptions = {}) =>
             const store = Storage.of({
                 capabilities: { transactions: true, compareAndSet: true, appendOnlyLedger: true, device: false },
                 ready: Effect.void,
-                /** Durable module acceptance requires the actual SQL fixture. */
+                /**
+                 * Durable module acceptance requires the actual SQL fixture.
+                 *
+                 * @returns Failed storage effect rejecting unused run acceptance calls.
+                 */
                 acceptRun: () => unavailable,
-                /** Never simulate a retained module snapshot in this scripted fixture. */
+                /**
+                 * Never simulate a retained module snapshot in this scripted fixture.
+                 *
+                 * @returns Failed storage effect rejecting unused run snapshot reads.
+                 */
                 getRun: () => unavailable,
-                /** Never simulate distributed ownership. */
+                /**
+                 * Never simulate distributed ownership.
+                 *
+                 * @returns Failed storage effect rejecting unused run claim attempts.
+                 */
                 claimRun: () => unavailable,
-                /** Never claim volatile transaction fencing. */
+                /**
+                 * Never claim volatile transaction fencing.
+                 *
+                 * @returns Failed storage effect rejecting unused fencing checks.
+                 */
                 fence: () => unavailable,
-                /** Preserve test scope; this fixture never claims transaction or durability evidence. */
+                /**
+                 * Preserve test scope; this fixture never claims transaction or durability evidence.
+                 *
+                 * @param effect - Transactional effect returned directly without synthetic locking.
+                 * @returns Unmodified effect passed to the volatile storage transaction hook.
+                 */
                 transaction: (effect) => effect,
-                /** Reject unused mutation paths rather than silently emulating business integrity. */
+                /**
+                 * Reject unused mutation paths rather than silently emulating business integrity.
+                 *
+                 * @returns Failed storage effect rejecting unused commit calls.
+                 */
                 commit: () => unavailable,
-                /** Mirror unique record admission so duplicate Start exercises the source contract. */
+                /**
+                 * Mirror unique record admission so duplicate Start exercises the source contract.
+                 *
+                 * @param record - Acceptance record inserted into the volatile map.
+                 * @returns Effect failing on conflict or injected failure, or succeeding once stored.
+                 */
                 create: (record) =>
                     Effect.suspend(
-                        /** One synchronous map insertion models only the unique-id conflict, not SQL concurrency. */
+                        /**
+                         * One synchronous map insertion models only the unique-id conflict, not SQL concurrency.
+                         *
+                         * @returns Effect resolving to void or failing with duplicate conflict or injected error.
+                         */
                         () => {
                             // Neither an injected failure nor a duplicate may mutate the acceptance map.
                             if (options.createError !== undefined) return Effect.fail(options.createError);
@@ -121,39 +165,89 @@ const fixture = (options: FixtureOptions = {}) =>
                             return Effect.void;
                         }
                     ),
-                /** Return only this test's accepted definitions. */
+                /**
+                 * Return only this test's accepted definitions.
+                 *
+                 * @param id - Record identifier to look up in the volatile store.
+                 * @returns Effect resolving to the stored record or failing with injected getError.
+                 */
                 get: (id) =>
                     options.getError === undefined
                         ? Effect.sync(
-                              /** Read the volatile fixture without introducing a second run executor. */
+                              /**
+                               * Read the volatile fixture without introducing a second run executor.
+                               *
+                               * @returns Stored record matching the identifier, or undefined.
+                               */
                               () => records.get(id)
                           )
                         : Effect.fail(options.getError),
-                /** Fail unused state transitions closed. */
+                /**
+                 * Fail unused state transitions closed.
+                 *
+                 * @returns Failed storage effect rejecting unused compare-and-set calls.
+                 */
                 compareAndSet: () => unavailable,
-                /** Fail unused stock initialization closed. */
+                /**
+                 * Fail unused stock initialization closed.
+                 *
+                 * @returns Failed storage effect rejecting unused stock initialization.
+                 */
                 stock: () => unavailable,
-                /** Fail unused stock queries closed. */
+                /**
+                 * Fail unused stock queries closed.
+                 *
+                 * @returns Failed storage effect rejecting unused stock availability reads.
+                 */
                 available: () => unavailable,
-                /** Fail unused reservations closed. */
+                /**
+                 * Fail unused reservations closed.
+                 *
+                 * @returns Failed storage effect rejecting unused reservation calls.
+                 */
                 reserve: () => unavailable,
-                /** Fail unused settlements closed. */
+                /**
+                 * Fail unused settlements closed.
+                 *
+                 * @returns Failed storage effect rejecting unused settlement calls.
+                 */
                 settle: () => unavailable,
                 expire: unavailable,
-                /** Fail unused payment reconciliation closed. */
+                /**
+                 * Fail unused payment reconciliation closed.
+                 *
+                 * @returns Failed storage effect rejecting unused reconciliation calls.
+                 */
                 reconcile: () => unavailable,
-                /** Fail unused outbox writes closed. */
+                /**
+                 * Fail unused outbox writes closed.
+                 *
+                 * @returns Failed storage effect rejecting unused outbox enqueue calls.
+                 */
                 enqueue: () => unavailable,
-                /** Fail unused audit writes closed. */
+                /**
+                 * Fail unused audit writes closed.
+                 *
+                 * @returns Failed storage effect rejecting unused audit writes.
+                 */
                 audit: () => unavailable,
             });
             const allowed = yield* Ref.make(true);
             const output: Array<OutputEvent> = [];
             const log = AgentOutputLog.of({
-                /** Volatile protocol capture only; SQL fixtures own retry/transaction durability evidence. */
+                /**
+                 * Volatile protocol capture only; SQL fixtures own retry/transaction durability evidence.
+                 *
+                 * @param event - Emitted output event persisted by the volatile test log.
+                 * @returns Effect succeeding with the appended output event or failing on injected outputFailure.
+                 */
                 append: (event) =>
                     Effect.suspend(
-                        /** Reject injected storage outages without swallowing the failed append. */ () => {
+                        /**
+                         * Reject injected storage outages without swallowing the failed append.
+                         *
+                         * @returns Effect appending the event or failing with AgentOutputFailure.
+                         */ () => {
                             // Refuse before capture so the failure control cannot leave an apparently released event behind.
                             if (options.outputFailure)
                                 return Effect.fail(new AgentOutputFailure({ reason: 'unavailable' }));
@@ -162,17 +256,32 @@ const fixture = (options: FixtureOptions = {}) =>
                             return Effect.succeed(value);
                         }
                     ),
-                /** No read acceptance is claimed from this volatile capture. */
+                /**
+                 * No read acceptance is claimed from this volatile capture.
+                 *
+                 * @returns Empty read log array effect for the volatile fixture.
+                 */
                 read: () => Effect.succeed([]),
             });
             const calls = yield* Ref.make(0);
             const stepDenied = yield* Deferred.make<void>();
             const access = AgentRunAccess.of({
-                /** Simulate live policy revocation independently of completed Workflow data. */
+                /**
+                 * Simulate live policy revocation independently of completed Workflow data.
+                 *
+                 * @param _reference - Target run reference unused by this volatile toggle.
+                 * @param operation - Access-checked run control or step phase.
+                 * @returns Effect succeeding when allowed or failing with AgentRunDenied.
+                 */
                 check: (_reference, operation) =>
                     Ref.get(allowed).pipe(
                         Effect.flatMap(
-                            /** Convert current policy state into an explicit typed refusal. */
+                            /**
+                             * Convert current policy state into an explicit typed refusal.
+                             *
+                             * @param value - Boolean indicating whether run access is currently permitted.
+                             * @returns Effect succeeding immediately or signaling step denial before failing.
+                             */
                             (value) =>
                                 value
                                     ? Effect.void
@@ -186,11 +295,20 @@ const fixture = (options: FixtureOptions = {}) =>
             const model =
                 options.model ??
                 AgentRunModel.of({
-                    /** Count real Activity executor entries and return an asymmetric deterministic result. */
+                    /**
+                     * Count real Activity executor entries and return an asymmetric deterministic result.
+                     *
+                     * @returns Effect incrementing the call counter and resolving to 41.
+                     */
                     call: () =>
                         Ref.update(
                             calls,
-                            /** Preserve entry count even if a later policy check rejects a control call. */
+                            /**
+                             * Preserve entry count even if a later policy check rejects a control call.
+                             *
+                             * @param count - Current recorded model call count.
+                             * @returns Incremented model call count.
+                             */
                             (count) => count + 1
                         ).pipe(Effect.as(41)),
                 });
@@ -207,13 +325,22 @@ const fixture = (options: FixtureOptions = {}) =>
             );
             const context = yield* Layer.build(ClusterWorkflowEngine.layer.pipe(Layer.provideMerge(cluster)));
             const identity = Layer.succeed(IdentityResolver, {
-                /** This protocol fixture accepts only the immutable presented identity. */
+                /**
+                 * This protocol fixture accepts only the immutable presented identity.
+                 *
+                 * @param presented - Caller identity supplied by the test invocation.
+                 * @returns Effect resolving to the overridden or presented caller identity.
+                 */
                 resolve: (presented) => Effect.succeed(options.identity ?? presented),
             });
             const actionLayer =
                 options.host === undefined
                     ? Layer.succeed(ClusterActions, {
-                          /** A model-only fixture must never silently execute a tool outside ActionHost. */
+                          /**
+                           * A model-only fixture must never silently execute a tool outside ActionHost.
+                           *
+                           * @returns Failed cluster action effect denying unhosted tool calls.
+                           */
                           execute: () => Effect.fail(new ClusterActionDenied({ reason: 'unavailable' })),
                       })
                     : ClusterActionsLive.pipe(
@@ -227,9 +354,17 @@ const fixture = (options: FixtureOptions = {}) =>
                     identity,
                     actionLayer,
                     router(
-                        /** Bind the volatile fixture only after the real router has checked Caller/tenant scope. */
+                        /**
+                         * Bind the volatile fixture only after the real router has checked Caller/tenant scope.
+                         *
+                         * @returns Effect resolving with the in-memory volatile Storage service.
+                         */
                         () => Effect.succeed(store),
-                        /** Run access is independently checked by AgentRunAccess in these protocol cases. */
+                        /**
+                         * Run access is independently checked by AgentRunAccess in these protocol cases.
+                         *
+                         * @returns Effect succeeding or failing with injected RoutingDenied.
+                         */
                         () =>
                             options.routeDenied
                                 ? Effect.fail(new RoutingDenied({ reason: 'test-route-denied' }))
@@ -262,7 +397,11 @@ const fixture = (options: FixtureOptions = {}) =>
 describe('AgentRun internal handle', /** Exercise the reusable Workflow source without claiming process recovery. */ function agentRunContract() {
     it.scopedLive(
         'persists explicitly emitted chunks before completion and fails closed when emission is invalid or unavailable',
-        /** Probe the public model emission callback without asserting private Workflow implementation details. */ () =>
+        /**
+         * Probe the public model emission callback without asserting private Workflow implementation details.
+         *
+         * @returns Effectful test verifying output ordering, emission validation and storage failure handling.
+         */ () =>
             Effect.gen(
                 /** Accepted input is confidential unless the trusted producer deliberately releases text. */ function* () {
                     // Keep emitted text fixed while varying ordinal validity and storage availability to isolate each release boundary.
@@ -275,7 +414,13 @@ describe('AgentRun internal handle', /** Exercise the reusable Workflow source w
                         const h = yield* fixture({
                             outputFailure,
                             model: {
-                                /** The adapter chooses a stable producer ordinal, never an attempt/PID-generated event key. */
+                                /**
+                                 * The adapter chooses a stable producer ordinal, never an attempt/PID-generated event key.
+                                 *
+                                 * @param root0 - Model invocation context carrying the output emitter callback.
+                                 * @param root0.emit - Callback persisting an ordered output text chunk for the run.
+                                 * @returns Effect resolving to 17 once the text chunk has been emitted.
+                                 */
                                 call: ({ emit }) => emit(index, 'approved-text').pipe(Effect.as(17)),
                             },
                         });
@@ -284,15 +429,25 @@ describe('AgentRun internal handle', /** Exercise the reusable Workflow source w
                             yield* h.runs.status(input).pipe(
                                 Effect.delay('10 millis'),
                                 Effect.repeat({
-                                    /** Wait for the logical run's public terminal state. */ until: (value) =>
-                                        value.state !== 'pending',
+                                    /**
+                                     * Wait for the logical run's public terminal state.
+                                     *
+                                     * @param value - Latest run status snapshot.
+                                     * @returns Whether polling observed a terminal state.
+                                     */
+                                    until: (value) => value.state !== 'pending',
                                 }),
                                 Effect.timeout('10 seconds')
                             )
                         ).toEqual(state === 'succeeded' ? { state, output: 17 } : { state });
                         expect(
                             h.output.map(
-                                /** Compare only the public release payload sequence. */ (event) => event.payload
+                                /**
+                                 * Compare only the public release payload sequence.
+                                 *
+                                 * @param event - Recorded output log entry.
+                                 * @returns Public output payload stored in the event.
+                                 */ (event) => event.payload
                             )
                         ).toEqual(
                             state === 'succeeded'
@@ -309,7 +464,11 @@ describe('AgentRun internal handle', /** Exercise the reusable Workflow source w
     );
     it.scopedLive(
         'binds immutable input and reauthorizes cached status, duplicate Start and interruption',
-        /** Public handle behavior must remain invariant across orchestration refactors. */
+        /**
+         * Public handle behavior must remain invariant across orchestration refactors.
+         *
+         * @returns Effectful test checking input immutability and live policy enforcement.
+         */
         () =>
             Effect.gen(
                 /** Check identity binding and live access via the public internal handle. */ function* () {
@@ -318,7 +477,12 @@ describe('AgentRun internal handle', /** Exercise the reusable Workflow source w
                     const completed = yield* h.runs.status(input).pipe(
                         Effect.delay('10 millis'),
                         Effect.repeat({
-                            /** Wait for persisted protocol completion, not a fixed timing sleep. */
+                            /**
+                             * Wait for persisted protocol completion, not a fixed timing sleep.
+                             *
+                             * @param value - Latest run status snapshot.
+                             * @returns Whether polling observed a terminal state.
+                             */
                             until: (value) => value.state !== 'pending',
                         }),
                         Effect.timeout('10 seconds')
@@ -350,7 +514,11 @@ describe('AgentRun internal handle', /** Exercise the reusable Workflow source w
     );
     it.scopedLive(
         'rejects missing mandatory execution services before registration or input acceptance',
-        /** Remove one injected port at a time; neither may gain a production fallback. */
+        /**
+         * Remove one injected port at a time; neither may gain a production fallback.
+         *
+         * @returns Effectful test verifying missing required dependencies fail registration closed.
+         */
         () =>
             Effect.gen(
                 /** Missing ports must fail before the existing fixture can register a duplicate handler. */ function* () {
@@ -367,7 +535,11 @@ describe('AgentRun internal handle', /** Exercise the reusable Workflow source w
     );
     it.scopedLive(
         'composes model and real ActionHost results with stable business keys and optional action constraints',
-        /** Exercise actual authorized dispatch, not a stub that merely records an execute call. */
+        /**
+         * Exercise actual authorized dispatch, not a stub that merely records an execute call.
+         *
+         * @returns Effectful test exercising model steps composed with live ActionHost execution.
+         */
         () =>
             Effect.gen(
                 /** Assert observable domain effects and output through the public run handle. */ function* () {
@@ -400,7 +572,12 @@ describe('AgentRun internal handle', /** Exercise the reusable Workflow source w
                         actions: [
                             implement(
                                 action,
-                                /** Only the real host's integrity transaction may publish this synthetic domain write. */
+                                /**
+                                 * Only the real host's integrity transaction may publish this synthetic domain write.
+                                 *
+                                 * @param value - Numeric action payload passed from the workflow step.
+                                 * @returns Effect staging the domain write and resolving to the transformed number.
+                                 */
                                 (value) => audit.ledger.stage('domain', value).pipe(Effect.as(value * 3 + 1))
                             ),
                         ],
@@ -408,7 +585,12 @@ describe('AgentRun internal handle', /** Exercise the reusable Workflow source w
                     const h = yield* fixture({
                         host,
                         model: {
-                            /** Echo selected inputs so broken Previous selection or step numbering changes final output. */
+                            /**
+                             * Echo selected inputs so broken Previous selection or step numbering changes final output.
+                             *
+                             * @param request - Model invocation request carrying step index, input and idempotency key.
+                             * @returns Effect resolving to the raw step 1 input or summary payload for later steps.
+                             */
                             call: (request) =>
                                 Effect.succeed(
                                     request.stepIndex === 1
@@ -444,7 +626,12 @@ describe('AgentRun internal handle', /** Exercise the reusable Workflow source w
                     );
                     yield* Ref.update(
                         audit.policy,
-                        /** Require a real approval lookup on the constrained run. */
+                        /**
+                         * Require a real approval lookup on the constrained run.
+                         *
+                         * @param policy - Mutable action policy state.
+                         * @returns Policy requiring confirmation approval.
+                         */
                         (policy) => ({ ...policy, approval: 'confirm' as const })
                     );
                     const constrained: AgentRunInput = {
@@ -468,7 +655,12 @@ describe('AgentRun internal handle', /** Exercise the reusable Workflow source w
                     const result = yield* h.runs.status(constrained).pipe(
                         Effect.delay('10 millis'),
                         Effect.repeat({
-                            /** Wait for a final public result, not incidental scheduler ordering. */
+                            /**
+                             * Wait for a final public result, not incidental scheduler ordering.
+                             *
+                             * @param snapshot - Latest run status returned by polling.
+                             * @returns Whether Polling observed a terminal state.
+                             */
                             until: (snapshot) => snapshot.state !== 'pending',
                         }),
                         Effect.timeout('10 seconds')
@@ -484,7 +676,12 @@ describe('AgentRun internal handle', /** Exercise the reusable Workflow source w
                     expect([...committed.dedup.keys()][0]).toContain(`${input.runId}:2`);
                     yield* Ref.update(
                         audit.policy,
-                        /** The second run intentionally omits every optional action constraint. */
+                        /**
+                         * The second run intentionally omits every optional action constraint.
+                         *
+                         * @param policy - Mutable action policy state.
+                         * @returns Policy requiring no approval token.
+                         */
                         (policy) => ({ ...policy, approval: 'none' as const })
                     );
                     // This positive control detects a dispatcher that incorrectly requires every optional constraint.
@@ -505,7 +702,12 @@ describe('AgentRun internal handle', /** Exercise the reusable Workflow source w
                         yield* h.runs.status(plain).pipe(
                             Effect.delay('10 millis'),
                             Effect.repeat({
-                                /** Verify the unconstrained path independently of the preceding approved call. */
+                                /**
+                                 * Verify the unconstrained path independently of the preceding approved call.
+                                 *
+                                 * @param snapshot - Latest run status returned by polling.
+                                 * @returns Whether polling observed a terminal state.
+                                 */
                                 until: (snapshot) => snapshot.state !== 'pending',
                             }),
                             Effect.timeout('10 seconds')
@@ -514,7 +716,12 @@ describe('AgentRun internal handle', /** Exercise the reusable Workflow source w
                     expect((yield* Ref.get(audit.state)).domain).toEqual([13, 7]);
                     yield* Ref.update(
                         audit.policy,
-                        /** Each constraint must independently reach the real host rather than be dropped by run dispatch. */
+                        /**
+                         * Each constraint must independently reach the real host rather than be dropped by run dispatch.
+                         *
+                         * @param policy - Mutable action policy state.
+                         * @returns Policy requiring explicit confirmation approval.
+                         */
                         (policy) => ({ ...policy, approval: 'confirm' as const })
                     );
                     // Change one otherwise-valid constraint per run so a dropped field would permit another write.
@@ -547,7 +754,12 @@ describe('AgentRun internal handle', /** Exercise the reusable Workflow source w
                             yield* h.runs.status(rejected).pipe(
                                 Effect.delay('10 millis'),
                                 Effect.repeat({
-                                    /** A dropped constraint would incorrectly publish a successful result and domain write. */
+                                    /**
+                                     * A dropped constraint would incorrectly publish a successful result and domain write.
+                                     *
+                                     * @param snapshot - Latest run status returned by polling.
+                                     * @returns Whether polling observed a terminal state.
+                                     */
                                     until: (snapshot) => snapshot.state !== 'pending',
                                 }),
                                 Effect.timeout('10 seconds')
@@ -557,7 +769,12 @@ describe('AgentRun internal handle', /** Exercise the reusable Workflow source w
                     }
                     yield* Ref.update(
                         audit.policy,
-                        /** Isolate permission revocation from the approval failures above. */
+                        /**
+                         * Isolate permission revocation from the approval failures above.
+                         *
+                         * @param policy - Mutable action policy state.
+                         * @returns Policy requiring no approval token.
+                         */
                         (policy) => ({ ...policy, approval: 'none' as const })
                     );
                     // Remove approval requirements before revocation so an approval rejection cannot mask host denial.
@@ -568,7 +785,12 @@ describe('AgentRun internal handle', /** Exercise the reusable Workflow source w
                         yield* h.runs.status(denied).pipe(
                             Effect.delay('10 millis'),
                             Effect.repeat({
-                                /** A host denial must become a sanitized failed run, never a successful cached output. */
+                                /**
+                                 * A host denial must become a sanitized failed run, never a successful cached output.
+                                 *
+                                 * @param snapshot - Latest run status returned by polling.
+                                 * @returns Whether polling observed a terminal state.
+                                 */
                                 until: (snapshot) => snapshot.state !== 'pending',
                             }),
                             Effect.timeout('10 seconds')
@@ -581,7 +803,11 @@ describe('AgentRun internal handle', /** Exercise the reusable Workflow source w
     );
     it.scopedLive(
         'fails closed for missing, malformed, foreign and unavailable acceptance records and invalid first input',
-        /** Fault adapters through their public ports; never invoke private run helpers. */
+        /**
+         * Fault adapters through their public ports; never invoke private run helpers.
+         *
+         * @returns Effectful test verifying closed failure across storage and identity faults.
+         */
         () =>
             Effect.gen(
                 /** Storage corruption and outages must not turn into a new execution or expose stored input. */ function* () {
@@ -681,7 +907,11 @@ describe('AgentRun internal handle', /** Exercise the reusable Workflow source w
     );
     it.scopedLive(
         'keeps busy-run controls authorized and independent within one session',
-        /** Volatile protocol proof complements, but cannot replace, the measured SQL process checkpoint. */
+        /**
+         * Volatile protocol proof complements, but cannot replace, the measured SQL process checkpoint.
+         *
+         * @returns Effectful test verifying per-run isolation and authorization during busy execution.
+         */
         () =>
             Effect.gen(
                 /** Hold actual executor work while invoking the public per-run controls. */ function* () {
@@ -689,7 +919,12 @@ describe('AgentRun internal handle', /** Exercise the reusable Workflow source w
                     const release = yield* Deferred.make<void>();
                     const h = yield* fixture({
                         model: {
-                            /** Hold only the selected run; another run in the same session must finish independently. */
+                            /**
+                             * Hold only the selected run; another run in the same session must finish independently.
+                             *
+                             * @param request - Model invocation metadata identifying the active run.
+                             * @returns Effect resolving to 19 after barrier release or 73 immediately.
+                             */
                             call: (request) =>
                                 request.runId === input.runId
                                     ? Deferred.succeed(entered, undefined).pipe(
@@ -719,7 +954,12 @@ describe('AgentRun internal handle', /** Exercise the reusable Workflow source w
                         yield* h.runs.status(independent).pipe(
                             Effect.delay('10 millis'),
                             Effect.repeat({
-                                /** Completion must not wait for the first run's still-closed executor barrier. */
+                                /**
+                                 * Completion must not wait for the first run's still-closed executor barrier.
+                                 *
+                                 * @param snapshot - Latest run status returned for the independent run.
+                                 * @returns Whether polling observed a terminal state.
+                                 */
                                 until: (snapshot) => snapshot.state !== 'pending',
                             }),
                             Effect.timeout('10 seconds')
@@ -737,7 +977,11 @@ describe('AgentRun internal handle', /** Exercise the reusable Workflow source w
     );
     it.scopedLive(
         'returns pending without awaiting a model and denies the next effect after live revocation',
-        /** A completed Activity output must not authorize dispatch of a later protected effect. */
+        /**
+         * A completed Activity output must not authorize dispatch of a later protected effect.
+         *
+         * @returns Effectful test verifying live policy reevaluation between workflow steps.
+         */
         () =>
             Effect.gen(
                 /** Coordinate at the public model port instead of relying on a sleep to hold execution. */ function* () {
@@ -746,11 +990,20 @@ describe('AgentRun internal handle', /** Exercise the reusable Workflow source w
                     const entries = yield* Ref.make(0);
                     const h = yield* fixture({
                         model: {
-                            /** Expose a deterministic in-flight boundary without changing the Workflow's implementation. */
+                            /**
+                             * Expose a deterministic in-flight boundary without changing the Workflow's implementation.
+                             *
+                             * @returns Effect counting entry, signaling the barrier, and returning 19 on release.
+                             */
                             call: () =>
                                 Ref.update(
                                     entries,
-                                    /** Count actual executor entry, not a cached Activity replay. */
+                                    /**
+                                     * Count actual executor entry, not a cached Activity replay.
+                                     *
+                                     * @param count - Current recorded model entry count.
+                                     * @returns Incremented entry count.
+                                     */
                                     (count) => count + 1
                                 ).pipe(
                                     Effect.zipRight(Deferred.succeed(entered, undefined)),
@@ -778,7 +1031,12 @@ describe('AgentRun internal handle', /** Exercise the reusable Workflow source w
                         yield* h.runs.status(protectedRun).pipe(
                             Effect.delay('10 millis'),
                             Effect.repeat({
-                                /** Observe the persisted execution failure after live control access is restored. */
+                                /**
+                                 * Observe the persisted execution failure after live control access is restored.
+                                 *
+                                 * @param snapshot - Latest run status returned by polling.
+                                 * @returns Whether polling observed a terminal state.
+                                 */
                                 until: (snapshot) => snapshot.state !== 'pending',
                             }),
                             Effect.timeout('10 seconds')

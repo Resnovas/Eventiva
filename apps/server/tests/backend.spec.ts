@@ -34,7 +34,12 @@ import { ClusterActions } from '../src/cluster-actions.ts';
 import { DeploymentProfile } from '../src/cluster-profile.ts';
 import { ClusterStatus } from '../src/cluster.ts';
 
-/** Derive stable UUID-shaped fixture identifiers so SQL records and caller claims can be compared exactly. */
+/**
+ * Derive stable UUID-shaped fixture identifiers so SQL records and caller claims can be compared exactly.
+ *
+ * @param n - Small ordinal distinguishing fixture entity identifiers.
+ * @returns Deterministically formatted UUIDv7 string ending in `n`.
+ */
 const id = (n: number) => `019b0000-0000-7000-8000-${n.toString(16).padStart(12, '0')}`;
 const caller = {
     subject: SubjectId.make(id(1)),
@@ -46,7 +51,12 @@ const caller = {
 describe('SQL backend composition', /** Register real PostgreSQL composition coverage; this suite requires the disposable local test database. */ () => {
     it.scopedLive(
         'routes the same handler Storage and durable Integrity through the cluster, never a local executor',
-        /** Exercise Cluster dispatch and durable replay against isolated SQL storage rather than a local executor. */ () =>
+        /**
+         * Exercise Cluster dispatch and durable replay against isolated SQL storage rather than a local executor.
+         *
+         * @returns Scoped Effect asserting routed PostgreSQL backend execution, replay and failure bounds.
+         */
+        () =>
             Effect.gen(
                 /** Acquire a disposable database, register a tenant handler and verify failure boundaries after successful replay. */ function* () {
                     const target = new URL(
@@ -54,7 +64,12 @@ describe('SQL backend composition', /** Register real PostgreSQL composition cov
                     );
                     expect(['127.0.0.1', 'localhost', '[::1]']).toContain(target.hostname);
                     expect(target.pathname).toBe('/eventiva_test');
-                    /** Bind an explicit database URL without changing the process-wide configuration provider. */
+                    /**
+                     * Bind an explicit database URL without changing the process-wide configuration provider.
+                     *
+                     * @param url - Connection URI targeting the admin or disposable PostgreSQL database.
+                     * @returns Layer providing `SqlClient` configured via `ConfigProvider.fromMap`.
+                     */
                     const pg = (url: string) =>
                         client.pipe(
                             Layer.provide(
@@ -65,7 +80,12 @@ describe('SQL backend composition', /** Register real PostgreSQL composition cov
                     const database = `cluster_test_${randomUUID().replaceAll('-', '')}_a`;
                     yield* admin`CREATE DATABASE ${admin(database)} TEMPLATE template0`;
                     yield* Effect.addFinalizer(
-                        /** Terminate only our remaining sessions, leaving roleless autovacuum cleanup to plain DROP. */ () =>
+                        /**
+                         * Terminate only our remaining sessions, leaving roleless autovacuum cleanup to plain DROP.
+                         *
+                         * @returns Uninterruptible finalizer dropping the disposable PostgreSQL database.
+                         */
+                        () =>
                             admin`SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = ${database} AND usename = current_user AND pid <> pg_backend_pid()`.pipe(
                                 Effect.zipRight(admin`DROP DATABASE ${admin(database)}`),
                                 Effect.orDie
@@ -86,7 +106,12 @@ describe('SQL backend composition', /** Register real PostgreSQL composition cov
                         shards: 24,
                         assignmentRefreshMs: 50,
                     });
-                    /** Register a handler using the router-selected tenant storage, or inject a controlled setup failure. */
+                    /**
+                     * Register a handler using the router-selected tenant storage, or inject a controlled setup failure.
+                     *
+                     * @param host - Disposable per-invocation `ActionHost` built inside the tenant route.
+                     * @returns Effect registering the `fixture` module or failing with `InvalidModule` when flagged.
+                     */
                     const initialize = (host: ActionHost['Type']) =>
                         Effect.gen(
                             /** Assert the live tenant binding before capturing storage for the fixture handler. */ function* () {
@@ -117,9 +142,13 @@ describe('SQL backend composition', /** Register real PostgreSQL composition cov
                                     actions: [
                                         implement(
                                             action,
-                                            /** Persist one operational row in the host transaction and return the unchanged input. */ (
-                                                value
-                                            ) =>
+                                            /**
+                                             * Persist one operational row in the host transaction and return the unchanged input.
+                                             *
+                                             * @param value - Numeric payload persisted as the operational record body.
+                                             * @returns Effect yielding `value` after inserting into `Storage`.
+                                             */
+                                            (value) =>
                                                 s
                                                     .create({
                                                         id: id(4),
@@ -139,12 +168,22 @@ describe('SQL backend composition', /** Register real PostgreSQL composition cov
                             Layer.provide(
                                 sqlRouter(
                                     'postgres',
-                                    /** Reject every tenant other than the fixture's authorized route. */ (tenant) =>
+                                    /**
+                                     * Reject every tenant other than the fixture's authorized route.
+                                     *
+                                     * @param tenant - Requested tenant identifier being routed.
+                                     * @returns Effect yielding the PostgreSQL `SqlClient` when matching `caller.tenant`, else fails with `RoutingDenied`.
+                                     */
+                                    (tenant) =>
                                         tenant === caller.tenant
                                             ? Effect.succeed(sql)
                                             : Effect.fail(new RoutingDenied({ reason: 'unknown tenant' })),
-                                    /** Allow route authorization only in this isolated composition fixture. */ () =>
-                                        Effect.void
+                                    /**
+                                     * Allow route authorization only in this isolated composition fixture.
+                                     *
+                                     * @returns Void authorizing all routed tenant lookups in the test fixture.
+                                     */
+                                    () => Effect.void
                                 )
                             ),
                             Layer.provide(h.TestOnly),
@@ -160,8 +199,13 @@ describe('SQL backend composition', /** Register real PostgreSQL composition cov
                     yield* status.snapshot.pipe(
                         Effect.repeat({
                             schedule: Schedule.spaced('25 millis'),
-                            /** Wait for real shard ownership before dispatching. */ until: (s) =>
-                                s.status === 'healthy',
+                            /**
+                             * Wait for real shard ownership before dispatching.
+                             *
+                             * @param s - Polled cluster health snapshot returned by `ClusterStatus`.
+                             * @returns Whether the cluster status has transitioned to `'healthy'`.
+                             */
+                            until: (s) => s.status === 'healthy',
                         }),
                         Effect.timeout('10 seconds')
                     );

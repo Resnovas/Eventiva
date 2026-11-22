@@ -30,7 +30,13 @@ import { Effect, Option, Redacted, Schema } from 'effect';
 import { ClusterActions } from './cluster-actions.ts';
 import { HttpActionFailure, literalBatchPath, projectBatch } from './http-action-batch.ts';
 
-/** Default-off transport capability, independently rechecked from each action's own live flags. */
+/**
+ * Default-off transport capability, independently rechecked from each action's own live flags.
+ *
+ * @since 0.0.1
+ * @example
+ * const evaluated = yield* flags.evaluate(httpActionsFlag);
+ */
 export const httpActionsFlag: Flag = {
     key: 'http.actions.enabled',
     description: 'Allow authenticated local action HTTP and caller-filtered OpenAPI.',
@@ -43,14 +49,26 @@ const Envelope = Schema.Struct({
     idempotencyKey: Schema.String.pipe(Schema.pattern(/^[A-Za-z0-9._:-]{1,128}$/)),
 });
 
-/** Serialize public wire JSON and prevent authenticated metadata/results being cached across callers. */
+/**
+ * Serialize public wire JSON and prevent authenticated metadata/results being cached across callers.
+ *
+ * @param value - JSON body payload to serialize.
+ * @param status - HTTP status code; defaults to `200`.
+ * @returns Effect emitting a non-cacheable JSON `HttpServerResponse`.
+ */
 const response = (value: JsonValue, status = 200) =>
     HttpServerResponse.json(value, {
         status,
         headers: { 'cache-control': 'no-store', 'x-content-type-options': 'nosniff' },
     }).pipe(Effect.orDie);
 
-/** Produce an HttpApi endpoint using the host's portable schemas, not a second action schema registry. */
+/**
+ * Produce an HttpApi endpoint using the host's portable schemas, not a second action schema registry.
+ *
+ * @param action - Caller-visible action metadata carrying input/output JSON schemas.
+ * @param path - Tenant-prefixed HTTP route path for invoking the action.
+ * @returns Configured `HttpApiEndpoint` annotated for OpenAPI generation.
+ */
 const endpoint = (action: ActionMetadata, path: `/${string}`) =>
     HttpApiEndpoint.post(action.id, path)
         .setPayload(
@@ -96,7 +114,14 @@ const endpoint = (action: ActionMetadata, path: `/${string}`) =>
             },
         });
 
-/** Decode one bounded envelope, then delegate all business validation, authorization and replay to ClusterActions. */
+/**
+ * Decode one bounded envelope, then delegate all business validation, authorization and replay to ClusterActions.
+ *
+ * @param action - Target action metadata selected by route match.
+ * @param caller - Authenticated caller identity resolved from bearer token and SQL session.
+ * @param cluster - Backend cluster dispatch client executing durable action requests.
+ * @returns Effect producing an HTTP response for the single-action request.
+ */
 const invoke = (action: ActionMetadata, caller: CallerIdentity, cluster: ClusterActions['Type']) =>
     Effect.gen(
         /** No submitted caller, tenant, policy, grants or compute entity key is admitted at this boundary. */ function* () {
@@ -107,8 +132,12 @@ const invoke = (action: ActionMetadata, caller: CallerIdentity, cluster: Cluster
                 HttpServerRequest.withMaxBodySize(Option.some(65536)),
                 Effect.flatMap(Schema.decode(Schema.parseJson(Envelope), { onExcessProperty: 'error' })),
                 Effect.mapError(
-                    /** Parser details can contain raw input; expose only this fixed rejection. */ () =>
-                        new HttpActionFailure({ status: 400, code: 'invalid-request' })
+                    /**
+                     * Parser details can contain raw input; expose only this fixed rejection.
+                     *
+                     * @returns Bounded `HttpActionFailure` with status 400.
+                     */
+                    () => new HttpActionFailure({ status: 400, code: 'invalid-request' })
                 )
             );
             // Canonical identity selects compute ordering; the backend independently selects and reauthorizes tenant storage.
@@ -122,8 +151,12 @@ const invoke = (action: ActionMetadata, caller: CallerIdentity, cluster: Cluster
                 })
                 .pipe(
                     Effect.mapError(
-                        /** Never disclose action errors, stored input, audit records or backend routing diagnostics. */ () =>
-                            new HttpActionFailure({ status: 503, code: 'unavailable' })
+                        /**
+                         * Never disclose action errors, stored input, audit records or backend routing diagnostics.
+                         *
+                         * @returns Bounded `HttpActionFailure` with status 503.
+                         */
+                        () => new HttpActionFailure({ status: 503, code: 'unavailable' })
                     )
                 );
             return yield* response({ output: result.output, receiptId: result.receipt.id });
@@ -134,6 +167,12 @@ const invoke = (action: ActionMetadata, caller: CallerIdentity, cluster: Cluster
  * Local transport for a composition-root-selected tenant and exact trusted token policy.
  * Every request reauthenticates against live identity, then derives routes and OpenAPI from the same filtered inventory.
  * Sensitive actions are excluded from BOTH surfaces. No shell resolver, local executor, credential issuance or caching.
+ *
+ * @since 0.0.1
+ * @param policy - Bearer token policy validated on every incoming HTTP request.
+ * @returns HTTP handler Effect routing tenant-scoped action calls and OpenAPI requests.
+ * @example
+ * const handler = httpActions(policy);
  */
 export const httpActions = (policy: TokenPolicy) =>
     Effect.gen(
@@ -144,8 +183,12 @@ export const httpActions = (policy: TokenPolicy) =>
                 return yield* new HttpActionFailure({ status: 401, code: 'unauthenticated' });
             const { caller } = yield* authenticateTokenSession(Redacted.make(authorization.slice(7)), policy).pipe(
                 Effect.mapError(
-                    /** Token verification and SQL identity refusal are deliberately indistinguishable. */ () =>
-                        new HttpActionFailure({ status: 401, code: 'unauthenticated' })
+                    /**
+                     * Token verification and SQL identity refusal are deliberately indistinguishable.
+                     *
+                     * @returns Bounded `HttpActionFailure` with status 401.
+                     */
+                    () => new HttpActionFailure({ status: 401, code: 'unauthenticated' })
                 )
             );
             const flags = yield* Flags;
@@ -156,14 +199,16 @@ export const httpActions = (policy: TokenPolicy) =>
             if (request.url.includes('?') || request.url.length > 512)
                 return yield* new HttpActionFailure({ status: 400, code: 'invalid-request' });
             const inventory = yield* ActionInventory;
-            const visible = yield* inventory
-                .list(caller)
-                .pipe(
-                    Effect.mapError(
-                        /** A lost critical discovery dependency fails closed, never to a static fallback inventory. */ () =>
-                            new HttpActionFailure({ status: 503, code: 'unavailable' })
-                    )
-                );
+            const visible = yield* inventory.list(caller).pipe(
+                Effect.mapError(
+                    /**
+                     * A lost critical discovery dependency fails closed, never to a static fallback inventory.
+                     *
+                     * @returns Bounded `HttpActionFailure` with status 503.
+                     */
+                    () => new HttpActionFailure({ status: 503, code: 'unavailable' })
+                )
+            );
             const cluster = yield* ClusterActions;
             let group: HttpApiGroup.HttpApiGroup<'actions', ReturnType<typeof endpoint>, never> = HttpApiGroup.make(
                 'actions'
@@ -204,8 +249,12 @@ export const httpActions = (policy: TokenPolicy) =>
             ).pipe(
                 Effect.catchTag(
                     'RouteNotFound',
-                    /** Unknown, foreign-tenant, disabled and hidden routes share one fixed response. */ () =>
-                        Effect.fail(new HttpActionFailure({ status: 404, code: 'unavailable' }))
+                    /**
+                     * Unknown, foreign-tenant, disabled and hidden routes share one fixed response.
+                     *
+                     * @returns Failing Effect with status 404 and code `'unavailable'`.
+                     */
+                    () => Effect.fail(new HttpActionFailure({ status: 404, code: 'unavailable' }))
                 )
             );
         }
@@ -213,11 +262,20 @@ export const httpActions = (policy: TokenPolicy) =>
         Effect.timeout('10 seconds'),
         Effect.catchTag(
             'HttpActionFailure',
-            /** Public status and code are closed server-owned values, never error messages. */ (error) =>
-                response({ error: error.code }, error.status)
+            /**
+             * Public status and code are closed server-owned values, never error messages.
+             *
+             * @param error - Structured transport failure carrying public status and error code.
+             * @returns Non-cacheable error response hiding internal causes.
+             */
+            (error) => response({ error: error.code }, error.status)
         ),
         Effect.catchAllCause(
-            /** Conceal defects, encoding failures and timeouts without logging credentials or submitted input. */ () =>
-                response({ error: 'unavailable' }, 503)
+            /**
+             * Conceal defects, encoding failures and timeouts without logging credentials or submitted input.
+             *
+             * @returns Non-cacheable 503 unavailable error response.
+             */
+            () => response({ error: 'unavailable' }, 503)
         )
     );

@@ -50,24 +50,50 @@ const current = Effect.gen(
     }
 );
 
-afterEach(/** Never retain the isolated transport in another test. */ () => vi.unstubAllGlobals());
+afterEach(
+    /**
+     * Never retain the isolated transport in another test.
+     *
+     * @returns Vitest instance after restoring all stubbed globals.
+     */
+    () => vi.unstubAllGlobals()
+);
 
 describe('persistent local telemetry commands', /** Verify no consent/identity seed is hidden in executable composition. */ () => {
     it.scopedLive(
         'verifies signed OIDC access tokens before explicit onboarding and never grants or resurrects authority implicitly',
-        /** Run actual verification, persistent identity, consent and both vendor serializers through the executable program. */ () =>
+        /**
+         * Run actual verification, persistent identity, consent and both vendor serializers through the executable program.
+         *
+         * @returns Scoped Effect validating OIDC onboarding, probe export and rollback/revocation gates.
+         */
+        () =>
             Effect.gen(
                 /** Test transport serves public discovery/JWKS only; no permissive verifier is injected. */ function* () {
                     // Reopen the same private SQL state across commands to expose accidental onboarding, consent or authority caching.
                     const root = yield* Effect.acquireRelease(
                         Effect.sync(
-                            /** Keep the independently reopened database private to this test. */ () =>
-                                mkdtempSync(join(tmpdir(), 'telemetry-oidc-'))
+                            /**
+                             * Keep the independently reopened database private to this test.
+                             *
+                             * @returns Newly created temporary state directory path.
+                             */
+                            () => mkdtempSync(join(tmpdir(), 'telemetry-oidc-'))
                         ),
-                        /** Close SQL scopes before discarding only the owned synthetic state. */ (path) =>
+                        /**
+                         * Close SQL scopes before discarding only the owned synthetic state.
+                         *
+                         * @param path - Temporary test directory path created during resource acquisition.
+                         * @returns Effect deleting the test directory recursively.
+                         */
+                        (path) =>
                             Effect.sync(
-                                /** Remove no operator state or real identity. */ () =>
-                                    rmSync(path, { recursive: true, force: true })
+                                /**
+                                 * Remove no operator state or real identity.
+                                 *
+                                 * @returns Undefined once `rmSync` finishes removing `path`.
+                                 */
+                                () => rmSync(path, { recursive: true, force: true })
                             )
                     );
                     const issuer = 'https://telemetry-issuer.example.test';
@@ -96,9 +122,13 @@ describe('persistent local telemetry commands', /** Verify no consent/identity s
                     vi.stubGlobal(
                         'fetch',
                         vi.fn<typeof fetch>(
-                            /** Reject unexpected hosts; only a real signature backed by this JWKS can authenticate. */ (
-                                url
-                            ) => {
+                            /**
+                             * Reject unexpected hosts; only a real signature backed by this JWKS can authenticate.
+                             *
+                             * @param url - Requested HTTP URL targeting discovery, JWKS or telemetry export endpoints.
+                             * @returns JSON fixture response for allowlisted URLs, or rejected promise otherwise.
+                             */
+                            (url) => {
                                 // Only fixture discovery, public keys and vendor responses are served; unexpected destinations stay denied.
                                 const destination = String(url);
                                 const body =
@@ -140,7 +170,13 @@ describe('persistent local telemetry commands', /** Verify no consent/identity s
                             }
                         )
                     );
-                    /** Execute with private synthetic credentials, never ambient orb secrets or cached caller authority. */
+                    /**
+                     * Execute with private synthetic credentials, never ambient orb secrets or cached caller authority.
+                     *
+                     * @param command - Local telemetry CLI command name to run (`onboard`, `status`, `grant`, `revoke`, `probe`).
+                     * @param changes - Optional configuration overrides applied on top of synthetic test defaults.
+                     * @returns Effect executing `localOidcTelemetryProgram` with isolated config and filesystem.
+                     */
                     const run = (command: string, changes: ReadonlyArray<readonly [string, string]> = []) =>
                         localOidcTelemetryProgram.pipe(
                             Effect.provide(NodeFileSystem.layer),
@@ -225,18 +261,37 @@ describe('persistent local telemetry commands', /** Verify no consent/identity s
 
     it.scopedLive(
         'reopens real identity and consent state for status, deliberate grant, durable revocation and session removal',
-        /** Independent program invocations must retain policy but never retain authenticated authority. */ () =>
+        /**
+         * Independent program invocations must retain policy but never retain authenticated authority.
+         *
+         * @returns Scoped Effect testing isolated state persistence across sequential CLI commands.
+         */
+        () =>
             Effect.gen(
                 /** Every path is an isolated test-owned directory, never an operator dev database. */ function* () {
                     const root = yield* Effect.acquireRelease(
                         Effect.sync(
-                            /** Allocate private persistent storage for this scenario only. */ () =>
-                                mkdtempSync(join(tmpdir(), 'telemetry-local-'))
+                            /**
+                             * Allocate private persistent storage for this scenario only.
+                             *
+                             * @returns Newly created temporary state directory path.
+                             */
+                            () => mkdtempSync(join(tmpdir(), 'telemetry-local-'))
                         ),
-                        /** Release only test-owned state after every scoped SQL connection has closed. */ (path) =>
+                        /**
+                         * Release only test-owned state after every scoped SQL connection has closed.
+                         *
+                         * @param path - Temporary directory created during resource acquisition.
+                         * @returns Effect removing the synthetic test directory recursively.
+                         */
+                        (path) =>
                             Effect.sync(
-                                /** A test must not leave synthetic principal/session rows in the developer environment. */ () =>
-                                    rmSync(path, { recursive: true, force: true })
+                                /**
+                                 * A test must not leave synthetic principal/session rows in the developer environment.
+                                 *
+                                 * @returns Undefined after recursive deletion of `path`.
+                                 */
+                                () => rmSync(path, { recursive: true, force: true })
                             )
                     );
                     const directory = join(root, 'development');
@@ -251,10 +306,23 @@ describe('persistent local telemetry commands', /** Verify no consent/identity s
                         ),
                         Layer.provide(Layer.succeed(CurrentTenant, { id: telemetryTenants.development.tenantId }))
                     );
-                    /** Reopen trusted storage independently, as an onboarding/revocation command would. */
+                    /**
+                     * Reopen trusted storage independently, as an onboarding/revocation command would.
+                     *
+                     * @param effect - Store provisioning or update Effect requiring `IdentityStore`.
+                     * @returns Scoped Effect providing a fresh tenant `IdentityStore`.
+                     */
                     const manage = <A, E>(effect: Effect.Effect<A, E, IdentityStore>) =>
                         Effect.scoped(effect.pipe(Effect.provide(store)));
-                    /** Commands inherit no API key, correlation root or token from the orb. */
+                    /**
+                     * Commands inherit no API key, correlation root or token from the orb.
+                     *
+                     * @param command - Optional CLI command name configured via `TELEMETRY_COMMAND`.
+                     * @param revision - Optional expected consent revision configured via `TELEMETRY_CONSENT_REVISION`.
+                     * @param environment - Target environment name; defaults to `'development'`.
+                     * @param credentials - Additional environment configuration pairs for probe execution.
+                     * @returns Effect running `localTelemetryProgram(current)` with isolated config.
+                     */
                     const run = (
                         command?: string,
                         revision?: number,
@@ -316,9 +384,13 @@ describe('persistent local telemetry commands', /** Verify no consent/identity s
                     vi.stubGlobal(
                         'fetch',
                         vi.fn<typeof fetch>(
-                            /** Simulate vendor responses only; actual SQL identity and consent remain authoritative. */ (
-                                url
-                            ) => {
+                            /**
+                             * Simulate vendor responses only; actual SQL identity and consent remain authoritative.
+                             *
+                             * @param url - Outbound telemetry or flag destination URL.
+                             * @returns Synthetic HTTP 200 feature flag response enabling probe export.
+                             */
+                            (url) => {
                                 // Capture attempts independently of program output so denial cannot hide an outbound request.
                                 destinations.push(String(url));
                                 return Promise.resolve(
@@ -346,14 +418,24 @@ describe('persistent local telemetry commands', /** Verify no consent/identity s
                     });
                     expect(
                         destinations.some(
-                            /** Require the real OTLP composition, not merely a flag request. */ (url) =>
-                                url.endsWith('/i/v1/traces')
+                            /**
+                             * Require the real OTLP composition, not merely a flag request.
+                             *
+                             * @param url - Recorded outbound request URL.
+                             * @returns Whether `url` targets the OTLP `/i/v1/traces` endpoint.
+                             */
+                            (url) => url.endsWith('/i/v1/traces')
                         )
                     ).toBe(true);
                     expect(
                         destinations.some(
-                            /** Require the SDK event adapter in the same scoped program. */ (url) =>
-                                url.includes('/batch/')
+                            /**
+                             * Require the SDK event adapter in the same scoped program.
+                             *
+                             * @param url - Recorded outbound request URL.
+                             * @returns Whether `url` targets the PostHog SDK batch ingest endpoint.
+                             */
+                            (url) => url.includes('/batch/')
                         )
                     ).toBe(true);
                     expect((yield* run('revoke', 0)).consent).toEqual({ expiresAt: 0, version: 1 });

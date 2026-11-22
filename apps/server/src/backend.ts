@@ -52,6 +52,16 @@ import { IdentitySessionPolicy, SessionPolicyFailure, identitySessionPolicy } fr
  * Identity/policy are built inside each route from an explicit trusted layer;
  * approvals and durable acceptance share that route's tenant SQL client.
  * The returned backend exposes only Cluster services, never a local executor.
+ *
+ * @since 0.0.1
+ * @param profile - Validated deployment profile sizing shards, mailboxes and runner topology.
+ * @param initialize - Effect registering tenant-bound modules onto the disposable per-call host.
+ * @param registerWorkflows - Effect registering workflow entities and orchestrations on the cluster runner.
+ * @param security - Layer providing per-route authorization, identity resolution and execution policy.
+ * @param sessionPolicy - Layer providing routed session lifetime and approval consent policy limits.
+ * @returns Scoped Cluster layer providing runner health, workflow engine and `ClusterActions`.
+ * @example
+ * const layer = backend(profile, (host) => host.register(module));
  */
 export const backend = <E, WE = never, WR = never>(
     profile: DeploymentProfile,
@@ -92,7 +102,12 @@ export const backend = <E, WE = never, WR = never>(
                 const routing = yield* TenantSqlRouter;
                 const catalog = yield* Effect.serviceOption(ModuleRunCatalog);
                 const routedIdentity = Layer.succeed(IdentityResolver, {
-                    /** Both Cluster sender and receiver refresh identity on its explicitly resolved tenant client, never compute SQL. */
+                    /**
+                     * Both Cluster sender and receiver refresh identity on its explicitly resolved tenant client, never compute SQL.
+                     *
+                     * @param caller - Claimed caller identity carried by request or persisted RPC payload.
+                     * @returns Re-resolved caller identity from tenant SQL storage, or fails with `InvocationDenied`.
+                     */
                     resolve: (caller) => {
                         // Persisted RPC identity is only a claim; route and refresh it before exposing any cached result.
                         // Without a tenant no durable audit route exists; preserve the public backend denial even at this earlier gate.
@@ -105,14 +120,24 @@ export const backend = <E, WE = never, WR = never>(
                                 caller.tenant,
                                 Effect.flatMap(
                                     IdentityResolver,
-                                    /** Resolve through the route-built identity policy before any persisted RPC result can be disclosed. */
+                                    /**
+                                     * Resolve through the route-built identity policy before any persisted RPC result can be disclosed.
+                                     *
+                                     * @param resolver - Route-built `IdentityResolver` bound to `caller.tenant`.
+                                     * @returns Verified `CallerIdentity` resolved inside the tenant route.
+                                     */
                                     (resolver) => resolver.resolve(caller)
                                 ).pipe(Effect.provide(security))
                             )
                             .pipe(
                                 Effect.provideService(Caller, caller),
                                 Effect.mapInputContext(
-                                    /** Discard bootstrap capabilities while preserving no additional service requirement on identity resolution. */
+                                    /**
+                                     * Discard bootstrap capabilities while preserving no additional service requirement on identity resolution.
+                                     *
+                                     * @param environment - Caller-supplied Effect context captured at resolution time.
+                                     * @returns Filtered context stripped of host SQL and store services.
+                                     */
                                     (environment: Context.Context<never>) =>
                                         environment.pipe(
                                             Context.omit(
@@ -126,13 +151,24 @@ export const backend = <E, WE = never, WR = never>(
                                         )
                                 ),
                                 Effect.mapError(
-                                    /** Routing and identity details remain behind a fixed transport admission denial. */
+                                    /**
+                                     * Routing and identity details remain behind a fixed transport admission denial.
+                                     *
+                                     * @returns Fixed `InvocationDenied` concealing SQL or routing diagnostics.
+                                     */
                                     () => new InvocationDenied({ action: '<cluster>', reason: 'identity-unavailable' })
                                 )
                             );
                     },
                 });
-                /** Require an authenticated tenant, rebuild its host inside routing, and fail closed on execution setup errors. */
+                /**
+                 * Require an authenticated tenant, rebuild its host inside routing, and fail closed on execution setup errors.
+                 *
+                 * @param action - Registered action identifier requested for execution.
+                 * @param input - Untrusted JSON input payload passed to the action host.
+                 * @param intent - Execution intent metadata including idempotency key and preconditions.
+                 * @returns Routed host execution Effect yielding outcome and durable receipt.
+                 */
                 const execute: ClusterActionExecutor['Type']['execute'] = (action, input, intent) =>
                     Effect.gen(
                         /** Isolate each invocation's storage scope from the caller's ambient storage services. */ function* () {
@@ -190,7 +226,13 @@ export const backend = <E, WE = never, WR = never>(
                                                 )
                                                     return yield* new AuditUnavailable({ action });
                                                 const step = accepted.steps.find(
-                                                    /** Bind the attempt to a recorded action and its stable logical step key, not arbitrary transport work. */
+                                                    /**
+                                                     * Bind the attempt to a recorded action and its stable logical step key, not arbitrary transport work.
+                                                     *
+                                                     * @param step - Accepted workflow step entry being matched against `action`.
+                                                     * @param index - Zero-based position of `step` within `accepted.steps`.
+                                                     * @returns Whether `step` is an Action matching `action` and the expected step idempotency key.
+                                                     */
                                                     (step, index) =>
                                                         step._tag === 'Action' &&
                                                         step.action === action &&
@@ -210,8 +252,12 @@ export const backend = <E, WE = never, WR = never>(
                                     Effect.scoped,
                                     Effect.provide(dependencies),
                                     Effect.mapError(
-                                        /** Conceal routing/setup details behind the host's audit-unavailable boundary. */ () =>
-                                            new AuditUnavailable({ action })
+                                        /**
+                                         * Conceal routing/setup details behind the host's audit-unavailable boundary.
+                                         *
+                                         * @returns Sanitized `AuditUnavailable` error for the requested action.
+                                         */
+                                        () => new AuditUnavailable({ action })
                                     )
                                 );
                         }

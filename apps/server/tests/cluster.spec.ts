@@ -62,7 +62,12 @@ const request: ClusterInvocation = {
 describe('deployment profiles', /** Register topology validation tests without acquiring a production runner. */ () => {
     it.effect(
         'defaults to one SQL-backed community runner and two cloud runners',
-        /** Verify edition defaults preserve SQL-backed execution in both editions. */ () =>
+        /**
+         * Verify edition defaults preserve SQL-backed execution in both editions.
+         *
+         * @returns Effect validating community and cloud deployment profile defaults.
+         */
+        () =>
             Effect.gen(
                 /** Decode both profiles and inspect layer construction without claiming runner readiness. */ function* () {
                     // An empty provider tests actual configuration defaults rather than inherited orb settings.
@@ -100,7 +105,12 @@ describe('deployment profiles', /** Register topology validation tests without a
 
     it.effect(
         'accepts explicit self-hosted scale and maps every supported setting without env overrides',
-        /** Verify every exposed deployment setting reaches the upstream sharding configuration. */ () =>
+        /**
+         * Verify every exposed deployment setting reaches the upstream sharding configuration.
+         *
+         * @returns Effect comparing decoded scaled deployment properties against `shardingConfig`.
+         */
+        () =>
             Effect.gen(
                 /** Decode an explicit scaled profile and compare its complete supported configuration mapping. */ function* () {
                     // Distinct timing values and listen/advertised hosts expose swapped configuration mappings.
@@ -144,7 +154,12 @@ describe('deployment profiles', /** Register topology validation tests without a
 
     it.effect(
         'fails configuration instead of silently selecting local execution',
-        /** Require malformed or unsafe environment configuration to fail rather than bypass Cluster. */ () =>
+        /**
+         * Require malformed or unsafe environment configuration to fail rather than bypass Cluster.
+         *
+         * @returns Effect checking invalid JSON and topology failures on `deploymentProfile`.
+         */
+        () =>
             Effect.gen(
                 /** Exercise JSON parsing and semantic validation through the same configuration boundary. */ function* () {
                     // Both syntax and topology errors must remain errors, not triggers for fallback execution.
@@ -194,13 +209,24 @@ const fixture = Effect.gen(
             actions: [
                 implement(
                     action,
-                    /** Stage the domain mutation so replay and rejection can be observed independently of transport. */ ({
-                        value
-                    }) => h.ledger.stage('domain', value).pipe(Effect.as(value))
-                )
+                    /**
+                     * Stage the domain mutation so replay and rejection can be observed independently of transport.
+                     *
+                     * @param root0 - Decoded fixture action input payload.
+                     * @param root0.value - Numeric value recorded in the fixture ledger.
+                     * @returns Effect staging `'domain'` entry and returning `value`.
+                     */
+                    ({ value }) => h.ledger.stage('domain', value).pipe(Effect.as(value))
+                ),
             ],
         });
-        /** Invoke the receiver with fixture dependencies, optionally overriding the address to test routing rejection. */
+        /**
+         * Invoke the receiver with fixture dependencies, optionally overriding the address to test routing rejection.
+         *
+         * @param value - `ClusterInvocation` payload; defaults to `request`.
+         * @param address - Target entity address string; defaults to derived `entityId`.
+         * @returns Effect running `receive` with fixture services.
+         */
         const invoke = (value = request, address = entityId(value.caller, value.entityKey)) =>
             receive(address, value).pipe(Effect.provide(context), Effect.provide(h.TestOnly));
         return { h, invoke, context };
@@ -226,17 +252,27 @@ describe('one authorized dispatch boundary', /** Register receiver authorization
         });
         for (const input of [
             undefined,
-            /** Supply a callable value that JSON persistence must reject. */ () => 3,
+            /**
+             * Supply a callable value that JSON persistence must reject.
+             *
+             * @returns Static numeric value `3` used as an invalid non-JSON input probe.
+             */
+            () => 3,
             3n,
             { value: undefined },
-            [Symbol('non-json')]
+            [Symbol('non-json')],
         ])
             expect(Either.isLeft(decode({ ...request, input }))).toBe(true);
     });
 
     it.scoped(
         'preserves host receipts and A1 business dedup while rechecking every new invocation',
-        /** Verify replay avoids duplicate writes without bypassing identity or input checks. */ () =>
+        /**
+         * Verify replay avoids duplicate writes without bypassing identity or input checks.
+         *
+         * @returns Scoped Effect checking durable execution, idempotent replay, input conflicts and identity revocation.
+         */
+        () =>
             Effect.gen(
                 /** Compare first execution and replay, then invalidate input and identity under the same business key. */ function* () {
                     // A committed business result must not authorize a changed input or a revoked caller.
@@ -262,7 +298,12 @@ describe('one authorized dispatch boundary', /** Register receiver authorization
 
     it.scoped(
         'rejects cross-tenant addresses and refreshed tenant changes before handler execution',
-        /** Reject both forged compute addresses and resolver-induced tenant changes before mutation. */ () =>
+        /**
+         * Reject both forged compute addresses and resolver-induced tenant changes before mutation.
+         *
+         * @returns Scoped Effect asserting `tenant-route-mismatch` denials without side effects.
+         */
+        () =>
             Effect.gen(
                 /** Exercise address and identity mismatches and assert the domain ledger remains empty. */ function* () {
                     // A canonicalized caller cannot be allowed to cross the tenant selected by the wire request.
@@ -273,7 +314,11 @@ describe('one authorized dispatch boundary', /** Register receiver authorization
                     });
                     const changed = receive(entityId(caller, request.entityKey), request).pipe(
                         Effect.provideService(IdentityResolver, {
-                            /** Simulate a resolver whose refreshed identity no longer belongs to the requested tenant. */
+                            /**
+                             * Simulate a resolver whose refreshed identity no longer belongs to the requested tenant.
+                             *
+                             * @returns Caller identity stripped of its tenant identifier.
+                             */
                             resolve: () => Effect.succeed({ ...caller, tenant: undefined }),
                         }),
                         Effect.provideService(ClusterActionExecutor, {
@@ -294,7 +339,12 @@ describe('one authorized dispatch boundary', /** Register receiver authorization
 
     it.scoped(
         'fails closed on unavailable audit and on live permission revocation',
-        /** Require audit availability and current invocation permission before any domain write. */ () =>
+        /**
+         * Require audit availability and current invocation permission before any domain write.
+         *
+         * @returns Scoped Effect verifying audit outages and live authorization denial block writes.
+         */
+        () =>
             Effect.gen(
                 /** Independently inject audit outage and permission revocation, checking no mutation after either failure. */ function* () {
                     // Restore audit before revoking permission so each failure proves its own gate.
@@ -318,7 +368,12 @@ describe('one authorized dispatch boundary', /** Register receiver authorization
 
     it.scopedLive(
         'exercises the persisted entity protocol without confusing TestRunner with a process cluster',
-        /** Verify sender/receiver policy across an in-process entity protocol, not distributed recovery. */ () =>
+        /**
+         * Verify sender/receiver policy across an in-process entity protocol, not distributed recovery.
+         *
+         * @returns Scoped Effect running entity protocol dispatch, replay, approval changes and permission revocation.
+         */
+        () =>
             Effect.gen(
                 /** Build volatile sharding services and exercise replay, policy changes and tenant mismatch through RPC. */ function* () {
                     // Memory storage and noop peer transport deliberately limit this test to protocol conformance.
@@ -351,9 +406,15 @@ describe('one authorized dispatch boundary', /** Register receiver authorization
                     expect(conflict).toMatchObject({ _tag: 'Left', left: { reason: 'invocation-denied' } });
                     yield* Ref.update(
                         h.policy,
-                        /** Require fresh approval even for the already committed business request. */ (policy) => ({
+                        /**
+                         * Require fresh approval even for the already committed business request.
+                         *
+                         * @param policy - Previous mock execution policy descriptor.
+                         * @returns Policy updated to require explicit `'confirm'` approval.
+                         */
+                        (policy) => ({
                             ...policy,
-                            approval: 'confirm' as const
+                            approval: 'confirm' as const,
                         })
                     );
                     expect(yield* actions.execute(request).pipe(Effect.either)).toMatchObject({
@@ -362,9 +423,13 @@ describe('one authorized dispatch boundary', /** Register receiver authorization
                     });
                     yield* Ref.update(
                         h.policy,
-                        /** Restore approval policy so the next assertion isolates permission revocation. */ (
-                            policy
-                        ) => ({ ...policy, approval: 'none' as const })
+                        /**
+                         * Restore approval policy so the next assertion isolates permission revocation.
+                         *
+                         * @param policy - Previous mock execution policy descriptor.
+                         * @returns Policy restored to `'none'` approval requirement.
+                         */
+                        (policy) => ({ ...policy, approval: 'none' as const })
                     );
                     yield* Ref.set(h.authorization, { invoke: false, input: true });
                     expect(yield* actions.execute(request).pipe(Effect.either)).toMatchObject({
@@ -386,7 +451,12 @@ describe('one authorized dispatch boundary', /** Register receiver authorization
 describe('health observations, not availability promises', /** Register synthetic health observations without claiming deployment availability. */ () => {
     it.scoped(
         'reports actual counts, owned shards, degradation, drain and storage outage',
-        /** Verify local metrics and group counts across independent health and membership failures. */ () =>
+        /**
+         * Verify local metrics and group counts across independent health and membership failures.
+         *
+         * @returns Scoped Effect sampling `ClusterStatus` snapshots across health and membership failure modes.
+         */
+        () =>
             Effect.gen(
                 /** Vary liveness, ownership, drain and storage state against a controlled membership fixture. */ function* () {
                     // Keep membership and transport liveness independently controllable to distinguish degraded from unavailable.
@@ -414,16 +484,21 @@ describe('health observations, not availability promises', /** Register syntheti
                             new Runner({
                                 address: RunnerAddress.make({ host: 'empty', port: 3 }),
                                 groups: [],
-                                weight: 1
+                                weight: 1,
                             }),
-                            true
+                            true,
                         ],
                     ]);
                     const unavailable = yield* Ref.make(false);
                     const alive = yield* Ref.make(true);
                     const draining = yield* Ref.make(false);
                     const owns = yield* Ref.make(true);
-                    /** Sample the production status layer with the current fixture state and edition capacity target. */
+                    /**
+                     * Sample the production status layer with the current fixture state and edition capacity target.
+                     *
+                     * @param edition - Deployment edition (`'cloud'` or `'community'`) under observation.
+                     * @returns Effect resolving to the computed `ClusterSnapshot`.
+                     */
                     const snapshot = (edition: 'cloud' | 'community') =>
                         Effect.gen(
                             /** Bind controlled observation services while retaining the real sharding service's other members. */ function* () {
@@ -435,7 +510,12 @@ describe('health observations, not availability promises', /** Register syntheti
                                     Layer.provide(
                                         Layer.succeed(Sharding, {
                                             ...real,
-                                            /** Expose exactly shard three when this fixture owns any work. */
+                                            /**
+                                             * Expose exactly shard three when this fixture owns any work.
+                                             *
+                                             * @param shard - Cluster shard descriptor queried for local ownership.
+                                             * @returns True only when `owned` is true and `shard.id === 3`.
+                                             */
                                             hasShardId: (shard) => owned && shard.id === 3,
                                             isShutdown: Ref.get(draining),
                                             activeEntityCount: Effect.succeed(9),
@@ -443,9 +523,14 @@ describe('health observations, not availability promises', /** Register syntheti
                                     ),
                                     Layer.provide(
                                         Layer.succeed(RunnerHealth.RunnerHealth, {
-                                            /** Keep runner A alive while allowing runner B to fail independently. */
+                                            /**
+                                             * Keep runner A alive while allowing runner B to fail independently.
+                                             *
+                                             * @param address - Target runner RPC host/port descriptor.
+                                             * @returns Succeeding boolean Effect indicating peer liveness.
+                                             */
                                             isAlive: (address) =>
-                                                (address.host === 'a' ? Effect.succeed(true) : Ref.get(alive)),
+                                                address.host === 'a' ? Effect.succeed(true) : Ref.get(alive),
                                         })
                                     ),
                                     Layer.provide(
@@ -464,9 +549,13 @@ describe('health observations, not availability promises', /** Register syntheti
                                 );
                                 return yield* ClusterStatus.pipe(
                                     Effect.flatMap(
-                                        /** Evaluate the newly composed status service against current mutable fixture state. */ (
-                                            s
-                                        ) => s.snapshot
+                                        /**
+                                         * Evaluate the newly composed status service against current mutable fixture state.
+                                         *
+                                         * @param s - Constructed `ClusterStatus` service instance.
+                                         * @returns Effect producing the snapshot payload.
+                                         */
+                                        (s) => s.snapshot
                                     ),
                                     Effect.provide(layer)
                                 );
@@ -486,11 +575,22 @@ describe('health observations, not availability promises', /** Register syntheti
                     expect(yield* snapshot('community')).toMatchObject({ status: 'healthy', healthyRunners: 1 });
                     yield* Ref.update(
                         registered,
-                        /** Preserve membership while withdrawing all stored health marks. */ (runners) =>
+                        /**
+                         * Preserve membership while withdrawing all stored health marks.
+                         *
+                         * @param runners - Registered runner tuples stored in mock `RunnerStorage`.
+                         * @returns Updated tuples with every runner's stored health flag set to `false`.
+                         */
+                        (runners) =>
                             runners.map(
-                                /** Mark each runner unhealthy without removing it from the membership count. */ ([
-                                    runner
-                                ]) => [runner, false] as const
+                                /**
+                                 * Mark each runner unhealthy without removing it from the membership count.
+                                 *
+                                 * @param root0 - Registered runner tuple `[runner, healthy]`.
+                                 * @param root0."0" - Registered `Runner` metadata entry.
+                                 * @returns Unhealthy pair `[runner, false]`.
+                                 */
+                                ([runner]) => [runner, false] as const
                             )
                     );
                     expect(yield* snapshot('community')).toMatchObject({ status: 'degraded', healthyRunners: 0 });

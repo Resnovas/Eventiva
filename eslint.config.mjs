@@ -205,8 +205,7 @@ const eventivaPlugin = {
 };
 
 const jsdocAdoptedFiles = [
-    'apps/client/**/*.{ts,tsx,mts,js}',
-    'apps/client-e2e/**/*.{ts,mts}',
+    'apps/**/*.{ts,tsx,mts,mjs,js}',
     'packages/contracts/src/**/*.ts',
     'packages/integrations/*/src/**/*.{ts,tsx}',
     'packages/schema/src/**/*.ts',

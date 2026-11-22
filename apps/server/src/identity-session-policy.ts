@@ -22,17 +22,35 @@ const duration = Schema.Number.pipe(Schema.int(), Schema.between(300_000, Number
 const deadline = Schema.Number.pipe(Schema.int(), Schema.between(0, Number.MAX_SAFE_INTEGER));
 const liveSession = Schema.Struct({ tenant: TenantId, expiresAt: deadline });
 
-/** Trusted security policy, not request preferences: both required durations are integer milliseconds with no fallback. */
+/**
+ * Trusted security policy, not request preferences: both required durations are integer milliseconds with no fallback.
+ *
+ * @since 0.0.1
+ * @example
+ * const policy = Schema.decodeUnknownSync(IdentitySessionPolicyValue)(raw);
+ */
 export const IdentitySessionPolicyValue = Schema.Struct({
     tenant: TenantId,
     sessionLifetimeMs: duration,
     approvalWindowMs: duration,
 }).pipe(
     Schema.filter(
-        /** A tenant's consent window cannot exceed the configured authentication maximum. */
+        /**
+         * A tenant's consent window cannot exceed the configured authentication maximum.
+         *
+         * @param value - Candidate session and approval duration policy object.
+         * @returns Whether `approvalWindowMs` is less than or equal to `sessionLifetimeMs`.
+         */
         (value) => value.approvalWindowMs <= value.sessionLifetimeMs
     )
 );
+/**
+ * Validated tenant session lifetime and approval consent duration configuration.
+ *
+ * @since 0.0.1
+ * @example
+ * const policy: IdentitySessionPolicyValue = { tenant, sessionLifetimeMs: 3600000, approvalWindowMs: 600000 };
+ */
 export type IdentitySessionPolicyValue = typeof IdentitySessionPolicyValue.Type;
 
 /** Closed error fields contain no rejected configuration, provider diagnostics or purported session evidence. */
@@ -44,14 +62,30 @@ const SessionPolicyFailureBase: new (
     fields: SessionPolicyFailureFields
 ) => Cause.YieldableError & SessionPolicyFailureFields & { readonly _tag: 'SessionPolicyFailure' } =
     Data.TaggedError('SessionPolicyFailure');
-/** Public denial categories deliberately omit raw configuration values, source diagnostics and rejected session data. */
+/**
+ * Public denial categories deliberately omit raw configuration values, source diagnostics and rejected session data.
+ *
+ * @since 0.0.1
+ * @example
+ * return yield* new SessionPolicyFailure({ reason: 'unavailable' });
+ */
 export class SessionPolicyFailure extends SessionPolicyFailureBase {}
 
-/** Decode at every trust boundary, including typed server calls, without attaching the rejected value as a cause. */
+/**
+ * Decode at every trust boundary, including typed server calls, without attaching the rejected value as a cause.
+ *
+ * @param schema - Schema validating untrusted JSON policy or timestamp input.
+ * @param value - Raw JSON value or `undefined` to validate.
+ * @returns Validated value on success, or fails cleanly with `SessionPolicyFailure`.
+ */
 const decode = <A, I>(schema: Schema.Schema<A, I>, value: JsonValue | undefined) =>
     Schema.decodeUnknown(schema)(value, { onExcessProperty: 'error' }).pipe(
         Effect.mapError(
-            /** Schema diagnostics can contain secrets supplied through a misconfigured source. */
+            /**
+             * Schema diagnostics can contain secrets supplied through a misconfigured source.
+             *
+             * @returns Sanitized `'invalid'` failure without parser details.
+             */
             () => new SessionPolicyFailure({ reason: 'invalid' })
         )
     );
@@ -59,6 +93,10 @@ const decode = <A, I>(schema: Schema.Schema<A, I>, value: JsonValue | undefined)
 /**
  * Optional, unactivated trusted Config adapter. All three keys are mandatory; loading it selects no production duration
  * or configuration authority. Compose it only behind the trusted tenant route, never from a request's fields.
+ *
+ * @since 0.0.1
+ * @example
+ * const layer = identitySessionPolicy(sessionPolicyFromConfig);
  */
 export const sessionPolicyFromConfig = Effect.gen(
     /** Read one explicit configuration tuple per evaluation; constructing a layer must not freeze its values. */
@@ -70,7 +108,11 @@ export const sessionPolicyFromConfig = Effect.gen(
             approvalWindowMs: Config.integer('IDENTITY_APPROVAL_WINDOW_MS'),
         }).pipe(
             Effect.mapError(
-                /** Missing or unparseable configuration denies without exposing ConfigError's paths or input text. */
+                /**
+                 * Missing or unparseable configuration denies without exposing ConfigError's paths or input text.
+                 *
+                 * @returns Sanitized `'unavailable'` failure when configuration keys are absent or malformed.
+                 */
                 () => new SessionPolicyFailure({ reason: 'unavailable' })
             )
         );
@@ -78,7 +120,13 @@ export const sessionPolicyFromConfig = Effect.gen(
     }
 );
 
-/** Policy-only capability. Session authentication, live SQL expiry resolution and atomic admission remain composition obligations. */
+/**
+ * Policy-only capability. Session authentication, live SQL expiry resolution and atomic admission remain composition obligations.
+ *
+ * @since 0.0.1
+ * @example
+ * const policy = yield* IdentitySessionPolicy;
+ */
 export class IdentitySessionPolicy extends Context.Tag('@eventiva/server/IdentitySessionPolicy')<
     IdentitySessionPolicy,
     {
@@ -94,7 +142,15 @@ export class IdentitySessionPolicy extends Context.Tag('@eventiva/server/Identit
     }
 >() {}
 
-/** Bind live trusted JSON policy to the routed tenant; missing data denies and every use rereads without accepting executable values. */
+/**
+ * Bind live trusted JSON policy to the routed tenant; missing data denies and every use rereads without accepting executable values.
+ *
+ * @since 0.0.1
+ * @param source - Effect evaluated on each read to obtain fresh raw JSON policy data.
+ * @returns Layer providing tenant-scoped `IdentitySessionPolicy`.
+ * @example
+ * const layer = identitySessionPolicy(sessionPolicyFromConfig);
+ */
 export const identitySessionPolicy = (
     source: Effect.Effect<JsonValue | undefined, SessionPolicyFailure>
 ): Layer.Layer<IdentitySessionPolicy, never, CurrentTenant> =>
@@ -125,7 +181,12 @@ export const identitySessionPolicy = (
                             return yield* decode(deadline, now + value.sessionLifetimeMs);
                         }
                     ),
-                    /** Revalidate current policy, session ownership and exact expiry boundary before applying the earlier cap. */
+                    /**
+                     * Revalidate current policy, session ownership and exact expiry boundary before applying the earlier cap.
+                     *
+                     * @param session - Live session descriptor carrying tenant ownership and expiry epoch millis.
+                     * @returns Effect yielding the tighter expiration timestamp, or fails with `SessionPolicyFailure`.
+                     */
                     approvalExpiresAt: (session) =>
                         Effect.gen(
                             /** The argument is policy input, not proof: the caller must resolve actual live session authority separately. */

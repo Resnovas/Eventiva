@@ -41,7 +41,12 @@ import { ClusterStatus } from '../src/cluster.ts';
 import { cancelConsent, completeConsent, openOidcSessionWithPolicy, prepareConsent } from '../src/approval-consent.ts';
 import { identitySessionPolicy } from '../src/identity-session-policy.ts';
 
-/** Stable independent IDs make wrong-tenant identity, receipt and operational writes visible. */
+/**
+ * Stable independent IDs make wrong-tenant identity, receipt and operational writes visible.
+ *
+ * @param n - Numeric suffix distinguishing test UUIDv7 identifiers.
+ * @returns Deterministically formatted UUIDv7 fixture identifier.
+ */
 const id = (n: number) => `019b0000-0000-7000-8000-${n.toString(16).padStart(12, '0')}`;
 const human = Schema.decodeUnknownSync(CallerIdentity)({
     subject: id(1),
@@ -71,7 +76,12 @@ const reviewed = Schema.Struct({ review: ApprovalPreparation, expiresAt: Schema.
 const issued = Schema.Struct({ id: UuidV7, expiresAt: Schema.Number });
 const decisions = Schema.Array(Schema.Struct({ body: Schema.parseJson(Schema.Struct({ kind: Schema.String })) }));
 
-/** Own three real isolated databases and one actual Cluster backend; no in-memory identity or approval adapter participates. */
+/**
+ * Own three real isolated databases and one actual Cluster backend; no in-memory identity or approval adapter participates.
+ *
+ * @param dialect - Tenant database dialect (`'sqlite'` or `'postgres'`) under qualification.
+ * @returns Scoped Effect returning invocation helper, SQL clients, policy refs and consent test handles.
+ */
 const fixture = (dialect: Dialect) =>
     Effect.gen(
         /** Resolve tenant clients explicitly while leaving an unrelated compute client in bootstrap context as a negative control. */
@@ -82,7 +92,12 @@ const fixture = (dialect: Dialect) =>
             );
             expect(['127.0.0.1', 'localhost', '[::1]']).toContain(endpoint.hostname);
             expect(endpoint.pathname).toBe('/eventiva_test');
-            /** Use one explicit fixture URL without mutating process configuration. */
+            /**
+             * Use one explicit fixture URL without mutating process configuration.
+             *
+             * @param url - Connection URI targeting the admin or disposable PostgreSQL database.
+             * @returns `SqlClient` layer backed by `url`.
+             */
             const pg = (url: string) =>
                 client.pipe(
                     Layer.provide(Layer.setConfigProvider(ConfigProvider.fromMap(new Map([['DATABASE_URL', url]]))))
@@ -98,7 +113,11 @@ const fixture = (dialect: Dialect) =>
                     const name = `consent_${randomUUID().replaceAll('-', '')}_${cell}`;
                     yield* admin`CREATE DATABASE ${admin(name)} TEMPLATE template0`;
                     yield* Effect.addFinalizer(
-                        /** Close only this fixture's owned sessions before removing its database. */
+                        /**
+                         * Close only this fixture's owned sessions before removing its database.
+                         *
+                         * @returns Uninterruptible finalizer dropping the disposable database.
+                         */
                         () =>
                             admin`SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = ${name} AND usename = current_user AND pid <> pg_backend_pid()`.pipe(
                                 Effect.zipRight(admin`DROP DATABASE ${admin(name)}`),
@@ -186,7 +205,12 @@ const fixture = (dialect: Dialect) =>
                         return identitySessionPolicy(
                             Ref.get(policies).pipe(
                                 Effect.map(
-                                    /** Keep policy values live without retaining a route environment or any invocation Caller. */
+                                    /**
+                                     * Keep policy values live without retaining a route environment or any invocation Caller.
+                                     *
+                                     * @param values - Current per-tenant policy map snapshot.
+                                     * @returns Raw policy configuration JSON for `route.id`, or `undefined`.
+                                     */
                                     (values) => values[route.id]
                                 )
                             )
@@ -196,24 +220,44 @@ const fixture = (dialect: Dialect) =>
             );
             const routing = sqlRouter(
                 dialect,
-                /** Deliberately distinct physical clients defeat accidental ambient compute fallback. */
+                /**
+                 * Deliberately distinct physical clients defeat accidental ambient compute fallback.
+                 *
+                 * @param tenant - Requested tenant identifier selecting a physical SQL client.
+                 * @returns Effect yielding `a` or `b` SQL client, or failing with `RoutingDenied`.
+                 */
                 (tenant) =>
                     tenant === human.tenant
                         ? Effect.succeed(a)
                         : tenant === foreign.tenant
                           ? Effect.succeed(b)
                           : Effect.fail(new RoutingDenied({ reason: 'unknown tenant' })),
-                /** Route admission itself is fixed for this isolated control-plane fixture, not a production resolver. */
+                /**
+                 * Route admission itself is fixed for this isolated control-plane fixture, not a production resolver.
+                 *
+                 * @returns Void authorizing fixture tenant route resolution.
+                 */
                 () => Effect.void
             );
             const security = Layer.effect(
                 Authorizer,
                 Effect.map(
                     Authorizer,
-                    /** This fixture has one fixed decoded resource, while all permissions/session/delegation remain live SQL authority. */
+                    /**
+                     * This fixture has one fixed decoded resource, while all permissions/session/delegation remain live SQL authority.
+                     *
+                     * @param base - Live SQL-backed `Authorizer` produced by `identitySecurity`.
+                     * @returns Wrapped `Authorizer` delegating resource checks to `base.canInvoke`.
+                     */
                     (base) => ({
                         ...base,
-                        /** Grant checks remain actual SQL; a target typo or removed role still denies. */
+                        /**
+                         * Grant checks remain actual SQL; a target typo or removed role still denies.
+                         *
+                         * @param caller - Authenticated caller identity passing resource admission.
+                         * @param spec - Target action contract carrying the required permission.
+                         * @returns Result of checking `caller` invocation permission against live roles.
+                         */
                         check: (caller: CallerIdentity, spec: ActionSpec) => base.canInvoke(caller, spec),
                     })
                 )
@@ -225,7 +269,12 @@ const fixture = (dialect: Dialect) =>
                 shards: 24,
                 assignmentRefreshMs: 50,
             });
-            /** Capture the router-provided storage for the actual handler, not an ambient compute store. */
+            /**
+             * Capture the router-provided storage for the actual handler, not an ambient compute store.
+             *
+             * @param host - Disposable per-call `ActionHost` built inside the routed tenant storage scope.
+             * @returns Effect registering the `fixture.consent.write` target action onto `host`.
+             */
             const initialize = (host: ActionHost['Type']) =>
                 Effect.gen(
                     /** The target mutates operational state and outbox only when the registered executor accepts it. */
@@ -244,7 +293,12 @@ const fixture = (dialect: Dialect) =>
                             actions: [
                                 implement(
                                     target,
-                                    /** A duplicate non-replayed execution fails create-only, so final assertions cannot hide extra work. */
+                                    /**
+                                     * A duplicate non-replayed execution fails create-only, so final assertions cannot hide extra work.
+                                     *
+                                     * @param value - Decoded target input containing record UUID and parsed numeric amount.
+                                     * @returns Effect yielding `value.amount` after inserting operational and outbox rows.
+                                     */
                                     (value) =>
                                         storage
                                             .create({
@@ -266,19 +320,38 @@ const fixture = (dialect: Dialect) =>
                 );
             const shared = Layer.merge(
                 Layer.succeed(InputDigest, {
-                    /** Hash registered canonical bytes with the maintained SHA-256 primitive, never a transport-supplied digest. */
+                    /**
+                     * Hash registered canonical bytes with the maintained SHA-256 primitive, never a transport-supplied digest.
+                     *
+                     * @param text - Canonical JSON bytes produced for approval binding or audit receipt hashing.
+                     * @returns Effect resolving to the lowercase SHA-256 hexadecimal digest.
+                     */
                     digest: (text) =>
                         Effect.sync(
-                            /** Delay hashing until the current canonical input has been prepared. */
+                            /**
+                             * Delay hashing until the current canonical input has been prepared.
+                             *
+                             * @returns Hex-encoded SHA-256 hash of `text`.
+                             */
                             () => createHash('sha256').update(text).digest('hex')
                         ),
                 }),
                 Layer.succeed(Flags, {
-                    /** Only the local consent gate varies; no remote flag or ingestion is activated. */
+                    /**
+                     * Only the local consent gate varies; no remote flag or ingestion is activated.
+                     *
+                     * @param flag - Feature flag specification evaluated by the host or consent handlers.
+                     * @returns Static flag evaluation carrying the current value of `enabled`.
+                     */
                     evaluate: (flag) =>
                         Ref.get(enabled).pipe(
                             Effect.map(
-                                /** Preserve exact flag metadata while changing just the fixture value. */
+                                /**
+                                 * Preserve exact flag metadata while changing just the fixture value.
+                                 *
+                                 * @param value - Current boolean flag toggle read from `enabled`.
+                                 * @returns Evaluation result matching `Flags` contract.
+                                 */
                                 (value) => ({ flag: flag.key, value, reason: 'STATIC' as const, fallback: false })
                             )
                         ),
@@ -294,17 +367,36 @@ const fixture = (dialect: Dialect) =>
             yield* Context.get(context, ClusterStatus).snapshot.pipe(
                 Effect.repeat({
                     schedule: Schedule.spaced('25 millis'),
-                    /** Wait for actual Cluster ownership instead of invoking a hidden local executor. */
+                    /**
+                     * Wait for actual Cluster ownership instead of invoking a hidden local executor.
+                     *
+                     * @param value - Polled cluster health snapshot returned by `ClusterStatus`.
+                     * @returns Whether the cluster status has reached `'healthy'`.
+                     */
                     until: (value) => value.status === 'healthy',
                 }),
                 Effect.timeout('10 seconds')
             );
             const actions = Context.get(context, ClusterActions);
-            /** Invoke the actual Cluster transport and leave all failures as observable Either values where a test expects denial. */
+            /**
+             * Invoke the actual Cluster transport and leave all failures as observable Either values where a test expects denial.
+             *
+             * @param action - Registered target or intrinsic consent action name.
+             * @param input - Arbitrary wire input encoded to JSON before cluster dispatch.
+             * @param key - Business or transport idempotency key passed in execution intent.
+             * @param caller - Authenticated caller identity; defaults to `human`.
+             * @param approvalId - Optional approval proof identifier bound to the intent.
+             * @returns Effect resolving to the cluster execution output and metadata.
+             */
             const invoke = <Wire>(action: string, input: Wire, key: string, caller = human, approvalId?: string) =>
                 Schema.decodeUnknown(JsonValue)(input).pipe(
                     Effect.flatMap(
-                        /** Validate actual JSON wire data, including objects whose TypeScript optional fields are broader than JSON. */
+                        /**
+                         * Validate actual JSON wire data, including objects whose TypeScript optional fields are broader than JSON.
+                         *
+                         * @param wire - Validated JSON representation of `input`.
+                         * @returns Cluster execution Effect invoking `action`.
+                         */
                         (wire) =>
                             actions.execute({
                                 action,
@@ -323,7 +415,11 @@ for (const dialect of ['sqlite', 'postgres'] as const)
     describe(`registered approval SQL composition on ${dialect}`, /** Real compute and two-tenant databases qualify the accepting server path. */ () => {
         it.scopedLive(
             'reviews without executing, issues once, enforces exact intent and routes successful use/replay with no compute writes',
-            /** Asymmetric tenants/session windows catch policy-only deadlines and accidental shared client/context capture. */
+            /**
+             * Asymmetric tenants/session windows catch policy-only deadlines and accidental shared client/context capture.
+             *
+             * @returns Scoped Effect asserting prepare, complete, execution, replay and cross-tenant isolation on `dialect`.
+             */
             () =>
                 Effect.gen(
                     /** Exercise the public registered operations before inspecting independently persisted SQL outcomes. */
@@ -387,7 +483,12 @@ for (const dialect of ['sqlite', 'postgres'] as const)
                             (yield* Schema.decodeUnknown(decisions)(
                                 yield* f.a`SELECT body FROM approval_decision`
                             )).filter(
-                                /** Count persisted first-use decisions without relying on a dialect-specific JSON operator. */
+                                /**
+                                 * Count persisted first-use decisions without relying on a dialect-specific JSON operator.
+                                 *
+                                 * @param row - Decoded row from `approval_decision`.
+                                 * @returns Whether the decision record records consent usage (`'used'`).
+                                 */
                                 (row) => row.body.kind === 'used'
                             )
                         ).toHaveLength(1);
@@ -434,7 +535,11 @@ for (const dialect of ['sqlite', 'postgres'] as const)
         );
         it.scopedLive(
             'denies missing/live-changed policy and disabled registration while preserving own-pending cancellation without policy',
-            /** Missing policy must block new grants but not turn own cancellation into an administrative permission. */
+            /**
+             * Missing policy must block new grants but not turn own cancellation into an administrative permission.
+             *
+             * @returns Scoped Effect asserting live policy removal, flag revocation, and own-pending cancellation on `dialect`.
+             */
             () =>
                 Effect.gen(
                     /** Independently inspect decision lifecycle after refusal rather than relying on error text alone. */
@@ -522,7 +627,12 @@ for (const dialect of ['sqlite', 'postgres'] as const)
                         yield* Ref.set(f.enabled, true);
                         yield* Ref.update(
                             f.policies,
-                            /** Tighten the live window below the reviewed actual-session cap. */
+                            /**
+                             * Tighten the live window below the reviewed actual-session cap.
+                             *
+                             * @param values - Current per-tenant session policy table.
+                             * @returns Policy map with shortened `approvalWindowMs` for `human.tenant`.
+                             */
                             (values) => ({
                                 ...values,
                                 [human.tenant!]: {
@@ -545,7 +655,12 @@ for (const dialect of ['sqlite', 'postgres'] as const)
                         );
                         yield* Ref.update(
                             f.policies,
-                            /** Remove only the trusted source; request-carried values cannot replace it. */
+                            /**
+                             * Remove only the trusted source; request-carried values cannot replace it.
+                             *
+                             * @param values - Current per-tenant session policy table.
+                             * @returns Policy map with `human.tenant` policy entry removed.
+                             */
                             (values) => ({ ...values, [human.tenant!]: undefined })
                         );
                         expect(
@@ -568,7 +683,12 @@ for (const dialect of ['sqlite', 'postgres'] as const)
                             (yield* Schema.decodeUnknown(decisions)(
                                 yield* f.a`SELECT body FROM approval_decision`
                             )).filter(
-                                /** Read the actual immutable decision on either engine rather than infer cancellation from its response. */
+                                /**
+                                 * Read the actual immutable decision on either engine rather than infer cancellation from its response.
+                                 *
+                                 * @param row - Decoded row from `approval_decision`.
+                                 * @returns Whether the decision record captures `'cancelled'`.
+                                 */
                                 (row) => row.body.kind === 'cancelled'
                             )
                         ).toHaveLength(1);

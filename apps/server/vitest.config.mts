@@ -41,4 +41,10 @@ const serverConfig: ReturnType<typeof testProject> = {
     ...config,
     test: { ...config.test, include: ['tests/**/*.spec.ts'] },
 };
+/**
+ * Vitest configuration for server cluster, HTTP, identity and telemetry specifications.
+ *
+ * @example
+ * export default serverConfig;
+ */
 export default serverConfig;

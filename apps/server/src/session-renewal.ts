@@ -23,7 +23,13 @@ import { canonicalJson, IdentityResolver, InputDigest } from '@eventiva/runtime/
 import { Clock, Context, Effect, Either, Layer, Random, type Redacted, Schema } from 'effect';
 import { IdentitySessionPolicy } from './identity-session-policy.ts';
 
-/** Default-off capability; declaring this flag does not register an endpoint or classify a request as human activity. */
+/**
+ * Default-off capability; declaring this flag does not register an endpoint or classify a request as human activity.
+ *
+ * @since 0.0.1
+ * @example
+ * const result = yield* flags.evaluate(sessionRenewalFlag);
+ */
 export const sessionRenewalFlag = {
     key: 'identity.session-renewal-enabled',
     owner: 'platform',
@@ -31,7 +37,13 @@ export const sessionRenewalFlag = {
     safeDefault: false,
 } satisfies Flag;
 
-/** Trusted server registration, never a request field; CLI activity cannot renew sessions under the selected owner policy. */
+/**
+ * Trusted server registration, never a request field; CLI activity cannot renew sessions under the selected owner policy.
+ *
+ * @since 0.0.1
+ * @example
+ * const registration = Schema.decodeSync(InteractiveIngress)(raw);
+ */
 export const InteractiveIngress = Schema.Struct({
     route: Schema.NonEmptyTrimmedString.pipe(Schema.maxLength(512)),
     clientId: Schema.NonEmptyTrimmedString.pipe(Schema.maxLength(512)),
@@ -39,12 +51,24 @@ export const InteractiveIngress = Schema.Struct({
     activity: Schema.Literal('human-mutation', 'interactive-read', 'navigation'),
 });
 
-/** Closed public denial contains no credentials, identity contents, configuration or SQL diagnostics. */
+/**
+ * Closed public denial contains no credentials, identity contents, configuration or SQL diagnostics.
+ *
+ * @since 0.0.1
+ * @example
+ * return yield* new SessionRenewalFailure({ reason: 'denied' });
+ */
 export class SessionRenewalFailure extends Schema.TaggedError<SessionRenewalFailure>()('SessionRenewalFailure', {
     reason: Schema.Literal('invalid', 'denied', 'unavailable'),
 }) {}
 
-/** Routed composition-only capability; a handler supplies its fixed allowlisted route, never a body/header/TTY boolean. */
+/**
+ * Routed composition-only capability; a handler supplies its fixed allowlisted route, never a body/header/TTY boolean.
+ *
+ * @since 0.0.1
+ * @example
+ * const { expiresAt } = yield* (yield* SessionRenewal).renew('/app/save', bearerToken);
+ */
 export class SessionRenewal extends Context.Tag('@eventiva/server/SessionRenewal')<
     SessionRenewal,
     {
@@ -60,6 +84,13 @@ export class SessionRenewal extends Context.Tag('@eventiva/server/SessionRenewal
  * Build inside the authenticated tenant route with the SAME IdentityStore/Storage transaction owner. Register only
  * explicit interactive handlers after accepted human activity, never generic HTTP middleware, polling or token refresh.
  * The verifier and registrations are trusted server composition. No CLI registration, endpoint or scheduler is installed.
+ *
+ * @since 0.0.1
+ * @param verifier - Configured OIDC token verifier validating bearer tokens and issuers.
+ * @param registrations - Explicit allowlist of interactive routes paired with trusted client identifiers.
+ * @returns Layer providing `SessionRenewal` bound to the current tenant transaction owner.
+ * @example
+ * const layer = sessionRenewal(verifier, registrations);
  */
 export const sessionRenewal = (verifier: OidcVerifier, registrations: ReadonlyArray<typeof InteractiveIngress.Type>) =>
     Layer.effect(
@@ -72,12 +103,21 @@ export const sessionRenewal = (verifier: OidcVerifier, registrations: ReadonlyAr
                     onExcessProperty: 'error',
                 }).pipe(
                     Effect.mapError(
-                        /** Invalid trusted registrations must prevent capability publication. */
+                        /**
+                         * Invalid trusted registrations must prevent capability publication.
+                         *
+                         * @returns `SessionRenewalFailure` with reason `'invalid'`.
+                         */
                         () => new SessionRenewalFailure({ reason: 'invalid' })
                     )
                 );
                 const routes = allowed.map(
-                    /** Copy scalars so a later mutation of the supplied configuration cannot authorize another client or route. */
+                    /**
+                     * Copy scalars so a later mutation of the supplied configuration cannot authorize another client or route.
+                     *
+                     * @param entry - Decoded interactive ingress registration record.
+                     * @returns Shallow clone isolated from caller mutations.
+                     */
                     (entry) => ({ ...entry })
                 );
                 const { id: tenant } = yield* CurrentTenant;
@@ -89,7 +129,13 @@ export const sessionRenewal = (verifier: OidcVerifier, registrations: ReadonlyAr
                 const digest = yield* InputDigest;
                 if (store.tenant !== tenant) return yield* new SessionRenewalFailure({ reason: 'denied' });
                 return SessionRenewal.of({
-                    /** Reverify tokens before taking the transaction guard so provider verification never holds the identity lock. */
+                    /**
+                     * Reverify tokens before taking the transaction guard so provider verification never holds the identity lock.
+                     *
+                     * @param route - Fixed route identifier invoked by the interactive handler.
+                     * @param token - Redacted OIDC bearer token presented by the active human caller.
+                     * @returns Updated session expiration timestamp upon renewal, or fails with `SessionRenewalFailure`.
+                     */
                     renew: (route, token) =>
                         Effect.gen(
                             /** Classification is an exact registration/client pair, not an HTTP method, scope or caller assertion. */
@@ -97,14 +143,23 @@ export const sessionRenewal = (verifier: OidcVerifier, registrations: ReadonlyAr
                                 // A matching server route is insufficient without a freshly verified token from its registered app.
                                 const claims = yield* verifier.verify(token).pipe(
                                     Effect.mapError(
-                                        /** Authentication refusal does not expose provider details. */
+                                        /**
+                                         * Authentication refusal does not expose provider details.
+                                         *
+                                         * @returns `SessionRenewalFailure` with reason `'denied'`.
+                                         */
                                         () => new SessionRenewalFailure({ reason: 'denied' })
                                     )
                                 );
                                 if (
                                     claims.issuer !== verifier.issuer ||
                                     !routes.some(
-                                        /** Similar route names or another first-party client do not inherit this registration. */
+                                        /**
+                                         * Similar route names or another first-party client do not inherit this registration.
+                                         *
+                                         * @param entry - One allowlisted route and client registration.
+                                         * @returns Whether both route path and verified `clientId` match `entry`.
+                                         */
                                         (entry) => entry.route === route && entry.clientId === claims.clientId
                                     )
                                 )
@@ -210,7 +265,12 @@ export const sessionRenewal = (verifier: OidcVerifier, registrations: ReadonlyAr
                             }
                         ).pipe(
                             Effect.mapError(
-                                /** Rollback is owned by Storage; only fixed categories leave this capability. */
+                                /**
+                                 * Rollback is owned by Storage; only fixed categories leave this capability.
+                                 *
+                                 * @param error - Typed failure thrown inside the renewal workflow or transaction.
+                                 * @returns Preserved `SessionRenewalFailure`, or maps other errors to `'denied'`/`'unavailable'`.
+                                 */
                                 (error) =>
                                     error._tag === 'SessionRenewalFailure'
                                         ? error

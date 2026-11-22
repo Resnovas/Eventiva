@@ -52,20 +52,59 @@ const tenantB = TenantId.make('019a95c0-0000-7000-8000-0000000000b1');
 const human = SubjectId.make('019a95c0-0000-7000-8000-000000000201');
 const policy = { issuer, audience: 'eventiva-api', scopes: ['eventiva.invoke'] };
 
-/** Request a token from the fixture realm with the given grant parameters. */
+/**
+ * Request a token from the fixture realm with the given grant parameters.
+ *
+ * @param grant - Form parameters sent to the Keycloak OIDC token endpoint.
+ * @returns Effect resolving to `{ access_token, refresh_token }` parsed from JSON.
+ */
 const token = (grant: Record<string, string>) =>
     Effect.tryPromise(
-        /** Call the realm token endpoint over loopback. */ () =>
+        /**
+         * Call the realm token endpoint over loopback.
+         *
+         * @returns Promise resolving to the raw HTTP `Response` from Keycloak.
+         */
+        () =>
             fetch(`${issuer}/protocol/openid-connect/token`, {
                 method: 'POST',
                 body: new URLSearchParams({ client_id: client.clientId, client_secret: client.secret, ...grant }),
             })
     ).pipe(
-        Effect.flatMap(/** Read the JSON body. */ (response) => Effect.promise(/** Parse it. */ () => response.json())),
-        Effect.map(/** Keep only the tokens. */ (body) => body as { access_token: string; refresh_token?: string })
+        Effect.flatMap(
+            /**
+             * Read the JSON body.
+             *
+             * @param response - HTTP response returned by the Keycloak token endpoint.
+             * @returns Effect resolving to the decoded response JSON body.
+             */
+            (response) =>
+                Effect.promise(
+                    /**
+                     * Parse it.
+                     *
+                     * @returns Promise resolving to the parsed JSON body.
+                     */
+                    () => response.json()
+                )
+        ),
+        Effect.map(
+            /**
+             * Keep only the tokens.
+             *
+             * @param body - Decoded token endpoint payload.
+             * @returns Typed access and optional refresh token record.
+             */
+            (body) => body as { access_token: string; refresh_token?: string }
+        )
     );
 
-/** A fresh migrated in-memory SQLite tenant database with the real SQL IdentityStore. */
+/**
+ * A fresh migrated in-memory SQLite tenant database with the real SQL IdentityStore.
+ *
+ * @param tenant - Tenant identifier binding the constructed `CurrentTenant` and identity store layers.
+ * @returns Effect yielding merged tenant routing, `IdentityStore` and `identitySecurity` layers.
+ */
 const tenantDatabase = (tenant: TenantId) =>
     Effect.gen(
         /** Migrate, then capture the store for this tenant only. */ function* () {
@@ -87,7 +126,12 @@ const tenantDatabase = (tenant: TenantId) =>
 describe('Keycloak 26.8.2 OIDC conformance', /** Real tokens through the adapter, runtime policy and SQL. */ () => {
     it.scopedLive(
         'authenticates only provisioned, live, tenant-linked sessions and denies forged, foreign and revoked proof',
-        /** Walk one login from token issue to revocation. */ () =>
+        /**
+         * Walk one login from token issue to revocation.
+         *
+         * @returns Scoped Effect validating end-to-end Keycloak token issuance, linking, revocation and audience checks.
+         */
+        () =>
             Effect.gen(
                 /** Each step asserts the observable authentication outcome. */ function* () {
                     expect(issuer, 'start the fixture and set OIDC_TEST_ISSUER').toMatch(
@@ -103,14 +147,26 @@ describe('Keycloak 26.8.2 OIDC conformance', /** Real tokens through the adapter
                     const seam = oidcStandardsVerifier(verifier);
                     const a = yield* tenantDatabase(tenantA);
                     const b = yield* tenantDatabase(tenantB);
-                    /** Authenticate a raw token against one tenant's live identity state. */
+                    /**
+                     * Authenticate a raw token against one tenant's live identity state.
+                     *
+                     * @param value - Raw JWT access token string to authenticate.
+                     * @param tenant - Tenant identity database layer; defaults to `a`.
+                     * @returns Effect resolving to `Either` authenticated session or denial.
+                     */
                     const authenticate = (value: string, tenant = a) =>
                         Effect.either(
                             authenticateTokenSession(Redacted.make(value), policy).pipe(
                                 Effect.provide(Layer.merge(tenant, seam))
                             )
                         );
-                    /** Run trusted provisioning in one tenant. */
+                    /**
+                     * Run trusted provisioning in one tenant.
+                     *
+                     * @param effect - Provisioning or revocation Effect requiring `IdentityStore`.
+                     * @param tenant - Tenant identity database layer; defaults to `a`.
+                     * @returns Effect executed with the target tenant's `IdentityStore`.
+                     */
                     const inTenant = <A, E>(effect: Effect.Effect<A, E, IdentityStore>, tenant = a) =>
                         Effect.provide(effect, tenant);
 

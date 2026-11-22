@@ -20,17 +20,35 @@ import { type ActionHost, type ServerModule } from '@eventiva/runtime/host';
 import { canonicalJson } from '@eventiva/runtime/invocation';
 import { Context, Data, Effect, Schema } from 'effect';
 
-/** Missing exact executable/config/schema artifacts require operator recovery, never selection of latest. */
+/**
+ * Missing exact executable/config/schema artifacts require operator recovery, never selection of latest.
+ *
+ * @since 0.0.1
+ * @example
+ * return yield* new RunRecoveryRequired();
+ */
 export class RunRecoveryRequired extends Data.TaggedError('RunRecoveryRequired')<Record<never, never>> {}
 
-/** Trusted retained executable artifacts and their non-secret configuration/schema identity. */
+/**
+ * Trusted retained executable artifacts and their non-secret configuration/schema identity.
+ *
+ * @since 0.0.1
+ * @example
+ * const artifact: RunArtifact = { snapshot, modules: Effect.succeed([]) };
+ */
 export interface RunArtifact {
     readonly snapshot: RunSnapshot;
     /** Materialize tenant-bound handlers only inside the authenticated route; acquire services through their normal scoped module layers. */
     readonly modules: Effect.Effect<ReadonlyArray<ServerModule>, RunRecoveryRequired, Storage>;
 }
 
-/** Explicit composition-only service: no code download, mutable module registry, tenant selection or default fallback. */
+/**
+ * Explicit composition-only service: no code download, mutable module registry, tenant selection or default fallback.
+ *
+ * @since 0.0.1
+ * @example
+ * const catalog = yield* ModuleRunCatalog;
+ */
 export class ModuleRunCatalog extends Context.Tag('@eventiva/server/ModuleRunCatalog')<
     ModuleRunCatalog,
     {
@@ -41,7 +59,15 @@ export class ModuleRunCatalog extends Context.Tag('@eventiva/server/ModuleRunCat
     }
 >() {}
 
-/** Resolve exact recorded executable/config/schema identity independently of the current admission default. */
+/**
+ * Resolve exact recorded executable/config/schema identity independently of the current admission default.
+ *
+ * @since 0.0.1
+ * @param recorded - Run snapshot previously recorded with the accepted run.
+ * @returns Effect yielding the matched snapshot and materialized modules, or failing with `RunRecoveryRequired`.
+ * @example
+ * const resolved = yield* runArtifact(snapshot);
+ */
 export const runArtifact = (recorded: RunSnapshot) =>
     Effect.gen(
         /** Validate metadata before selecting trusted executable objects, and fail closed on missing or ambiguous entries. */ function* () {
@@ -71,7 +97,12 @@ export const runArtifact = (recorded: RunSnapshot) =>
             // Actual registered executable manifests must match every exact selected version, not just the catalog label.
             for (const pin of snapshot.composition.modules) {
                 const matching = modules.filter(
-                    /** Treat manifests as untrusted data until the normal host registration validates their full contract. */
+                    /**
+                     * Treat manifests as untrusted data until the normal host registration validates their full contract.
+                     *
+                     * @param module - Materialized module candidate checked against the pinned identifier and version.
+                     * @returns Whether the module manifest matches `pin.id` and `pin.version`.
+                     */
                     (module) =>
                         typeof module.manifest === 'object' &&
                         module.manifest !== null &&
@@ -87,7 +118,12 @@ export const runArtifact = (recorded: RunSnapshot) =>
             for (const binding of snapshot.composition.bindings) {
                 if (
                     snapshot.providers.filter(
-                        /** Resolve named instances only; another provider or default configuration cannot satisfy the recorded binding. */
+                        /**
+                         * Resolve named instances only; another provider or default configuration cannot satisfy the recorded binding.
+                         *
+                         * @param provider - Recorded provider configuration reference from `snapshot.providers`.
+                         * @returns Whether it matches the required provider module and instance identifier.
+                         */
                         (provider) => provider.module === binding.provider && provider.instance === binding.instance
                     ).length !== 1
                 )
@@ -97,12 +133,25 @@ export const runArtifact = (recorded: RunSnapshot) =>
         }
     ).pipe(
         Effect.mapError(
-            /** Keep executable and configuration diagnostics out of transport errors. */ () =>
-                new RunRecoveryRequired()
+            /**
+             * Keep executable and configuration diagnostics out of transport errors.
+             *
+             * @returns `RunRecoveryRequired` hiding underlying resolution diagnostics.
+             */
+            () => new RunRecoveryRequired()
         )
     );
 
-/** Register only exact retained modules on the already tenant-bound host; ordinary invocation gates remain unchanged. */
+/**
+ * Register only exact retained modules on the already tenant-bound host; ordinary invocation gates remain unchanged.
+ *
+ * @since 0.0.1
+ * @param host - Tenant-bound `ActionHost` instance receiving the retained module handlers.
+ * @param snapshot - Recorded run snapshot selecting the exact modules to register.
+ * @returns Effect registering each resolved module sequentially on `host`.
+ * @example
+ * yield* registerRunArtifact(host, stored.snapshot);
+ */
 export const registerRunArtifact = (host: ActionHost['Type'], snapshot: RunSnapshot) =>
     Effect.gen(
         /** Resolve the entire selection before publishing any handler in this invocation's disposable scope. */ function* () {

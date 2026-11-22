@@ -24,6 +24,12 @@ import { httpActions } from './http-actions.ts';
  * Acquire only a scoped IPv4 loopback listener, never a deployed/public ingress.
  * The caller must compose real OIDC verification, routed SQL identity/inventory and the existing backend ClusterActions.
  * There is intentionally no autonomous shell bootstrap or accepting fallback for missing critical services.
+ *
+ * @since 0.0.1
+ * @param policy - Bearer token issuer, audience and scope requirements applied to HTTP requests.
+ * @returns An Effect yielding the bound IPv4 loopback socket address within the enclosing scope.
+ * @example
+ * const address = yield* Effect.scoped(serveLocalHttp(policy));
  */
 export const serveLocalHttp = (policy: TokenPolicy) =>
     Effect.gen(
@@ -34,8 +40,13 @@ export const serveLocalHttp = (policy: TokenPolicy) =>
                 Config.withDefault(34446),
                 Config.validate({
                     message: 'HTTP_PORT must be between 0 and 65535.',
-                    /** Port zero requests an ephemeral local socket for isolated tests. */ validation: (value) =>
-                        value >= 0 && value <= 65535,
+                    /**
+                     * Port zero requests an ephemeral local socket for isolated tests.
+                     *
+                     * @param value - Configured TCP port number to check.
+                     * @returns Whether the port lies in the valid 16-bit range.
+                     */
+                    validation: (value) => value >= 0 && value <= 65535,
                 })
             );
             const server = yield* NodeHttpServer.make(createServer, { host: '127.0.0.1', port });

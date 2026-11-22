@@ -25,7 +25,12 @@ const issuer = 'https://issuer.test/realms/eventiva';
 /** A verifier double that accepts one exact token string and refuses everything else. */
 const verifier: OidcVerifier = {
     issuer,
-    /** Accept only the fixture token; this exercises mapping, not cryptography. */
+    /**
+     * Accept only the fixture token; this exercises mapping, not cryptography.
+     *
+     * @param token - Redacted bearer token under verification in this test double.
+     * @returns Verified mock claims when `token` matches `'accepted'`, otherwise `OidcTokenRejected`.
+     */
     verify: (token) =>
         Redacted.value(token) === 'accepted'
             ? Effect.succeed({
@@ -44,7 +49,12 @@ const verifier: OidcVerifier = {
 describe('OIDC token seam composition', /** Server-side mapping from the adapter to the runtime seam. */ () => {
     it.effect(
         'passes only the runtime claim fields and maps refusals to a fixed InvocationDenied reason',
-        /** Compare the mapped claims and error. */ () =>
+        /**
+         * Compare the mapped claims and error.
+         *
+         * @returns Effect asserting claim filtering and refusal reason normalization.
+         */
+        () =>
             Effect.gen(
                 /** The client ID must not cross into the runtime claims. */ function* () {
                     // Compare the complete claim object to catch extra provider metadata as well as missing runtime fields.
@@ -69,7 +79,12 @@ describe('OIDC token seam composition', /** Server-side mapping from the adapter
 
     it.effect(
         'fails construction from configuration instead of falling back to an accepting verifier',
-        /** An insecure configured issuer must stop the layer from building. */ () =>
+        /**
+         * An insecure configured issuer must stop the layer from building.
+         *
+         * @returns Effect verifying layer construction rejects plaintext HTTP issuers.
+         */
+        () =>
             Effect.gen(
                 /** Build the live layer against refused settings. */ function* () {
                     // Layer construction itself must fail; postponing rejection until token verification would publish an invalid service.

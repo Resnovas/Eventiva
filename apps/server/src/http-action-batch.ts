@@ -27,7 +27,13 @@ import { JsonValue } from '@eventiva/contracts/storage';
 import { Data, Effect, Option, Schema } from 'effect';
 import type { ClusterActions } from './cluster-actions.ts';
 
-/** Default-off local batching; it never enables the parent transport or grants action authority. */
+/**
+ * Default-off local batching; it never enables the parent transport or grants action authority.
+ *
+ * @since 0.0.1
+ * @example
+ * const enabled = (yield* flags.evaluate(httpActionBatchFlag)).value;
+ */
 export const httpActionBatchFlag: Flag = {
     key: 'http.action-batch.enabled',
     description: 'Allow bounded sequential non-atomic local action batches.',
@@ -35,7 +41,13 @@ export const httpActionBatchFlag: Flag = {
     safeDefault: false,
 };
 
-/** Closed transport failure shared by single and batch routes; internal diagnostics never cross HTTP. */
+/**
+ * Closed transport failure shared by single and batch routes; internal diagnostics never cross HTTP.
+ *
+ * @since 0.0.1
+ * @example
+ * return yield* new HttpActionFailure({ status: 400, code: 'invalid-request' });
+ */
 export class HttpActionFailure extends Data.TaggedError('HttpActionFailure')<{
     readonly status: 400 | 401 | 404 | 503;
     readonly code: 'invalid-request' | 'unauthenticated' | 'unavailable';
@@ -49,7 +61,13 @@ const Call = Schema.Struct({
 });
 const Envelope = Schema.Struct({ calls: Schema.Array(Call).pipe(Schema.minItems(1), Schema.maxItems(10)) });
 
-/** Project only the current non-sensitive inventory into the optional batch operation, including exact domain schemas. */
+/**
+ * Project only the current non-sensitive inventory into the optional batch operation, including exact domain schemas.
+ *
+ * @param visible - Non-sensitive actions authorized for visibility to the current caller.
+ * @param path - Tenant-scoped OpenAPI endpoint path with literal `:batch` suffix.
+ * @returns Configured `HttpApiEndpoint` carrying per-action discriminated schemas.
+ */
 const batchEndpoint = (visible: ReadonlyArray<ActionMetadata>, path: `/${string}`) =>
     HttpApiEndpoint.post('actionBatch', path)
         .setPayload(Envelope)
@@ -87,9 +105,13 @@ const batchEndpoint = (visible: ReadonlyArray<ActionMetadata>, path: `/${string}
                                             ? { not: {} }
                                             : {
                                                   oneOf: visible.map(
-                                                      /** Discriminated alternatives contain no unauthorized action name or schema. */ (
-                                                          action
-                                                      ) => ({
+                                                      /**
+                                                       * Discriminated alternatives contain no unauthorized action name or schema.
+                                                       *
+                                                       * @param action - Visible non-sensitive action metadata entry.
+                                                       * @returns OpenAPI JSON schema branch for calling `action`.
+                                                       */
+                                                      (action) => ({
                                                           type: 'object',
                                                           additionalProperties: false,
                                                           required: ['action', 'input', 'idempotencyKey'],
@@ -135,9 +157,13 @@ const batchEndpoint = (visible: ReadonlyArray<ActionMetadata>, path: `/${string}
                                                         ? { not: {} }
                                                         : {
                                                               anyOf: visible.map(
-                                                                  /** Advertise outputs only from the same admitted projection as requests. */ (
-                                                                      action
-                                                                  ) => action.providerSchemas.anthropic.output
+                                                                  /**
+                                                                   * Advertise outputs only from the same admitted projection as requests.
+                                                                   *
+                                                                   * @param action - Visible non-sensitive action metadata entry.
+                                                                   * @returns JSON schema describing `action` output values.
+                                                                   */
+                                                                  (action) => action.providerSchemas.anthropic.output
                                                               ),
                                                           },
                                                 receiptId: { type: 'string' },
@@ -156,7 +182,16 @@ const batchEndpoint = (visible: ReadonlyArray<ActionMetadata>, path: `/${string}
             },
         });
 
-/** Preflight the entire bounded envelope and visibility, then dispatch sequentially through the unchanged durable backend. */
+/**
+ * Preflight the entire bounded envelope and visibility, then dispatch sequentially through the unchanged durable backend.
+ *
+ * @param visible - Caller-filtered list of non-sensitive actions allowed on this route.
+ * @param caller - Authenticated caller identity resolved for this request.
+ * @param cluster - Backend cluster dispatch client executing each action call.
+ * @param flags - Live feature flag evaluator rechecked before each batch item.
+ * @param transportFlag - Parent HTTP transport flag that must remain enabled throughout the batch.
+ * @returns Effect producing the batch HTTP JSON response or a sanitized `HttpActionFailure`.
+ */
 const invokeBatch = (
     visible: ReadonlyArray<ActionMetadata>,
     caller: CallerIdentity,
@@ -173,20 +208,35 @@ const invokeBatch = (
                 HttpServerRequest.withMaxBodySize(Option.some(65536)),
                 Effect.flatMap(Schema.decode(Schema.parseJson(Envelope), { onExcessProperty: 'error' })),
                 Effect.mapError(
-                    /** Decoder errors can retain submitted input; expose a fixed error only. */ () =>
-                        new HttpActionFailure({ status: 400, code: 'invalid-request' })
+                    /**
+                     * Decoder errors can retain submitted input; expose a fixed error only.
+                     *
+                     * @returns Bounded `HttpActionFailure` with status 400.
+                     */
+                    () => new HttpActionFailure({ status: 400, code: 'invalid-request' })
                 )
             );
             // Reject a later invisible entry before committing a valid prefix. Domain/resource validation stays with the host.
             const names = new Set(
                 visible.map(
-                    /** Metadata is already caller-filtered and sensitive entries removed. */ (action) => action.id
+                    /**
+                     * Metadata is already caller-filtered and sensitive entries removed.
+                     *
+                     * @param action - Visible non-sensitive action descriptor.
+                     * @returns Action identifier string.
+                     */
+                    (action) => action.id
                 )
             );
             if (
                 body.calls.some(
-                    /** Visibility is checked for every item before the first invocation. */ (call) =>
-                        !names.has(call.action)
+                    /**
+                     * Visibility is checked for every item before the first invocation.
+                     *
+                     * @param call - One requested call entry from the batch payload.
+                     * @returns Whether the target action is missing from `names`.
+                     */
+                    (call) => !names.has(call.action)
                 )
             )
                 return yield* new HttpActionFailure({ status: 404, code: 'unavailable' });
@@ -208,8 +258,12 @@ const invokeBatch = (
                     })
                     .pipe(
                         Effect.mapError(
-                            /** First failure stops the suffix without hiding that the prefix may already be durable. */ () =>
-                                new HttpActionFailure({ status: 503, code: 'unavailable' })
+                            /**
+                             * First failure stops the suffix without hiding that the prefix may already be durable.
+                             *
+                             * @returns Bounded `HttpActionFailure` with status 503.
+                             */
+                            () => new HttpActionFailure({ status: 503, code: 'unavailable' })
                         )
                     );
                 results.push({ output: result.output, receiptId: result.receipt.id });
@@ -223,7 +277,22 @@ const invokeBatch = (
         }
     );
 
-/** Add the optional route and matching metadata together, leaving the original projection unchanged when the flag is off. */
+/**
+ * Add the optional route and matching metadata together, leaving the original projection unchanged when the flag is off.
+ *
+ * @since 0.0.1
+ * @param group - Base `HttpApiGroup` holding single-action OpenAPI endpoints.
+ * @param routes - Base `HttpRouter` holding single-action HTTP routes.
+ * @param prefix - Tenant path prefix anchoring the batch route and OpenAPI entry.
+ * @param visible - Caller-filtered actions discovered for this request.
+ * @param caller - Authenticated caller identity resolved for the request.
+ * @param cluster - Backend cluster dispatch client used to run each batch step.
+ * @param flags - Feature flag evaluator checked at projection and execution time.
+ * @param transportFlag - Parent HTTP transport flag rechecked per batch item.
+ * @returns Effect yielding the augmented or unchanged `{ group, routes }` projection pair.
+ * @example
+ * const projection = yield* projectBatch(group, routes, prefix, visible, caller, cluster, flags, httpActionsFlag);
+ */
 export const projectBatch = <Endpoint extends HttpApiEndpoint.HttpApiEndpoint.Any>(
     group: HttpApiGroup.HttpApiGroup<'actions', Endpoint, never>,
     routes: HttpRouter.HttpRouter<HttpActionFailure>,
@@ -239,7 +308,13 @@ export const projectBatch = <Endpoint extends HttpApiEndpoint.HttpApiEndpoint.An
             if (!(yield* flags.evaluate(httpActionBatchFlag)).value) return { group, routes };
             // Keep private schemas out of both the dispatch name set and the generated alternatives.
             const publicActions = visible.filter(
-                /** Apply the same sensitive exclusion as the single-action projection. */ (action) => !action.sensitive
+                /**
+                 * Apply the same sensitive exclusion as the single-action projection.
+                 *
+                 * @param action - Caller-visible action descriptor.
+                 * @returns True when the action is non-sensitive and eligible for HTTP projection.
+                 */
+                (action) => !action.sensitive
             );
             return {
                 group: group.add(batchEndpoint(publicActions, `${prefix}/actions:batch`)),
@@ -253,7 +328,16 @@ export const projectBatch = <Endpoint extends HttpApiEndpoint.HttpApiEndpoint.An
         }
     );
 
-/** Correct only the pinned OpenAPI renderer's literal-colon batch suffix on a fresh, request-local document. */
+/**
+ * Correct only the pinned OpenAPI renderer's literal-colon batch suffix on a fresh, request-local document.
+ *
+ * @since 0.0.1
+ * @param document - Generated request-local OpenAPI specification object to adjust.
+ * @param prefix - Tenant path prefix used when registering the batch endpoint.
+ * @returns The mutated `document` with `:batch` restored in `paths`.
+ * @example
+ * const spec = literalBatchPath(OpenApi.fromApi(api), prefix);
+ */
 export const literalBatchPath = (document: OpenApi.OpenAPISpec, prefix: `/${string}`) => {
     // OpenApi.fromApi rewrites every colon as a parameter; it cannot represent this literal suffix directly.
     const projected = `${prefix}/actions{batch}`;

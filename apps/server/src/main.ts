@@ -62,14 +62,27 @@ const Bootstrap = bootstrapTelemetryLayer().pipe(Layer.provide(consoleLoggerLaye
 const SinkLive = Layer.unwrapScoped(
     Config.option(serverLoggerConfig).pipe(
         Effect.mapError(
-            /** Hide invalid configuration contents from bootstrap output. */ () =>
-                new TelemetrySinkFailure({ reason: 'configuration' })
+            /**
+             * Hide invalid configuration contents from bootstrap output.
+             *
+             * @returns `TelemetrySinkFailure` with reason `'configuration'`.
+             */
+            () => new TelemetrySinkFailure({ reason: 'configuration' })
         ),
         Effect.map(
             Option.match({
-                /** Use console-only telemetry when no file sink was configured. */
+                /**
+                 * Use console-only telemetry when no file sink was configured.
+                 *
+                 * @returns Console-backed telemetry logger layer.
+                 */
                 onNone: () => consoleLoggerLayer(),
-                /** Give the configured file sink scoped filesystem ownership. */
+                /**
+                 * Give the configured file sink scoped filesystem ownership.
+                 *
+                 * @param options - Parsed logger file sink configuration.
+                 * @returns File-backed logger layer provided with Node filesystem access.
+                 */
                 onSome: (options) =>
                     serverLoggerLayer(Config.succeed(options)).pipe(Layer.provide(NodeFileSystem.layer)),
             })
@@ -81,24 +94,51 @@ const MainTelemetry = telemetryLayer(diagnosticPolicy).pipe(Layer.provide(SinkLi
 // Test observers receive phase names only, never a Cause, configuration or telemetry payload.
 const lifecycle = channel('eventiva.bootstrap.lifecycle');
 
-/** Publish a closed lifecycle phase only when an observer was installed before entry evaluation. */
+/**
+ * Publish a closed lifecycle phase only when an observer was installed before entry evaluation.
+ *
+ * @param name - Closed lifecycle milestone identifier to emit.
+ * @returns Effect publishing `name` when subscribed, or `Effect.void` otherwise.
+ */
 const phase = (name: 'root-start' | 'bootstrap-failure-logged'): Effect.Effect<void> =>
     lifecycle.hasSubscribers
-        ? Effect.sync(/** Send no business data across the observational channel. */ () => lifecycle.publish(name))
+        ? Effect.sync(
+              /**
+               * Send no business data across the observational channel.
+               *
+               * @returns Boolean result returned by `diagnostics_channel.publish`.
+               */
+              () => lifecycle.publish(name)
+          )
         : Effect.void;
 
-/** Observe an existing effect boundary without changing its Exit, scope or child-fiber ownership. */
+/**
+ * Observe an existing effect boundary without changing its Exit, scope or child-fiber ownership.
+ *
+ * @param name - Boundary milestone prefix emitted alongside the outcome suffix.
+ * @returns Effect combinator attaching an exit observer when diagnostics are active.
+ */
 const observeExit =
     <A, E, R>(
         name:
             'main-use-exit' | 'main-services-released' | 'main-telemetry-released' | 'bootstrap-use-exit' | 'root-exit'
     ) =>
-    /** Return the original effect unchanged when diagnostics have no subscriber. */
+    /**
+     * Return the original effect unchanged when diagnostics have no subscriber.
+     *
+     * @param effect - Inner Effect whose terminal Exit should be classified and published.
+     * @returns Wrapped Effect preserving the original value, error and interruption behavior.
+     */
     (effect: Effect.Effect<A, E, R>): Effect.Effect<A, E, R> =>
         lifecycle.hasSubscribers
             ? Effect.onExit(
                   effect,
-                  /** Classify completion without publishing the error or inheriting another fiber's references. */
+                  /**
+                   * Classify completion without publishing the error or inheriting another fiber's references.
+                   *
+                   * @param exit - Terminal outcome produced by `effect`.
+                   * @returns Synchronous Effect publishing `<name>:<outcome>` to `lifecycle`.
+                   */
                   (exit) =>
                       Effect.sync(
                           /** Report only the closed outcome after this boundary settles. */ () => {
@@ -117,13 +157,28 @@ const observeExit =
 const FlagsLive = Layer.unwrapScoped(
     Effect.map(
         postHog,
-        /** Compose the baseline before an optional remote flag provider. */ (remote) =>
+        /**
+         * Compose the baseline before an optional remote flag provider.
+         *
+         * @param remote - Optional remote feature-flag provider configured via environment.
+         * @returns Layer combining static git-baseline flags with any configured remote provider.
+         */
+        (remote) =>
             flags([
                 { source: 'git-baseline', provider: staticValues({}) },
                 ...Option.match(remote, {
-                    /** Keep startup local when remote credentials are absent. */
+                    /**
+                     * Keep startup local when remote credentials are absent.
+                     *
+                     * @returns Empty provider list when PostHog configuration is disabled or absent.
+                     */
                     onNone: () => [],
-                    /** Preserve source attribution for the configured remote provider. */
+                    /**
+                     * Preserve source attribution for the configured remote provider.
+                     *
+                     * @param provider - Active remote feature-flag provider.
+                     * @returns Single-element array tagging `provider` as `'remote'`.
+                     */
                     onSome: (provider): ReadonlyArray<SourcedProvider> => [{ source: 'remote', provider }],
                 }),
             ])
@@ -141,15 +196,29 @@ const program = Effect.gen(
         const listed = yield* inventory.list(shellCaller);
         yield* validateParity(
             yield* validateInventory(
-                module.actions.map(/** Extract portable specs without registered handlers. */ ({ spec }) => spec)
+                module.actions.map(
+                    /**
+                     * Extract portable specs without registered handlers.
+                     *
+                     * @param root0 - Registered action handler bundle containing a portable spec.
+                     * @param root0.spec - Portable action specification validated for parity.
+                     * @returns The action's portable `spec`.
+                     */
+                    ({ spec }) => spec
+                )
             ),
             {
                 server: listed.map(
-                    /** Compare public identity and permission rather than runtime handler details. */ ({
-                        id,
-                        version,
-                        permission,
-                    }) => ({ id, version, permission })
+                    /**
+                     * Compare public identity and permission rather than runtime handler details.
+                     *
+                     * @param root0 - Action metadata summary listed by `ActionInventory`.
+                     * @param root0.id - Action identifier exposed in inventory listings.
+                     * @param root0.version - Action contract version number.
+                     * @param root0.permission - Dotted permission string gating action invocation.
+                     * @returns Subset checked by cross-surface parity validation.
+                     */
+                    ({ id, version, permission }) => ({ id, version, permission })
                 ),
             },
             ['server']
@@ -164,11 +233,20 @@ const MainLive = ActionHostLive.pipe(
     Layer.provide(staticGrants(new Map([[shellCaller.subject, [Status.permission]]]))),
     Layer.provide(
         Layer.succeed(InputDigest, {
-            /** Hash already-canonical invocation input for the audit contract. */
+            /**
+             * Hash already-canonical invocation input for the audit contract.
+             *
+             * @param canonical - Canonical JSON string representation of invocation inputs.
+             * @returns Effect yielding the lowercase hexadecimal SHA-256 digest.
+             */
             digest: (canonical) =>
                 Effect.sync(
-                    /** Encode the digest without retaining input in telemetry. */ () =>
-                        createHash('sha256').update(canonical).digest('hex')
+                    /**
+                     * Encode the digest without retaining input in telemetry.
+                     *
+                     * @returns Hex-encoded SHA-256 hash of `canonical`.
+                     */
+                    () => createHash('sha256').update(canonical).digest('hex')
                 ),
         })
     ),
@@ -190,9 +268,13 @@ const diagnostic: Effect.Effect<void, TelemetrySinkFailure> = program.pipe(
     Effect.flatMap(Fiber.await),
     Effect.flatten,
     Effect.catchAllCause(
-        /** Preserve interruption and report other failures only through the independent sanitized bootstrap sink. */ (
-            cause
-        ) => {
+        /**
+         * Preserve interruption and report other failures only through the independent sanitized bootstrap sink.
+         *
+         * @param cause - Root failure or interruption cause from running the diagnostic shell.
+         * @returns Interrupt signal for cancellations, or logs a fixed error code and fails safely.
+         */
+        (cause) => {
             if (Cause.isInterruptedOnly(cause)) return Effect.interrupt;
             // Keep the unobserved logging effect unchanged; an observer must not become a new failure prerequisite.
             const log = Effect.logError('bootstrap.failure');
@@ -210,7 +292,12 @@ const diagnostic: Effect.Effect<void, TelemetrySinkFailure> = program.pipe(
 NodeRuntime.runMain(lifecycle.hasSubscribers ? Effect.zipRight(phase('root-start'), diagnostic) : diagnostic, {
     disableErrorReporting: true,
     disablePrettyLogger: true,
-    /** Preserve the default outcome codes but drain failed roots without Node's forced native worker join. */
+    /**
+     * Preserve the default outcome codes but drain failed roots without Node's forced native worker join.
+     *
+     * @param exit - Terminal Exit produced by the bootstrap shell Effect.
+     * @param onExit - NodeRuntime completion callback invoked on success or interruption.
+     */
     teardown: (exit, onExit) => {
         // All application scopes are closed. process.exit() can deadlock V8 workers awaiting main-thread GC
         // on pinned Node 24 (nodejs/node#64274); natural drain keeps that main thread available.

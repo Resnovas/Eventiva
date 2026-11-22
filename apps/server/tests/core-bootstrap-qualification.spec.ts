@@ -21,7 +21,13 @@ import { options } from '@eventiva/integrations.posthog.server/flags';
 import { Cause, ConfigError, ConfigProvider, Context, Effect, Exit, Layer, Option, Redacted, Scope } from 'effect';
 import { deploymentProfile } from '../src/cluster-profile.ts';
 
-/** Build a complete public flag declaration with an explicit contrasting fallback for each observation. */
+/**
+ * Build a complete public flag declaration with an explicit contrasting fallback for each observation.
+ *
+ * @param key - Dotted feature flag key evaluated in tests.
+ * @param safeDefault - Default boolean returned when no override provider is active.
+ * @returns Complete `Flag` descriptor owned by `core-qualification`.
+ */
 const flag = (key: string, safeDefault: boolean): Flag => ({
     key,
     description: 'Core provider isolation control.',
@@ -32,7 +38,12 @@ const flag = (key: string, safeDefault: boolean): Flag => ({
 describe('Core deployment configuration boundary', /** Qualify the exported loader itself, not only main's outer catch boundary. */ () => {
     it.effect(
         'conceals invalid values and provider failures in typed errors, rendered Cause and serialized Exit',
-        /** Invalid discriminants expose raw decoder details that a canary in an unrelated valid field would miss. */ () =>
+        /**
+         * Invalid discriminants expose raw decoder details that a canary in an unrelated valid field would miss.
+         *
+         * @returns Effect exercising failure redaction across malformed JSON, schema and provider errors.
+         */
+        () =>
             Effect.gen(
                 /** Exercise JSON syntax, schema semantics and the Config provider failure channel with independent canaries. */ function* () {
                     // Edition first preserves the original leak as the red control instead of stopping on a newly introduced error tag.
@@ -61,7 +72,11 @@ describe('Core deployment configuration boundary', /** Qualify the exported load
                         }
                     }
                     const unavailable = ConfigProvider.make({
-                        /** Inject a real typed provider failure whose private diagnostic must not become the helper's error. */
+                        /**
+                         * Inject a real typed provider failure whose private diagnostic must not become the helper's error.
+                         *
+                         * @returns Failing Effect emitting a synthetic `ConfigError.InvalidData`.
+                         */
                         load: () =>
                             Effect.fail(
                                 ConfigError.InvalidData(['EVENTIVA_CLUSTER_PROFILE'], 'CORE_PROVIDER_SECRET_1104')
@@ -84,7 +99,12 @@ describe('Core deployment configuration boundary', /** Qualify the exported load
 
     it.effect(
         'preserves absent configuration defaults and valid asymmetric community and cloud profiles',
-        /** Success controls prevent sanitization from becoming blanket rejection or a fallback over invalid input. */ () =>
+        /**
+         * Success controls prevent sanitization from becoming blanket rejection or a fallback over invalid input.
+         *
+         * @returns Effect checking default values and decoded asymmetric profiles.
+         */
+        () =>
             Effect.gen(
                 /** Compare actual decoded values without bypassing the public Config-backed loader. */ function* () {
                     // Keep omitted configuration separate from explicit profiles so default and caller-supplied settings both remain observable.
@@ -121,7 +141,12 @@ describe('Core deployment configuration boundary', /** Qualify the exported load
 describe('Core provider qualification', /** Qualify public configuration and named-domain ownership without remote evaluation. */ () => {
     it.effect(
         'keeps concurrent provider credentials and endpoints in their own configuration scopes',
-        /** Distinct asymmetric settings detect shared or ambient configuration across simultaneous reads. */ () =>
+        /**
+         * Distinct asymmetric settings detect shared or ambient configuration across simultaneous reads.
+         *
+         * @returns Effect verifying concurrent reads do not leak credentials between fibers.
+         */
+        () =>
             Effect.gen(
                 /** Inspect authorized values explicitly while ordinary serialization keeps credentials private. */ function* () {
                     // The same public options descriptor must resolve separately in each fiber, not cache its first caller.
@@ -137,9 +162,13 @@ describe('Core provider qualification', /** Qualify public configuration and nam
                     ];
                     const resolved = yield* Effect.forEach(
                         configurations,
-                        /** Give each provider read a private ConfigProvider without changing global process state. */ (
-                            values
-                        ) => options.pipe(Effect.withConfigProvider(ConfigProvider.fromMap(values))),
+                        /**
+                         * Give each provider read a private ConfigProvider without changing global process state.
+                         *
+                         * @param values - Environment variable map configuring one isolated provider read.
+                         * @returns Scoped Effect reading PostHog options under `values`.
+                         */
+                        (values) => options.pipe(Effect.withConfigProvider(ConfigProvider.fromMap(values))),
                         { concurrency: 'unbounded' }
                     );
                     const alpha = Option.getOrThrow(resolved[0] ?? Option.none());
@@ -157,14 +186,23 @@ describe('Core provider qualification', /** Qualify public configuration and nam
 
     it.scoped(
         'closing one named provider leaves the other live and permits independent reacquisition',
-        /** Observe real Flags services from two production provider layers through separate owning scopes. */ () =>
+        /**
+         * Observe real Flags services from two production provider layers through separate owning scopes.
+         *
+         * @returns Scoped Effect verifying domain lifecycle isolation across OpenFeature flag domains.
+         */
+        () =>
             Effect.gen(
                 /** Keep both domains live before closing one so accidental global unbinding is observable. */ function* () {
                     // Opposite values and defaults distinguish a real binding from fallback and cross-domain contamination.
                     const aScope = yield* Scope.make();
                     yield* Effect.addFinalizer(
-                        /** Close the first owner even when an assertion fails before explicit disposal. */ () =>
-                            Scope.close(aScope, Exit.void)
+                        /**
+                         * Close the first owner even when an assertion fails before explicit disposal.
+                         *
+                         * @returns Effect closing `aScope` unconditionally on test teardown.
+                         */
+                        () => Scope.close(aScope, Exit.void)
                     );
                     const a = Context.get(
                         yield* Layer.buildWithScope(

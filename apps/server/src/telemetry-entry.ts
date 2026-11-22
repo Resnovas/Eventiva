@@ -23,14 +23,22 @@ import { localOidcTelemetryProgram } from './telemetry-local.ts';
 const program = localOidcTelemetryProgram.pipe(
     Effect.provide(NodeFileSystem.layer),
     Effect.tap(
-        /** Output contains only the command, environment, consent revision/deadline or random trace ID and bounded health. */ (
-            result
-        ) => Console.log(JSON.stringify(result))
+        /**
+         * Output contains only the command, environment, consent revision/deadline or random trace ID and bounded health.
+         *
+         * @param result - Sanitized local telemetry command outcome payload.
+         * @returns Console logging Effect writing the serialized summary line.
+         */
+        (result) => Console.log(JSON.stringify(result))
     ),
     Effect.flatMap(
-        /** A drained worker is not successful delivery when either diagnostic record failed or was dropped. */ (
-            result
-        ) =>
+        /**
+         * A drained worker is not successful delivery when either diagnostic record failed or was dropped.
+         *
+         * @param result - Telemetry command outcome carrying optional sink health counters.
+         * @returns Void when delivery health succeeded, or fails with `TelemetrySinkFailure`.
+         */
+        (result) =>
             'health' in result &&
             result.health &&
             (result.health.completed !== 2 || result.health.failed !== 0 || result.health.dropped !== 0)
@@ -38,7 +46,13 @@ const program = localOidcTelemetryProgram.pipe(
                 : Effect.void
     ),
     Effect.catchAllCause(
-        /** Never print a rejected token, subject, path, Config error or vendor Cause. */ (cause) =>
+        /**
+         * Never print a rejected token, subject, path, Config error or vendor Cause.
+         *
+         * @param cause - Full failure or interruption cause from the CLI program.
+         * @returns Interrupt signal for cancellations, or logs a fixed denial line and fails cleanly.
+         */
+        (cause) =>
             Cause.isInterruptedOnly(cause)
                 ? Effect.interrupt
                 : Console.error(
@@ -50,7 +64,12 @@ const program = localOidcTelemetryProgram.pipe(
 NodeRuntime.runMain(program, {
     disableErrorReporting: true,
     disablePrettyLogger: true,
-    /** Drain failed scoped roots naturally, avoiding the pinned Node forced-exit worker deadlock. */
+    /**
+     * Drain failed scoped roots naturally, avoiding the pinned Node forced-exit worker deadlock.
+     *
+     * @param exit - Terminal Exit produced by running `program`.
+     * @param onExit - NodeRuntime termination callback invoked when exiting cleanly.
+     */
     teardown: (exit, onExit) => {
         // Preserve failure status without forcing exit while scoped database workers are still draining.
         if (Exit.isFailure(exit) && !Cause.isInterruptedOnly(exit.cause)) process.exitCode = 1;

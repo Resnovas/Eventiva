@@ -45,7 +45,12 @@ const accepted: AgentRunInput = {
 
 it.scopedLive(
     'reauthorizes every exclusive page and refuses foreign sessions, invalid bounds and storage outages',
-    /** Exercise the public read against persisted acceptance, not an unauthenticated direct database lookup. */ () =>
+    /**
+     * Exercise the public read against persisted acceptance, not an unauthenticated direct database lookup.
+     *
+     * @returns Scoped Effect verifying polling, live revocation checks and table-outage error redaction.
+     */
+    () =>
         Effect.gen(
             /** SQLite supplies real acceptance/output state; the separate two-process PostgreSQL harness supplies failover proof. */ function* () {
                 // Revoke independent gates after a successful page so cached authority cannot satisfy later reads or waiting polls.
@@ -64,44 +69,83 @@ it.scopedLive(
                 const dependencies = yield* Layer.build(
                     Layer.mergeAll(
                         agentOutputLog(
-                            /** Trusted SQL capability cannot be selected by the submitted run reference. */ () =>
-                                Effect.succeed(sql)
+                            /**
+                             * Trusted SQL capability cannot be selected by the submitted run reference.
+                             *
+                             * @returns Succeeding Effect providing the shared SQLite `SqlClient`.
+                             */
+                            () => Effect.succeed(sql)
                         ),
                         Layer.succeed(IdentityResolver, {
-                            /** Resolve fresh identity; the fixture never manufactures another tenant's grants. */ resolve:
-                                (value) =>
-                                    Ref.get(identity).pipe(
-                                        Effect.flatMap(
-                                            /** Revocation must still win after a previous successful page. */ (
-                                                live
-                                            ) =>
-                                                live
-                                                    ? Effect.succeed(value)
-                                                    : Effect.fail(
-                                                          new InvocationDenied({
-                                                              action: '<identity>',
-                                                              reason: 'unknown-session',
-                                                          })
-                                                      )
-                                        )
-                                    ),
+                            /**
+                             * Resolve fresh identity; the fixture never manufactures another tenant's grants.
+                             *
+                             * @param value - Claimed `CallerIdentity` to verify against `identity` ref.
+                             * @returns Succeeding with `value` while active, else `InvocationDenied`.
+                             */
+                            resolve: (value) =>
+                                Ref.get(identity).pipe(
+                                    Effect.flatMap(
+                                        /**
+                                         * Revocation must still win after a previous successful page.
+                                         *
+                                         * @param live - Current identity validity flag read from `identity` ref.
+                                         * @returns `value` when `live` is true, or fails with `InvocationDenied`.
+                                         */
+                                        (live) =>
+                                            live
+                                                ? Effect.succeed(value)
+                                                : Effect.fail(
+                                                      new InvocationDenied({
+                                                          action: '<identity>',
+                                                          reason: 'unknown-session',
+                                                      })
+                                                  )
+                                    )
+                                ),
                         }),
                         Layer.succeed(AgentRunAccess, {
-                            /** Policy remains independently live, not inferred from output existence. */ check: () =>
+                            /**
+                             * Policy remains independently live, not inferred from output existence.
+                             *
+                             * @returns Effect resolving or failing according to current `allowed` ref state.
+                             */
+                            check: () =>
                                 Ref.get(allowed).pipe(
                                     Effect.flatMap(
-                                        /** Convert current policy into a typed denial. */ (live) =>
+                                        /**
+                                         * Convert current policy into a typed denial.
+                                         *
+                                         * @param live - Current run access allowance flag.
+                                         * @returns Void when allowed, else fails with `AgentRunDenied`.
+                                         */
+                                        (live) =>
                                             live ? Effect.void : Effect.fail(new AgentRunDenied({ reason: 'denied' }))
                                     )
                                 ),
                         }),
                         router(
-                            /** All fixture tenants share SQL so application ownership cannot hide behind different databases. */ () =>
-                                Effect.succeed(store),
-                            /** Exercise routing revocation after identity resolution separately. */ () =>
+                            /**
+                             * All fixture tenants share SQL so application ownership cannot hide behind different databases.
+                             *
+                             * @returns Succeeding Effect returning the shared SQLite `Storage` instance.
+                             */
+                            () => Effect.succeed(store),
+                            /**
+                             * Exercise routing revocation after identity resolution separately.
+                             *
+                             * @returns Effect checking whether tenant routing remains open in `route` ref.
+                             */
+                            () =>
                                 Ref.get(route).pipe(
                                     Effect.flatMap(
-                                        /** No fallback route exists. */ (live) =>
+                                        /**
+                                         * No fallback route exists.
+                                         *
+                                         * @param live - Current tenant route allowance flag.
+                                         * @returns Void when routed, else fails with `RoutingDenied`.
+                                         */
+                                        (live) =>
                                             live
                                                 ? Effect.void
                                                 : Effect.fail(new RoutingDenied({ reason: 'fixture-denied' }))
@@ -126,14 +170,24 @@ it.scopedLive(
                         payload: { _tag: 'Text', text: 'released' },
                     })
                     .pipe(Effect.provideService(CurrentTenant, { id: caller.tenant }));
-                /** Callers cannot supply tenant or SQL context outside the authorized read contract. */
+                /**
+                 * Callers cannot supply tenant or SQL context outside the authorized read contract.
+                 *
+                 * @param value - Cursor-based output read request parameters.
+                 * @returns Effect running `readAgentOutput` with fixture dependencies.
+                 */
                 const read = (value: Parameters<typeof readAgentOutput>[0]) =>
                     readAgentOutput(value).pipe(Effect.provide(dependencies));
                 const request = { caller, runId: accepted.runId, after: -1, limit: 1 };
                 expect(
                     (yield* read(request)).map(
-                        /** Assert only the explicitly released text, not the accepted prompt. */ (event) =>
-                            event.payload
+                        /**
+                         * Assert only the explicitly released text, not the accepted prompt.
+                         *
+                         * @param event - Recorded output log entry returned by `read`.
+                         * @returns Event payload body without envelope metadata.
+                         */
+                        (event) => event.payload
                     )
                 ).toEqual([{ _tag: 'Text', text: 'released' }]);
                 expect(yield* read({ ...request, after: 0 })).toEqual([]);

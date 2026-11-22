@@ -18,7 +18,13 @@ import { type Flag, Flags } from '@eventiva/contracts/flags';
 import type { TelemetryPolicy } from '@eventiva/runtime/telemetry';
 import { Config, Effect, Option, Schema, type Scope } from 'effect';
 
-/** Optional synthetic correlation; missing providers must never enable identifier annotations. */
+/**
+ * Optional synthetic correlation; missing providers must never enable identifier annotations.
+ *
+ * @since 0.0.1
+ * @example
+ * const result = yield* flags.evaluate(correlationFlag);
+ */
 export const correlationFlag: Flag = {
     key: 'telemetry.correlation.enabled',
     description: 'Attach approved synthetic correlation pairs to local request telemetry.',
@@ -32,7 +38,11 @@ const pair = Schema.Struct({ 'posthog.distinct_id': token, 'posthog.session_id':
 /**
  * Decode the complete synthetic pair without retaining decoder failures. Keep raw header
  * entries until here so adapters can preserve duplicates; normalized comma joins also reject.
- * Header names match @posthog/core 1.64.1 tracing-headers.js, not authenticated identity.
+ * Header names match `@posthog/core` 1.64.1 tracing-headers.js, not authenticated identity.
+ *
+ * @param headers - Raw request header entries in arrival order.
+ * @param policy - Trusted telemetry policy specifying allowed attribute values.
+ * @returns Some verified attribute pair if uniquely present and allowlisted, otherwise `Option.none()`.
  */
 const admittedPair = (headers: Iterable<readonly [string, string]>, policy: TelemetryPolicy) => {
     // Never learn an allowlist from request data, including syntactically valid identifiers.
@@ -49,7 +59,12 @@ const admittedPair = (headers: Iterable<readonly [string, string]>, policy: Tele
     });
     return Option.filter(
         decoded,
-        /** Require both exact values in the same trusted policy supplied to the minimizing telemetry layer. */
+        /**
+         * Require both exact values in the same trusted policy supplied to the minimizing telemetry layer.
+         *
+         * @param value - Decoded distinct and session identifier pair.
+         * @returns Whether both identifiers appear in `policy.attributes`.
+         */
         (value) =>
             Object.hasOwn(policy.attributes, 'posthog.distinct_id') &&
             Object.hasOwn(policy.attributes, 'posthog.session_id') &&
@@ -64,6 +79,14 @@ const admittedPair = (headers: Iterable<readonly [string, string]>, policy: Tele
  * Supply the composition-owned policy also used by telemetryLayer. Headers are hints only:
  * this wrapper cannot authenticate, select a tenant or authorize export. Detached work is unsupported.
  * Config errors fail correlation closed, without failing business work or exposing diagnostics.
+ *
+ * @since 0.0.1
+ * @param headers - Incoming request header entries inspected for synthetic correlation hints.
+ * @param policy - Composition-owned telemetry policy controlling permitted correlation attributes.
+ * @param request - Business Effect executed inside the scoped `request.received` span.
+ * @returns Effect wrapping `request` with scoped teardown, bounded error logging and validated annotations.
+ * @example
+ * const result = yield* withRequestCorrelation(headers, policy, workEffect);
  */
 export const withRequestCorrelation = <A, E, R>(
     headers: Iterable<readonly [string, string]>,
@@ -77,7 +100,11 @@ export const withRequestCorrelation = <A, E, R>(
                 Config.nested('telemetry'),
                 Config.withDefault(true),
                 Effect.orElseSucceed(
-                    /** Invalid telemetry configuration must not admit request identifiers. */
+                    /**
+                     * Invalid telemetry configuration must not admit request identifiers.
+                     *
+                     * @returns `false` so correlation fails closed when config parsing fails.
+                     */
                     () => false
                 )
             );
@@ -88,7 +115,11 @@ export const withRequestCorrelation = <A, E, R>(
             const scoped = request.pipe(
                 Effect.scoped,
                 Effect.tapErrorCause(
-                    /** Emit a fixed code without forwarding business failure payloads to any logger. */
+                    /**
+                     * Emit a fixed code without forwarding business failure payloads to any logger.
+                     *
+                     * @returns Effect logging the static `'request.failed'` message.
+                     */
                     () => Effect.logError('request.failed')
                 ),
                 Effect.withSpan('request.received')

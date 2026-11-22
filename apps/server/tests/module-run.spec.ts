@@ -68,7 +68,13 @@ const recorded: RunSnapshot = {
     schema: [{ name: '0011.sql', checksum: 'a'.repeat(64) }],
     origin: { incarnation: 'original-process', generation: 7 },
 };
-/** Materialize only against the routed service; the process fixture separately proves actual old executable behavior. */
+/**
+ * Materialize only against the routed service; the process fixture separately proves actual old executable behavior.
+ *
+ * @param snapshot - Recorded run snapshot metadata retained for artifact resolution.
+ * @param version - Synthesized module manifest version; defaults to the first module entry in `snapshot`.
+ * @returns Synthetic `RunArtifact` pairing `snapshot` with a `Storage`-dependent module loader.
+ */
 const artifact = (snapshot: RunSnapshot, version = snapshot.composition.modules[0]!.version): RunArtifact => ({
     snapshot,
     modules: Effect.as(Storage, [
@@ -91,9 +97,19 @@ const newer: RunSnapshot = {
 };
 const services = storage('sqlite').pipe(Layer.provide(localFile(Redacted.make(':memory:'))));
 
-/** Stable synthetic identities keep business records independent of SQL database allocation. */
+/**
+ * Stable synthetic identities keep business records independent of SQL database allocation.
+ *
+ * @param value - Small numeric suffix distinguishing test record identifiers.
+ * @returns Deterministically formatted UUIDv7 string ending in `value`.
+ */
 const id = (value: number) => `019b0000-0000-7000-8000-${value.toString(16).padStart(12, '0')}`;
-/** Compose source-instrumented server paths with actual tenant SQL; forked tests separately own restart evidence. */
+/**
+ * Compose source-instrumented server paths with actual tenant SQL; forked tests separately own restart evidence.
+ *
+ * @param withCatalog - Whether to provide `ModuleRunCatalog` in the composed layer; defaults to `true`.
+ * @returns Scoped Effect returning handles to PostgreSQL clients, fixture stores, cluster client and workflow runner.
+ */
 const moduleFixture = (withCatalog = true) =>
     Effect.gen(
         /** Acquire only an owned disposable database and close runner/pools before dropping it. */ function* () {
@@ -102,7 +118,12 @@ const moduleFixture = (withCatalog = true) =>
             );
             if (!['127.0.0.1', 'localhost', '[::1]'].includes(target.hostname) || target.pathname !== '/eventiva_test')
                 return yield* new RunRecoveryRequired();
-            /** Keep fixture credentials in the existing redacted configuration boundary. */
+            /**
+             * Keep fixture credentials in the existing redacted configuration boundary.
+             *
+             * @param url - PostgreSQL connection URI targeting the admin or disposable database.
+             * @returns `SqlClient` layer configured through an explicit map-backed `ConfigProvider`.
+             */
             const pg = (url: string) =>
                 client.pipe(
                     Layer.provide(Layer.setConfigProvider(ConfigProvider.fromMap(new Map([['DATABASE_URL', url]]))))
@@ -111,7 +132,12 @@ const moduleFixture = (withCatalog = true) =>
             const database = `module_${randomUUID().replaceAll('-', '')}`;
             yield* admin`CREATE DATABASE ${admin(database)} TEMPLATE template0`;
             yield* Effect.addFinalizer(
-                /** Release only this fixture's sessions; never touch a shared database. */ () =>
+                /**
+                 * Release only this fixture's sessions; never touch a shared database.
+                 *
+                 * @returns Uninterruptible finalizer terminating owned connections and dropping `database`.
+                 */
+                () =>
                     admin`SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = ${database} AND usename = current_user AND pid <> pg_backend_pid()`.pipe(
                         Effect.zipRight(admin`DROP DATABASE ${admin(database)}`),
                         Effect.orDie
@@ -139,10 +165,15 @@ const moduleFixture = (withCatalog = true) =>
             const snapshot: RunSnapshot = {
                 ...recorded,
                 schema: migrations.map(
-                    /** Record every actual migration checksum, not a compatible-looking default. */ ({
-                        name,
-                        checksum,
-                    }) => ({ name, checksum })
+                    /**
+                     * Record every actual migration checksum, not a compatible-looking default.
+                     *
+                     * @param root0 - Applied PostgreSQL migration descriptor loaded from disk.
+                     * @param root0.name - Ordered migration filename.
+                     * @param root0.checksum - SHA-256 hex digest of the migration SQL text.
+                     * @returns Pinned schema record `{ name, checksum }` stored in `RunSnapshot`.
+                     */
+                    ({ name, checksum }) => ({ name, checksum })
                 ),
             };
             const spec = define('fixture.pinned', {
@@ -174,9 +205,13 @@ const moduleFixture = (withCatalog = true) =>
                                 actions: [
                                     implement(
                                         spec,
-                                        /** A real domain row exposes replay or default-selection mistakes. */ (
-                                            value
-                                        ) =>
+                                        /**
+                                         * A real domain row exposes replay or default-selection mistakes.
+                                         *
+                                         * @param value - Input operand transformed and persisted in `routed` storage.
+                                         * @returns Effect yielding `value * 3 + 1` after creating an operational row.
+                                         */
+                                        (value) =>
                                             routed
                                                 .create({
                                                     id: id(10000 + value),
@@ -198,21 +233,45 @@ const moduleFixture = (withCatalog = true) =>
                 harness.TestOnly,
                 FlagsSafeDefaults,
                 agentOutputLog(
-                    /** Resolve the already authenticated disposable tenant only. */ () => Effect.succeed(sql)
+                    /**
+                     * Resolve the already authenticated disposable tenant only.
+                     *
+                     * @returns Succeeding Effect providing the disposable tenant's PostgreSQL `SqlClient`.
+                     */
+                    () => Effect.succeed(sql)
                 ),
                 sqlRouter(
                     'postgres',
-                    /** Never allow another tenant to borrow this storage capability. */ (value) =>
+                    /**
+                     * Never allow another tenant to borrow this storage capability.
+                     *
+                     * @param value - Target tenant identifier passed to router resolution.
+                     * @returns Effect yielding `sql` for `tenant`, or fails with `RoutingDenied`.
+                     */
+                    (value) =>
                         value === tenant ? Effect.succeed(sql) : Effect.fail(new RoutingDenied({ reason: 'denied' })),
-                    /** Synthetic route grants do not replace normal Caller checks. */ () => Effect.void
+                    /**
+                     * Synthetic route grants do not replace normal Caller checks.
+                     *
+                     * @returns Void unconditionally admitting the single fixture tenant route.
+                     */
+                    () => Effect.void
                 ),
                 Layer.succeed(AgentRunAccess, {
-                    /** Isolate module pinning from policy changes tested by the existing run suite. */ check: () =>
-                        Effect.void,
+                    /**
+                     * Isolate module pinning from policy changes tested by the existing run suite.
+                     *
+                     * @returns Void permitting all run operations inside this fixture.
+                     */
+                    check: () => Effect.void,
                 }),
                 Layer.succeed(AgentRunModel, {
-                    /** Module runs may not silently enter a model fallback. */ call: () =>
-                        Effect.fail(new AgentRunDenied({ reason: 'invalid' })),
+                    /**
+                     * Module runs may not silently enter a model fallback.
+                     *
+                     * @returns Failing Effect raising `AgentRunDenied` with `'invalid'`.
+                     */
+                    call: () => Effect.fail(new AgentRunDenied({ reason: 'invalid' })),
                 })
             );
             const security = Layer.merge(base, withCatalog ? Layer.succeed(ModuleRunCatalog, catalog) : Layer.empty);
@@ -225,8 +284,12 @@ const moduleFixture = (withCatalog = true) =>
             const context = yield* Layer.build(
                 backend(
                     profile,
-                    /** A module-bound invocation must never initialize the admission default. */ () =>
-                        Effect.fail(new RunRecoveryRequired()),
+                    /**
+                     * A module-bound invocation must never initialize the admission default.
+                     *
+                     * @returns Failing Effect ensuring unpinned default initialization raises `RunRecoveryRequired`.
+                     */
+                    () => Effect.fail(new RunRecoveryRequired()),
                     registerAgentRuns.pipe(Effect.provide(security)),
                     harness.TestOnly
                 ).pipe(Layer.provideMerge(security), Layer.provide(Layer.succeed(SqlClient.SqlClient, sql)))
@@ -234,8 +297,13 @@ const moduleFixture = (withCatalog = true) =>
             yield* Context.get(context, ClusterStatus).snapshot.pipe(
                 Effect.repeat({
                     schedule: Schedule.spaced('25 millis'),
-                    /** Wait for real shard ownership rather than assuming startup timing. */ until: (status) =>
-                        status.status === 'healthy',
+                    /**
+                     * Wait for real shard ownership rather than assuming startup timing.
+                     *
+                     * @param status - Polled cluster health snapshot returned by `ClusterStatus`.
+                     * @returns Whether the cluster status has reached `'healthy'`.
+                     */
+                    until: (status) => status.status === 'healthy',
                 }),
                 Effect.timeout('10 seconds')
             );
@@ -255,8 +323,12 @@ const moduleFixture = (withCatalog = true) =>
             ])
                 .annotate(
                     ShardGroup,
-                    /** Match the deployed wire mailbox without exporting production internals. */ () =>
-                        'eventiva-actions'
+                    /**
+                     * Match the deployed wire mailbox without exporting production internals.
+                     *
+                     * @returns Shared `'eventiva-actions'` shard group identifier.
+                     */
+                    () => 'eventiva-actions'
                 )
                 .client.pipe(Effect.provide(context));
             const accepted: AgentRunInput = {
@@ -288,7 +360,12 @@ const moduleFixture = (withCatalog = true) =>
 describe('module run source composition', /** Instrument the real server seams without confusing coverage with independent-process evidence. */ () => {
     it.scopedLive(
         'binds acceptance, orchestration, receiver artifacts and live sender fences',
-        /** Exercise the public internal run/Cluster handles against actual SQL and source modules. */ () =>
+        /**
+         * Exercise the public internal run/Cluster handles against actual SQL and source modules.
+         *
+         * @returns Scoped Effect validating module-pinned workflow acceptance, fencing, and recovery failures.
+         */
+        () =>
             Effect.gen(
                 /** Distinct malformed controls must fail before returning retained business success. */ function* () {
                     // This is one live server composition; the separate process harness proves the actual restart case.
@@ -298,8 +375,13 @@ describe('module run source composition', /** Instrument the real server seams w
                     yield* f.runs.status(f.accepted).pipe(
                         Effect.repeat({
                             schedule: Schedule.spaced('20 millis'),
-                            /** Observe the public terminal result, not a fixed execution delay. */ until: (value) =>
-                                value.state !== 'pending',
+                            /**
+                             * Observe the public terminal result, not a fixed execution delay.
+                             *
+                             * @param value - Polled workflow status record.
+                             * @returns Whether the run reached `'succeeded'` or `'failed'`.
+                             */
+                            until: (value) => value.state !== 'pending',
                         }),
                         Effect.timeout('15 seconds')
                     );
@@ -322,7 +404,12 @@ describe('module run source composition', /** Instrument the real server seams w
                         fence,
                     };
                     expect((yield* f.actions.execute(request)).output).toBe(40);
-                    /** Bypass only sender caching to test the real receiver's own independently required guards. */
+                    /**
+                     * Bypass only sender caching to test the real receiver's own independently required guards.
+                     *
+                     * @param value - Wire `ClusterInvocation` forwarded straight to the entity client.
+                     * @returns Direct entity RPC Effect exercising receiver validation gates.
+                     */
                     const raw = (value: ClusterInvocation) =>
                         f.direct(entityId(value.caller, value.entityKey)).Execute(value);
                     expect(
@@ -407,7 +494,12 @@ describe('module run source composition', /** Instrument the real server seams w
     );
     it.scopedLive(
         'refuses a missing catalog at admission and independently at the receiver',
-        /** Possessing a valid tenant owner token cannot substitute for retained executable artifacts. */ () =>
+        /**
+         * Possessing a valid tenant owner token cannot substitute for retained executable artifacts.
+         *
+         * @returns Scoped Effect asserting `recovery-required` failure without `ModuleRunCatalog`.
+         */
+        () =>
             Effect.gen(
                 /** Seed a trusted recorded run only to exercise receiver refusal independently of admission. */ function* () {
                     // Admission must fail without writing; the receiver also fails when a prior deployment supplied the snapshot.
@@ -448,7 +540,12 @@ describe('exact retained run artifacts', /** Recovery selects identity, never a 
     // Every negative still offers a newer artifact, so falling back to the admission default would be observable.
     it.scoped(
         'retains the recorded version/configuration after the admission default changes',
-        /** Origin is audit identity, not a requirement to resurrect a dead process. */ () =>
+        /**
+         * Origin is audit identity, not a requirement to resurrect a dead process.
+         *
+         * @returns Scoped Effect confirming `runArtifact` selects the historical snapshot over newer defaults.
+         */
+        () =>
             Effect.gen(
                 /** Require actual tenant-bound module materialization through the trusted catalog. */ function* () {
                     // A changed process identity must not invalidate an otherwise exact retained executable selection.
@@ -470,7 +567,12 @@ describe('exact retained run artifacts', /** Recovery selects identity, never a 
     );
     it.scoped(
         'registers and executes the retained selection rather than the admission default',
-        /** Exercise registration through the real host; volatile audit is not durability evidence. */ () =>
+        /**
+         * Exercise registration through the real host; volatile audit is not durability evidence.
+         *
+         * @returns Scoped Effect confirming retained handler code executes on `ActionHost`.
+         */
+        () =>
             Effect.gen(
                 /** A skipped registration or a newer selection must produce a different observable invocation. */ function* () {
                     // This fixture isolates registration; real SQL and process suites own persistence and crash evidence.
@@ -508,8 +610,13 @@ describe('exact retained run artifacts', /** Recovery selects identity, never a 
                                 actions: [
                                     implement(
                                         spec,
-                                        /** Distinct old-code arithmetic, not an identity label. */ (value) =>
-                                            Effect.succeed(value * 3 + 1)
+                                        /**
+                                         * Distinct old-code arithmetic, not an identity label.
+                                         *
+                                         * @param value - Input operand evaluated by the pinned `1.0.0` handler.
+                                         * @returns Succeeding Effect returning `value * 3 + 1`.
+                                         */
+                                        (value) => Effect.succeed(value * 3 + 1)
                                     ),
                                 ],
                             },
@@ -528,7 +635,12 @@ describe('exact retained run artifacts', /** Recovery selects identity, never a 
     );
     it.scoped(
         'refuses a matching catalog entry whose provider binding has no retained instance',
-        /** Matching metadata cannot conceal an incomplete provider selection. */ () =>
+        /**
+         * Matching metadata cannot conceal an incomplete provider selection.
+         *
+         * @returns Scoped Effect verifying `RunRecoveryRequired` when bound providers are missing.
+         */
+        () =>
             Effect.gen(
                 /** Both the recorded and offered metadata omit the instance, forcing validation beyond catalog equality. */ function* () {
                     // Matching broken metadata is not evidence of a complete provider binding, even when catalog equality succeeds.
@@ -563,7 +675,12 @@ describe('exact retained run artifacts', /** Recovery selects identity, never a 
     ] as const) {
         it.scoped(
             `refuses ${name} without latest fallback`,
-            /** A wrong retained artifact must fail before any business executor is admitted. */ () =>
+            /**
+             * A wrong retained artifact must fail before any business executor is admitted.
+             *
+             * @returns Scoped Effect asserting `RunRecoveryRequired` for `name`.
+             */
+            () =>
                 Effect.gen(
                     /** Assert the public bounded recovery error, not an incidental parser or registry failure. */ function* () {
                         // Match the failure category so a missing service or test defect cannot impersonate safe recovery refusal.

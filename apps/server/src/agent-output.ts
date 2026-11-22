@@ -20,15 +20,36 @@ import { TenantRouter } from '@eventiva/contracts/storage';
 import { Effect, Schema } from 'effect';
 import { AgentRunDenied, AgentRunReference, authorizeAgentOutput } from './agent-run.ts';
 
-/** Explicit limits and exclusive cursor are mandatory; initial callers use after:-1, reconnects their last consumed offset. */
+/**
+ * Explicit limits and exclusive cursor are mandatory; initial callers use after:-1, reconnects their last consumed offset.
+ *
+ * @since 0.0.1
+ * @example
+ * const req: AgentOutputRead = { caller, runId, after: -1, limit: 50 };
+ */
 export const AgentOutputRead = Schema.Struct({
     ...AgentRunReference.fields,
     after: OutputRead.fields.after,
     limit: OutputRead.fields.limit,
 });
+/**
+ * Validated request shape for cursor-based reads from a persisted agent run output log.
+ *
+ * @since 0.0.1
+ * @example
+ * const req: AgentOutputRead = { caller, runId, after: -1, limit: 50 };
+ */
 export type AgentOutputRead = typeof AgentOutputRead.Type;
 
-/** Poll this bounded durable read at 200 ms; only a successfully consumed event advances the client's cursor. */
+/**
+ * Poll this bounded durable read at 200 ms; only a successfully consumed event advances the client's cursor.
+ *
+ * @since 0.0.1
+ * @param input - Caller identity, run identifier, exclusive offset and page size limit.
+ * @returns An Effect yielding ordered output events after `input.after`, or fails with `AgentRunDenied`.
+ * @example
+ * const events = yield* readAgentOutput({ caller, runId, after: -1, limit: 50 });
+ */
 export const readAgentOutput = (input: AgentOutputRead) =>
     Effect.gen(
         /** Decode before authority lookup, then refresh run ownership on every page without caching transport replies. */ function* () {
@@ -44,16 +65,36 @@ export const readAgentOutput = (input: AgentOutputRead) =>
         }
     ).pipe(
         Effect.catchTags({
-            /** Invalid cursors and bounds never expose parser input. */
+            /**
+             * Invalid cursors and bounds never expose parser input.
+             *
+             * @returns Failing Effect with an opaque `'invalid'` denial reason.
+             */
             ParseError: () => Effect.fail(new AgentRunDenied({ reason: 'invalid' })),
-            /** SQL failures omit diagnostics and release no partial page. */
+            /**
+             * SQL failures omit diagnostics and release no partial page.
+             *
+             * @returns Failing Effect with an opaque `'unavailable'` denial reason.
+             */
             AgentOutputFailure: () => Effect.fail(new AgentRunDenied({ reason: 'unavailable' })),
-            /** Routing remains independently live after the run ownership check. */
+            /**
+             * Routing remains independently live after the run ownership check.
+             *
+             * @returns Failing Effect with an opaque `'denied'` denial reason.
+             */
             RoutingDenied: () => Effect.fail(new AgentRunDenied({ reason: 'denied' })),
         })
     );
 
-/** Wait for one nonempty bounded page at 200 ms cadence; interruption stops polling, and every retry reauthorizes. */
+/**
+ * Wait for one nonempty bounded page at 200 ms cadence; interruption stops polling, and every retry reauthorizes.
+ *
+ * @since 0.0.1
+ * @param input - Caller identity, run identifier, exclusive offset and page size limit.
+ * @returns An Effect resolving once at least one output event becomes readable.
+ * @example
+ * const events = yield* pollAgentOutput({ caller, runId, after: -1, limit: 50 });
+ */
 export const pollAgentOutput = (input: AgentOutputRead) =>
     Effect.gen(
         /** Empty pages are not terminal; every attempt reads committed data through fresh authorization. */ function* () {

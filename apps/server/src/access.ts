@@ -27,33 +27,74 @@ import { Effect, Layer } from 'effect';
  * exactly the permissions listed here; everything else is forbidden.
  */
 
-/** The shell's own identity: a platform service outside any tenant. */
+/**
+ * The shell's own identity: a platform service outside any tenant.
+ *
+ * @since 0.0.1
+ * @example
+ * const id = shellCaller.subject;
+ */
 export const shellCaller: CallerIdentity = {
     subject: SubjectId.make('0193a4f0-0000-7000-8000-000000000001'),
     kind: 'service',
     session: SessionId.make('0193a4f0-0000-7000-8000-000000000002'),
 };
 
-/** Grants each subject a fixed list of permissions and denies the rest. */
+/**
+ * Grants each subject a fixed list of permissions and denies the rest.
+ *
+ * @since 0.0.1
+ * @param grants - Lookup table mapping each subject identifier to its permitted action permissions.
+ * @returns Layer providing a static `Authorizer` implementation backed by `grants`.
+ * @example
+ * const layer = staticGrants(new Map([[shellCaller.subject, ['platform.status']]]));
+ */
 export const staticGrants = (grants: ReadonlyMap<string, ReadonlyArray<Permission>>): Layer.Layer<Authorizer> =>
     Layer.succeed(Authorizer, {
-        /** Deny invocation unless this subject's explicit grant contains the action permission. */
+        /**
+         * Deny invocation unless this subject's explicit grant contains the action permission.
+         *
+         * @param caller - Authenticated caller requesting the action.
+         * @param action - Target action descriptor specifying the required permission.
+         * @returns Void when permitted, or fails with `Forbidden`.
+         */
         canInvoke: (caller, action) =>
             grants.get(caller.subject)?.includes(action.permission) === true
                 ? Effect.void
                 : Effect.fail(
                       new Forbidden({ action: action.name, reason: `missing permission ${action.permission}` })
                   ),
-        /** Permit resource checks in this shell stub; this is not a production resource policy. */
+        /**
+         * Permit resource checks in this shell stub; this is not a production resource policy.
+         *
+         * @returns Succeeding Effect allowing resource access in the stub layer.
+         */
         check: () => Effect.void,
     });
 
-/** Runs the shell's own calls as `shellCaller`. */
+/**
+ * Runs the shell's own calls as `shellCaller`.
+ *
+ * @since 0.0.1
+ * @example
+ * const eff = program.pipe(Effect.provide(ShellCaller));
+ */
 export const ShellCaller: Layer.Layer<Caller> = Layer.succeed(Caller, shellCaller);
 
-/** No credential provider yet: recognize only this exact, process-owned service session. */
+/**
+ * No credential provider yet: recognize only this exact, process-owned service session.
+ *
+ * @since 0.0.1
+ * @example
+ * const eff = program.pipe(Effect.provide(ShellIdentity));
+ */
 export const ShellIdentity = Layer.succeed(IdentityResolver, {
-    /** Reject tenant/delegation claims and sessions other than the process-owned service identity. */
+    /**
+     * Reject tenant/delegation claims and sessions other than the process-owned service identity.
+     *
+     * @param caller - Presented caller claim set to authenticate against the process identity.
+     * @returns Succeeds with `shellCaller` when matched exactly, otherwise fails with `InvocationDenied`.
+     */
     resolve: (caller) =>
         caller.subject === shellCaller.subject &&
         caller.session === shellCaller.session &&

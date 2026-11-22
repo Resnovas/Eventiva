@@ -51,7 +51,12 @@ import { httpActionsFlag } from '../src/http-actions.ts';
 import { serveLocalHttp } from '../src/http-entry.ts';
 import { oidcStandardsVerifier } from '../src/identity-oidc.ts';
 
-/** Deterministic synthetic IDs keep tenant, canonical identity and business records visibly distinct. */
+/**
+ * Deterministic synthetic IDs keep tenant, canonical identity and business records visibly distinct.
+ *
+ * @param value - Numeric suffix encoded into the trailing twelve hexadecimal digits.
+ * @returns Synthetic UUID string built from the numeric suffix.
+ */
 const id = (value: number) => `019b0000-0000-7000-8000-${value.toString(16).padStart(12, '0')}`;
 const tenant = TenantId.make(id(701));
 const subject = SubjectId.make(id(702));
@@ -86,7 +91,12 @@ const fixture = Effect.gen(
         );
         expect(['localhost', '127.0.0.1', '[::1]']).toContain(target.hostname);
         expect(target.pathname).toBe('/eventiva_test');
-        /** Keep fixture SQL credentials inside a scoped configuration provider. */
+        /**
+         * Keep fixture SQL credentials inside a scoped configuration provider.
+         *
+         * @param url - PostgreSQL connection URI provided through DATABASE_URL configuration.
+         * @returns PostgreSQL client Layer bound to the given URI.
+         */
         const pg = (url: string) =>
             client.pipe(
                 Layer.provide(Layer.setConfigProvider(ConfigProvider.fromMap(new Map([['DATABASE_URL', url]]))))
@@ -95,7 +105,11 @@ const fixture = Effect.gen(
         const database = `batch_test_${randomUUID().replaceAll('-', '')}`;
         yield* admin`CREATE DATABASE ${admin(database)} TEMPLATE template0`;
         yield* Effect.addFinalizer(
-            /** Kill only connections owned by the fixture role; plain DROP never terminates roleless workers. */ () =>
+            /**
+             * Kill only connections owned by the fixture role; plain DROP never terminates roleless workers.
+             *
+             * @returns Finalizer effect terminating active sessions and dropping the test database.
+             */ () =>
                 admin`SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = ${database} AND usename = current_user AND pid <> pg_backend_pid()`.pipe(
                     Effect.zipRight(admin`DROP DATABASE ${admin(database)}`),
                     Effect.orDie
@@ -140,56 +154,96 @@ const fixture = Effect.gen(
         const entered = yield* Deferred.make<void>();
         const release = yield* Deferred.make<void>();
         const flags = Layer.succeed(Flags, {
-            /** Evaluate independently controlled transport, batch and action capabilities without granting permissions. */ evaluate:
-                (flag) =>
-                    Ref.get(switches).pipe(
-                        Effect.map(
-                            /** Unknown flags retain their safe default, matching unchanged callers. */ (on) => ({
-                                flag: flag.key,
-                                value:
-                                    flag.key === httpActionsFlag.key
-                                        ? on.transport
-                                        : flag.key === httpActionBatchFlag.key
-                                          ? on.batch
-                                          : flag.key === actionFlag.key
-                                            ? on.action
-                                            : flag.safeDefault,
-                                fallback: false,
-                                reason: 'TEST',
-                            })
-                        )
-                    ),
+            /**
+             * Evaluate independently controlled transport, batch and action capabilities without granting permissions.
+             *
+             * @param flag - Feature flag definition queried during request handling.
+             * @returns Effect resolving to the synthetic boolean flag evaluation.
+             */
+            evaluate: (flag) =>
+                Ref.get(switches).pipe(
+                    Effect.map(
+                        /**
+                         * Unknown flags retain their safe default, matching unchanged callers.
+                         *
+                         * @param on - Current switch record controlling transport, batch and action flags.
+                         * @returns Flag evaluation payload derived from current fixture switches.
+                         */ (on) => ({
+                            flag: flag.key,
+                            value:
+                                flag.key === httpActionsFlag.key
+                                    ? on.transport
+                                    : flag.key === httpActionBatchFlag.key
+                                      ? on.batch
+                                      : flag.key === actionFlag.key
+                                        ? on.action
+                                        : flag.safeDefault,
+                            fallback: false,
+                            reason: 'TEST',
+                        })
+                    )
+                ),
         });
         const dependencies = Layer.mergeAll(
             Layer.succeedContext(security),
             flags,
             Layer.succeed(Authorizer, {
                 canInvoke: live.canInvoke,
-                /** Delegate the synthetic module's organization target to current SQL resource grants. */ check: (
-                    caller,
-                    spec,
-                    input
-                ) =>
+                /**
+                 * Delegate the synthetic module's organization target to current SQL resource grants.
+                 *
+                 * @param caller - Resolved caller identity requesting execution.
+                 * @param spec - Target action specification checked by the authorizer.
+                 * @param input - Decoded action input validated against the fixture schema.
+                 * @returns Effect succeeding when permitted or failing with Forbidden.
+                 */
+                check: (caller, spec, input) =>
                     registered.some(
-                        /** Only registered fixture definitions own this resource mapping. */ (entry) =>
-                            entry.name === spec.name
+                        /**
+                         * Only registered fixture definitions own this resource mapping.
+                         *
+                         * @param entry - Registered action specification entry.
+                         * @returns True when the entry matches the requested action name.
+                         */ (entry) => entry.name === spec.name
                     ) && Schema.is(Input)(input)
                         ? live.check(caller, { ...spec, name: organizationGet.name }, input)
                         : Effect.fail(new Forbidden({ action: spec.name, reason: 'resource-policy-required' })),
             }),
             Layer.succeed(InputDigest, {
-                /** Bind replay through the production canonical digest boundary. */ digest: (value) =>
+                /**
+                 * Bind replay through the production canonical digest boundary.
+                 *
+                 * @param value - Canonical UTF-8 input string hashed for replay checks.
+                 * @returns Effect resolving to the hexadecimal SHA-256 digest.
+                 */
+                digest: (value) =>
                     Effect.sync(
-                        /** Hash only; never log or retain raw input. */ () =>
-                            createHash('sha256').update(value).digest('hex')
+                        /**
+                         * Hash only; never log or retain raw input.
+                         *
+                         * @returns Hexadecimal SHA-256 digest string.
+                         */ () => createHash('sha256').update(value).digest('hex')
                     ),
             }),
             Layer.succeed(Approvals, {
-                /** No fixture approval can bypass existing protected-action rules. */ get: () =>
-                    Effect.fail(new InvocationDenied({ action: '<approval>', reason: 'approval-unavailable' })),
-                /** Keep accepting use unavailable without changing the batch's existing authority controls. */ use: () =>
-                    Effect.fail(new InvocationDenied({ action: '<approval>', reason: 'approval-unavailable' })),
-                /** Refuse approved-read lifecycle work rather than create fixture consent. */ transaction: () =>
+                /**
+                 * No fixture approval can bypass existing protected-action rules.
+                 *
+                 * @returns Failed approval lookup denying privileged admission.
+                 */
+                get: () => Effect.fail(new InvocationDenied({ action: '<approval>', reason: 'approval-unavailable' })),
+                /**
+                 * Keep accepting use unavailable without changing the batch's existing authority controls.
+                 *
+                 * @returns Failed approval use effect denying privileged execution.
+                 */
+                use: () => Effect.fail(new InvocationDenied({ action: '<approval>', reason: 'approval-unavailable' })),
+                /**
+                 * Refuse approved-read lifecycle work rather than create fixture consent.
+                 *
+                 * @returns Failed approval transaction effect denying protected reads.
+                 */
+                transaction: () =>
                     Effect.fail(new InvocationDenied({ action: '<approval>', reason: 'approval-unavailable' })),
             })
         );
@@ -219,19 +273,34 @@ const fixture = Effect.gen(
                     case 'action':
                         yield* Ref.update(
                             switches,
-                            /** Revoke only the module capability. */ (on) => ({ ...on, action: false })
+                            /**
+                             * Revoke only the module capability.
+                             *
+                             * @param on - Current feature switch record.
+                             * @returns Updated switches with the action gate disabled.
+                             */ (on) => ({ ...on, action: false })
                         );
                         break;
                     case 'batch':
                         yield* Ref.update(
                             switches,
-                            /** Stop the admitted batch suffix. */ (on) => ({ ...on, batch: false })
+                            /**
+                             * Stop the admitted batch suffix.
+                             *
+                             * @param on - Current feature switch record.
+                             * @returns Updated switches with the batch gate disabled.
+                             */ (on) => ({ ...on, batch: false })
                         );
                         break;
                     case 'transport':
                         yield* Ref.update(
                             switches,
-                            /** Stop the parent transport mid-batch. */ (on) => ({ ...on, transport: false })
+                            /**
+                             * Stop the parent transport mid-batch.
+                             *
+                             * @param on - Current feature switch record.
+                             * @returns Updated switches with the HTTP transport disabled.
+                             */ (on) => ({ ...on, transport: false })
                         );
                         break;
                     case 'none':
@@ -239,7 +308,12 @@ const fixture = Effect.gen(
                 }
             }
         );
-        /** Register the same definitions in discovery and the backend's independently routed host. */
+        /**
+         * Register the same definitions in discovery and the backend's independently routed host.
+         *
+         * @param host - ActionHost service registered with batch fixture actions.
+         * @returns Effect registering the fixture manifest and durable handlers.
+         */
         const initialize = (host: ActionHost['Type']) =>
             Effect.gen(
                 /** Capture tenant-routed storage, never a submitted database selector. */ function* () {
@@ -252,19 +326,30 @@ const fixture = Effect.gen(
                             version: '1.0.0',
                             description: 'Batch fixture.',
                             actions: registered.map(
-                                /** Derive manifest names from bindings. */ (action) => action.name
+                                /**
+                                 * Derive manifest names from bindings.
+                                 *
+                                 * @param action - Registered fixture action specification.
+                                 * @returns Action identifier included in the manifest.
+                                 */ (action) => action.name
                             ),
                             flags: [actionFlag],
                         },
                         actions: registered.map(
-                            /** The real executor decodes inputs, controls integrity and writes durable audit around each handler. */ (
-                                spec
-                            ) =>
+                            /**
+                             * The real executor decodes inputs, controls integrity and writes durable audit around each handler.
+                             *
+                             * @param spec - Fixture action specification bound to durable recording behavior.
+                             * @returns Implemented action handler registration entry.
+                             */ (spec) =>
                                 implement(
                                     spec,
-                                    /** Record order in SQL payloads and optionally revoke authority or suspend a real in-flight invocation. */ (
-                                        input
-                                    ) =>
+                                    /**
+                                     * Record order in SQL payloads and optionally revoke authority or suspend a real in-flight invocation.
+                                     *
+                                     * @param input - Decoded action input containing the sequence number.
+                                     * @returns Effect resolving to the scaled output or failing closed with a tagged domain error.
+                                     */ (input) =>
                                         Effect.gen(
                                             /** A failed second item must not roll back the already committed first item. */ function* () {
                                                 // The stored sequence makes both parallel dispatch and duplicate replay observable.
@@ -308,8 +393,11 @@ const fixture = Effect.gen(
                                             }
                                         ).pipe(
                                             Effect.mapError(
-                                                /** Keep handler failures on the declared domain channel without input or driver diagnostics. */ () =>
-                                                    'fixture-denied' as const
+                                                /**
+                                                 * Keep handler failures on the declared domain channel without input or driver diagnostics.
+                                                 *
+                                                 * @returns Literal domain denial tag stripping diagnostic details.
+                                                 */ () => 'fixture-denied' as const
                                             )
                                         )
                                 )
@@ -339,9 +427,12 @@ const fixture = Effect.gen(
         });
         const captured: string[] = [];
         const logger = Logger.make(
-            /** Capture private logs to assert credential/input redaction independently of public errors. */ (
-                options
-            ) =>
+            /**
+             * Capture private logs to assert credential/input redaction independently of public errors.
+             *
+             * @param options - Structured Effect log event metadata.
+             * @returns Updated length of the captured log array.
+             */ (options) =>
                 captured.push(
                     JSON.stringify({
                         message: options.message,
@@ -355,11 +446,21 @@ const fixture = Effect.gen(
                 Layer.provide(
                     sqlRouter(
                         'postgres',
-                        /** A foreign tenant never aliases this fixture database. */ (candidate) =>
+                        /**
+                         * A foreign tenant never aliases this fixture database.
+                         *
+                         * @param candidate - Tenant identifier requested for routing.
+                         * @returns Effect resolving to the fixture SQL client or failing with RoutingDenied.
+                         */ (candidate) =>
                             candidate === tenant
                                 ? Effect.succeed(sql)
                                 : Effect.fail(new RoutingDenied({ reason: 'unknown tenant' })),
-                        /** Permit only the explicitly provisioned tenant route. */ (candidate) =>
+                        /**
+                         * Permit only the explicitly provisioned tenant route.
+                         *
+                         * @param candidate - Tenant identifier checked prior to executing an action.
+                         * @returns Effect succeeding for the owned fixture tenant or failing with RoutingDenied.
+                         */ (candidate) =>
                             candidate === tenant
                                 ? Effect.void
                                 : Effect.fail(new RoutingDenied({ reason: 'unknown tenant' }))
@@ -372,13 +473,24 @@ const fixture = Effect.gen(
         yield* Context.get(runner, ClusterStatus).snapshot.pipe(
             Effect.repeat({
                 schedule: Schedule.spaced('25 millis'),
-                /** Wait for real SQL shard ownership. */ until: (value) => value.status === 'healthy',
+                /**
+                 * Wait for real SQL shard ownership.
+                 *
+                 * @param value - Current cluster status snapshot.
+                 * @returns True when the single cluster host reports healthy status.
+                 */
+                until: (value) => value.status === 'healthy',
             }),
             Effect.timeout('10 seconds')
         );
         const { privateKey, publicKey } = generateKeyPairSync('rsa', { modulusLength: 2048 });
         const now = Math.floor(Date.now() / 1000);
-        /** Mint independently signed proofs including an expired negative control; no accepting verifier. */
+        /**
+         * Mint independently signed proofs including an expired negative control; no accepting verifier.
+         *
+         * @param expired - When true, issues a token whose expiration timestamp lies in the past.
+         * @returns Signed RS256 bearer token string.
+         */
         const mint = (expired = false) => {
             // Sign the negative time-bound case too, so rejection cannot be explained by a malformed token.
             const header = Buffer.from(JSON.stringify({ alg: 'RS256', typ: 'at+jwt', kid: 'batch-test' })).toString(
@@ -410,9 +522,13 @@ const fixture = Effect.gen(
                 allowInsecureLoopback: false,
             },
             {
-                /** Only public OIDC discovery/key retrieval is deterministic; cryptographic and claims validation are real. */ fetch: (
-                    url
-                ) =>
+                /**
+                 * Only public OIDC discovery/key retrieval is deterministic; cryptographic and claims validation are real.
+                 *
+                 * @param url - Requested OIDC metadata or JWKS document URI.
+                 * @returns Promise resolving with synthetic OpenID config or JWK set JSON response.
+                 */
+                fetch: (url) =>
                     Promise.resolve(
                         Response.json(
                             url.endsWith('/.well-known/openid-configuration')
@@ -456,7 +572,17 @@ const fixture = Effect.gen(
         const base = `http://127.0.0.1:${address.port}`;
         const http = yield* HttpClient.HttpClient;
         const token = mint();
-        /** Drive actual HTTP, retaining only closed response text/status and never the credential. */
+        /**
+         * Drive actual HTTP, retaining only closed response text/status and never the credential.
+         *
+         * @param body - Serialized request body string.
+         * @param options - Optional HTTP path, method, authorization header and content type overrides.
+         * @param options.path - Request path appended to the base test server URL.
+         * @param options.method - HTTP method to send.
+         * @param options.authorization - Authorization header value overriding the bearer token.
+         * @param options.contentType - Request Content-Type header override.
+         * @returns Effect resolving with HTTP status code and decoded response body text.
+         */
         const request = (
             body: string,
             options: { path?: string; method?: 'GET' | 'POST'; authorization?: string; contentType?: string } = {}
@@ -479,10 +605,20 @@ const fixture = Effect.gen(
                 )
                 .pipe(
                     Effect.flatMap(
-                        /** Consume error bodies as well, so diagnostics cannot hide outside assertions. */ (reply) =>
+                        /**
+                         * Consume error bodies as well, so diagnostics cannot hide outside assertions.
+                         *
+                         * @param reply - Raw HTTP client response from the listener.
+                         * @returns Effect resolving with the captured status and text body.
+                         */ (reply) =>
                             reply.text.pipe(
                                 Effect.map(
-                                    /** Preserve public wire evidence only. */ (text) => ({
+                                    /**
+                                     * Preserve public wire evidence only.
+                                     *
+                                     * @param text - Decoded response payload string.
+                                     * @returns Plain wire response record.
+                                     */ (text) => ({
                                         status: reply.status,
                                         text,
                                     })
@@ -509,11 +645,23 @@ const fixture = Effect.gen(
     }
 ).pipe(Effect.provide(FetchHttpClient.layer));
 
-/** Build an exact envelope without generating or changing caller-owned idempotency keys. */
+/**
+ * Build an exact envelope without generating or changing caller-owned idempotency keys.
+ *
+ * @param values - Sequence of integer inputs for the batch calls.
+ * @param key - Prefix combined with each value to form stable idempotency keys.
+ * @param action - Target action name populated on every batch item.
+ * @returns JSON string containing the serialized batch request body.
+ */
 const envelope = (values: ReadonlyArray<number>, key: string, action: string = write.name) =>
     JSON.stringify({
         calls: values.map(
-            /** Give each intended operation a distinct stable key. */ (value) => ({
+            /**
+             * Give each intended operation a distinct stable key.
+             *
+             * @param value - Integer input value for one call entry.
+             * @returns Serialized batch call item.
+             */ (value) => ({
                 action,
                 input: { value },
                 idempotencyKey: `${key}-${value}`,
@@ -531,7 +679,11 @@ const Success = Schema.parseJson(
 describe('bounded sequential local batch over real SQL/JWT/Cluster', /** Exercise the user-visible transport without editing the original HTTP suite or entry. */ () => {
     it.scopedLive(
         'preflights all entries, preserves ordered durable prefix/replay, and reauthorizes between items',
-        /** Observe exact wire outputs and independent SQL evidence through failures and recovery. */ () =>
+        /**
+         * Observe exact wire outputs and independent SQL evidence through failures and recovery.
+         *
+         * @returns Effectful test program verifying sequential batch admission, recovery and revocation.
+         */ () =>
             Effect.gen(
                 /** One owned composition retains durable state while flags and identity change. */ function* () {
                     const f = yield* fixture;
@@ -546,7 +698,16 @@ describe('bounded sequential local batch over real SQL/JWT/Cluster', /** Exercis
                         '{}',
                         '{"calls":[]}',
                         envelope(
-                            Array.from({ length: 11 }, /** Independent range for the upper bound. */ (_, i) => i),
+                            Array.from(
+                                { length: 11 },
+                                /**
+                                 * Generate an out-of-bounds sequence for testing the upper call limit.
+                                 *
+                                 * @param _ - Unused sparse element.
+                                 * @param i - Zero-based item index.
+                                 * @returns Sequence index number.
+                                 */ (_, i) => i
+                            ),
                             'large'
                         ),
                         '{"calls":[{"action":"batch.write","input":{},"idempotencyKey":""}]}',
@@ -594,7 +755,12 @@ describe('bounded sequential local batch over real SQL/JWT/Cluster', /** Exercis
                     expect(document.status).toBe(200);
                     const operation = ['paths', `/tenants/${tenant}/actions:batch`, 'post'];
                     const alternatives = [gated, wait, write].map(
-                        /** Compare exact independent domain schemas and discriminants. */ (spec) => ({
+                        /**
+                         * Compare exact independent domain schemas and discriminants.
+                         *
+                         * @param spec - Permitted batch fixture action specification.
+                         * @returns JSON Schema alternative describing one batch call object.
+                         */ (spec) => ({
                             type: 'object',
                             additionalProperties: false,
                             required: ['action', 'input', 'idempotencyKey'],
@@ -652,8 +818,12 @@ describe('bounded sequential local batch over real SQL/JWT/Cluster', /** Exercis
                     const decoded = yield* Schema.decodeUnknown(Success)(success.text);
                     expect(
                         decoded.results.map(
-                            /** Assert non-symmetric values including the committed predecessor count. */ (entry) =>
-                                entry.output.value
+                            /**
+                             * Assert non-symmetric values including the committed predecessor count.
+                             *
+                             * @param entry - Batch execution result item.
+                             * @returns Numeric output value returned for the item.
+                             */ (entry) => entry.output.value
                         )
                     ).toEqual([63, 15, 51]);
                     const commits = yield* f.sql`SELECT key, result FROM action_commit ORDER BY key`;
@@ -662,7 +832,12 @@ describe('bounded sequential local batch over real SQL/JWT/Cluster', /** Exercis
                     for (const result of decoded.results)
                         expect(
                             receipts.some(
-                                /** Every wire receipt must be real durable SQL evidence. */ (receipt) =>
+                                /**
+                                 * Every wire receipt must be real durable SQL evidence.
+                                 *
+                                 * @param receipt - Persisted audit receipt row from SQL storage.
+                                 * @returns True when the receipt ID, caller and outcome match the wire result.
+                                 */ (receipt) =>
                                     receipt.id === result.receiptId &&
                                     receipt.caller.subject === subject &&
                                     receipt.caller.session === session &&
@@ -674,8 +849,12 @@ describe('bounded sequential local batch over real SQL/JWT/Cluster', /** Exercis
                     expect(replay.status).toBe(200);
                     expect(
                         (yield* Schema.decodeUnknown(Success)(replay.text)).results.map(
-                            /** Replay retains output, not the per-attempt receipt identity. */ (entry) =>
-                                entry.output.value
+                            /**
+                             * Replay retains output, not the per-attempt receipt identity.
+                             *
+                             * @param entry - Replayed batch result item.
+                             * @returns Numeric output value preserved by idempotent replay.
+                             */ (entry) => entry.output.value
                         )
                     ).toEqual([63, 15, 51]);
                     expect(yield* f.sql`SELECT key, result FROM action_commit ORDER BY key`).toEqual(commits);
@@ -694,9 +873,12 @@ describe('bounded sequential local batch over real SQL/JWT/Cluster', /** Exercis
                     expect(recovered.status).toBe(200);
                     expect(
                         (yield* Schema.decodeUnknown(Success)(recovered.text)).results.map(
-                            /** First output belongs to the original prefix; only the suffix observes later state. */ (
-                                entry
-                            ) => entry.output.value
+                            /**
+                             * First output belongs to the original prefix; only the suffix observes later state.
+                             *
+                             * @param entry - Recovered batch result item.
+                             * @returns Numeric output value returned after recovery.
+                             */ (entry) => entry.output.value
                         )
                     ).toEqual([80, 158, 236]);
                     expect((yield* f.store.get(id(800)))?.payload).toEqual([9, 2, 7, 11, 22, 33]);
@@ -739,14 +921,20 @@ describe('bounded sequential local batch over real SQL/JWT/Cluster', /** Exercis
                             yield* f.sql`SELECT key, result FROM action_commit WHERE result IS NOT NULL ORDER BY key`;
                         const successfulBefore = (yield* f.identity.audit(100))
                             .filter(
-                                /** Denied attempts may append audit, but must not fabricate successful mutation evidence. */ (
-                                    receipt
-                                ) => receipt.outcome === 'succeeded'
+                                /**
+                                 * Denied attempts may append audit, but must not fabricate successful mutation evidence.
+                                 *
+                                 * @param receipt - Persisted audit receipt row.
+                                 * @returns True when the audited attempt succeeded.
+                                 */ (receipt) => receipt.outcome === 'succeeded'
                             )
                             .map(
-                                /** Compare immutable success identities independently of audit ordering. */ (
-                                    receipt
-                                ) => receipt.id
+                                /**
+                                 * Compare immutable success identities independently of audit ordering.
+                                 *
+                                 * @param receipt - Persisted successful audit receipt.
+                                 * @returns Audit receipt identifier string.
+                                 */ (receipt) => receipt.id
                             )
                             .toSorted();
                         expect(
@@ -778,14 +966,20 @@ describe('bounded sequential local batch over real SQL/JWT/Cluster', /** Exercis
                             expect(
                                 (yield* f.identity.audit(100))
                                     .filter(
-                                        /** Successful evidence cannot survive an action-authority refusal at commit. */ (
-                                            receipt
-                                        ) => receipt.outcome === 'succeeded'
+                                        /**
+                                         * Successful evidence cannot survive an action-authority refusal at commit.
+                                         *
+                                         * @param receipt - Persisted audit receipt row.
+                                         * @returns True when the audited attempt succeeded.
+                                         */ (receipt) => receipt.outcome === 'succeeded'
                                     )
                                     .map(
-                                        /** Keep the comparison independent of fresh denial-audit ordering. */ (
-                                            receipt
-                                        ) => receipt.id
+                                        /**
+                                         * Keep the comparison independent of fresh denial-audit ordering.
+                                         *
+                                         * @param receipt - Persisted successful audit receipt.
+                                         * @returns Audit receipt identifier string.
+                                         */ (receipt) => receipt.id
                                     )
                                     .toSorted()
                             ).toEqual(successfulBefore);
@@ -868,7 +1062,11 @@ describe('bounded sequential local batch over real SQL/JWT/Cluster', /** Exercis
 
     it.scopedLive(
         'timeout and disconnected client preserve the committed prefix and stop the suffix',
-        /** Use a real suspended handler and sockets; cancellation is not represented as atomic rollback. */ () =>
+        /**
+         * Use a real suspended handler and sockets; cancellation is not represented as atomic rollback.
+         *
+         * @returns Effectful test verifying timeout and client disconnect stop suffix dispatch safely.
+         */ () =>
             Effect.gen(
                 /** Independently scoped listeners distinguish application timeout from an actually aborted client request. */ function* () {
                     // Separate scopes prevent a released barrier or earlier receipt from masking the disconnect control.

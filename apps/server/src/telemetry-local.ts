@@ -41,7 +41,13 @@ import {
     type TelemetrySession,
 } from './telemetry-live.ts';
 
-/** Finite local commands: status is read-only; grants/revocations are deliberate authenticated operator actions. */
+/**
+ * Finite local commands: status is read-only; grants/revocations are deliberate authenticated operator actions.
+ *
+ * @since 0.0.1
+ * @example
+ * const cmd = yield* telemetryCommand;
+ */
 export const telemetryCommand = Config.literal(
     'onboard',
     'status',
@@ -54,6 +60,12 @@ export const telemetryCommand = Config.literal(
  * Persistent single-machine dev/staging composition. Supply a real verifier-backed session Effect, never a fixture.
  * Each environment has a distinct private SQLite database and trusted tenant route. No HTTP listener is exposed.
  * Identity provisioning belongs to the OIDC onboarding command; absent users/sessions/consent always deny.
+ *
+ * @since 0.0.1
+ * @param currentSession - Verifier-backed Effect resolving the authenticated `TelemetrySession` inside the built store layer.
+ * @returns Scoped Effect returning the sanitized outcome for the configured `TELEMETRY_COMMAND`.
+ * @example
+ * const outcome = yield* localTelemetryProgram(sessionEffect);
  */
 export const localTelemetryProgram = <E, R>(currentSession: Effect.Effect<TelemetrySession, E, R>) =>
     Effect.scoped(
@@ -153,6 +165,10 @@ export const localTelemetryProgram = <E, R>(currentSession: Effect.Effect<Teleme
  * Executable local composition using the approved OIDC verifier, canonical SQL links and live session checks.
  * Onboarding is an explicit operator action, limited to these private non-production databases. It never
  * reactivates a revoked principal/membership/session, replaces a conflicting link or grants telemetry consent.
+ *
+ * @since 0.0.1
+ * @example
+ * NodeRuntime.runMain(localOidcTelemetryProgram.pipe(Effect.provide(NodeFileSystem.layer)));
  */
 export const localOidcTelemetryProgram = Effect.gen(
     /** Construct one verifier per command so repeated release checks share discovery/JWKS ownership, not authority. */ function* () {

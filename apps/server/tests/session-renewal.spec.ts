@@ -49,7 +49,12 @@ const registrations: ReadonlyArray<typeof InteractiveIngress.Type> = [
 ];
 const bearer = Redacted.make('synthetic-boundary-token-never-persist');
 
-/** Own one physical engine with production migrations, IdentityStore, Storage and identity resolution; only OIDC verification is controlled. */
+/**
+ * Own one physical engine with production migrations, IdentityStore, Storage and identity resolution; only OIDC verification is controlled.
+ *
+ * @param dialect - Storage SQL dialect (`'sqlite'` or `'postgres'`) under test.
+ * @returns Scoped Effect returning handles to SQL clients, stores, services and helper builders.
+ */
 const fixture = (dialect: Dialect) =>
     Effect.gen(
         /** Keep PostgreSQL non-superuser/SCRAM setup in the existing immutable fixture helper and close owned databases on exit. */
@@ -62,7 +67,12 @@ const fixture = (dialect: Dialect) =>
                 );
                 expect(['127.0.0.1', 'localhost', '[::1]']).toContain(url.hostname);
                 expect(url.pathname).toBe('/eventiva_test');
-                /** Build the existing client without mutating process configuration or logging its credentials. */
+                /**
+                 * Build the existing client without mutating process configuration or logging its credentials.
+                 *
+                 * @param endpoint - Explicit PostgreSQL connection URL.
+                 * @returns Layer providing `SqlClient` configured via isolated `ConfigProvider`.
+                 */
                 const pg = (endpoint: URL) =>
                     client.pipe(
                         Layer.provide(
@@ -75,7 +85,11 @@ const fixture = (dialect: Dialect) =>
                 const name = `renewal_${randomUUID().replaceAll('-', '')}`;
                 yield* admin`CREATE DATABASE ${admin(name)} TEMPLATE template0`;
                 yield* Effect.addFinalizer(
-                    /** Terminate only this fixture's owned connections and remove its disposable database. */
+                    /**
+                     * Terminate only this fixture's owned connections and remove its disposable database.
+                     *
+                     * @returns Uninterruptible finalizer dropping the disposable PostgreSQL database.
+                     */
                     () =>
                         admin`SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = ${name} AND usename = current_user AND pid <> pg_backend_pid()`.pipe(
                             Effect.zipRight(admin`DROP DATABASE ${admin(name)}`),
@@ -105,11 +119,20 @@ const fixture = (dialect: Dialect) =>
             const rejectToken = yield* Ref.make(false);
             const verifier: OidcVerifier = {
                 issuer,
-                /** Control already-normalized verified claims; cryptographic JWT validation has its own real OIDC suite. */
+                /**
+                 * Control already-normalized verified claims; cryptographic JWT validation has its own real OIDC suite.
+                 *
+                 * @returns Effect resolving to current mock `claims` or rejecting when `rejectToken` is set.
+                 */
                 verify: () =>
                     Ref.get(rejectToken).pipe(
                         Effect.flatMap(
-                            /** An invalid bearer cannot become trusted activity even when route/client strings match. */
+                            /**
+                             * An invalid bearer cannot become trusted activity even when route/client strings match.
+                             *
+                             * @param reject - Whether token verification is configured to fail in this scenario.
+                             * @returns Current OIDC claims when valid, else fails with `OidcTokenRejected`.
+                             */
                             (reject) =>
                                 reject ? Effect.fail(new OidcTokenRejected({ reason: 'invalid' })) : Ref.get(claims)
                         )
@@ -119,21 +142,40 @@ const fixture = (dialect: Dialect) =>
                 Layer.succeed(SqlClient.SqlClient, sql),
                 Layer.succeed(CurrentTenant, { id: tenant }),
                 Layer.succeed(Flags, {
-                    /** Answer the optional renewal flag from live test state, preserving its actual safe default otherwise. */
+                    /**
+                     * Answer the optional renewal flag from live test state, preserving its actual safe default otherwise.
+                     *
+                     * @param flag - Feature flag specification evaluated for session renewal gating.
+                     * @returns Effect yielding current flag state shaped as a production evaluation.
+                     */
                     evaluate: (flag) =>
                         Ref.get(enabled).pipe(
                             Effect.map(
-                                /** Keep the result shape identical to the production flag port. */
+                                /**
+                                 * Keep the result shape identical to the production flag port.
+                                 *
+                                 * @param value - Current boolean toggle read from `enabled`.
+                                 * @returns Static flag evaluation carrying `value`.
+                                 */
                                 (value) => ({ flag: flag.key, value, fallback: false, reason: 'FIXTURE' })
                             )
                         ),
                 }),
                 Layer.succeed(InputDigest, {
-                    /** Use actual SHA-256, independently assert that raw bearer/subject data never reaches receipts. */
+                    /**
+                     * Use actual SHA-256, independently assert that raw bearer/subject data never reaches receipts.
+                     *
+                     * @param value - Canonical JSON input serialized for receipt hashing.
+                     * @returns Effect yielding the hex SHA-256 digest of `value`.
+                     */
                     digest: (value) =>
                         Effect.sync(
-                            /** Hash only the provided canonical bytes. */ () =>
-                                createHash('sha256').update(value).digest('hex')
+                            /**
+                             * Hash only the provided canonical bytes.
+                             *
+                             * @returns Lowercase SHA-256 hex digest string.
+                             */
+                            () => createHash('sha256').update(value).digest('hex')
                         ),
                 })
             );
@@ -150,7 +192,15 @@ const fixture = (dialect: Dialect) =>
             yield* store.put('membership', { id: subject, roles: [], active: true }, null);
             yield* store.link({ issuer, subject: 'external-human' }, subject);
             yield* db.transaction(openOidcSessionWithPolicy(yield* Ref.get(claims)).pipe(Effect.provide(context)));
-            /** Construct the real capability under controlled boundary variants without replacing storage semantics. */
+            /**
+             * Construct the real capability under controlled boundary variants without replacing storage semantics.
+             *
+             * @param ids - `IdentityStore` implementation used by renewal transactions.
+             * @param database - `Storage` implementation owning locking and audit writes.
+             * @param entries - Interactive route allowlist passed to `sessionRenewal`.
+             * @param routeTenant - Routed tenant identity bound via `CurrentTenant`.
+             * @returns Effect building and extracting the `SessionRenewal` service.
+             */
             const build = (ids = store, database = db, entries = registrations, routeTenant = tenant) =>
                 Layer.build(
                     sessionRenewal(verifier, entries).pipe(
@@ -166,15 +216,25 @@ const fixture = (dialect: Dialect) =>
                     )
                 ).pipe(
                     Effect.map(
-                        /** Extract the public capability without exposing private implementation helpers. */ (value) =>
-                            Context.get(value, SessionRenewal)
+                        /**
+                         * Extract the public capability without exposing private implementation helpers.
+                         *
+                         * @param value - Built layer context providing `SessionRenewal`.
+                         * @returns Resolved `SessionRenewal` service instance.
+                         */
+                        (value) => Context.get(value, SessionRenewal)
                     )
                 );
             const service = yield* build();
             /** Read the actual persisted session and fail the test explicitly if issuance did not occur. */
             const read = store.get('session', session).pipe(
                 Effect.map(
-                    /** Retain optimistic versions so denied attempts cannot conceal a write. */
+                    /**
+                     * Retain optimistic versions so denied attempts cannot conceal a write.
+                     *
+                     * @param value - Stored session entry read back from `IdentityStore`.
+                     * @returns Defined stored session entry guaranteed by test setup.
+                     */
                     (value) => {
                         // Missing issuance is a broken fixture, never an optional result that a later assertion may skip.
                         expect(value).toBeDefined();
@@ -204,7 +264,12 @@ describe('trusted real-activity session renewal', /** Exercise the same public c
     for (const dialect of ['sqlite', 'postgres'] as const) {
         it.scoped(
             `${dialect}: slides only real activity, never the original absolute anchor, and caps consent`,
-            /** Exact independent deadlines distinguish rolling idle, absolute cap and token lifetime. */ () =>
+            /**
+             * Exact independent deadlines distinguish rolling idle, absolute cap and token lifetime.
+             *
+             * @returns Scoped Effect validating rolling idle extension and hard absolute expiration on `dialect`.
+             */
+            () =>
                 Effect.gen(
                     /** Persist repeated half-hour human activity until the eight-hour boundary without advancing the sign-in anchor. */
                     function* () {
@@ -235,9 +300,13 @@ describe('trusted real-activity session renewal', /** Exercise the same public c
                         expect(
                             new Set(
                                 receipts.map(
-                                    /** Audit identities must not deduplicate separate accepted activity. */ (
-                                        receipt
-                                    ) => receipt.id
+                                    /**
+                                     * Audit identities must not deduplicate separate accepted activity.
+                                     *
+                                     * @param receipt - Persisted session renewal audit record.
+                                     * @returns Unique audit record identifier.
+                                     */
+                                    (receipt) => receipt.id
                                 )
                             ).size
                         ).toBe(16);
@@ -251,7 +320,12 @@ describe('trusted real-activity session renewal', /** Exercise the same public c
 
         it.scoped(
             `${dialect}: excludes CLI/background/token refresh and supports native activity on the same session`,
-            /** A shared first-party token is not proof of activity and a CLI client cannot borrow a web route. */ () =>
+            /**
+             * A shared first-party token is not proof of activity and a CLI client cannot borrow a web route.
+             *
+             * @returns Scoped Effect verifying client-route binding and CLI/background denial on `dialect`.
+             */
+            () =>
                 Effect.gen(
                     /** Compare actual versions around each denied or idempotent operation, then accept the registered native route. */
                     function* () {
@@ -276,7 +350,13 @@ describe('trusted real-activity session renewal', /** Exercise the same public c
                         expect(yield* f.read).toEqual(before);
                         yield* Ref.update(
                             f.claims,
-                            /** A CLI token cannot claim web/native classification. */ (value) => ({
+                            /**
+                             * A CLI token cannot claim web/native classification.
+                             *
+                             * @param value - Current mock OIDC access claims.
+                             * @returns Claims updated to present `'cli'` as `clientId`.
+                             */
+                            (value) => ({
                                 ...value,
                                 clientId: 'cli',
                             })
@@ -286,9 +366,13 @@ describe('trusted real-activity session renewal', /** Exercise the same public c
                         });
                         yield* Ref.update(
                             f.claims,
-                            /** The native app may supply real activity for this same canonical sign-in session. */ (
-                                value
-                            ) => ({ ...value, clientId: 'native' })
+                            /**
+                             * The native app may supply real activity for this same canonical sign-in session.
+                             *
+                             * @param value - Current mock OIDC access claims.
+                             * @returns Claims updated to present `'native'` as `clientId`.
+                             */
+                            (value) => ({ ...value, clientId: 'native' })
                         );
                         expect(yield* f.service.renew('/interactive/navigate', bearer)).toEqual({
                             expiresAt: 5_500_000,
@@ -301,7 +385,12 @@ describe('trusted real-activity session renewal', /** Exercise the same public c
 
         it.scoped(
             `${dialect}: denies exact idle expiry, revocation, legacy metadata and live membership/agent loss`,
-            /** No expired, revoked or non-human authority can be resurrected by presenting a live bearer. */ () =>
+            /**
+             * No expired, revoked or non-human authority can be resurrected by presenting a live bearer.
+             *
+             * @returns Scoped Effect asserting session expiry, revocation and principal/membership checks on `dialect`.
+             */
+            () =>
                 Effect.gen(
                     /** Restore fixture state only between independent denial controls; never weaken the accepting path. */
                     function* () {
@@ -344,7 +433,12 @@ describe('trusted real-activity session renewal', /** Exercise the same public c
 
         it.scoped(
             `${dialect}: rereads tightened policy, default-off flag and verified identity; bad settings cannot relax bounds`,
-            /** Independent negative values expose ignored policy, missing admission checks and closed-error leakage. */ () =>
+            /**
+             * Independent negative values expose ignored policy, missing admission checks and closed-error leakage.
+             *
+             * @returns Scoped Effect verifying live policy tightening, feature flag checks and claim mismatches on `dialect`.
+             */
+            () =>
                 Effect.gen(
                     /** Denial must leave SQL row and audit unchanged even when the token is otherwise valid. */
                     function* () {
@@ -405,7 +499,12 @@ describe('trusted real-activity session renewal', /** Exercise the same public c
 
         it.scoped(
             `${dialect}: rolls back renewal on audit failure and permits explicit retry without moving sign-in`,
-            /** Real SQL transaction rollback, not a mock identity snapshot, must undo the already-issued CAS. */ () =>
+            /**
+             * Real SQL transaction rollback, not a mock identity snapshot, must undo the already-issued CAS.
+             *
+             * @returns Scoped Effect validating transactional rollback when audit logging fails on `dialect`.
+             */
+            () =>
                 Effect.gen(
                     /** Fail only the audit boundary while retaining the production transaction implementation. */
                     function* () {
@@ -415,7 +514,11 @@ describe('trusted real-activity session renewal', /** Exercise the same public c
                         const before = yield* f.read;
                         const failing = yield* f.build(f.store, {
                             ...f.db,
-                            /** Model loss of the required persistence sink after the real session write. */
+                            /**
+                             * Model loss of the required persistence sink after the real session write.
+                             *
+                             * @returns Failing Effect raising `StorageFailure` during `audit`.
+                             */
                             audit: () => Effect.fail(new StorageFailure({ operation: 'audit', reason: 'database' })),
                         });
                         expect(yield* Effect.flip(failing.renew('/interactive/save', bearer))).toMatchObject({
@@ -433,7 +536,12 @@ describe('trusted real-activity session renewal', /** Exercise the same public c
 
         it.scoped(
             `${dialect}: samples time after contended guard acquisition and cannot resurrect an expired session`,
-            /** Both contenders use the same real SQL guard/transaction; a pre-lock clock sample would wrongly accept. */ () =>
+            /**
+             * Both contenders use the same real SQL guard/transaction; a pre-lock clock sample would wrongly accept.
+             *
+             * @returns Scoped Effect exercising contended SQL transaction lock serialization at session expiry on `dialect`.
+             */
+            () =>
                 Effect.gen(
                     /** Hold a transaction open, start renewal, cross the idle boundary, then release the lock. */
                     function* () {
@@ -453,7 +561,12 @@ describe('trusted real-activity session renewal', /** Exercise the same public c
                         yield* Deferred.await(held);
                         const service = yield* f.build(f.store, {
                             ...f.db,
-                            /** SQLite queues at connection acquisition, before the first statement; latch before that queue. */
+                            /**
+                             * SQLite queues at connection acquisition, before the first statement; latch before that queue.
+                             *
+                             * @param effect - Inner transactional Effect passed to underlying `Storage.transaction`.
+                             * @returns Latch-signaled transactional Effect delegated to `f.db`.
+                             */
                             transaction: (effect) =>
                                 Deferred.succeed(entered, undefined).pipe(Effect.zipRight(f.db.transaction(effect))),
                         });

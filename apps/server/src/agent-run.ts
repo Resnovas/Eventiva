@@ -43,7 +43,13 @@ interface RunFailureFields {
 const runFailureBase: new (
     fields: RunFailureFields
 ) => Cause.YieldableError & RunFailureFields & { readonly _tag: 'AgentRunDenied' } = Data.TaggedError('AgentRunDenied');
-/** A live access refusal, immutable-input conflict or unavailable mandatory execution adapter. */
+/**
+ * A live access refusal, immutable-input conflict or unavailable mandatory execution adapter.
+ *
+ * @since 0.0.1
+ * @example
+ * return yield* new AgentRunDenied({ reason: 'denied' });
+ */
 export class AgentRunDenied extends runFailureBase {}
 const Failure = Schema.Struct({
     _tag: Schema.Literal('AgentRunDenied'),
@@ -68,19 +74,51 @@ const Step = Schema.Union(
     })
 );
 
-/** Module runs bind trusted retained executable identity at acceptance; input cannot supply a snapshot or owner token. */
+/**
+ * Module runs bind trusted retained executable identity at acceptance; input cannot supply a snapshot or owner token.
+ *
+ * @since 0.0.1
+ * @example
+ * const input = Schema.decodeUnknownSync(AgentRunInput)(raw);
+ */
 export const AgentRunInput = Schema.Struct({
     caller: CallerIdentity,
     runId: UuidV7,
     definition: Schema.Literal('scripted-v1', 'module-v1'),
     steps: Schema.NonEmptyArray(Step),
 });
+/**
+ * Validated workflow launch specification defining caller, run identifier, definition kind and execution steps.
+ *
+ * @since 0.0.1
+ * @example
+ * const startReq: AgentRunInput = { caller, runId, definition: 'scripted-v1', steps };
+ */
 export type AgentRunInput = typeof AgentRunInput.Type;
-/** Control callers present their live identity, never a workflow execution id as bearer authority. */
+/**
+ * Control callers present their live identity, never a workflow execution id as bearer authority.
+ *
+ * @since 0.0.1
+ * @example
+ * const ref = Schema.decodeUnknownSync(AgentRunReference)(raw);
+ */
 export const AgentRunReference = Schema.Struct({ caller: CallerIdentity, runId: UuidV7 });
+/**
+ * Caller-bound reference identifying an agent run for status polling, interruption or output streaming.
+ *
+ * @since 0.0.1
+ * @example
+ * const ref: AgentRunReference = { caller, runId };
+ */
 export type AgentRunReference = typeof AgentRunReference.Type;
 
-/** Trusted policy must check current run/resource access and model-call approval, timing and state. No default grant exists. */
+/**
+ * Trusted policy must check current run/resource access and model-call approval, timing and state. No default grant exists.
+ *
+ * @since 0.0.1
+ * @example
+ * yield* (yield* AgentRunAccess).check(reference, 'start');
+ */
 export class AgentRunAccess extends Context.Tag('@eventiva/server/AgentRunAccess')<
     AgentRunAccess,
     {
@@ -93,7 +131,13 @@ export class AgentRunAccess extends Context.Tag('@eventiva/server/AgentRunAccess
     }
 >() {}
 
-/** Provider-neutral model execution port; adapters own live model policy and external idempotency limitations. */
+/**
+ * Provider-neutral model execution port; adapters own live model policy and external idempotency limitations.
+ *
+ * @since 0.0.1
+ * @example
+ * const output = yield* (yield* AgentRunModel).call(request);
+ */
 export class AgentRunModel extends Context.Tag('@eventiva/server/AgentRunModel')<
     AgentRunModel,
     {
@@ -121,11 +165,21 @@ const Run = Workflow.make({
     payload: { accepted: AgentRunInput },
     success: JsonValue,
     error: Failure,
-    /** Input conflicts are rejected in Storage before this stable execution identity is used. */
+    /**
+     * Input conflicts are rejected in Storage before this stable execution identity is used.
+     *
+     * @param root0 - Workflow payload envelope carrying the accepted run specification.
+     * @param root0.accepted - Validated `AgentRunInput` bound to the caller and run identifier.
+     * @returns Stable tenant-and-run entity key used as workflow idempotency key.
+     */
     idempotencyKey: ({ accepted }) => entityId(accepted.caller, accepted.runId),
 }).annotate(
     ShardGroup,
-    /** Share the backend's registered workflow/action placement group in every edition. */
+    /**
+     * Share the backend's registered workflow/action placement group in every edition.
+     *
+     * @returns Target cluster shard group `'eventiva-actions'`.
+     */
     () => 'eventiva-actions'
 );
 
@@ -135,20 +189,40 @@ const Control = Entity.make('EventivaAgentRunControl-v1', [
     Rpc.make('Interrupt', { payload: AgentRunReference, error: Failure }).annotate(Persisted, true),
 ]).annotate(
     ShardGroup,
-    /** Keep per-run control independent of workflow execution while retaining the common shard group. */
+    /**
+     * Keep per-run control independent of workflow execution while retaining the common shard group.
+     *
+     * @returns Target cluster shard group `'eventiva-actions'`.
+     */
     () => 'eventiva-actions'
 );
 
-/** Canonical JSON distinguishes changed definitions without depending on transport property ordering. */
+/**
+ * Canonical JSON distinguishes changed definitions without depending on transport property ordering.
+ *
+ * @param value - Structured payload or identity object to normalize deterministically.
+ * @returns Either serialized canonical JSON or `AgentRunDenied` with reason `'invalid'`.
+ */
 const canonical = <A>(value: A) =>
     canonicalJson(value).pipe(
         Either.mapLeft(
-            /** Do not expose rejected data or parser diagnostics across the run boundary. */
+            /**
+             * Do not expose rejected data or parser diagnostics across the run boundary.
+             *
+             * @returns `AgentRunDenied` with reason `'invalid'`.
+             */
             () => new AgentRunDenied({ reason: 'invalid' })
         )
     );
 
-/** Resolve current identity and enforce tenant/address integrity before any stored input/result is read. */
+/**
+ * Resolve current identity and enforce tenant/address integrity before any stored input/result is read.
+ *
+ * @param reference - Run control reference naming caller and run identifier.
+ * @param operation - Lifecycle operation or step boundary being authorized.
+ * @param step - Optional one-based step index when `operation` is `'step'`.
+ * @returns Re-resolved `CallerIdentity` after live access check succeeds, or fails with `AgentRunDenied`.
+ */
 const authorize = (reference: AgentRunReference, operation: 'start' | 'status' | 'interrupt' | 'step', step?: number) =>
     Effect.gen(
         /** Refresh authority before performing any tenant-routed lookup. */ function* () {
@@ -162,12 +236,22 @@ const authorize = (reference: AgentRunReference, operation: 'start' | 'status' |
         }
     ).pipe(
         Effect.mapError(
-            /** Identity diagnostics are not run data and must not escape this boundary. */
+            /**
+             * Identity diagnostics are not run data and must not escape this boundary.
+             *
+             * @returns Sanitized `AgentRunDenied` with reason `'denied'`.
+             */
             () => new AgentRunDenied({ reason: 'denied' })
         )
     );
 
-/** Route only after identity refresh and remove no tenant transaction context inside the route. */
+/**
+ * Route only after identity refresh and remove no tenant transaction context inside the route.
+ *
+ * @param reference - Authenticated run control reference anchoring tenant lookup and caller identity.
+ * @param candidate - Optional full `AgentRunInput` to insert atomically on `'start'`.
+ * @returns Accepted immutable `AgentRunInput` matching `reference`, or fails with `AgentRunDenied`.
+ */
 const acceptedRun = (reference: AgentRunReference, candidate?: AgentRunInput) =>
     Effect.gen(
         /** Admit immutable input inside the authenticated tenant route only. */ function* () {
@@ -192,9 +276,13 @@ const acceptedRun = (reference: AgentRunReference, candidate?: AgentRunInput) =>
                                                 if (
                                                     Option.isNone(catalog) ||
                                                     candidate.steps.some(
-                                                        /** This increment binds action executables, not an unrecorded external model adapter. */ (
-                                                            step
-                                                        ) => step._tag !== 'Action'
+                                                        /**
+                                                         * This increment binds action executables, not an unrecorded external model adapter.
+                                                         *
+                                                         * @param step - Workflow step entry from the run specification.
+                                                         * @returns Whether `step` is anything other than an `'Action'` step.
+                                                         */
+                                                        (step) => step._tag !== 'Action'
                                                     )
                                                 )
                                                     return yield* new AgentRunDenied({ reason: 'recovery-required' });
@@ -227,7 +315,12 @@ const acceptedRun = (reference: AgentRunReference, candidate?: AgentRunInput) =>
                                                 .pipe(
                                                     Effect.catchTag(
                                                         'StorageConflict',
-                                                        /** Only a unique-id collision is eligible for immutable-input comparison. */
+                                                        /**
+                                                         * Only a unique-id collision is eligible for immutable-input comparison.
+                                                         *
+                                                         * @param error - Storage conflict returned by `store.create`.
+                                                         * @returns Void for duplicate primary keys, rethrowing other conflict reasons.
+                                                         */
                                                         (error) =>
                                                             error.reason === 'duplicate'
                                                                 ? Effect.void
@@ -260,25 +353,54 @@ const acceptedRun = (reference: AgentRunReference, candidate?: AgentRunInput) =>
         }
     ).pipe(
         Effect.catchTags({
-            /** Distinguish exact-schema recovery refusal from transient storage failure without exposing diagnostics. */
+            /**
+             * Distinguish exact-schema recovery refusal from transient storage failure without exposing diagnostics.
+             *
+             * @param error - Underlying storage failure raised during run admission or lookup.
+             * @returns Failing Effect with `'recovery-required'` or `'unavailable'`.
+             */
             StorageFailure: (error) =>
                 Effect.fail(
                     new AgentRunDenied({
                         reason: error.operation === 'run-recovery-required' ? 'recovery-required' : 'unavailable',
                     })
                 ),
-            /** Non-duplicate storage conflicts remain safe input conflicts. */
+            /**
+             * Non-duplicate storage conflicts remain safe input conflicts.
+             *
+             * @returns Failing Effect with `'conflict'`.
+             */
             StorageConflict: () => Effect.fail(new AgentRunDenied({ reason: 'conflict' })),
-            /** Malformed stored data cannot be executed using a fallback definition. */
+            /**
+             * Malformed stored data cannot be executed using a fallback definition.
+             *
+             * @returns Failing Effect with `'invalid'`.
+             */
             ParseError: () => Effect.fail(new AgentRunDenied({ reason: 'invalid' })),
-            /** Do not reveal another routed tenant's existence. */
+            /**
+             * Do not reveal another routed tenant's existence.
+             *
+             * @returns Failing Effect with `'denied'`.
+             */
             RoutingDenied: () => Effect.fail(new AgentRunDenied({ reason: 'denied' })),
-            /** Missing retained executable/config/schema artifacts never select a newer admission default. */
+            /**
+             * Missing retained executable/config/schema artifacts never select a newer admission default.
+             *
+             * @returns Failing Effect with `'recovery-required'`.
+             */
             RunRecoveryRequired: () => Effect.fail(new AgentRunDenied({ reason: 'recovery-required' })),
         })
     );
 
-/** Reauthorize an accepted run for confidential output reads without treating an execution id as authority. */
+/**
+ * Reauthorize an accepted run for confidential output reads without treating an execution id as authority.
+ *
+ * @since 0.0.1
+ * @param reference - Caller identity and logical run identifier requested for output reading.
+ * @returns Void when the run exists and remains authorized for `reference.caller`.
+ * @example
+ * yield* authorizeAgentOutput({ caller, runId });
+ */
 export const authorizeAgentOutput = (reference: AgentRunReference) =>
     Effect.gen(
         /** Current identity and run ownership precede every page, including reads after completion. */ function* () {
@@ -288,7 +410,13 @@ export const authorizeAgentOutput = (reference: AgentRunReference) =>
         }
     );
 
-/** Register the reusable run and short control entity before backend membership readiness. Required adapters have no fallback. */
+/**
+ * Register the reusable run and short control entity before backend membership readiness. Required adapters have no fallback.
+ *
+ * @since 0.0.1
+ * @example
+ * yield* registerAgentRuns;
+ */
 export const registerAgentRuns = Effect.gen(
     /** Capture only trusted adapters and register before backend readiness opens. */ function* () {
         // Missing execution adapters fail before either registration or acceptance.
@@ -307,7 +435,12 @@ export const registerAgentRuns = Effect.gen(
         const dependencies = Option.isSome(catalog)
             ? Context.add(baseDependencies, ModuleRunCatalog, catalog.value)
             : baseDependencies;
-        /** Acquire exactly once per workflow attempt; a stale attempt never refreshes its epoch after takeover. */
+        /**
+         * Acquire exactly once per workflow attempt; a stale attempt never refreshes its epoch after takeover.
+         *
+         * @param accepted - Accepted workflow definition identifying the run and tenant.
+         * @returns Claimed run fence for module workflows, or `undefined` for scripted runs.
+         */
         const claim = (accepted: AgentRunInput) =>
             Effect.gen(
                 /** Resolve exact recorded artifacts before committing a tenant-local owner transfer. */ function* () {
@@ -344,13 +477,26 @@ export const registerAgentRuns = Effect.gen(
             ).pipe(
                 Effect.provide(dependencies),
                 Effect.mapError(
-                    /** Refuse recovery without exposing stored identity, artifacts or database diagnostics. */ () =>
-                        new AgentRunDenied({ reason: 'recovery-required' })
+                    /**
+                     * Refuse recovery without exposing stored identity, artifacts or database diagnostics.
+                     *
+                     * @returns Sanitized `AgentRunDenied` with reason `'recovery-required'`.
+                     */
+                    () => new AgentRunDenied({ reason: 'recovery-required' })
                 )
             );
         // Do not capture bootstrap Scope, WorkflowInstance, Caller or transaction services.
         const actions = Context.get(dependencies, ClusterActions);
-        /** Persist only explicitly selected output through the same authenticated tenant route as run acceptance. */
+        /**
+         * Persist only explicitly selected output through the same authenticated tenant route as run acceptance.
+         *
+         * @param accepted - Accepted run definition authorizing tenant-routed log writes.
+         * @param stepIndex - One-based index of the step emitting output.
+         * @param eventId - Deterministic event identifier deduplicating retried chunk writes.
+         * @param payload - Output text chunk or step completion payload to append.
+         * @param fence - Optional active run epoch fence guarding against stale-runner writes.
+         * @returns Void when the event is durably appended, or fails with `AgentRunDenied`.
+         */
         const append = (
             accepted: AgentRunInput,
             stepIndex: number,
@@ -374,13 +520,23 @@ export const registerAgentRuns = Effect.gen(
             ).pipe(
                 Effect.provide(dependencies),
                 Effect.mapError(
-                    /** Output failure cannot expose raw provider text or SQL diagnostics. */ () =>
-                        new AgentRunDenied({ reason: 'unavailable' })
+                    /**
+                     * Output failure cannot expose raw provider text or SQL diagnostics.
+                     *
+                     * @returns Sanitized `AgentRunDenied` with reason `'unavailable'`.
+                     */
+                    () => new AgentRunDenied({ reason: 'unavailable' })
                 )
             );
         yield* Layer.build(
             Run.toLayer(
-                /** Replay only pure input selection; each raw model/action entry belongs to one persisted Activity. */
+                /**
+                 * Replay only pure input selection; each raw model/action entry belongs to one persisted Activity.
+                 *
+                 * @param root0 - Workflow payload wrapper carrying `accepted`.
+                 * @param root0.accepted - Validated `AgentRunInput` defining the workflow steps.
+                 * @returns Effect executing steps sequentially and yielding the final step's JSON output.
+                 */
                 ({ accepted }) =>
                     Effect.gen(
                         /** Recover ordered Activity outputs before selecting the next call's input. */ function* () {
@@ -410,7 +566,13 @@ export const registerAgentRuns = Effect.gen(
                                                     stepIndex,
                                                     idempotencyKey,
                                                     input,
-                                                    /** Stable producer ordinals deduplicate an unfinished model Activity after runner loss. */
+                                                    /**
+                                                     * Stable producer ordinals deduplicate an unfinished model Activity after runner loss.
+                                                     *
+                                                     * @param chunkIndex - Zero-based deterministic sequence number for this output chunk.
+                                                     * @param text - Model text fragment to persist in the tenant output log.
+                                                     * @returns Effect appending the text chunk or rejecting invalid ordinals.
+                                                     */
                                                     emit: (chunkIndex, text) => {
                                                         // Reject unusable ordinals before constructing retry identity; attempts must share the same logical key.
                                                         if (!Number.isSafeInteger(chunkIndex) || chunkIndex < 0)
@@ -466,7 +628,11 @@ export const registerAgentRuns = Effect.gen(
                                                 })
                                                 .pipe(
                                                     Effect.mapError(
-                                                        /** Preserve fail-closed tool denial without leaking action internals. */
+                                                        /**
+                                                         * Preserve fail-closed tool denial without leaking action internals.
+                                                         *
+                                                         * @returns Sanitized `AgentRunDenied` with reason `'denied'`.
+                                                         */
                                                         () => new AgentRunDenied({ reason: 'denied' })
                                                     )
                                                 );
@@ -496,7 +662,13 @@ export const registerAgentRuns = Effect.gen(
                 Effect.gen(
                     /** Bind short control handlers to their tenant-namespaced entity address. */ function* () {
                         const address = yield* Entity.CurrentAddress;
-                        /** Validate the receiving entity address before accepting, querying or interrupting work. */
+                        /**
+                         * Validate the receiving entity address before accepting, querying or interrupting work.
+                         *
+                         * @param reference - Run control reference presenting caller and run identifier.
+                         * @param operation - Control operation (`'start'`, `'status'` or `'interrupt'`).
+                         * @returns Void when the caller matches this entity address and holds control access.
+                         */
                         const access = (reference: AgentRunReference, operation: 'start' | 'status' | 'interrupt') =>
                             Effect.gen(
                                 /** Reject mismatched addresses even when identity resolution succeeds. */ function* () {
@@ -507,7 +679,13 @@ export const registerAgentRuns = Effect.gen(
                                 }
                             ).pipe(Effect.provide(dependencies));
                         return {
-                            /** Persist acceptance then submit without awaiting the Workflow lifetime. */
+                            /**
+                             * Persist acceptance then submit without awaiting the Workflow lifetime.
+                             *
+                             * @param root0 - RPC request wrapper containing the run launch input.
+                             * @param root0.payload - Full `AgentRunInput` definition submitted by the caller.
+                             * @returns Workflow execution identifier emitted once persisted submission succeeds.
+                             */
                             Start: ({ payload }: { readonly payload: AgentRunInput }) =>
                                 Effect.gen(
                                     /** Bind the complete accepted definition before enqueueing durable execution. */ function* () {
@@ -522,7 +700,13 @@ export const registerAgentRuns = Effect.gen(
                                         return yield* Run.execute({ accepted }, { discard: true });
                                     }
                                 ),
-                            /** Reauthorize before looking up even a previously completed Workflow result. */
+                            /**
+                             * Reauthorize before looking up even a previously completed Workflow result.
+                             *
+                             * @param root0 - RPC request wrapper containing the run status query reference.
+                             * @param root0.payload - Caller-bound `AgentRunReference` identifying the queried run.
+                             * @returns Current run status snapshot (`pending`, `succeeded` with output, or `failed`).
+                             */
                             Status: ({ payload }: { readonly payload: AgentRunReference }) =>
                                 Effect.gen(
                                     /** Live access precedes any potentially confidential cached output lookup. */ function* () {
@@ -536,7 +720,13 @@ export const registerAgentRuns = Effect.gen(
                                             : { state: 'failed' as const };
                                     }
                                 ),
-                            /** Send the engine's interrupt signal; do not await completion or disclose output. */
+                            /**
+                             * Send the engine's interrupt signal; do not await completion or disclose output.
+                             *
+                             * @param root0 - RPC request wrapper containing the run interruption reference.
+                             * @param root0.payload - Caller-bound `AgentRunReference` identifying the run to interrupt.
+                             * @returns Void once the cluster workflow interrupt signal has been issued.
+                             */
                             Interrupt: ({ payload }: { readonly payload: AgentRunReference }) =>
                                 Effect.gen(
                                     /** Only an authorized principal may signal this exact accepted run. */ function* () {
@@ -555,17 +745,38 @@ export const registerAgentRuns = Effect.gen(
     }
 );
 
-/** Obtain an internal run handle from the existing Sharding service; never expose raw persisted replies publicly. */
+/**
+ * Obtain an internal run handle from the existing Sharding service; never expose raw persisted replies publicly.
+ *
+ * @since 0.0.1
+ * @example
+ * const runs = yield* agentRuns;
+ */
 export const agentRuns = Effect.gen(
     /** Create fresh per-invocation transports over the existing internal Sharding service. */ function* () {
         const client = yield* Control.client;
         return {
-            /** Fresh transport invocation ids preserve conflict and live-access checks for duplicate starts. */
+            /**
+             * Fresh transport invocation ids preserve conflict and live-access checks for duplicate starts.
+             *
+             * @param input - Complete agent run specification to start.
+             * @returns RPC Effect resolving to the started execution identifier.
+             */
             start: (input: AgentRunInput) => client(entityId(input.caller, input.runId)).Start(input),
-            /** Query by tenant/principal-bound logical run identity, not a caller-selected execution id. */
+            /**
+             * Query by tenant/principal-bound logical run identity, not a caller-selected execution id.
+             *
+             * @param reference - Caller identity and logical run identifier to inspect.
+             * @returns RPC Effect resolving to the run's current `Snapshot`.
+             */
             status: (reference: AgentRunReference) =>
                 client(entityId(reference.caller, reference.runId)).Status(reference),
-            /** Signal cancellation through a short per-run handler without occupying the execution entity. */
+            /**
+             * Signal cancellation through a short per-run handler without occupying the execution entity.
+             *
+             * @param reference - Caller identity and logical run identifier to cancel.
+             * @returns RPC Effect resolving once cancellation is signaled.
+             */
             interrupt: (reference: AgentRunReference) =>
                 client(entityId(reference.caller, reference.runId)).Interrupt(reference),
         };

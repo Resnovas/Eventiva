@@ -50,7 +50,12 @@ const policy: TelemetryPolicy = {
 /** Model a typed business error with a canary that must never reach telemetry or the HTTP response. */
 class BusinessFailure extends Data.TaggedError('BusinessFailure')<{ readonly message: string }> {}
 
-/** Construct SDK-shaped fixture headers, not an execution of either client SDK. */
+/**
+ * Construct SDK-shaped fixture headers, not an execution of either client SDK.
+ *
+ * @param value - Pair of correlation identifiers placed in synthetic headers; defaults to `a`.
+ * @returns Immutable header tuple array containing distinct and session identifiers.
+ */
 const headers = (value = a) =>
     [
         ['X-POSTHOG-DISTINCT-ID', value['posthog.distinct_id']],
@@ -58,7 +63,12 @@ const headers = (value = a) =>
     ] as const;
 
 const enabledFlags = Layer.succeed(Flags, {
-    /** Enable only this checkpoint's declared flag; unrelated capabilities retain their safe defaults. */
+    /**
+     * Enable only this checkpoint's declared flag; unrelated capabilities retain their safe defaults.
+     *
+     * @param flag - Feature flag descriptor evaluated by correlation middleware or telemetry layers.
+     * @returns Evaluation enabled strictly for `correlationFlag.key`.
+     */
     evaluate: (flag) =>
         Effect.succeed({
             flag: flag.key,
@@ -75,13 +85,22 @@ const probe = Effect.gen(
         const logs = yield* Effect.logAnnotations;
         const spans = yield* Effect.spanAnnotations;
         return ['posthog.distinct_id', 'posthog.session_id'].map(
-            /** Preserve separate log/span presence bits for each correlation dimension. */
+            /**
+             * Preserve separate log/span presence bits for each correlation dimension.
+             *
+             * @param key - Correlation attribute name inspected in Effect log and span fiber maps.
+             * @returns Boolean tuple `[hasLogAnnotation, hasSpanAnnotation]`.
+             */
             (key) => [HashMap.has(logs, key), HashMap.has(spans, key)]
         );
     }
 );
 
-/** Assert absence on all exported attributes, not just on a selected log. */
+/**
+ * Assert absence on all exported attributes, not just on a selected log.
+ *
+ * @param records - Minimized telemetry records emitted to the test sink.
+ */
 const clean = (records: ReadonlyArray<TelemetryRecord>) => {
     // Empty maps catch unexpected attribute names too; a fixed denylist would miss a newly introduced identifier.
     for (const record of records) expect(record.attributes).toEqual({});
@@ -90,6 +109,13 @@ const clean = (records: ReadonlyArray<TelemetryRecord>) => {
 /**
  * Install the real minimizing central worker with a fixture-owned neutral sink.
  * The body can explicitly flush/observe failures; scope release remains bounded by existing runtime policy.
+ *
+ * @param body - Callback receiving the mutable captured telemetry record buffer.
+ * @param options - Optional switches controlling telemetry opt-out config, flag state and sink fault injection.
+ * @param options.enabled - Optional string override for `telemetry.enabled`.
+ * @param options.flag - Optional override disabling or removing `correlationFlag`.
+ * @param options.sink - Optional sink failure mode (`'reject'` or `'outage'`).
+ * @returns Scoped Effect providing `TelemetryControl` and `Flags` around `body`.
  */
 const fixture = <A, E, R>(
     /** Run public-boundary assertions within this central installation's lifetime. */
@@ -98,7 +124,12 @@ const fixture = <A, E, R>(
 ) => {
     const records: TelemetryRecord[] = [];
     const sink = Layer.succeed(TelemetrySink, {
-        /** Reject cooperatively or collect only already minimized records; never create a parallel raw sink. */
+        /**
+         * Reject cooperatively or collect only already minimized records; never create a parallel raw sink.
+         *
+         * @param record - Minimized log or span record dispatched by the telemetry worker.
+         * @returns Recording Effect or injected sink fault depending on `options.sink`.
+         */
         write: (record) =>
             options.sink === 'outage'
                 ? Effect.never
@@ -117,7 +148,12 @@ const fixture = <A, E, R>(
             ? FlagsSafeDefaults
             : options.flag === 'false'
               ? Layer.succeed(Flags, {
-                    /** Explicit remote false must be as safe as a missing flag. */
+                    /**
+                     * Explicit remote false must be as safe as a missing flag.
+                     *
+                     * @param flag - Feature flag descriptor evaluated by `withRequestCorrelation`.
+                     * @returns Evaluation explicitly returning `value: false`.
+                     */
                     evaluate: (flag) =>
                         Effect.succeed({ flag: flag.key, value: false, reason: 'STATIC', fallback: false }),
                 })
@@ -137,7 +173,12 @@ const fixture = <A, E, R>(
     );
 };
 
-/** Acquire a real ephemeral IPv4 loopback listener and return a FetchHttpClient request sender. */
+/**
+ * Acquire a real ephemeral IPv4 loopback listener and return a FetchHttpClient request sender.
+ *
+ * @param app - HTTP request handler Effect served on the ephemeral IPv4 loopback socket.
+ * @returns Effect yielding a POST helper targeting the started loopback port.
+ */
 const listener = <E, R>(
     app: Effect.Effect<HttpServerResponse.HttpServerResponse, E, R | HttpServerRequest.HttpServerRequest>
 ) =>
@@ -150,26 +191,46 @@ const listener = <E, R>(
             expect(server.address._tag).toBe('TcpAddress');
             const port = server.address._tag === 'TcpAddress' ? server.address.port : 0;
             const client = yield* HttpClient.HttpClient;
-            return /** Send only to the acquired loopback socket; disable client spans so assertions concern server work. */ (
-                path: string,
-                values: ReadonlyArray<readonly [string, string]> = []
-            ) =>
+            /**
+             * Send only to the acquired loopback socket; disable client spans so assertions concern server work.
+             *
+             * @param path - Target HTTP route path on the local server.
+             * @param values - Optional header pairs transmitted on the POST request.
+             * @returns Effect resolving to `{ status, text }` read from the response body.
+             */
+            const post = (path: string, values: ReadonlyArray<readonly [string, string]> = []) =>
                 client.post(`http://127.0.0.1:${port}${path}`, { headers: values }).pipe(
                     Effect.flatMap(
-                        /** Consume the response before the fixture closes its listener. */
+                        /**
+                         * Consume the response before the fixture closes its listener.
+                         *
+                         * @param response - Raw HTTP client response emitted by the loopback server.
+                         * @returns Effect reading full response text alongside status code.
+                         */
                         (response) =>
                             Effect.map(
                                 response.text,
-                                /** Preserve both status and sanitized payload as observable business evidence. */
+                                /**
+                                 * Preserve both status and sanitized payload as observable business evidence.
+                                 *
+                                 * @param text - Decoded response body string.
+                                 * @returns Object pairing `response.status` with `text`.
+                                 */
                                 (text) => ({ status: response.status, text })
                             )
                     ),
                     Effect.withTracerEnabled(false)
                 );
+            return post;
         }
     );
 
-/** Emit nested/scoped-child signals and retain the original typed business failure. */
+/**
+ * Emit nested/scoped-child signals and retain the original typed business failure.
+ *
+ * @param fail - When true, fails with `BusinessFailure` carrying a canary message after spawning child log.
+ * @returns Effect yielding `'safe-success'` or failing with `BusinessFailure` inside a `request.nested` span.
+ */
 const work = (fail: boolean) =>
     Effect.gen(
         /** Join the finite child before failure so its log has an unambiguous nested-span parent. */
@@ -186,10 +247,19 @@ const work = (fail: boolean) =>
 const correlationAcceptance = () => {
     it.live(
         '1. real HTTP carries asymmetric pairs through nested spans, children and fixed errors',
-        /** Check real request outcomes, failed-span status and exact parentage through the central sink. */
+        /**
+         * Check real request outcomes, failed-span status and exact parentage through the central sink.
+         *
+         * @returns Effect running HTTP request correlation assertions over ephemeral loopback.
+         */
         () =>
             fixture(
-                /** Route two SDK-shaped requests through the public wrapper without changing their business mapping. */
+                /**
+                 * Route two SDK-shaped requests through the public wrapper without changing their business mapping.
+                 *
+                 * @param records - Captured telemetry buffer populated during loopback requests.
+                 * @returns Effect testing header correlation across success and business failure paths.
+                 */
                 (records) =>
                     Effect.gen(
                         /** Catch business failure outside the wrapper so its span observes failure, not a sanitized success. */
@@ -206,12 +276,21 @@ const correlationAcceptance = () => {
                                         work(request.url === '/failure')
                                     ).pipe(
                                         Effect.map(
-                                            /** Keep success text independent of correlation input. */
+                                            /**
+                                             * Keep success text independent of correlation input.
+                                             *
+                                             * @param text - Business output text produced by `work`.
+                                             * @returns Plain-text HTTP 200 response carrying `text`.
+                                             */
                                             (text) => HttpServerResponse.text(text)
                                         ),
                                         Effect.catchTag(
                                             'BusinessFailure',
-                                            /** Never expose the failure's message in the business response. */
+                                            /**
+                                             * Never expose the failure's message in the business response.
+                                             *
+                                             * @returns Succeeding HTTP 409 response carrying fixed `'safe-failure'` text.
+                                             */
                                             () =>
                                                 Effect.succeed(HttpServerResponse.text('safe-failure', { status: 409 }))
                                         )
@@ -233,16 +312,31 @@ const correlationAcceptance = () => {
                                 [b, 'failed'],
                             ] as const) {
                                 const own = records.filter(
-                                    /** Partition by one asymmetric dimension, then verify the complete pair on every record. */
+                                    /**
+                                     * Partition by one asymmetric dimension, then verify the complete pair on every record.
+                                     *
+                                     * @param record - Minimized telemetry record inspected for `posthog.distinct_id`.
+                                     * @returns Whether the record belongs to correlation identity `value`.
+                                     */
                                     (record) =>
                                         record.attributes['posthog.distinct_id'] === value['posthog.distinct_id']
                                 );
                                 const root = own.find(
-                                    /** Select the wrapper's request span, not the platform's outer HTTP span. */
+                                    /**
+                                     * Select the wrapper's request span, not the platform's outer HTTP span.
+                                     *
+                                     * @param record - Minimized telemetry record in `own`.
+                                     * @returns Whether the record is the `'request.received'` root span.
+                                     */
                                     (record) => record.signal === 'span' && record.code === 'request.received'
                                 );
                                 const nested = own.find(
-                                    /** Select the business span to independently verify its parent id. */
+                                    /**
+                                     * Select the business span to independently verify its parent id.
+                                     *
+                                     * @param record - Minimized telemetry record in `own`.
+                                     * @returns Whether the record is the inner `'request.nested'` span.
+                                     */
                                     (record) => record.signal === 'span' && record.code === 'request.nested'
                                 );
                                 expect(root).toBeDefined();
@@ -271,10 +365,19 @@ const correlationAcceptance = () => {
 
     it.live(
         '2. barrier-interleaved HTTP requests isolate pairs and restore caller context on all exits',
-        /** Overlap real requests deterministically, then test typed failure/interruption and scoped child cleanup. */
+        /**
+         * Overlap real requests deterministically, then test typed failure/interruption and scoped child cleanup.
+         *
+         * @returns Effect validating concurrent isolation and scope teardown across success, failure and interruption.
+         */
         () =>
             fixture(
-                /** Reuse the same central installation across requests and outside logs to detect leaked FiberRefs. */
+                /**
+                 * Reuse the same central installation across requests and outside logs to detect leaked FiberRefs.
+                 *
+                 * @param records - Captured telemetry buffer populated during interleaved loopback calls.
+                 * @returns Effect executing deterministic barrier overlap and exit cleanup assertions.
+                 */
                 (records) =>
                     Effect.gen(
                         /** Barriers force both request scopes to be live before either emits business telemetry. */
@@ -313,7 +416,12 @@ const correlationAcceptance = () => {
                             yield* (yield* TelemetryControl).flush;
                             expect(
                                 records.filter(
-                                    /** Count both completed request spans so dropping one request cannot pass isolation. */
+                                    /**
+                                     * Count both completed request spans so dropping one request cannot pass isolation.
+                                     *
+                                     * @param record - Minimized telemetry record in the test buffer.
+                                     * @returns Whether the record represents a completed `'request.received'` span.
+                                     */
                                     (record) => record.code === 'request.received'
                                 )
                             ).toHaveLength(2);
@@ -337,7 +445,11 @@ const correlationAcceptance = () => {
                                         yield* Deferred.succeed(childStarted, undefined).pipe(
                                             Effect.zipRight(Effect.never),
                                             Effect.onInterrupt(
-                                                /** Signal cleanup without relying on a scheduler delay. */
+                                                /**
+                                                 * Signal cleanup without relying on a scheduler delay.
+                                                 *
+                                                 * @returns Effect resolving `stopped` latch upon child fiber interruption.
+                                                 */
                                                 () => Deferred.succeed(stopped, undefined)
                                             ),
                                             Effect.forkScoped
@@ -372,7 +484,12 @@ const correlationAcceptance = () => {
                             yield* (yield* TelemetryControl).flush;
                             clean(
                                 records.filter(
-                                    /** Outside and following headerless-request signals must not inherit any preceding pair. */
+                                    /**
+                                     * Outside and following headerless-request signals must not inherit any preceding pair.
+                                     *
+                                     * @param record - Minimized telemetry record emitted outside correlated requests.
+                                     * @returns Whether the record must have empty attributes after exit restoration.
+                                     */
                                     (record) =>
                                         record.code === 'request.outside' ||
                                         record.code === 'request.child' ||
@@ -386,10 +503,19 @@ const correlationAcceptance = () => {
 
     it.live(
         '3. schema admits only complete, unique, bounded and statically allowlisted pairs',
-        /** Raw boundary tests cover bytes that HTTP libraries correctly refuse to put on the wire. */
+        /**
+         * Raw boundary tests cover bytes that HTTP libraries correctly refuse to put on the wire.
+         *
+         * @returns Effect verifying malformed, duplicate, oversized and unallowlisted header pairs fail closed.
+         */
         () =>
             fixture(
-                /** Invalid input must remain all-or-nothing and preserve the same business value. */
+                /**
+                 * Invalid input must remain all-or-nothing and preserve the same business value.
+                 *
+                 * @param records - Captured telemetry buffer verified to stay clean across invalid header inputs.
+                 * @returns Effect testing schema validation and case-insensitive header name matching.
+                 */
                 (records) =>
                     Effect.gen(
                         /** Include asymmetric negative controls for each dimension and exact length boundaries. */
@@ -442,7 +568,14 @@ const correlationAcceptance = () => {
                                 { 'posthog.distinct_id': boundary, 'posthog.session_id': boundary },
                             ]) {
                                 const mixed = headers(value).map(
-                                    /** Exercise case-insensitive names without weakening case-sensitive exact token admission. */
+                                    /**
+                                     * Exercise case-insensitive names without weakening case-sensitive exact token admission.
+                                     *
+                                     * @param root0 - Original `[headerName, headerValue]` tuple.
+                                     * @param root0."0" - Canonical header name to vary in letter casing.
+                                     * @param root0."1" - Exact correlation identifier token preserved unchanged.
+                                     * @returns Pair with mixed-case header name and original value.
+                                     */
                                     ([key, value]) => [key.toLowerCase().replace('posthog', 'PoStHoG'), value] as const
                                 );
                                 expect(yield* withRequestCorrelation(mixed, policy, probe)).toEqual([
@@ -472,7 +605,11 @@ const correlationAcceptance = () => {
 
     it.live(
         '4. absent/false flags and telemetry opt-out install no identifiers',
-        /** Probe annotation maps independently so a silent pipeline is not mistaken for a safe wrapper. */
+        /**
+         * Probe annotation maps independently so a silent pipeline is not mistaken for a safe wrapper.
+         *
+         * @returns Effect verifying absent/false flags and `telemetry.enabled=false` strip all correlation pairs.
+         */
         () =>
             Effect.gen(
                 /** Test both flag fallback and explicit false separately from the global telemetry opt-out. */
@@ -481,7 +618,12 @@ const correlationAcceptance = () => {
                     expect(correlationFlag.safeDefault).toBe(false);
                     for (const options of [{ flag: 'absent' }, { flag: 'false' }, { enabled: 'false' }] as const) {
                         yield* fixture(
-                            /** Inspect in-request annotations and central records from the same invocation. */
+                            /**
+                             * Inspect in-request annotations and central records from the same invocation.
+                             *
+                             * @param records - Captured telemetry buffer checked for cleanliness.
+                             * @returns Effect asserting correlation annotations remain unset under `options`.
+                             */
                             (records) =>
                                 Effect.gen(
                                     /** Flush the existing worker rather than assuming emission is synchronous. */
@@ -520,10 +662,19 @@ const correlationAcceptance = () => {
 
     it.live(
         '5. protected/invalid profiles minimize and hints cannot select caller or tenant',
-        /** Preserve actual injected identity services and remove body/credential/error canaries from central output. */
+        /**
+         * Preserve actual injected identity services and remove body/credential/error canaries from central output.
+         *
+         * @returns Effect checking data minimization profiles and spoofing header immunity.
+         */
         () =>
             fixture(
-                /** Check all profiles against the same request boundary and minimizer. */
+                /**
+                 * Check all profiles against the same request boundary and minimizer.
+                 *
+                 * @param records - Captured telemetry buffer checked for redaction across protection profiles.
+                 * @returns Effect verifying restricted/vault suppression and Canary absence.
+                 */
                 (records) =>
                     Effect.gen(
                         /** Decode only fixture identities; no header is ever input to these authoritative services. */
@@ -589,7 +740,11 @@ const correlationAcceptance = () => {
 
     it.live(
         '6. rejected or unavailable sinks cannot become a business transaction prerequisite',
-        /** Existing bounded worker/flush owns loss; the wrapper introduces no exporter, retry or queue. */
+        /**
+         * Existing bounded worker/flush owns loss; the wrapper introduces no exporter, retry or queue.
+         *
+         * @returns Effect validating request completion when telemetry sinks fail or hang.
+         */
         () =>
             Effect.gen(
                 /** Exercise immediate rejection and cooperative nonresponse, including scope shutdown. */
@@ -597,7 +752,12 @@ const correlationAcceptance = () => {
                     // Reacquire the whole pipeline for each fault so a prior closed worker cannot mask loss.
                     for (const sink of ['reject', 'outage'] as const) {
                         yield* fixture(
-                            /** Business success and failure remain unchanged even when all attempted telemetry is lost. */
+                            /**
+                             * Business success and failure remain unchanged even when all attempted telemetry is lost.
+                             *
+                             * @param records - Captured telemetry buffer verified empty when the sink rejects or hangs.
+                             * @returns Effect exercising business success/failure under injected sink failures.
+                             */
                             (records) =>
                                 Effect.gen(
                                     /** Check failure counters and typed flush failure, not a fabricated delivery acknowledgement. */
