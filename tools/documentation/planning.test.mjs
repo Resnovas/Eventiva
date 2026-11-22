@@ -15,8 +15,9 @@
  */
 
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
-import { join, resolve } from 'node:path';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import test from 'node:test';
 import {
     authoredArtifact,
@@ -443,24 +444,26 @@ test('generated updates preserve delivered human checkpoint and later repository
 
 test('filesystem check is read-only, detects SVG drift and strict review blocks incomplete decision acceptance', /** Check mode reports drift without writing, and strict review fails while sources are unresolved. */ () => {
     const { snapshot, data, artifacts } = fixture();
-    const scratch = resolve('.amp/in/orb-backup');
-    mkdirSync(scratch, { recursive: true });
-    const root = mkdtempSync(join(scratch, 'planning-test-'));
-    mkdirSync(join(root, 'tools/documentation'), { recursive: true });
-    mkdirSync(join(root, 'docs/architecture'), { recursive: true });
-    writeFileSync(join(root, 'tools/documentation/linear-snapshot.json'), JSON.stringify(snapshot));
-    writeFileSync(join(root, 'tools/documentation/planning-data.json'), JSON.stringify(data));
-    for (const [path, text] of Object.entries(artifacts)) writeFileSync(join(root, path), text);
-    synchronizePlanning(root);
-    assert.deepEqual(synchronizePlanning(root, true).stale, []);
-    assert.throws(
-        /** Check the fixture while requiring complete review. */ () => {
-            synchronizePlanning(root, true, true);
-        },
-        /Decision review incomplete/
-    );
-    const svg = join(root, 'docs/planning/roadmap.svg');
-    writeFileSync(svg, 'bad SVG');
-    assert.deepEqual(synchronizePlanning(root, true).stale, ['docs/planning/roadmap.svg']);
-    assert.equal(readFileSync(svg, 'utf8'), 'bad SVG');
+    const root = mkdtempSync(join(tmpdir(), 'eventiva-planning-test-'));
+    try {
+        mkdirSync(join(root, 'tools/documentation'), { recursive: true });
+        mkdirSync(join(root, 'docs/architecture'), { recursive: true });
+        writeFileSync(join(root, 'tools/documentation/linear-snapshot.json'), JSON.stringify(snapshot));
+        writeFileSync(join(root, 'tools/documentation/planning-data.json'), JSON.stringify(data));
+        for (const [path, text] of Object.entries(artifacts)) writeFileSync(join(root, path), text);
+        synchronizePlanning(root);
+        assert.deepEqual(synchronizePlanning(root, true).stale, []);
+        assert.throws(
+            /** Check the fixture while requiring complete review. */ () => {
+                synchronizePlanning(root, true, true);
+            },
+            /Decision review incomplete/
+        );
+        const svg = join(root, 'docs/planning/roadmap.svg');
+        writeFileSync(svg, 'bad SVG');
+        assert.deepEqual(synchronizePlanning(root, true).stale, ['docs/planning/roadmap.svg']);
+        assert.equal(readFileSync(svg, 'utf8'), 'bad SVG');
+    } finally {
+        rmSync(root, { recursive: true, force: true });
+    }
 });

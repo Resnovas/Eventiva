@@ -16,6 +16,8 @@
 
 import { createHash, randomUUID } from 'node:crypto';
 import { mkdir, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { inspect } from 'node:util';
 import { SqlClient } from '@effect/sql';
@@ -109,7 +111,7 @@ const database = (dialect: Dialect) =>
                 url.pathname = `/${name}`;
                 return pg(url.toString());
             }
-            const dir = fileURLToPath(new URL('../../../.amp/in/orb-backup/location/', import.meta.url));
+            const dir = join(tmpdir(), 'eventiva-location-tests');
             yield* Effect.tryPromise(
                 /**
                  * Allocate only a private fixture directory.
@@ -118,7 +120,7 @@ const database = (dialect: Dialect) =>
                  */
                 () => mkdir(dir, { recursive: true })
             );
-            const path = `${dir}${randomUUID()}.db`;
+            const path = join(dir, `${randomUUID()}.db`);
             yield* Effect.addFinalizer(
                 /**
                  * Remove only this owned synthetic database file.

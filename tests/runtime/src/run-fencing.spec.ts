@@ -15,7 +15,8 @@
  */
 
 import { createHash, randomUUID } from 'node:crypto';
-import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { SqlClient } from '@effect/sql';
@@ -103,10 +104,9 @@ const fixture = (dialect: Dialect) =>
             } else {
                 const directory = yield* Effect.acquireRelease(
                     Effect.sync(
-                        /** Keep disposable files under the orb backup tree, not shared temporary storage. */ () => {
+                        /** Allocate a unique OS temporary directory for disposable SQLite files. */ () => {
                             // Each independent SQLite connection must address this same uniquely owned file.
-                            mkdirSync('.amp/in/orb-backup', { recursive: true });
-                            return mkdtempSync('.amp/in/orb-backup/fencing-');
+                            return mkdtempSync(join(tmpdir(), 'eventiva-fencing-'));
                         }
                     ),
                     /** Close all clients before removing this test-owned file tree. */ (path) =>

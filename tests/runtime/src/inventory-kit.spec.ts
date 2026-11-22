@@ -16,6 +16,8 @@
 
 import { createHash, randomUUID } from 'node:crypto';
 import { mkdirSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { SqlClient } from '@effect/sql';
 import { expect, it } from '@effect/vitest';
@@ -83,9 +85,9 @@ const database = (dialect: Dialect) =>
                 url.pathname = '/' + name;
                 open = /** Reconnect to the same retained SQL state, not a fresh database. */ () => pg(url.toString());
             } else {
-                const directory = fileURLToPath(new URL('../../../.amp/in/orb-backup/kit-tests/', import.meta.url));
+                const directory = join(tmpdir(), 'eventiva-kit-tests');
                 mkdirSync(directory, { recursive: true });
-                const filename = `${directory}${randomUUID()}.sqlite`;
+                const filename = join(directory, `${randomUUID()}.sqlite`);
                 open =
                     /** Separate SQLite clients may busy-refuse; the runtime must never blindly retry that error. */ () =>
                         localFile(Redacted.make(filename));

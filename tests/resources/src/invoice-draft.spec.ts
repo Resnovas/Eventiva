@@ -16,6 +16,8 @@
 
 import { createHash, randomUUID } from 'node:crypto';
 import { mkdir, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { inspect } from 'node:util';
 import { SqlClient } from '@effect/sql';
@@ -184,16 +186,16 @@ const database = (dialect: Dialect) =>
                 url.pathname = '/' + name;
                 return pg(url.toString());
             }
-            const directory = fileURLToPath(new URL('../../../.amp/in/orb-backup/invoice-tests/', import.meta.url));
+            const directory = join(tmpdir(), 'eventiva-invoice-tests');
             yield* Effect.tryPromise(
                 /**
-                 * Keep disposable SQLite state beneath backed-up scratch only.
+                 * Allocate a private disposable directory for SQLite state.
                  *
                  * @returns The directory creation promise.
                  */
                 () => mkdir(directory, { recursive: true })
             );
-            const path = directory + randomUUID() + '.sqlite';
+            const path = join(directory, `${randomUUID()}.sqlite`);
             yield* Effect.addFinalizer(
                 /**
                  * Remove only this generated fixture file.

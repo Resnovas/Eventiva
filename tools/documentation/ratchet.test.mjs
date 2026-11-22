@@ -16,7 +16,8 @@
 
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { test } from 'node:test';
 import { inspectSource } from './check.mjs';
@@ -204,9 +205,7 @@ const contextualSource =
  * @returns {{ root: string, file: string, base: string, ledger: object, writeLedger: (value: object) => void, run: (...args: string[]) => import('node:child_process').SpawnSyncReturns<string>, git: (...args: string[]) => string }} The fixture repository, its accepted ledger and helpers to rewrite the ledger, run the ratchet and run Git.
  */
 const historicalFixture = (t, text = contextualSource) => {
-    const scratch = resolve('.amp/in/orb-backup');
-    mkdirSync(scratch, { recursive: true });
-    const root = mkdtempSync(join(scratch, 'fingerprint-history-'));
+    const root = mkdtempSync(join(tmpdir(), 'eventiva-fingerprint-history-'));
     t.after(
         /** Remove the fixture repository. */ () => {
             rmSync(root, { recursive: true, force: true });
@@ -228,6 +227,9 @@ const historicalFixture = (t, text = contextualSource) => {
     mkdirSync(join(root, 'packages'), { recursive: true });
     mkdirSync(join(root, 'tools/documentation'), { recursive: true });
     mkdirSync(join(root, 'docs/planning'), { recursive: true });
+    mkdirSync(join(root, 'node_modules'), { recursive: true });
+    symlinkSync(resolve('node_modules/typescript'), join(root, 'node_modules/typescript'), 'dir');
+    writeFileSync(join(root, '.gitignore'), 'node_modules/\n');
     for (const name of ['check.mjs', 'ratchet.mjs'])
         copyFileSync(resolve('tools/documentation', name), join(root, 'tools/documentation', name));
     writeFileSync(join(root, file), text);

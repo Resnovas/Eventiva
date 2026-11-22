@@ -16,7 +16,8 @@
 
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
+import { copyFileSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import test from 'node:test';
 import { verificationStages } from './pipeline.mjs';
@@ -125,37 +126,36 @@ test('verification preserves every gate and dependency barrier without serializi
 
 test('Nx test hashes include every reused spec family and restore exactly without hashing unrelated docs', /** Exercise installed Nx against real configs and source bytes, never a hand-written hash approximation. */ () => {
     const root = resolve(import.meta.dirname, '../..');
-    const parent = join(root, '.amp/in/orb-backup/test-output/cache-input-regression');
-    mkdirSync(parent, { recursive: true });
-    const cwd = mkdtempSync(join(parent, 'run-'));
-    const archive = execFileSync(
-        'git',
-        [
-            'archive',
-            'HEAD',
-            'apps',
-            'packages',
-            'tests',
-            'tools',
-            'README.md',
-            '.gitignore',
-            '.nxignore',
-            'nx.json',
-            'package.json',
-            'pnpm-lock.yaml',
-            'pnpm-workspace.yaml',
-            'tsconfig.json',
-            'tsconfig.base.json',
-            'vitest.shared.ts',
-            'eslint.config.mjs',
-        ],
-        { cwd: root, maxBuffer: 128 * 1024 * 1024 }
-    );
-    execFileSync('tar', ['-xf', '-'], { cwd, input: archive });
-    for (const path of ['tests/contracts/project.json', 'tests/runtime/project.json'])
-        copyFileSync(join(root, path), join(cwd, path));
-    symlinkSync(join(root, 'node_modules'), join(cwd, 'node_modules'), 'dir');
-    const probe = `
+    const cwd = mkdtempSync(join(tmpdir(), 'eventiva-cache-input-regression-'));
+    try {
+        const archive = execFileSync(
+            'git',
+            [
+                'archive',
+                'HEAD',
+                'apps',
+                'packages',
+                'tests',
+                'tools',
+                'README.md',
+                '.gitignore',
+                '.nxignore',
+                'nx.json',
+                'package.json',
+                'pnpm-lock.yaml',
+                'pnpm-workspace.yaml',
+                'tsconfig.json',
+                'tsconfig.base.json',
+                'vitest.shared.ts',
+                'eslint.config.mjs',
+            ],
+            { cwd: root, maxBuffer: 128 * 1024 * 1024 }
+        );
+        execFileSync('tar', ['-xf', '-'], { cwd, input: archive });
+        for (const path of ['tests/contracts/project.json', 'tests/runtime/project.json'])
+            copyFileSync(join(root, path), join(cwd, path));
+        symlinkSync(join(root, 'node_modules'), join(cwd, 'node_modules'), 'dir');
+        const probe = `
 const { createRequire } = require('node:module');
 const { resolve } = require('node:path');
 const { readFileSync } = require('node:fs');
@@ -172,55 +172,62 @@ const { createTaskGraph } = req('./node_modules/nx/dist/src/tasks-runner/create-
     process.stdout.write(JSON.stringify(hashes.map(hash => hash.value)));
 })().catch(error => { console.error(error); process.exitCode = 1; });
 `;
-    /**
-     * Compute Nx's test-target hashes for the fixture workspace in a child process.
-     *
-     * @returns {Array<string>} The hash of each test target.
-     */
-    const hashes = () =>
-        JSON.parse(
-            execFileSync(process.execPath, ['-e', probe], {
-                cwd,
-                encoding: 'utf8',
-                maxBuffer: 8 * 1024 * 1024,
-                env: {
-                    PATH: process.env.PATH,
-                    HOME: process.env.HOME,
-                    NX_DAEMON: 'false',
-                    NX_CACHE_PROJECT_GRAPH: 'false',
-                },
-            })
-        );
-    const before = hashes();
-    const paths = [
-        'tests/resources/src/inventory-location.spec.ts',
-        'tests/telemetry/src/telemetry.spec.ts',
-        'tests/ui-modules/src/declarative-module.spec.tsx',
-        'tests/runtime/src/kernel-runtime.spec.ts',
-        'tests/runtime/src/marketplace.spec.ts',
-        'tests/runtime/src/trust.spec.ts',
-    ];
-    for (const path of paths) {
-        const file = join(cwd, path);
-        const source = readFileSync(file, 'utf8');
-        const changed = source.replace(/\.(toBe|toEqual|toMatchObject)\(/, '.not.$1(');
-        assert.notEqual(changed, source, `Select a real public assertion in ${path}.`);
-        try {
-            writeFileSync(file, changed);
-            const after = hashes();
-            assert.notEqual(
-                after[0],
-                before[0],
-                `Hash the reused spec ${path}; use dependency default inputs, not production.`
+        /**
+         * Compute Nx's test-target hashes for the fixture workspace in a child process.
+         *
+         * @returns {Array<string>} The hash of each test target.
+         */
+        const hashes = () =>
+            JSON.parse(
+                execFileSync(process.execPath, ['-e', probe], {
+                    cwd,
+                    encoding: 'utf8',
+                    maxBuffer: 8 * 1024 * 1024,
+                    env: {
+                        PATH: process.env.PATH,
+                        HOME: process.env.HOME,
+                        NX_DAEMON: 'false',
+                        NX_CACHE_PROJECT_GRAPH: 'false',
+                    },
+                })
             );
-            if (!path.startsWith('tests/ui-modules/'))
-                assert.notEqual(after[1], before[1], `Hash the runtime spec input ${path}.`);
-        } finally {
-            writeFileSync(file, source);
+        const before = hashes();
+        const paths = [
+            'tests/resources/src/inventory-location.spec.ts',
+            'tests/telemetry/src/telemetry.spec.ts',
+            'tests/ui-modules/src/declarative-module.spec.tsx',
+            'tests/runtime/src/kernel-runtime.spec.ts',
+            'tests/runtime/src/marketplace.spec.ts',
+            'tests/runtime/src/trust.spec.ts',
+        ];
+        for (const path of paths) {
+            const file = join(cwd, path);
+            const source = readFileSync(file, 'utf8');
+            const changed = source.replace(/\.(toBe|toEqual|toMatchObject)\(/, '.not.$1(');
+            assert.notEqual(changed, source, `Select a real public assertion in ${path}.`);
+            try {
+                writeFileSync(file, changed);
+                const after = hashes();
+                assert.notEqual(
+                    after[0],
+                    before[0],
+                    `Hash the reused spec ${path}; use dependency default inputs, not production.`
+                );
+                if (!path.startsWith('tests/ui-modules/'))
+                    assert.notEqual(after[1], before[1], `Hash the runtime spec input ${path}.`);
+            } finally {
+                writeFileSync(file, source);
+            }
+            assert.deepEqual(hashes(), before, `Restoring ${path} must restore both hashes.`);
         }
-        assert.deepEqual(hashes(), before, `Restoring ${path} must restore both hashes.`);
+        const unrelated = join(cwd, 'README.md');
+        writeFileSync(unrelated, readFileSync(unrelated, 'utf8') + '\nUnrelated hash control.\n');
+        assert.deepEqual(
+            hashes(),
+            before,
+            'Do not hash files outside these test projects and their dependency closure.'
+        );
+    } finally {
+        rmSync(cwd, { recursive: true, force: true });
     }
-    const unrelated = join(cwd, 'README.md');
-    writeFileSync(unrelated, readFileSync(unrelated, 'utf8') + '\nUnrelated hash control.\n');
-    assert.deepEqual(hashes(), before, 'Do not hash files outside these test projects and their dependency closure.');
 });

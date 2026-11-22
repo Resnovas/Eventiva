@@ -16,6 +16,8 @@
 
 import { createHash, randomUUID } from 'node:crypto';
 import { mkdirSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { SqlClient } from '@effect/sql';
 import { expect, it } from '@effect/vitest';
@@ -310,9 +312,9 @@ const importDatabase = (dialect: Dialect) =>
                 url.pathname = '/' + name;
                 open = /** The fixture URL contains no production authority. */ () => pg(url.toString());
             } else {
-                const folder = fileURLToPath(new URL('../../../.amp/in/orb-backup/import-tests/', import.meta.url));
+                const folder = join(tmpdir(), 'eventiva-import-tests');
                 mkdirSync(folder, { recursive: true });
-                const filename = folder + randomUUID() + '.sqlite';
+                const filename = join(folder, `${randomUUID()}.sqlite`);
                 open = /** A file survives closure of every host connection. */ () =>
                     localFile(Redacted.make(filename));
             }

@@ -15,7 +15,8 @@
  */
 
 import { randomUUID } from 'node:crypto';
-import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { SqlClient } from '@effect/sql';
@@ -93,9 +94,7 @@ const fixture = (dialect: Dialect) =>
                 Effect.sync(
                     /** Keep SQLite state disposable while allowing multiple connections during a test. */ () => {
                         // A shared unique directory permits real reconnects without sharing state with another test invocation.
-                        const root = join(process.cwd(), '.amp/in/orb-backup');
-                        mkdirSync(root, { recursive: true });
-                        return mkdtempSync(join(root, 'hook-producer-'));
+                        return mkdtempSync(join(tmpdir(), 'eventiva-hook-producer-'));
                     }
                 ),
                 /** Remove only this fixture's allocated directory when its scope closes. */

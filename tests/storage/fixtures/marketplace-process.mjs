@@ -17,7 +17,8 @@
 import assert from 'node:assert/strict';
 import { fork } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
@@ -271,9 +272,7 @@ if (role === 'worker') {
             child.kill('SIGKILL');
         });
     try {
-        const root = fileURLToPath(new URL('../../../.amp/in/orb-backup/', import.meta.url));
-        mkdirSync(root, { recursive: true });
-        const directory = mkdtempSync(join(root, 'marketplace-process-'));
+        const directory = mkdtempSync(join(tmpdir(), 'eventiva-marketplace-process-'));
         await run(Effect.addFinalizer(() => Effect.sync(() => rmSync(directory, { recursive: true, force: true }))));
         let database = join(directory, 'marketplace.sqlite');
         if (dialect === 'postgres') {

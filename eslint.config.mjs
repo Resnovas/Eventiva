@@ -140,7 +140,19 @@ const noPositionalUnionMemberIndexRestriction = {
     message:
         'Do not index Schema.Union.members by numeric position. Extract named schema constants and reference them directly in both unions.',
 };
-const baseSyntaxRestrictions = [reactDynamicRestriction, noEmptyCatchRestriction];
+const noAmpDirectoryMessage =
+    'Do not reference the .amp directory in repository code or tests. Use os.tmpdir() (for example mkdtempSync(join(tmpdir(), "eventiva-"))) for disposable test or scratch files.';
+const noAmpDirectoryRestrictions = [
+    {
+        selector: 'Literal:not([regex])[value=/(?:^|[\\\\/])\\.amp(?:[\\\\/]|$)/]',
+        message: noAmpDirectoryMessage,
+    },
+    {
+        selector: 'TemplateElement[value.raw=/(?:^|[\\\\/])\\.amp(?:[\\\\/]|$)/]',
+        message: noAmpDirectoryMessage,
+    },
+];
+const baseSyntaxRestrictions = [reactDynamicRestriction, noEmptyCatchRestriction, ...noAmpDirectoryRestrictions];
 
 const noZeroDelayUiTimer = {
     meta: {
@@ -452,7 +464,7 @@ export default [
             ],
             'no-restricted-syntax': [
                 'error',
-                reactDynamicRestriction,
+                ...baseSyntaxRestrictions,
                 {
                     selector: 'ImportExpression[source.value=/^(node:)?child_process$/]',
                     message:
@@ -464,6 +476,12 @@ export default [
                         'Use childTests/runChild from ./child-process.ts: require subprocess calls bypass timing and budget enforcement.',
                 },
             ],
+        },
+    },
+    {
+        files: ['tools/documentation/check.test.mjs'],
+        rules: {
+            'no-restricted-syntax': ['error', reactDynamicRestriction, noEmptyCatchRestriction],
         },
     },
     {

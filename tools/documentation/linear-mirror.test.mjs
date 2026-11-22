@@ -15,7 +15,8 @@
  */
 
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import {
@@ -327,8 +328,7 @@ test('refresh preserves exact human context before and after the generated regio
 });
 
 test('offline check catches drift without writing and writer preserves context; stale removals fail closed', /** Write, check, drift and refresh a mirror in a scratch directory. */ () => {
-    mkdirSync('.amp/in/orb-backup', { recursive: true });
-    const root = mkdtempSync('.amp/in/orb-backup/mirror-test-');
+    const root = mkdtempSync(join(tmpdir(), 'eventiva-mirror-test-'));
     try {
         assert.equal(synchronize(root, fixture()).length, 3);
         assert.deepEqual(synchronize(root, fixture(), true), []);

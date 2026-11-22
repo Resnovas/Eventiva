@@ -18,6 +18,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, symlinkSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { parseRegistry, redact, selectFeatures, summarizeProof } from './run.mjs';
 
@@ -165,16 +166,15 @@ test('report outcomes distinguish passed, failed, skipped and empty execution', 
 });
 
 /**
- * Isolate real CLI/hook operations from this checkout and leave reproducible fixtures in ignored orb scratch.
+ * Isolate real CLI/hook operations from this checkout in a temporary directory.
  *
- * @param {{ pipeline?: boolean }} [options] - What to copy into the disposable repository.
+ * @param {{ pipeline?: boolean, realNodeModules?: boolean }} [options] - What to copy into the disposable repository.
  * @param {boolean} [options.pipeline] - Also copy the pipeline and hook files and their package scripts.
+ * @param {boolean} [options.realNodeModules] - Symlink the workspace node_modules directory for tests that execute real Nx.
  * @returns {{ cwd: string, git: Function, run: Function, env: object }} The fixture directory, a Git runner, a tool runner and the child environment.
  */
-function fixture({ pipeline = false } = {}) {
-    const parent = resolve(import.meta.dirname, '../../.amp/in/orb-backup/test-output/verification-fixtures');
-    mkdirSync(parent, { recursive: true });
-    const cwd = mkdtempSync(join(parent, 'run-'));
+function fixture({ pipeline = false, realNodeModules = false } = {}) {
+    const cwd = mkdtempSync(join(tmpdir(), 'eventiva-verification-fixtures-'));
 
     /**
      * Run Git in the fixture repository.
@@ -187,6 +187,16 @@ function fixture({ pipeline = false } = {}) {
     git('init', '--quiet');
     git('config', 'user.name', 'Synthetic Fixture');
     git('config', 'user.email', 'fixture@example.invalid');
+    if (realNodeModules) {
+        symlinkSync(resolve(import.meta.dirname, '../../node_modules'), join(cwd, 'node_modules'), 'dir');
+    } else {
+        mkdirSync(join(cwd, 'node_modules'), { recursive: true });
+        symlinkSync(
+            resolve(import.meta.dirname, '../../node_modules/typescript'),
+            join(cwd, 'node_modules/typescript'),
+            'dir'
+        );
+    }
     mkdirSync(join(cwd, 'tools/verification'), { recursive: true });
     mkdirSync(join(cwd, 'tools/resources'), { recursive: true });
     copyFileSync(
@@ -197,7 +207,7 @@ function fixture({ pipeline = false } = {}) {
     mkdirSync(join(cwd, 'apps/billing'), { recursive: true });
     for (const name of ['run.mjs', 'pre-commit.mjs', 'pipeline.mjs', 'affected.mjs'])
         copyFileSync(join(import.meta.dirname, name), join(cwd, 'tools/verification', name));
-    writeFileSync(join(cwd, '.gitignore'), 'test-output/\n');
+    writeFileSync(join(cwd, '.gitignore'), 'test-output/\nnode_modules/\n');
     writeFileSync(join(cwd, 'apps/billing/input'), 'before\n');
     writeFileSync(
         join(cwd, 'package.json'),
@@ -264,8 +274,7 @@ else process.exit(9);
 }
 
 test('CLI serializes real Nx prerequisite processes sharing an exclusive synthetic resource', /** Feature commands run one at a time against a shared exclusive resource. */ () => {
-    const { cwd, git, run } = fixture();
-    symlinkSync(resolve(import.meta.dirname, '../../node_modules'), join(cwd, 'node_modules'), 'dir');
+    const { cwd, git, run } = fixture({ realNodeModules: true });
     writeFileSync(join(cwd, 'apps/billing/input'), 'after\n');
     writeFileSync(join(cwd, '.gitignore'), 'test-output/\nnode_modules/\n.nx/\n');
     writeFileSync(join(cwd, 'nx.json'), '{}');
@@ -568,6 +577,12 @@ console.log(stage + '_HISTORY_OK');
     const manifest = JSON.parse(readFileSync(manifestPath, 'utf8'));
     manifest.scripts['verify:static'] = 'node nested.mjs static';
     const affectedPath = join(cwd, 'node_modules/nx/dist/bin/nx.js');
+    mkdirSync(join(cwd, 'node_modules/nx/dist/bin'), { recursive: true });
+    symlinkSync(
+        resolve(import.meta.dirname, '../../node_modules/typescript'),
+        join(cwd, 'node_modules/typescript'),
+        'dir'
+    );
     writeFileSync(
         affectedPath,
         "require('node:child_process').execFileSync(process.execPath, ['nested.mjs', 'affected'], { stdio: 'inherit' });\n"

@@ -290,6 +290,36 @@ describe(
             ).toEqual([]);
         });
 
+        it('rejects .amp directory path literals across active code and tests while allowing os.tmpdir() and scanner regexes', /** Exercise the .amp path restriction on violating string/template paths alongside corrected and nearby legitimate controls. */ async () => {
+            const ampDir = ['.', 'amp'].join('');
+            const correction =
+                'Do not reference the .amp directory in repository code or tests. Use os.tmpdir() (for example mkdtempSync(join(tmpdir(), "eventiva-"))) for disposable test or scratch files.';
+            for (const file of [
+                'tests/resources/src/amp-probe.spec.ts',
+                'tests/telemetry/src/amp-probe.spec.ts',
+                'tools/verification/amp-probe.test.mjs',
+                'packages/runtime/src/amp-probe.ts',
+            ]) {
+                for (const code of [
+                    `export const dir = '../../../${ampDir}/in/orb-backup/location/';`,
+                    `export const dir = '${ampDir}/in/orb-backup/fencing-';`,
+                    `export const dir = (root: string) => \`\${root}/${ampDir}/in/test\`;`,
+                ]) {
+                    expect(await rulesInText(file, code)).toEqual([['no-restricted-syntax', correction]]);
+                }
+                for (const code of [
+                    "export const dir = 'eventiva-location-tests';",
+                    "export const word = 'example.ampere';",
+                    `export const ignore = /^(?:\\${ampDir})\\//;`,
+                ]) {
+                    expect(await rulesInText(file, code)).toEqual([]);
+                }
+            }
+            expect(
+                await rulesInText('tools/documentation/check.test.mjs', `export const ignored = '${ampDir}/in/a.ts';`)
+            ).toEqual([]);
+        });
+
         it('holds adopted packages to the JSDoc contract and refuses banned tags', /** Exercise the jsdoc rule set through ESLint on an adopted package path, with a passing control. */ async () => {
             const filePath = join(root, 'packages/integrations/formatjs/src/jsdoc-probe.ts');
             /**

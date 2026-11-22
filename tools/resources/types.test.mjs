@@ -15,7 +15,8 @@
  */
 
 import { strict as assert } from 'node:assert';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { test } from 'node:test';
@@ -29,7 +30,6 @@ const options = {
     noEmit: true,
     emitDeclarationOnly: false,
     rewriteRelativeImportExtensions: false,
-    rootDir: root,
 };
 const prefix = `import { Effect } from 'effect';
 import { declareResource, contributeFields, decodeResource, validateDefinition, type Resources } from ${JSON.stringify(join(root, 'packages/contracts/src/resource.ts'))};
@@ -64,9 +64,9 @@ const cases = [
 ];
 for (const [name, body, code] of cases)
     test(`resource compiler contract: ${name}`, /** Compile the case against the real contracts and expect its exact diagnostic, or none. */ () => {
-        mkdirSync(join(root, '.amp/in'), { recursive: true });
-        const directory = mkdtempSync(join(root, '.amp/in/resource-types-'));
+        const directory = mkdtempSync(join(tmpdir(), 'eventiva-resource-types-'));
         try {
+            symlinkSync(join(root, 'node_modules'), join(directory, 'node_modules'), 'dir');
             const path = join(directory, 'case.mts');
             writeFileSync(path, prefix + 'export const result = ' + body);
             const diagnostics = ts.getPreEmitDiagnostics(ts.createProgram([path], options)).filter(

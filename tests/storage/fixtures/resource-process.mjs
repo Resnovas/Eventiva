@@ -17,7 +17,8 @@
 import assert from 'node:assert/strict';
 import { fork } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
-import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { SqlClient } from '@effect/sql';
@@ -362,9 +363,7 @@ if (role === 'migration-worker') {
             false
         );
     try {
-        const root = fileURLToPath(new URL('../../../.amp/in/orb-backup/', import.meta.url));
-        mkdirSync(root, { recursive: true });
-        const directory = mkdtempSync(join(root, 'resource-process-'));
+        const directory = mkdtempSync(join(tmpdir(), 'eventiva-resource-process-'));
         await run(Effect.addFinalizer(() => Effect.sync(() => rmSync(directory, { recursive: true, force: true }))));
         let database = join(directory, 'resource.sqlite');
         if (dialect === 'postgres') {

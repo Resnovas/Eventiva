@@ -15,7 +15,9 @@
  */
 
 import { createHash } from 'node:crypto';
-import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { expect, it } from '@effect/vitest';
 import { Authorizer, Caller, type CallerIdentity } from '@eventiva/contracts/caller';
@@ -68,9 +70,7 @@ const database = <A, E, R>(
         Effect.sync(
             /** Keep synthetic database files outside tracked source and user review artifacts. */ () => {
                 // Only this newly allocated directory belongs to the fixture; cleanup must not remove shared backup state.
-                const root = fileURLToPath(new URL('../../../.amp/in/orb-backup/', import.meta.url));
-                mkdirSync(root, { recursive: true });
-                return mkdtempSync(`${root}settings-`);
+                return mkdtempSync(join(tmpdir(), 'eventiva-settings-'));
             }
         ),
         /** Share only the filename across separately scoped client acquisitions. */ (directory) =>

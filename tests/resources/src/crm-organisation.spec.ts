@@ -16,6 +16,8 @@
 
 import { createHash, randomUUID } from 'node:crypto';
 import { mkdir, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { inspect } from 'node:util';
 import { SqlClient } from '@effect/sql';
@@ -122,7 +124,7 @@ const database = (dialect: Dialect) =>
                 url.pathname = `/${name}`;
                 return pg(url.toString());
             }
-            const dir = fileURLToPath(new URL('../../../.amp/in/orb-backup/crm/', import.meta.url));
+            const dir = join(tmpdir(), 'eventiva-crm-tests');
             yield* Effect.tryPromise(
                 /**
                  * Allocate only the owned fixture directory; no repository or production records are touched.
@@ -131,7 +133,7 @@ const database = (dialect: Dialect) =>
                  */
                 () => mkdir(dir, { recursive: true })
             );
-            const path = `${dir}${randomUUID()}.db`;
+            const path = join(dir, `${randomUUID()}.db`);
             yield* Effect.addFinalizer(
                 /**
                  * Remove the owned SQLite database once all client scopes are closed.
