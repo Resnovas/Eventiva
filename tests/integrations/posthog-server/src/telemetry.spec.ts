@@ -62,7 +62,12 @@ afterEach(
 describe('PostHog telemetry provider', /** Register real-SDK transport, privacy and lifecycle regressions. */ () => {
     it.effect(
         'sends correlated minimal events through the real SDK without user identity, text or attributes',
-        /** Exercise the actual SDK's serialized export projection. */ () =>
+        /**
+         * Exercise the actual SDK's serialized export projection.
+         *
+         * @returns Effect verifying serialized wire batches include correlation fields and omit private data.
+         */
+        () =>
             Effect.gen(
                 /** Inspect outbound request bodies rather than only the SDK capture arguments. */ function* () {
                     // Capture serialized bytes so privacy assertions cover SDK-added fields as well as our projection.
@@ -70,10 +75,14 @@ describe('PostHog telemetry provider', /** Register real-SDK transport, privacy 
                     vi.stubGlobal(
                         'fetch',
                         vi.fn<typeof fetch>(
-                            /** Decode SDK compression locally while preventing external network access. */ async (
-                                _url,
-                                options
-                            ) => {
+                            /**
+                             * Decode SDK compression locally while preventing external network access.
+                             *
+                             * @param _url - Outbound ingestion URL intercepted by the test transport stub.
+                             * @param options - Fetch request options whose body contains raw or gzipped batch JSON.
+                             * @returns Promise resolving to a synthetic HTTP 200 JSON acknowledgement.
+                             */
+                            async (_url, options) => {
                                 // The SDK may gzip batches; decode either wire form before inspecting private-field leakage.
                                 const bytes = Buffer.from(await new Response(options?.body).arrayBuffer());
                                 bodies.push(
@@ -109,8 +118,13 @@ describe('PostHog telemetry provider', /** Register real-SDK transport, privacy 
                     );
                     expect(
                         bodies.map(
-                            /** Validate the wire envelope before comparing projected event properties. */ (body) =>
-                                Schema.decodeUnknownSync(wire)(body).batch
+                            /**
+                             * Validate the wire envelope before comparing projected event properties.
+                             *
+                             * @param body - UTF-8 JSON payload captured from one intercepted PostHog batch request.
+                             * @returns Decoded batch of projected PostHog event envelopes.
+                             */
+                            (body) => Schema.decodeUnknownSync(wire)(body).batch
                         )
                     ).toEqual([
                         [
@@ -145,13 +159,22 @@ describe('PostHog telemetry provider', /** Register real-SDK transport, privacy 
 
     it.effect(
         'rejects mismatched tenant, module, version, generation, purpose, profile and destination',
-        /** Exercise exact binding checks before SDK delivery. */ () =>
+        /**
+         * Exercise exact binding checks before SDK delivery.
+         *
+         * @returns Effect verifying mismatched bindings and invalid records fail locally without emitting HTTP requests.
+         */
+        () =>
             Effect.gen(
                 /** Alter each authority dimension independently and verify no request is emitted. */ function* () {
                     // A successful transport stub makes validation, not an incidental network error, responsible for rejection.
                     const transport = vi.fn<typeof fetch>(
-                        /** Supply a harmless response if an unexpected request escapes validation. */ async () =>
-                            new Response('{}', { status: 200 })
+                        /**
+                         * Supply a harmless response if an unexpected request escapes validation.
+                         *
+                         * @returns Promise resolving to a synthetic HTTP 200 JSON acknowledgement.
+                         */
+                        async () => new Response('{}', { status: 200 })
                     );
                     vi.stubGlobal('fetch', transport);
                     yield* Effect.gen(
@@ -195,13 +218,22 @@ describe('PostHog telemetry provider', /** Register real-SDK transport, privacy 
 
     it.effect(
         'reports SDK-swallowed HTTP failure and never retries or flushes a failed payload on shutdown',
-        /** Exercise bounded failure reporting without retrying revoked or failed payloads. */ () =>
+        /**
+         * Exercise bounded failure reporting without retrying revoked or failed payloads.
+         *
+         * @returns Effect verifying HTTP 503 responses surface as bounded write errors with no retries or retained payloads.
+         */
+        () =>
             Effect.gen(
                 /** Simulate an HTTP failure whose private response must not escape in the public error. */ function* () {
                     // Count through scope disposal: cleanup must not replay the failed payload after the explicit flush.
                     const transport = vi.fn<typeof fetch>(
-                        /** Return a canary-bearing failure to detect raw response leakage. */ async () =>
-                            new Response('private-server-canary', { status: 503 })
+                        /**
+                         * Return a canary-bearing failure to detect raw response leakage.
+                         *
+                         * @returns Promise resolving to a synthetic HTTP 503 response containing a secret canary body.
+                         */
+                        async () => new Response('private-server-canary', { status: 503 })
                     );
                     vi.stubGlobal('fetch', transport);
                     yield* Effect.gen(
@@ -221,7 +253,12 @@ describe('PostHog telemetry provider', /** Register real-SDK transport, privacy 
 
     it.effect(
         'rejects invalid configuration without making a request',
-        /** Exercise secure provider acquisition defaults. */ () =>
+        /**
+         * Exercise secure provider acquisition defaults.
+         *
+         * @returns Effect verifying invalid endpoints, restricted profiles, and empty credentials fail with configuration errors.
+         */
+        () =>
             Effect.gen(
                 /** Reject insecure endpoints, protected bindings and malformed credentials before SDK use. */ function* () {
                     // Fail acquisition independently for each invalid input; none is allowed to reach the transport.
@@ -248,19 +285,34 @@ describe('PostHog telemetry provider', /** Register real-SDK transport, privacy 
 
     it.effect(
         'interrupts network IO and rejects contending writes rather than queueing authorized payloads',
-        /** Exercise transport cancellation and single-flight admission. */ () =>
+        /**
+         * Exercise transport cancellation and single-flight admission.
+         *
+         * @returns Effect verifying contending writes fail as unavailable and interrupting aborts the active fetch.
+         */
+        () =>
             Effect.gen(
                 /** Keep one network request pending so contention and interruption are deterministic. */ function* () {
                     // Synchronize on actual transport entry rather than elapsed time to keep the contention window deterministic.
                     const started = yield* Deferred.make<void>();
                     let aborted = false;
                     const transport = vi.fn<typeof fetch>(
-                        /** Model a pending request that settles only when its abort signal fires. */ (_url, options) =>
+                        /**
+                         * Model a pending request that settles only when its abort signal fires.
+                         *
+                         * @param _url - Outbound ingestion URL intercepted by the test transport stub.
+                         * @param options - Fetch request options providing the AbortSignal tied to fiber interruption.
+                         * @returns Pending promise that rejects once the abort listener fires.
+                         */
+                        (_url, options) =>
                             new Promise(
-                                /** Notify the test of network entry and attach cancellation handling. */ (
-                                    _resolve,
-                                    reject
-                                ) => {
+                                /**
+                                 * Notify the test of network entry and attach cancellation handling.
+                                 *
+                                 * @param _resolve - Unused promise fulfillment callback because this stub only settles on abort.
+                                 * @param reject - Promise rejection callback invoked when the request AbortSignal fires.
+                                 */
+                                (_resolve, reject) => {
                                     // Signal admission before waiting for abort so the competing write overlaps this request.
                                     Effect.runSync(Deferred.succeed(started, undefined));
                                     options?.signal?.addEventListener(
@@ -294,13 +346,22 @@ describe('PostHog telemetry provider', /** Register real-SDK transport, privacy 
 
     it.effect(
         'closes handles on disposal and acquires independent providers on replacement',
-        /** Exercise provider ownership across replacement. */ () =>
+        /**
+         * Exercise provider ownership across replacement.
+         *
+         * @returns Effect verifying disposed handles stay unavailable while replacement scopes emit normally.
+         */
+        () =>
             Effect.gen(
                 /** Retain an expired handle and compare it with a newly scoped provider. */ function* () {
                     // Keep the service after its acquisition scope ends to test stale handles separately from replacement acquisition.
                     const transport = vi.fn<typeof fetch>(
-                        /** Accept only the live provider's expected request without real network IO. */ async () =>
-                            new Response('{}', { status: 200 })
+                        /**
+                         * Accept only the live provider's expected request without real network IO.
+                         *
+                         * @returns Promise resolving to a synthetic HTTP 200 JSON acknowledgement.
+                         */
+                        async () => new Response('{}', { status: 200 })
                     );
                     vi.stubGlobal('fetch', transport);
                     const old = yield* TelemetryExportProvider.pipe(
@@ -321,26 +382,43 @@ describe('PostHog telemetry provider', /** Register real-SDK transport, privacy 
 
     it.effect(
         'retains cancellation through delayed SDK preparation and refuses replacement work until settlement',
-        /** Exercise interruption before the SDK has entered its network transport. */ () =>
+        /**
+         * Exercise interruption before the SDK has entered its network transport.
+         *
+         * @returns Effect verifying cancellation before fetch aborts eventual delivery and blocks replacement writes until settlement.
+         */
+        () =>
             Effect.gen(
                 /** Delay SDK preparation to verify cancellation survives until the eventual fetch. */ function* () {
                     // Hold SDK preparation before fetch exists, exercising retained cancellation rather than an already-live request.
                     /** Release SDK preparation once the pending capture has been interrupted. */
                     let release: () => void =
-                        /** Provide an inert initial release until the promise executor installs the resolver. */ () =>
-                            undefined;
+                        /**
+                         * Provide an inert initial release until the promise executor installs the resolver.
+                         *
+                         * @returns Undefined before the gate promise assigns its real resolver callback.
+                         */
+                        () => undefined;
                     const gate = new Promise<void>(
-                        /** Retain the preparation resolver for deterministic interruption ordering. */ (resolve) => {
+                        /**
+                         * Retain the preparation resolver for deterministic interruption ordering.
+                         *
+                         * @param resolve - Gate fulfillment callback stored so the test can release SDK preparation after interruption.
+                         */
+                        (resolve) => {
                             release = resolve;
                         }
                     );
                     const prepared = yield* Deferred.make<void>();
                     const capture = PostHog.prototype.captureImmediate;
                     vi.spyOn(PostHog.prototype, 'captureImmediate').mockImplementation(
-                        /** Pause before delegating to real SDK delivery, preserving its receiver and payload. */ async function (
-                            this: PostHog,
-                            props
-                        ) {
+                        /**
+                         * Pause before delegating to real SDK delivery, preserving its receiver and payload.
+                         *
+                         * @param props - PostHog capture payload forwarded to the original captureImmediate implementation.
+                         * @returns Promise settled by the real SDK captureImmediate method once the gate opens.
+                         */
+                        async function (this: PostHog, props) {
                             // Preserve the real SDK receiver and delivery path after the test-controlled preparation barrier.
                             Effect.runSync(Deferred.succeed(prepared, undefined));
                             await gate;
@@ -351,10 +429,14 @@ describe('PostHog telemetry provider', /** Register real-SDK transport, privacy 
                     vi.stubGlobal(
                         'fetch',
                         vi.fn<typeof fetch>(
-                            /** Reject a request carrying the retained abort signal before counting delivery. */ async (
-                                _url,
-                                options
-                            ) => {
+                            /**
+                             * Reject a request carrying the retained abort signal before counting delivery.
+                             *
+                             * @param _url - Outbound ingestion URL intercepted by the test transport stub.
+                             * @param options - Fetch request options whose AbortSignal indicates whether cancellation survived preparation.
+                             * @returns Promise resolving to HTTP 200 only when the request arrives without an already-aborted signal.
+                             */
+                            async (_url, options) => {
                                 // Count only non-aborted delivery attempts so losing the retained signal becomes observable.
                                 if (options?.signal?.aborted) throw new Error('aborted-local-fixture');
                                 delivered++;
@@ -380,7 +462,12 @@ describe('PostHog telemetry provider', /** Register real-SDK transport, privacy 
 
     it.effect(
         'maps rejected SDK delivery and cleanup to bounded failures without retaining raw causes',
-        /** Exercise private-cause redaction for delivery and finalization failures. */ () =>
+        /**
+         * Exercise private-cause redaction for delivery and finalization failures.
+         *
+         * @returns Effect verifying SDK delivery and shutdown rejections yield bounded failures without secret canary text.
+         */
+        () =>
             Effect.gen(
                 /** Inject separate SDK rejections so neither public error path can retain raw exception text. */ function* () {
                     // Restore delivery before injecting cleanup failure so the two public error paths are tested independently.

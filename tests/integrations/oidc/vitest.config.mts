@@ -16,4 +16,11 @@
 
 import { testProject } from '../../../vitest.shared.ts';
 
+/**
+ * Vitest project for the OIDC session and token integration, with coverage measured over that integration's source only.
+ *
+ * @since 0.0.1
+ * @example
+ * pnpm nx run @eventiva/integrations.oidc-tests:test
+ */
 export default testProject('integrations.oidc-tests', ['packages/integrations/oidc/src/**'], import.meta.url);

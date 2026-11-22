@@ -16,6 +16,13 @@
 
 import { testProject } from '../../../vitest.shared.ts';
 
+/**
+ * Vitest project for the client-side PostHog flag adapter, with coverage measured over its flags module only.
+ *
+ * @since 0.0.1
+ * @example
+ * pnpm nx run @eventiva/integrations.posthog.client-tests:test
+ */
 export default testProject(
     'integrations.posthog.client-tests',
     ['packages/integrations/posthog-client/src/flags.ts'],

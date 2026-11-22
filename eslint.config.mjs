@@ -212,6 +212,7 @@ const jsdocAdoptedFiles = [
     'packages/ui-modules/src/**/*.{ts,tsx}',
     'tests/boundaries/{src/**/*.ts,vitest.config.mts}',
     'tests/contracts/{src/**/*.ts,vitest.config.mts}',
+    'tests/integrations/*/{src/**/*.ts,vitest.config.mts}',
     'tests/resources/{src/**/*.ts,vitest.config.mts}',
     'tests/schema/**/*.{ts,mts}',
     'tests/telemetry/{src/**/*.ts,fixtures/**/*.mjs,vitest.config.mts}',

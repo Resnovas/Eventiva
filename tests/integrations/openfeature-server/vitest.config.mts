@@ -16,6 +16,13 @@
 
 import { testProject } from '../../../vitest.shared.ts';
 
+/**
+ * Vitest project for the server-side OpenFeature flag provider, with coverage measured over that integration's source only.
+ *
+ * @since 0.0.1
+ * @example
+ * pnpm nx run @eventiva/integrations.openfeature.server-tests:test
+ */
 export default testProject(
     'integrations.openfeature.server-tests',
     ['packages/integrations/openfeature-server/src/**'],

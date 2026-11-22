@@ -18,20 +18,40 @@ import { PostHogClientProvider } from '@eventiva/integrations.posthog.client/fla
 import { describe, expect, it } from '@effect/vitest';
 import { ErrorCode, ProviderEvents } from '@openfeature/web-sdk';
 
-/** Expose a mutable cache and observable subscriptions without creating a real SDK client. */
+/**
+ * Expose a mutable cache and observable subscriptions without creating a real SDK client.
+ *
+ * @param flags - Initial map of feature flag keys to cached boolean or string variant values.
+ * @returns Test harness holding the backing flag map, registered refresh listeners, and stubbed PostHog client methods.
+ */
 const fake = (flags: Record<string, boolean | string>) => {
     const listeners = new Set</** Receive a simulated cache refresh without a payload. */ () => void>();
     return {
         flags,
         listeners,
         client: {
-            /** Look up the supplied cache directly so missing keys remain undefined. */
+            /**
+             * Look up the supplied cache directly so missing keys remain undefined.
+             *
+             * @param key - Feature flag identifier to read from the in-memory cache.
+             * @returns Cached boolean or string variant for the key, or undefined when absent.
+             */
             getFeatureFlag: (key: string) => flags[key],
-            /** Retain a cache listener and return synchronous removal for disposal assertions. */
+            /**
+             * Retain a cache listener and return synchronous removal for disposal assertions.
+             *
+             * @param callback - Subscriber invoked whenever the test triggers a simulated flag refresh.
+             * @returns Unsubscribe function that removes only this listener from the active set.
+             */
             onFeatureFlags: (/** Observe a simulated cache refresh without arguments. */ callback: () => void) => {
                 listeners.add(callback);
-                return /** Remove only this subscription, preserving other registered listeners. */ () =>
-                    listeners.delete(callback);
+                /**
+                 * Remove only this subscription, preserving other registered listeners.
+                 *
+                 * @returns Whether the listener was still registered when removal ran.
+                 */
+                const unsubscribe = () => listeners.delete(callback);
+                return unsubscribe;
             },
         },
     };
@@ -43,7 +63,7 @@ describe('PostHogClientProvider', /** Register cached value mapping, fallback an
         const provider = new PostHogClientProvider(fake({ on: true, off: false, variant: 'b' }).client);
         expect(provider.resolveBooleanEvaluation('on', false)).toMatchObject({
             value: true,
-            reason: 'TARGETING_MATCH'
+            reason: 'TARGETING_MATCH',
         });
         expect(provider.resolveBooleanEvaluation('off', true)).toMatchObject({ value: false });
         expect(provider.resolveBooleanEvaluation('variant', false)).toMatchObject({ value: true });
@@ -60,11 +80,11 @@ describe('PostHogClientProvider', /** Register cached value mapping, fallback an
         expect(provider.resolveStringEvaluation('missing', 'x').errorCode).toBe(ErrorCode.FLAG_NOT_FOUND);
         expect(provider.resolveStringEvaluation('on', 'x')).toMatchObject({
             value: 'x',
-            errorCode: ErrorCode.TYPE_MISMATCH
+            errorCode: ErrorCode.TYPE_MISMATCH,
         });
         expect(provider.resolveNumberEvaluation('on', 3)).toMatchObject({
             value: 3,
-            errorCode: ErrorCode.TYPE_MISMATCH
+            errorCode: ErrorCode.TYPE_MISMATCH,
         });
         expect(provider.resolveObjectEvaluation('on', { a: 1 })).toMatchObject({ value: { a: 1 } });
     });

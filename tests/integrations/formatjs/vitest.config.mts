@@ -16,4 +16,11 @@
 
 import { testProject } from '../../../vitest.shared.ts';
 
+/**
+ * Vitest project for the FormatJS i18n integration, with coverage measured over that integration's source only.
+ *
+ * @since 0.0.1
+ * @example
+ * pnpm nx run @eventiva/integrations.formatjs-tests:test
+ */
 export default testProject('integrations.formatjs-tests', ['packages/integrations/formatjs/src/**'], import.meta.url);

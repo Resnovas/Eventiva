@@ -16,6 +16,13 @@
 
 import { testProject } from '../../../vitest.shared.ts';
 
+/**
+ * Vitest project for the server trust and record-encryption crypto, with coverage measured over that integration's source only.
+ *
+ * @since 0.0.1
+ * @example
+ * pnpm nx run @eventiva/integrations.trust.server-tests:test
+ */
 export default testProject(
     'integrations.trust.server-tests',
     ['packages/integrations/trust.server/src/**'],

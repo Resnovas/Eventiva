@@ -35,23 +35,54 @@ const settings: typeof OidcVerifierSettings.Encoded = {
     allowInsecureLoopback: false,
 };
 
-/** Encode bytes or JSON as unpadded base64url, the JWS compact serialization alphabet. */
+/**
+ * Encode raw bytes or a JSON-serializable object as unpadded base64url for JWS compact serialization.
+ *
+ * @param value - Raw byte buffer or plain object to JSON-stringify before encoding.
+ * @returns Unpadded base64url-encoded string representation.
+ */
 const b64 = (value: Uint8Array | object) =>
     Buffer.from(value instanceof Uint8Array ? value : JSON.stringify(value)).toString('base64url');
 
-/** Generate an ECDSA P-256 signing key and its public JWK with a fixed key ID. */
+/**
+ * Generate a fresh ECDSA P-256 signing key pair and its tagged public JWK entry.
+ *
+ * @param kid - Key identifier assigned to the exported public JWK for header selection.
+ * @returns Effect yielding the WebCrypto key pair alongside its ES256 signature JWK.
+ */
 const keyPair = (kid: string) =>
     Effect.promise(
-        /** Create a fresh key for each fixture so no static private key lives in the repository. */ () =>
-            webcrypto.subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, true, ['sign', 'verify'])
+        /**
+         * Generate a fresh P-256 key pair per fixture so no static private key lives in the repository.
+         *
+         * @returns Promise resolving to an extractable ECDSA P-256 signing and verification key pair.
+         */
+        () => webcrypto.subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, true, ['sign', 'verify'])
     ).pipe(
         Effect.flatMap(
-            /** Export the public half as the JWKS entry the fake issuer serves. */ (pair) =>
+            /**
+             * Export the generated public key as the JWK entry served by the fake issuer.
+             *
+             * @param pair - Newly generated ECDSA P-256 CryptoKeyPair.
+             * @returns Effect yielding the original key pair paired with its tagged public JWK.
+             */
+            (pair) =>
                 Effect.promise(
-                    /** Read the public JWK. */ () => webcrypto.subtle.exportKey('jwk', pair.publicKey)
+                    /**
+                     * Export the public half of the key pair in JWK format.
+                     *
+                     * @returns Promise resolving to the raw public JsonWebKey object.
+                     */
+                    () => webcrypto.subtle.exportKey('jwk', pair.publicKey)
                 ).pipe(
                     Effect.map(
-                        /** Tag the JWK for selection by `kid`. */ (jwk) => ({
+                        /**
+                         * Attach JWS metadata fields to the exported public JWK for selection by kid.
+                         *
+                         * @param jwk - Raw public JsonWebKey exported from WebCrypto.
+                         * @returns Bundle containing the CryptoKeyPair and the ES256 signature JWK with its kid.
+                         */
+                        (jwk) => ({
                             pair,
                             jwk: { ...jwk, kid, alg: 'ES256', use: 'sig' },
                         })
@@ -60,10 +91,22 @@ const keyPair = (kid: string) =>
         )
     );
 
-/** Sign a compact JWS with the given header and payload using ES256. */
+/**
+ * Sign a compact JWS token over the given header and payload using ES256.
+ *
+ * @param key - Private ECDSA signing key used to compute the token signature.
+ * @param header - JWS protected header object such as alg, typ, and kid.
+ * @param payload - JWT claims payload object to serialize and sign.
+ * @returns Effect yielding the three-part compact JWS string.
+ */
 const sign = (key: webcrypto.CryptoKey, header: object, payload: object) =>
     Effect.promise(
-        /** Produce the IEEE P1363 signature JWS requires over `header.payload`. */ () =>
+        /**
+         * Compute the IEEE P1363 ECDSA SHA-256 signature over the base64url header and payload input.
+         *
+         * @returns Promise resolving to the raw signature ArrayBuffer.
+         */
+        () =>
             webcrypto.subtle.sign(
                 { name: 'ECDSA', hash: 'SHA-256' },
                 key,
@@ -71,15 +114,33 @@ const sign = (key: webcrypto.CryptoKey, header: object, payload: object) =>
             )
     ).pipe(
         Effect.map(
-            /** Assemble the compact token. */ (signature) =>
-                `${b64(header)}.${b64(payload)}.${b64(new Uint8Array(signature))}`
+            /**
+             * Concatenate the encoded header, payload, and signature into a compact JWS token.
+             *
+             * @param signature - Raw IEEE P1363 ECDSA signature bytes from WebCrypto.
+             * @returns Dot-delimited compact JWS string.
+             */
+            (signature) => `${b64(header)}.${b64(payload)}.${b64(new Uint8Array(signature))}`
         )
     );
 
-/** Serve discovery and JWKS for one issuer; `jwks: undefined` simulates a key endpoint outage. */
+/**
+ * Build a stubbed OidcFetch handler serving discovery and JWKS endpoints for one issuer, where omitted keys simulate a JWKS outage.
+ *
+ * @param served - Stubbed issuer discovery and JWKS configuration.
+ * @param served.issuer - Issuer identifier returned in the OpenID Connect discovery document.
+ * @param served.keys - Public JWK entries served from the certs endpoint, or undefined to fail key fetches.
+ * @returns Fetch implementation responding only to discovery and JWKS URLs.
+ */
 const fakeIssuer =
     (served: { issuer: string; keys?: ReadonlyArray<object> }): OidcFetch =>
-    /** Answer only the two endpoints the verifier may call. */ (url) => {
+    /**
+     * Answer only the discovery and JWKS endpoints that the OIDC verifier is permitted to call.
+     *
+     * @param url - Request URL invoked by the OIDC verifier.
+     * @returns Promise resolving to a JSON discovery or JWKS Response, or rejecting with a TypeError on outage or unknown paths.
+     */
+    (url) => {
         // Missing JWKS remains an endpoint outage, not a successful empty key set or a permissive network fallback.
         if (url.endsWith('/.well-known/openid-configuration'))
             return Promise.resolve(
@@ -109,7 +170,14 @@ const fixture = Effect.gen(
         };
         const header = { alg: 'ES256', typ: 'at+jwt', kid: 'k1' };
         const verifier = yield* makeOidcVerifier(settings, { fetch: fakeIssuer({ issuer, keys: [good.jwk] }) });
-        /** Mint a token with optional header/claim overrides and signing key. */
+        /**
+         * Mint a signed access token by merging optional claim and header overrides onto the baseline fixture.
+         *
+         * @param overrides - Partial JWT claim overrides merged over the default valid claims.
+         * @param headerOverrides - Partial JWS header overrides merged over the default ES256 at+jwt header.
+         * @param key - Private signing key used to sign the token, defaulting to the fixture issuer key.
+         * @returns Effect yielding the compact signed JWS token string.
+         */
         const mint = (overrides: object = {}, headerOverrides: object = {}, key = good.pair.privateKey) =>
             sign(key, { ...header, ...headerOverrides }, { ...claims, ...overrides });
         return { verifier, mint, claims, now, good };
@@ -119,7 +187,12 @@ const fixture = Effect.gen(
 describe('OIDC access-token verifier', /** Signature, RFC 9068 and Eventiva client/session rules. */ () => {
     it.live(
         'normalizes a valid at+jwt token and derives the Eventiva session from the issuer and sid',
-        /** Accept one well-formed token. */ () =>
+        /**
+         * Verify that a valid at+jwt access token normalizes all claims and handles multi-audience and omitted-scope inputs.
+         *
+         * @returns Effect exercising verification of baseline and multi-audience valid access tokens.
+         */
+        () =>
             Effect.gen(
                 /** Compare every normalized field against values derived independently from the fixture. */ function* () {
                     // Exact objects catch retained provider metadata; the second token isolates multi-audience and absent-scope normalization.
@@ -148,17 +221,35 @@ describe('OIDC access-token verifier', /** Signature, RFC 9068 and Eventiva clie
 
     it.live(
         'refuses tokens that fail signature, type, issuer, audience, time, client or session rules',
-        /** Each case changes exactly one property of an otherwise valid token. */ () =>
+        /**
+         * Verify that mutating any single cryptographic, claim, client, or session requirement triggers the expected refusal reason.
+         *
+         * @returns Effect exercising each single-fault token rejection case against the verifier.
+         */
+        () =>
             Effect.gen(
                 /** Collect each refusal reason so a wrong classification is visible. */ function* () {
                     // Correctly signed bad claims isolate validation, while the same-kid foreign key independently probes cryptographic trust.
                     const { verifier, mint, now } = yield* fixture;
                     const other = yield* keyPair('k1');
-                    /** Verify a token and return the refusal reason it fails with. */
+                    /**
+                     * Verify a raw token string and extract the refusal reason it fails with.
+                     *
+                     * @param token - Raw compact JWT string to pass to the OIDC verifier.
+                     * @returns Effect yielding the closed refusal reason string produced by verification failure.
+                     */
                     const reason = (token: string) =>
                         verifier.verify(Redacted.make(token)).pipe(
                             Effect.flip,
-                            Effect.map(/** Keep only the closed reason. */ (error) => error.reason)
+                            Effect.map(
+                                /**
+                                 * Extract the closed refusal reason from the verification error.
+                                 *
+                                 * @param error - Typed OIDC token verification error.
+                                 * @returns Closed refusal reason string classifying why the token was rejected.
+                                 */
+                                (error) => error.reason
+                            )
                         );
                     const valid = yield* mint();
                     const [h, p] = valid.split('.');
@@ -190,7 +281,12 @@ describe('OIDC access-token verifier', /** Signature, RFC 9068 and Eventiva clie
 
     it.live(
         'reports a key endpoint outage as unavailable rather than invalid',
-        /** Discovery succeeds but JWKS cannot be fetched. */ () =>
+        /**
+         * Verify that a JWKS fetch outage reports unavailable rather than invalid even when given a properly signed token.
+         *
+         * @returns Effect exercising token verification when discovery succeeds but the JWKS endpoint fails.
+         */
+        () =>
             Effect.gen(
                 /** A verifier whose key fetch fails must refuse with the outage reason. */ function* () {
                     // Use a valid minted token so an invalid-token error cannot conceal a key-service outage.
@@ -204,16 +300,35 @@ describe('OIDC access-token verifier', /** Signature, RFC 9068 and Eventiva clie
 
     it.effect(
         'fails construction closed for bad settings, insecure issuers and mismatched discovery',
-        /** No verifier is returned unless the issuer is safe and exactly confirmed. */ () =>
+        /**
+         * Verify that verifier construction fails closed for invalid settings, insecure issuers, and mismatched or unreachable discovery.
+         *
+         * @returns Effect exercising configuration validation, discovery mismatch checks, and allowed loopback construction.
+         */
+        () =>
             Effect.gen(
                 /** Collect each configuration refusal reason. */ function* () {
                     // Explicit loopback permission is a narrow exception: it must not authorize arbitrary insecure issuers.
                     const ok = fakeIssuer({ issuer, keys: [] });
-                    /** Build a verifier and return the configuration refusal reason. */
+                    /**
+                     * Attempt to construct an OIDC verifier and extract the configuration refusal reason on failure.
+                     *
+                     * @param input - Verifier settings under test.
+                     * @param fetch - Stubbed fetch handler simulating discovery and JWKS responses.
+                     * @returns Effect yielding the closed refusal reason string from verifier construction failure.
+                     */
                     const reason = (input: OidcVerifierInput, fetch = ok) =>
                         makeOidcVerifier(input, { fetch }).pipe(
                             Effect.flip,
-                            Effect.map(/** Keep only the closed reason. */ (error) => error.reason)
+                            Effect.map(
+                                /**
+                                 * Extract the closed refusal reason from the verifier construction error.
+                                 *
+                                 * @param error - Typed OIDC verifier construction error.
+                                 * @returns Closed refusal reason string classifying why construction failed.
+                                 */
+                                (error) => error.reason
+                            )
                         );
                     expect(yield* reason({ ...settings, clients: [] })).toBe('invalid-settings');
                     expect(yield* reason({ ...settings, algorithms: ['HS256'] })).toBe('invalid-settings');
@@ -231,8 +346,12 @@ describe('OIDC access-token verifier', /** Signature, RFC 9068 and Eventiva clie
                     expect(
                         yield* reason(
                             settings,
-                            /** Simulate the issuer being unreachable. */ () =>
-                                Promise.reject(new TypeError('fetch failed'))
+                            /**
+                             * Simulate an unreachable OIDC issuer by rejecting every discovery request.
+                             *
+                             * @returns Rejected promise carrying a network TypeError.
+                             */
+                            () => Promise.reject(new TypeError('fetch failed'))
                         )
                     ).toBe('discovery-failed');
                     const loopback = 'http://127.0.0.1:8080/realms/x';
@@ -257,7 +376,12 @@ describe('OIDC access-token verifier', /** Signature, RFC 9068 and Eventiva clie
 
     it.effect(
         'reads settings from configuration with safe defaults',
-        /** Defaults are ES256 only and no plain HTTP. */ () =>
+        /**
+         * Verify that oidcVerifierSettings reads configuration values and applies ES256-only and HTTPS-only defaults.
+         *
+         * @returns Effect exercising configuration parsing against a minimal environment map.
+         */
+        () =>
             Effect.gen(
                 /** Parse a minimal configuration and check the defaults. */ function* () {
                     // Compare the full configuration so defaults cannot silently widen algorithms or permit plaintext transport.

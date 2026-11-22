@@ -19,14 +19,24 @@ import { describe, expect, it } from '@effect/vitest';
 import { PostHogServerProvider } from '@posthog/openfeature-node-provider';
 import { ConfigProvider, Effect, Option, Redacted } from 'effect';
 
-/** Replace ambient configuration with deterministic fixture values for one test effect. */
+/**
+ * Replace ambient configuration with deterministic fixture values for one test effect.
+ *
+ * @param values - Key-value map injected into an in-memory Effect ConfigProvider.
+ * @returns Effect combinator that provides the deterministic configuration map to a test effect.
+ */
 const withConfig = (values: Record<string, string>) =>
     Effect.withConfigProvider(ConfigProvider.fromMap(new Map(Object.entries(values))));
 
 describe('PostHog server provider', /** Register optional configuration, redaction and scoped construction regressions. */ () => {
     it.effect(
         'stays off without a project key',
-        /** Supply no configuration so acquisition remains optional. */ () =>
+        /**
+         * Supply no configuration so acquisition remains optional.
+         *
+         * @returns Effect verifying absent credentials yield Option.none for parsed options and scoped provider acquisition.
+         */
+        () =>
             Effect.gen(
                 /** Verify absent credentials disable both parsed options and provider acquisition. */ function* () {
                     // Check acquisition as well as parsing so an empty configuration cannot instantiate an unintended client.
@@ -38,7 +48,12 @@ describe('PostHog server provider', /** Register optional configuration, redacti
 
     it.effect(
         'reads the key as a secret and defaults to the EU host',
-        /** Supply only a fixture key to exercise redaction and the default endpoint. */ () =>
+        /**
+         * Supply only a fixture key to exercise redaction and the default endpoint.
+         *
+         * @returns Effect verifying the API key is stored as a Redacted secret and the host defaults to PostHog EU.
+         */
+        () =>
             Effect.gen(
                 /** Verify explicit secret access works while ordinary rendering conceals the key. */ function* () {
                     // Explicit unwrapping is permitted; ordinary string conversion must not expose the same secret.
@@ -52,7 +67,12 @@ describe('PostHog server provider', /** Register optional configuration, redacti
 
     it.effect(
         'builds an OpenFeature provider whose client lives as long as the scope',
-        /** Compare explicit and configuration-driven scoped provider acquisition. */ () =>
+        /**
+         * Compare explicit and configuration-driven scoped provider acquisition.
+         *
+         * @returns Effect verifying both explicit and config-backed routes construct and dispose a PostHogServerProvider.
+         */
+        () =>
             Effect.gen(
                 /** Verify both construction routes acquire a provider and complete their scopes. */ function* () {
                     // Close each acquisition without evaluating flags; this checks construction rather than remote delivery.

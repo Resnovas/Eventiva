@@ -16,6 +16,13 @@
 
 import { testProject } from '../../../vitest.shared.ts';
 
+/**
+ * Vitest project for the outbound HTTP action client integration, with coverage measured over that integration's source only.
+ *
+ * @since 0.0.1
+ * @example
+ * pnpm nx run @eventiva/integrations.http-client-tests:test
+ */
 export default testProject(
     'integrations.http-client-tests',
     ['packages/integrations/http-client/src/**'],
