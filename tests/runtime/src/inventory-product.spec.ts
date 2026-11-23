@@ -51,7 +51,12 @@ import { migrateResources, resourceProvider } from '@eventiva/integrations.sql/r
 import { makeTestOnlyHarness } from '@eventiva/runtime/testing';
 import { ConfigProvider, Context, Deferred, Effect, Either, Layer, Redacted, Ref, Schema } from 'effect';
 
-/** Distinct private fixture identities carry no real equipment, caller or supplier data. */
+/**
+ * Distinct private fixture identities carry no real equipment, caller or supplier data.
+ *
+ * @param n - Fixture ordinal encoded as the UUID's final hexadecimal segment.
+ * @returns Deterministic UUIDv7-shaped string unique to that ordinal.
+ */
 const id = (n: number) => `019b0000-0000-7000-8000-${n.toString(16).padStart(12, '0')}`;
 const caller = {
     subject: SubjectId.make(id(1)),
@@ -72,7 +77,12 @@ const product: Product = {
 
 it.scoped(
     'product dispatch rechecks live policy while incompatible provider discovery fails closed',
-    /** This isolated host fixture proves the new specifications' policy metadata, not stock or persistence. */ () =>
+    /**
+     * This isolated host fixture proves the new specifications' policy metadata, not stock or persistence.
+     *
+     * @returns Scoped Effect asserting flag, permission and target refusals and unsupported-schema discovery on one live host.
+     */
+    () =>
         Effect.gen(
             /** Vary independent policy controls against the same registered inventory and wire entry point. */ function* () {
                 // Rebuilding the host after each revocation would hide cached-authority defects.
@@ -81,11 +91,21 @@ it.scoped(
                 const permissions = yield* Ref.make<ReadonlySet<string>>(new Set(['inventory.catalogue.read']));
                 const targetAllowed = yield* Ref.make(true);
                 const flags = Layer.succeed(Flags, {
-                    /** Missing remote configuration falls back to the declaration; tests may explicitly enable without changing it. */
+                    /**
+                     * Missing remote configuration falls back to the declaration; tests may explicitly enable without changing it.
+                     *
+                     * @param flag - Flag declaration whose safe default applies when no test value is set.
+                     * @returns Effect succeeding with the declaration's safe default, or an explicit TEST evaluation of the current value.
+                     */
                     evaluate: (flag) =>
                         Ref.get(enabled).pipe(
                             Effect.map(
-                                /** Preserve a meaningful distinction between missing flag configuration and explicit test enablement. */
+                                /**
+                                 * Preserve a meaningful distinction between missing flag configuration and explicit test enablement.
+                                 *
+                                 * @param value - Current test override, or null when no flag configuration exists.
+                                 * @returns Safe default evaluation for null, otherwise a non-fallback TEST evaluation carrying the value.
+                                 */
                                 (value) =>
                                     value === null
                                         ? safeDefault(flag)
@@ -94,22 +114,44 @@ it.scoped(
                         ),
                 });
                 const authority = Layer.succeed(Authorizer, {
-                    /** Check canonical permission at every discovery or dispatch, never a permission copied from caller input. */
+                    /**
+                     * Check canonical permission at every discovery or dispatch, never a permission copied from caller input.
+                     *
+                     * @param _caller - Invoking caller, unused because grants come from the shared permission Ref.
+                     * @param action - Action specification whose required permission is checked.
+                     * @returns Effect succeeding when the current grants include the action's permission, otherwise failing Forbidden.
+                     */
                     canInvoke: (_caller, action) =>
                         Ref.get(permissions).pipe(
                             Effect.flatMap(
-                                /** Lack of write permission must refuse before wire input validation can disclose product data. */
+                                /**
+                                 * Lack of write permission must refuse before wire input validation can disclose product data.
+                                 *
+                                 * @param grants - Permission set currently held in the fixture Ref.
+                                 * @returns Effect.void when the permission is granted, otherwise a failing permission Forbidden.
+                                 */
                                 (grants) =>
                                     grants.has(action.permission)
                                         ? Effect.void
                                         : Effect.fail(new Forbidden({ action: action.name, reason: 'permission' }))
                             )
                         ),
-                    /** Target policy is independent of permission and remains live within an existing authenticated session. */
+                    /**
+                     * Target policy is independent of permission and remains live within an existing authenticated session.
+                     *
+                     * @param _caller - Invoking caller, unused because target access comes from the shared Ref.
+                     * @param action - Action specification named in any refusal.
+                     * @returns Effect succeeding while target access is allowed, otherwise failing with a target Forbidden.
+                     */
                     check: (_caller, action) =>
                         Ref.get(targetAllowed).pipe(
                             Effect.flatMap(
-                                /** A revoked target cannot be read just because coarse permission and feature gates remain on. */
+                                /**
+                                 * A revoked target cannot be read just because coarse permission and feature gates remain on.
+                                 *
+                                 * @param allowed - Current target-access flag from the fixture Ref.
+                                 * @returns Effect.void when allowed, otherwise a failing target Forbidden.
+                                 */
                                 (allowed) =>
                                     allowed
                                         ? Effect.void
@@ -130,33 +172,60 @@ it.scoped(
                                 description: 'Private product authorization fixture.',
                                 flags: [inventoryFlag],
                                 actions: productActions.map(
-                                    /** Advertise exactly the portable specification names. */ (action) => action.name
+                                    /**
+                                     * Advertise exactly the portable specification names.
+                                     *
+                                     * @param action - Product action specification to advertise.
+                                     * @returns The specification's action name.
+                                     */
+                                    (action) => action.name
                                 ),
                             },
                             actions: [
                                 implement(
                                     CreateProduct,
-                                    /** Fixture only; this does not persist a product. */ () => Effect.succeed(product)
+                                    /**
+                                     * Fixture only; this does not persist a product.
+                                     *
+                                     * @returns Effect succeeding with the synthetic product fixture.
+                                     */
+                                    () => Effect.succeed(product)
                                 ),
                                 implement(
                                     UpdateProduct,
-                                    /** Fixture only; this does not alter a product revision. */ () =>
-                                        Effect.succeed(product)
+                                    /**
+                                     * Fixture only; this does not alter a product revision.
+                                     *
+                                     * @returns Effect succeeding with the unchanged synthetic product fixture.
+                                     */
+                                    () => Effect.succeed(product)
                                 ),
                                 implement(
                                     ArchiveProduct,
-                                    /** Fixture only; this does not archive a stored row. */ () =>
-                                        Effect.succeed({ ...product, archived: true })
+                                    /**
+                                     * Fixture only; this does not archive a stored row.
+                                     *
+                                     * @returns Effect succeeding with a copy of the fixture marked archived.
+                                     */
+                                    () => Effect.succeed({ ...product, archived: true })
                                 ),
                                 implement(
                                     GetProduct,
-                                    /** Positive read control distinguishes a working host from unconditional refusal. */ () =>
-                                        Effect.succeed(product)
+                                    /**
+                                     * Positive read control distinguishes a working host from unconditional refusal.
+                                     *
+                                     * @returns Effect succeeding with the synthetic product fixture.
+                                     */
+                                    () => Effect.succeed(product)
                                 ),
                                 implement(
                                     ListProducts,
-                                    /** Positive list control supplies only this private synthetic record. */ () =>
-                                        Effect.succeed({ products: [product], next: null })
+                                    /**
+                                     * Positive list control supplies only this private synthetic record.
+                                     *
+                                     * @returns Effect succeeding with a final page holding only the fixture product.
+                                     */
+                                    () => Effect.succeed({ products: [product], next: null })
                                 ),
                             ],
                         };
@@ -181,7 +250,15 @@ it.scoped(
                         yield* Ref.set(permissions, new Set(['inventory.catalogue.read', 'inventory.catalogue.write']));
                         expect(yield* host.actions).toEqual(
                             productActions
-                                .map(/** Sort expected IDs independently from inventory. */ (action) => action.name)
+                                .map(
+                                    /**
+                                     * Sort expected IDs independently from inventory.
+                                     *
+                                     * @param action - Product action specification.
+                                     * @returns The specification's action name.
+                                     */
+                                    (action) => action.name
+                                )
                                 .sort()
                         );
                         expect((yield* Effect.flip(inventory.list(caller)))._tag).toBe('UnsupportedSchema');
@@ -205,12 +282,22 @@ it.scoped(
         )
 );
 
-/** Bind only disposable loopback PostgreSQL or isolated file-backed SQLite; never accept a production test target. */
+/**
+ * Bind only disposable loopback PostgreSQL or isolated file-backed SQLite; never accept a production test target.
+ *
+ * @param dialect - SQL dialect selecting a loopback PostgreSQL database or a temporary SQLite file.
+ * @returns Scoped Effect succeeding with the migrated client and a factory that reopens the same database.
+ */
 const database = (dialect: Dialect) =>
     Effect.gen(
         /** Keep a fresh database for each tenant; SQL's persisted tenant binding is intentionally one tenant per database. */ function* () {
             // Database creation/drop is allowed only for a disposable loopback fixture, never a configured external service.
-            /** Read the same existing configuration boundary as storage conformance tests. */
+            /**
+             * Read the same existing configuration boundary as storage conformance tests.
+             *
+             * @param url - Connection URL of the disposable loopback database.
+             * @returns PostgreSQL client layer configured with that URL as DATABASE_URL.
+             */
             const pg = (url: string) =>
                 client.pipe(
                     Layer.provide(Layer.setConfigProvider(ConfigProvider.fromMap(new Map([['DATABASE_URL', url]]))))
@@ -228,18 +315,32 @@ const database = (dialect: Dialect) =>
                 const name = `product_${randomUUID().replaceAll('-', '')}`;
                 yield* admin`CREATE DATABASE ${admin(name)} TEMPLATE template0`;
                 yield* Effect.addFinalizer(
-                    /** Drop only the database created by this fixture, after scoped clients close. */ () =>
-                        admin`DROP DATABASE ${admin(name)}`.pipe(Effect.orDie)
+                    /**
+                     * Drop only the database created by this fixture, after scoped clients close.
+                     *
+                     * @returns Effect that drops the fixture database, dying on failure.
+                     */
+                    () => admin`DROP DATABASE ${admin(name)}`.pipe(Effect.orDie)
                 );
                 url.pathname = '/' + name;
-                open = /** Each reopen obtains a new independent pool against the same retained fixture. */ () =>
-                    pg(url.toString());
+                open =
+                    /**
+                     * Each reopen obtains a new independent pool against the same retained fixture.
+                     *
+                     * @returns PostgreSQL client layer for the retained disposable database.
+                     */
+                    () => pg(url.toString());
             } else {
                 const folder = join(tmpdir(), 'eventiva-product-tests');
                 mkdirSync(folder, { recursive: true });
                 const filename = join(folder, `${randomUUID()}.sqlite`);
-                open = /** A reopened client cannot recover state from an in-memory test map. */ () =>
-                    localFile(Redacted.make(filename));
+                open =
+                    /**
+                     * A reopened client cannot recover state from an in-memory test map.
+                     *
+                     * @returns SQLite client layer for the same temporary database file.
+                     */
+                    () => localFile(Redacted.make(filename));
             }
             const sql = Context.get(yield* Layer.build(open()), SqlClient.SqlClient);
             yield* migrate(
@@ -253,7 +354,12 @@ const database = (dialect: Dialect) =>
 for (const dialect of ['sqlite', 'postgres'] as const) {
     it.scopedLive(
         `private product actions persist atomically with tenant isolation and current policy: ${dialect}`,
-        /** Exercise actual common-host invocation over real providers, never handlers invoked directly. */ () =>
+        /**
+         * Exercise actual common-host invocation over real providers, never handlers invoked directly.
+         *
+         * @returns Scoped Effect asserting atomic, tenant-isolated and policy-checked product persistence for this dialect.
+         */
+        () =>
             Effect.gen(
                 /** Keep failures observable through the public wire result while inspecting retained resource state for atomicity. */ function* () {
                     // Fault controls live outside SQL rollback so a revoked grant stays revoked when an attempt retries.
@@ -275,11 +381,22 @@ for (const dialect of ['sqlite', 'postgres'] as const) {
                     >('none');
                     const barrier = yield* Deferred.make<void>();
                     const flags = Layer.succeed(Flags, {
-                        /** Live fixture control is not a production enablement. */
+                        /**
+                         * Live fixture control is not a production enablement.
+                         *
+                         * @param flag - Flag declaration to evaluate.
+                         * @returns Effect succeeding with the declaration's evaluation carrying the current fixture value as non-fallback.
+                         */
                         evaluate: (flag) =>
                             Ref.get(enabled).pipe(
                                 Effect.map(
-                                    /** Retain exact flag metadata. */ (value) => ({
+                                    /**
+                                     * Retain exact flag metadata.
+                                     *
+                                     * @param value - Current enablement held in the fixture Ref.
+                                     * @returns Safe default evaluation with that value and fallback cleared.
+                                     */
+                                    (value) => ({
                                         ...safeDefault(flag),
                                         value,
                                         fallback: false,
@@ -288,17 +405,36 @@ for (const dialect of ['sqlite', 'postgres'] as const) {
                             ),
                     });
                     const authority = Layer.succeed(Authorizer, {
-                        /** Consult the current synthetic grant rather than a session snapshot. */
+                        /**
+                         * Consult the current synthetic grant rather than a session snapshot.
+                         *
+                         * @param _who - Invoking caller, unused because the grant is shared.
+                         * @param action - Action specification named in any refusal.
+                         * @returns Effect succeeding while the grant holds, otherwise failing with a permission Forbidden.
+                         */
                         canInvoke: (_who, action) =>
                             Ref.get(permitted).pipe(
                                 Effect.flatMap(
-                                    /** Revoke coarse permission without replacing the host/session. */ (value) =>
+                                    /**
+                                     * Revoke coarse permission without replacing the host/session.
+                                     *
+                                     * @param value - Current synthetic grant.
+                                     * @returns Effect.void when granted, otherwise a failing permission Forbidden.
+                                     */
+                                    (value) =>
                                         value
                                             ? Effect.void
                                             : Effect.fail(new Forbidden({ action: action.name, reason: 'permission' }))
                                 )
                             ),
-                        /** A policy observer must not be able to rewrite the handler's private input by retaining its target. */
+                        /**
+                         * A policy observer must not be able to rewrite the handler's private input by retaining its target.
+                         *
+                         * @param _who - Invoking caller, unused by this observer.
+                         * @param _action - Action being checked, unused by this observer.
+                         * @param target - Policy target the observer attempts to mutate.
+                         * @returns Effect succeeding with void after rewriting the SKU of an ISOLATED create target.
+                         */
                         check: (_who, _action, target) =>
                             Effect.sync(
                                 /** Simulate a mutating adapter only for an independently asserted canary. */ () => {
@@ -308,7 +444,14 @@ for (const dialect of ['sqlite', 'postgres'] as const) {
                                 }
                             ),
                     });
-                    /** Build independently registered hosts on one routed provider; PostgreSQL connections may race, SQLite's one client serializes. */
+                    /**
+                     * Build independently registered hosts on one routed provider; PostgreSQL connections may race, SQLite's one client serializes.
+                     *
+                     * @param sql - SQL client for the shared fixture database.
+                     * @param who - Caller whose tenant receives the migrated product resources.
+                     * @param inject - Whether the first PostgreSQL guard reads wait at the shared barrier.
+                     * @returns Scoped Effect succeeding with the registered host and its resource service.
+                     */
                     const hostFor = (sql: typeof SqlClient.SqlClient.Service, who = caller, inject = false) =>
                         Effect.gen(
                             /** Install the exact same product definitions in each synthetic tenant's private database. */ function* () {
@@ -328,11 +471,22 @@ for (const dialect of ['sqlite', 'postgres'] as const) {
                                     ...base,
                                     driver: {
                                         ...base.driver,
-                                        /** Preserve real database reads while coordinating first initialization only. */
+                                        /**
+                                         * Preserve real database reads while coordinating first initialization only.
+                                         *
+                                         * @param resource - Resource ID being read.
+                                         * @param key - Record key being read.
+                                         * @returns Effect succeeding with the real database read after any barrier coordination.
+                                         */
                                         get: (resource: string, key: string) =>
                                             base.driver.get(resource, key).pipe(
                                                 Effect.tap(
-                                                    /** Force two first-guard reads to see absence before either PostgreSQL transaction initializes it. */ () =>
+                                                    /**
+                                                     * Force two first-guard reads to see absence before either PostgreSQL transaction initializes it.
+                                                     *
+                                                     * @returns Effect that holds the first two injected PostgreSQL guard reads at the barrier, otherwise completes immediately.
+                                                     */
+                                                    () =>
                                                         Effect.gen(
                                                             /** SQLite BEGIN IMMEDIATE precludes this barrier and already serializes the two fibers. */ function* () {
                                                                 // Coordinate absent reads explicitly; a timer-dependent race could miss unsafe initialization.
@@ -344,9 +498,13 @@ for (const dialect of ['sqlite', 'postgres'] as const) {
                                                                     return;
                                                                 const n = yield* Ref.updateAndGet(
                                                                     waiting,
-                                                                    /** Count guard reads across both independently registered hosts. */ (
-                                                                        value
-                                                                    ) => value + 1
+                                                                    /**
+                                                                     * Count guard reads across both independently registered hosts.
+                                                                     *
+                                                                     * @param value - Guard reads counted so far.
+                                                                     * @returns The count incremented by one.
+                                                                     */
+                                                                    (value) => value + 1
                                                                 );
                                                                 if (n === 2)
                                                                     yield* Deferred.succeed(barrier, undefined);
@@ -355,7 +513,15 @@ for (const dialect of ['sqlite', 'postgres'] as const) {
                                                         )
                                                 )
                                             ),
-                                        /** Write real retained state before optional synthetic post-write failure. */
+                                        /**
+                                         * Write real retained state before optional synthetic post-write failure.
+                                         *
+                                         * @param resource - Resource definition being written.
+                                         * @param key - Record key being written.
+                                         * @param revision - Expected revision for the compare-and-set write.
+                                         * @param value - Record value to persist.
+                                         * @returns Effect succeeding with the real write result, or failing with an injected ResourceFailure.
+                                         */
                                         write: (resource, key, revision, value) =>
                                             Effect.gen(
                                                 /** Inject only at the provider port; all successful writes and transaction rollback remain real SQL. */ function* () {
@@ -364,9 +530,13 @@ for (const dialect of ['sqlite', 'postgres'] as const) {
                                                     if (resource.id === declarations.guard.id) {
                                                         yield* Ref.update(
                                                             guardWrites,
-                                                            /** Count the observable retry budget, not implementation helper calls. */ (
-                                                                n
-                                                            ) => n + 1
+                                                            /**
+                                                             * Count the observable retry budget, not implementation helper calls.
+                                                             *
+                                                             * @param n - Guard writes counted so far.
+                                                             * @returns The count incremented by one.
+                                                             */
+                                                            (n) => n + 1
                                                         );
                                                         if (mode === 'revoke-on-conflict')
                                                             yield* Ref.set(permitted, false);
@@ -412,8 +582,12 @@ for (const dialect of ['sqlite', 'postgres'] as const) {
                                     yield* Layer.build(
                                         resourceRuntime(
                                             provider,
-                                            /** Fixture policy leaves built-in tenant checks intact. */ () =>
-                                                Effect.void
+                                            /**
+                                             * Fixture policy leaves built-in tenant checks intact.
+                                             *
+                                             * @returns Effect.void, adding no policy beyond the built-in tenant checks.
+                                             */
+                                            () => Effect.void
                                         )
                                     ),
                                     Resources
@@ -424,11 +598,20 @@ for (const dialect of ['sqlite', 'postgres'] as const) {
                                     Layer.provide(Layer.succeed(CurrentTenant, { id: who.tenant }))
                                 );
                                 const digest = Layer.succeed(InputDigest, {
-                                    /** Unlike the test harness's readable digest, durable receipts must not retain raw private input. */
+                                    /**
+                                     * Unlike the test harness's readable digest, durable receipts must not retain raw private input.
+                                     *
+                                     * @param canonical - Canonical input text to digest.
+                                     * @returns Effect succeeding with the hex SHA-256 digest.
+                                     */
                                     digest: (canonical) =>
                                         Effect.sync(
-                                            /** Use a deterministic one-way digest for this real-persistence fixture. */ () =>
-                                                createHash('sha256').update(canonical).digest('hex')
+                                            /**
+                                             * Use a deterministic one-way digest for this real-persistence fixture.
+                                             *
+                                             * @returns Hex SHA-256 digest of the canonical input.
+                                             */
+                                            () => createHash('sha256').update(canonical).digest('hex')
                                         ),
                                 });
                                 const services = Layer.mergeAll(
@@ -438,7 +621,12 @@ for (const dialect of ['sqlite', 'postgres'] as const) {
                                     authority,
                                     digest,
                                     Layer.succeed(IdentityResolver, {
-                                        /** Preserve synthetic presented identities so the product's routed-tenant guard, not harness substitution, decides isolation. */
+                                        /**
+                                         * Preserve synthetic presented identities so the product's routed-tenant guard, not harness substitution, decides isolation.
+                                         *
+                                         * @param presented - Synthetic identity presented by the request.
+                                         * @returns Effect succeeding with that identity unchanged.
+                                         */
                                         resolve: (presented) => Effect.succeed(presented),
                                     })
                                 );
@@ -459,7 +647,15 @@ for (const dialect of ['sqlite', 'postgres'] as const) {
                     const first = yield* hostFor(db.sql, caller, true);
                     const second = yield* hostFor(db.sql, caller, true);
                     let key = 100;
-                    /** Mutations use unique idempotency keys so application conflicts cannot be concealed by receipt replay. */
+                    /**
+                     * Mutations use unique idempotency keys so application conflicts cannot be concealed by receipt replay.
+                     *
+                     * @param host - Host that receives the invocation.
+                     * @param action - Action name to invoke.
+                     * @param input - Untrusted wire input for the action.
+                     * @param who - Caller provided to the invocation.
+                     * @returns Effect succeeding with the action result or failing with its public invocation error.
+                     */
                     const invoke = (host: typeof ActionHost.Service, action: string, input: unknown, who = caller) =>
                         host
                             .invoke(action, input, { idempotencyKey: id(key++) })
@@ -487,12 +683,15 @@ for (const dialect of ['sqlite', 'postgres'] as const) {
                     expect(successes).toHaveLength(1);
                     expect(yield* Ref.get(guardWrites)).toBe(dialect === 'postgres' ? 3 : 2);
                     expect(
-                        raced
-                            .filter(Either.isLeft)
-                            .map(
-                                /** Public failures expose no competing private SKU or identity. */ (result) =>
-                                    result.left
-                            )
+                        raced.filter(Either.isLeft).map(
+                            /**
+                             * Public failures expose no competing private SKU or identity.
+                             *
+                             * @param result - Failed invocation outcome.
+                             * @returns The public failure carried on the left side.
+                             */
+                            (result) => result.left
+                        )
                     ).toMatchObject([{ _tag: 'ActionFailed', error: { _tag: 'DuplicateSku' } }]);
                     const winner = yield* Schema.decodeUnknown(Product)(successes[0]?.right);
                     expect(winner.revision).toBe(1);
@@ -566,7 +765,12 @@ for (const dialect of ['sqlite', 'postgres'] as const) {
                             category: 'missing',
                         })
                     ).toEqual({ products: [], next: null });
-                    /** Supply trusted fixture scope for retained-state assertions, not product requests. */
+                    /**
+                     * Supply trusted fixture scope for retained-state assertions, not product requests.
+                     *
+                     * @param effect - Effect requiring the fixture Caller and CurrentTenant.
+                     * @returns The same effect with the fixture caller and tenant provided.
+                     */
                     const scope = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
                         effect.pipe(
                             Effect.provideService(Caller, caller),

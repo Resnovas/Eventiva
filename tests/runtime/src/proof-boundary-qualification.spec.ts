@@ -45,7 +45,12 @@ const action = define('qualification.proof', {
 
 it.scoped(
     'default approval lookup denies a fixture-valid opaque id while a supplied test provider permits replay',
-    /** Compare the real unavailable provider with an explicitly volatile accepting control through public host execution. */ () =>
+    /**
+     * Compare the real unavailable provider with an explicitly volatile accepting control through public host execution.
+     *
+     * @returns Scoped effect asserting fail-closed default approval lookups vs test harness overrides.
+     */
+    () =>
         Effect.gen(
             /** Isolate approval availability from otherwise identical identity, policy, handler and audit fixtures. */ function* () {
                 const unavailable = yield* Approvals.pipe(Effect.provide(FailClosed));
@@ -92,11 +97,22 @@ it.scoped(
                         actions: [
                             implement(
                                 action,
-                                /** Stage observable business data only after the host admits the proof. */ (input) =>
+                                /**
+                                 * Stage observable business data only after the host admits the proof.
+                                 *
+                                 * @param input - Decoded action input specifying the numeric quantity.
+                                 * @returns Effect updating counters, staging ledger data and returning quantity.
+                                 */
+                                (input) =>
                                     Ref.update(
                                         calls,
-                                        /** Count handler entries independently from transaction rollback. */ (count) =>
-                                            count + 1
+                                        /**
+                                         * Count handler entries independently from transaction rollback.
+                                         *
+                                         * @param count - Prior recorded handler invocation count.
+                                         * @returns Incremented handler invocation count.
+                                         */
+                                        (count) => count + 1
                                     ).pipe(
                                         Effect.zipRight(h.ledger.stage('domain', input.quantity)),
                                         Effect.as(input.quantity)

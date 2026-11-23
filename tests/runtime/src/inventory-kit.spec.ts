@@ -42,7 +42,12 @@ import { durable } from '@eventiva/runtime/storage';
 import { makeTestOnlyHarness } from '@eventiva/runtime/testing';
 import { ConfigProvider, Context, Deferred, Effect, Either, Fiber, Layer, Redacted, Ref } from 'effect';
 
-/** Stable synthetic identities leave no dependence on real tenants, suppliers or equipment. */
+/**
+ * Stable synthetic identities leave no dependence on real tenants, suppliers or equipment.
+ *
+ * @param n - Fixture ordinal encoded as the UUID's final hexadecimal segment.
+ * @returns Deterministic UUIDv7-shaped string unique to that ordinal.
+ */
 const id = (n: number) => `019b0000-0000-7000-8000-${n.toString(16).padStart(12, '0')}`;
 const caller = {
     subject: SubjectId.make(id(1)),
@@ -50,18 +55,41 @@ const caller = {
     session: SessionId.make(id(3)),
     kind: 'human' as const,
 };
-/** Distinct ordered quantities make swapped, flattened and silently defaulted components observable. */
+/**
+ * Distinct ordered quantities make swapped, flattened and silently defaulted components observable.
+ *
+ * @param n - Fixture ordinal of the component product.
+ * @param quantity - Number of units of that product in the kit.
+ * @param optional - Whether the component may be omitted from the kit.
+ * @returns Kit component referencing the synthetic product with the given quantity and optionality.
+ */
 const edge = (n: number, quantity = 3, optional = false) => ({ product: id(n), quantity, optional });
-/** Fixture-only scope never allows an action input to choose its own tenant. */
+/**
+ * Fixture-only scope never allows an action input to choose its own tenant.
+ *
+ * @param effect - Effect requiring the caller and current tenant.
+ * @param who - Caller provided to the effect; its tenant becomes the current tenant.
+ * @returns The effect with Caller and CurrentTenant provided from the given caller.
+ */
 const scoped = <A, E, R>(effect: Effect.Effect<A, E, R>, who = caller) =>
     effect.pipe(Effect.provideService(Caller, who), Effect.provideService(CurrentTenant, { id: who.tenant }));
 
-/** Create only disposable loopback databases, or retained SQLite files beneath private scratch. */
+/**
+ * Create only disposable loopback databases, or retained SQLite files beneath private scratch.
+ *
+ * @param dialect - SQL dialect of the fixture database to create and migrate.
+ * @returns Scoped Effect succeeding with the migrated SQL client and a factory that reopens the same database.
+ */
 const database = (dialect: Dialect) =>
     Effect.gen(
         /** Retain a factory so a newly acquired client cannot pass persistence checks using an old in-memory connection. */ function* () {
             // Fail before CREATE DATABASE if fixture configuration points at a non-loopback or unexpected administrative database.
-            /** Use the existing approved SQL configuration boundary. */
+            /**
+             * Use the existing approved SQL configuration boundary.
+             *
+             * @param url - PostgreSQL connection URL supplied as DATABASE_URL.
+             * @returns PostgreSQL client layer configured with that URL.
+             */
             const pg = (url: string) =>
                 client.pipe(
                     Layer.provide(Layer.setConfigProvider(ConfigProvider.fromMap(new Map([['DATABASE_URL', url]]))))
@@ -79,18 +107,32 @@ const database = (dialect: Dialect) =>
                 const name = `kit_${randomUUID().replaceAll('-', '')}`;
                 yield* admin`CREATE DATABASE ${admin(name)} TEMPLATE template0`;
                 yield* Effect.addFinalizer(
-                    /** Clients close first under reverse-order scope finalization. */ () =>
-                        admin`DROP DATABASE ${admin(name)}`.pipe(Effect.orDie)
+                    /**
+                     * Clients close first under reverse-order scope finalization.
+                     *
+                     * @returns Effect that drops the disposable database, dying on failure.
+                     */
+                    () => admin`DROP DATABASE ${admin(name)}`.pipe(Effect.orDie)
                 );
                 url.pathname = '/' + name;
-                open = /** Reconnect to the same retained SQL state, not a fresh database. */ () => pg(url.toString());
+                open =
+                    /**
+                     * Reconnect to the same retained SQL state, not a fresh database.
+                     *
+                     * @returns PostgreSQL client layer for the disposable fixture database.
+                     */
+                    () => pg(url.toString());
             } else {
                 const directory = join(tmpdir(), 'eventiva-kit-tests');
                 mkdirSync(directory, { recursive: true });
                 const filename = join(directory, `${randomUUID()}.sqlite`);
                 open =
-                    /** Separate SQLite clients may busy-refuse; the runtime must never blindly retry that error. */ () =>
-                        localFile(Redacted.make(filename));
+                    /**
+                     * Separate SQLite clients may busy-refuse; the runtime must never blindly retry that error.
+                     *
+                     * @returns SQLite client layer for the retained fixture file.
+                     */
+                    () => localFile(Redacted.make(filename));
             }
             const sql = Context.get(yield* Layer.build(open()), SqlClient.SqlClient);
             yield* migrate(
@@ -101,7 +143,12 @@ const database = (dialect: Dialect) =>
         }
     );
 
-/** Build real provider/host fixtures with explicit fault controls, while all storage and rollback stay in SQL. */
+/**
+ * Build real provider/host fixtures with explicit fault controls, while all storage and rollback stay in SQL.
+ *
+ * @param dialect - SQL dialect of the fixture database backing the hosts.
+ * @returns Scoped Effect succeeding with the registered host, Resources, action helpers and fault controls.
+ */
 const setup = (dialect: Dialect) =>
     Effect.gen(
         /** The kit and product modules share one durable owner; controls remain outside SQL so rollback cannot undo revocation. */ function* () {
@@ -128,17 +175,36 @@ const setup = (dialect: Dialect) =>
             const attempted = yield* Deferred.make<void>();
             const release = yield* Deferred.make<void>();
             const authority = Layer.succeed(Authorizer, {
-                /** Consult revocable grants every time, including after a database lock wait. */
+                /**
+                 * Consult revocable grants every time, including after a database lock wait.
+                 *
+                 * @param _who - Caller requesting the action; unused because grants are fixture-wide.
+                 * @param action - Action being invoked, named in any refusal.
+                 * @returns Effect succeeding when the grant is held, otherwise failing with Forbidden.
+                 */
                 canInvoke: (_who, action) =>
                     Ref.get(permitted).pipe(
                         Effect.flatMap(
-                            /** Do not derive authority from a supplied Product ID. */ (value) =>
+                            /**
+                             * Do not derive authority from a supplied Product ID.
+                             *
+                             * @param value - Current state of the revocable permission grant.
+                             * @returns Effect succeeding when granted, otherwise failing with Forbidden.
+                             */
+                            (value) =>
                                 value
                                     ? Effect.void
                                     : Effect.fail(new Forbidden({ action: action.name, reason: 'permission' }))
                         )
                     ),
-                /** Deliberately corrupt only observer copies, never the request's original composition. */
+                /**
+                 * Deliberately corrupt only observer copies, never the request's original composition.
+                 *
+                 * @param _who - Caller requesting the action; unused by this observer.
+                 * @param _action - Action being checked; unused by this observer.
+                 * @param target - Authorization target retained and, when mutation is on, corrupted in place.
+                 * @returns Effect that always succeeds after retaining and optionally mutating the target.
+                 */
                 check: (_who, _action, target) =>
                     Effect.gen(
                         /** Nested mutation distinguishes real detachment from a shallow top-level clone. */ function* () {
@@ -157,17 +223,33 @@ const setup = (dialect: Dialect) =>
                     ),
             });
             const flags = Layer.succeed(Flags, {
-                /** Null proves safe-default refusal without changing any remotely configured flag. */
+                /**
+                 * Null proves safe-default refusal without changing any remotely configured flag.
+                 *
+                 * @param flag - Flag declaration being evaluated.
+                 * @returns Effect succeeding with the flag's safe default or a fixture-controlled evaluation.
+                 */
                 evaluate: (flag) =>
                     Ref.get(enabled).pipe(
                         Effect.map(
-                            /** Preserve declaration metadata while explicitly enabling only this fixture. */ (
-                                value
-                            ) => (value === null ? safeDefault(flag) : { ...safeDefault(flag), value, fallback: false })
+                            /**
+                             * Preserve declaration metadata while explicitly enabling only this fixture.
+                             *
+                             * @param value - Fixture flag value, or null to fall back to the safe default.
+                             * @returns Safe-default evaluation when null, otherwise the declaration with that value.
+                             */
+                            (value) =>
+                                value === null ? safeDefault(flag) : { ...safeDefault(flag), value, fallback: false }
                         )
                     ),
             });
-            /** Independent hosts may share a SQL connection or use a different pool to force a real lock race. */
+            /**
+             * Independent hosts may share a SQL connection or use a different pool to force a real lock race.
+             *
+             * @param sql - SQL client the host's Resource provider reads and writes through.
+             * @param who - Caller whose tenant the host's Resources and storage are bound to.
+             * @returns Scoped Effect succeeding with an action host that has both modules registered, and its Resources.
+             */
             const hostFor = (sql: typeof SqlClient.SqlClient.Service, who = caller) =>
                 Effect.gen(
                     /** Migrate declared Resources only; there is no kit-specific physical SQL schema or runtime writer. */ function* () {
@@ -187,11 +269,22 @@ const setup = (dialect: Dialect) =>
                             ...base,
                             driver: {
                                 ...base.driver,
-                                /** Force initial graph-guard absence to be observed from both independent PostgreSQL transactions. */
+                                /**
+                                 * Force initial graph-guard absence to be observed from both independent PostgreSQL transactions.
+                                 *
+                                 * @param resource - Resource ID whose row is read.
+                                 * @param key - Key of the row within that Resource.
+                                 * @returns Effect succeeding with the underlying driver's row after any race barrier.
+                                 */
                                 get: (resource, key) =>
                                     base.driver.get(resource, key).pipe(
                                         Effect.tap(
-                                            /** SQLite single-owner transactions serialize before this point and cannot use a two-reader barrier. */ () =>
+                                            /**
+                                             * SQLite single-owner transactions serialize before this point and cannot use a two-reader barrier.
+                                             *
+                                             * @returns Effect that waits until two racing guard readers arrive, or succeeds at once.
+                                             */
+                                            () =>
                                                 Effect.gen(
                                                     /** This is deterministic race coordination, not a sleep-based probabilistic test. */ function* () {
                                                         // Both would accept the cycle if validation were just unguarded in-memory preflight.
@@ -203,9 +296,13 @@ const setup = (dialect: Dialect) =>
                                                             return;
                                                         const n = yield* Ref.updateAndGet(
                                                             arrivals,
-                                                            /** Count only the two first guard reads; a real CAS loser may retry later. */ (
-                                                                value
-                                                            ) => value + 1
+                                                            /**
+                                                             * Count only the two first guard reads; a real CAS loser may retry later.
+                                                             *
+                                                             * @param value - Guard reads counted so far.
+                                                             * @returns The count including this read.
+                                                             */
+                                                            (value) => value + 1
                                                         );
                                                         if (n === 2) yield* Deferred.succeed(barrier, undefined);
                                                         if (n <= 2) yield* Deferred.await(barrier);
@@ -213,7 +310,15 @@ const setup = (dialect: Dialect) =>
                                                 )
                                         )
                                     ),
-                                /** Inject after actual writes so failure assertions exercise real transaction rollback and history. */
+                                /**
+                                 * Inject after actual writes so failure assertions exercise real transaction rollback and history.
+                                 *
+                                 * @param resource - Resource declaration whose row is written.
+                                 * @param key - Key of the row within that Resource.
+                                 * @param revision - Expected current revision of the row for compare-and-set.
+                                 * @param value - Row content to write.
+                                 * @returns Effect succeeding with the written row, or failing with an injected ResourceFailure.
+                                 */
                                 write: (resource, key, revision, value) =>
                                     Effect.gen(
                                         /** The second writer signals before SQL; the first can retain its real lock until revocation is applied. */ function* () {
@@ -223,9 +328,13 @@ const setup = (dialect: Dialect) =>
                                                 if (yield* Ref.get(hold)) {
                                                     const n = yield* Ref.updateAndGet(
                                                         heldAttempts,
-                                                        /** Signal the actual waiter, not the already-held first writer. */ (
-                                                            value
-                                                        ) => value + 1
+                                                        /**
+                                                         * Signal the actual waiter, not the already-held first writer.
+                                                         *
+                                                         * @param value - Held guard write attempts counted so far.
+                                                         * @returns The count including this attempt.
+                                                         */
+                                                        (value) => value + 1
                                                     );
                                                     if (n === 2) yield* Deferred.succeed(attempted, undefined);
                                                 }
@@ -264,12 +373,21 @@ const setup = (dialect: Dialect) =>
                             yield* Layer.build(
                                 resourceRuntime(
                                     provider,
-                                    /** Leave tenant enforcement intact while independently revoking Resource access. */ () =>
+                                    /**
+                                     * Leave tenant enforcement intact while independently revoking Resource access.
+                                     *
+                                     * @returns Effect succeeding while Resource access is allowed, otherwise failing as denied.
+                                     */
+                                    () =>
                                         Ref.get(resourceAllowed).pipe(
                                             Effect.flatMap(
-                                                /** Policy denial is not absence and must not admit a partial graph. */ (
-                                                    value
-                                                ) =>
+                                                /**
+                                                 * Policy denial is not absence and must not admit a partial graph.
+                                                 *
+                                                 * @param value - Current state of the revocable Resource access grant.
+                                                 * @returns Effect succeeding when allowed, otherwise failing with a denied ResourceFailure.
+                                                 */
+                                                (value) =>
                                                     value
                                                         ? Effect.void
                                                         : Effect.fail(
@@ -295,22 +413,41 @@ const setup = (dialect: Dialect) =>
                             flags,
                             authority,
                             Layer.succeed(IdentityResolver, {
-                                /** A changed session cannot reuse authority captured before guard acquisition. */ resolve:
-                                    (presented) =>
-                                        Ref.get(validIdentity).pipe(
-                                            Effect.map(
-                                                /** Return only fixture identities, never credentials. */ (valid) =>
-                                                    valid
-                                                        ? presented
-                                                        : { ...presented, session: SessionId.make(id(999)) }
-                                            )
-                                        ),
+                                /**
+                                 * A changed session cannot reuse authority captured before guard acquisition.
+                                 *
+                                 * @param presented - Caller identity presented with the invocation.
+                                 * @returns Effect succeeding with that identity, or with a changed session once identity is revoked.
+                                 */
+                                resolve: (presented) =>
+                                    Ref.get(validIdentity).pipe(
+                                        Effect.map(
+                                            /**
+                                             * Return only fixture identities, never credentials.
+                                             *
+                                             * @param valid - Whether the fixture identity is still valid.
+                                             * @returns The presented identity when valid, otherwise a copy with a different session.
+                                             */
+                                            (valid) =>
+                                                valid ? presented : { ...presented, session: SessionId.make(id(999)) }
+                                        )
+                                    ),
                             }),
                             Layer.succeed(InputDigest, {
-                                /** Keep private component IDs out of durable digest fields. */ digest: (value) =>
+                                /**
+                                 * Keep private component IDs out of durable digest fields.
+                                 *
+                                 * @param value - Canonical input text to digest.
+                                 * @returns Effect succeeding with the hexadecimal SHA-256 digest of that text.
+                                 */
+                                digest: (value) =>
                                     Effect.sync(
-                                        /** One-way real digest replaces the harness's intentionally readable test digest. */ () =>
-                                            createHash('sha256').update(value).digest('hex')
+                                        /**
+                                         * One-way real digest replaces the harness's intentionally readable test digest.
+                                         *
+                                         * @returns Hexadecimal SHA-256 digest of the input text.
+                                         */
+                                        () => createHash('sha256').update(value).digest('hex')
                                     ),
                             })
                         );
@@ -338,10 +475,27 @@ const setup = (dialect: Dialect) =>
                 );
             const first = yield* hostFor(db.sql);
             let key = 100000;
-            /** Every ordinary attempt has a new key; replay tests explicitly retain their original key and content. */
+            /**
+             * Every ordinary attempt has a new key; replay tests explicitly retain their original key and content.
+             *
+             * @param action - Name of the registered action to invoke.
+             * @param input - Unvalidated action input.
+             * @param host - Action host that receives the invocation.
+             * @param who - Caller provided to the invocation.
+             * @param replay - Idempotency key; a fresh one by default, or a retained one for replay tests.
+             * @returns Effect succeeding with the action's result or failing with its invocation error.
+             */
             const invoke = (action: string, input: unknown, host = first.host, who = caller, replay = id(key++)) =>
                 host.invoke(action, input, { idempotencyKey: replay }).pipe(Effect.provideService(Caller, who));
-            /** Fixture creation uses the public Product action rather than allowing kit code to become a product writer. */
+            /**
+             * Fixture creation uses the public Product action rather than allowing kit code to become a product writer.
+             *
+             * @param n - Fixture ordinal used for the product ID, name and SKU.
+             * @param unit - Unit of measure of the bulk-tracked product.
+             * @param host - Action host that receives the create.
+             * @param who - Caller creating the product.
+             * @returns Effect succeeding with the created product or failing with its invocation error.
+             */
             const product = (n: number, unit = 'each', host = first.host, who = caller) =>
                 invoke(
                     CreateProduct.name,
@@ -358,9 +512,24 @@ const setup = (dialect: Dialect) =>
                     host,
                     who
                 );
-            /** Observe definitions through their public action; never call private handlers for business assertions. */
+            /**
+             * Observe definitions through their public action; never call private handlers for business assertions.
+             *
+             * @param n - Fixture ordinal of the kit to read.
+             * @param host - Action host that receives the read.
+             * @param who - Caller reading the kit.
+             * @returns Effect succeeding with the kit definition or failing with its invocation error.
+             */
             const get = (n: number, host = first.host, who = caller) => invoke(GetKit.name, { id: id(n) }, host, who);
-            /** Replace the entire ordered list at its composition revision, independently of product revisions. */
+            /**
+             * Replace the entire ordered list at its composition revision, independently of product revisions.
+             *
+             * @param n - Fixture ordinal of the kit to define.
+             * @param revision - Expected current composition revision of the kit.
+             * @param components - Complete ordered component list replacing the current one.
+             * @param host - Action host that receives the define.
+             * @returns Effect succeeding with the stored kit definition or failing with its invocation error.
+             */
             const define = (n: number, revision: number, components: Kit['components'], host = first.host) =>
                 invoke(DefineKit.name, { id: id(n), revision, components }, host);
             return {
@@ -392,7 +561,12 @@ const setup = (dialect: Dialect) =>
 for (const dialect of ['sqlite', 'postgres'] as const) {
     it.scopedLive(
         `kit composition, revisions, replay, isolation and rollback: ${dialect}`,
-        /** Exercise real host admission, Integrity/Audit and Resource transactions on both retained dialects. */ () =>
+        /**
+         * Exercise real host admission, Integrity/Audit and Resource transactions on both retained dialects.
+         *
+         * @returns Scoped Effect asserting kit composition, revisions, replay, tenant isolation and rollback.
+         */
+        () =>
             Effect.gen(
                 /** Exact asymmetric lists reject flattening, defaulting and accidental product revision coupling. */ function* () {
                     // Setup is intentionally shared within this scenario so live revocation cannot hide behind a host rebuild.
@@ -400,8 +574,13 @@ for (const dialect of ['sqlite', 'postgres'] as const) {
                     expect(yield* f.host.actions).toEqual(
                         [
                             ...productActions.map(
-                                /** Compare the preexisting product inventory without replacing it. */ (action) =>
-                                    action.name
+                                /**
+                                 * Compare the preexisting product inventory without replacing it.
+                                 *
+                                 * @param action - Product action declaration.
+                                 * @returns The action's registered name.
+                                 */
+                                (action) => action.name
                             ),
                             'inventory.kit.define',
                             'inventory.kit.get',
@@ -567,7 +746,12 @@ for (const dialect of ['sqlite', 'postgres'] as const) {
 
     it.scopedLive(
         `opposite kit edges cannot both commit: ${dialect}`,
-        /** Real PostgreSQL uses two pools and a forced initialization race; synchronous SQLite shares its serialized connection. */ () =>
+        /**
+         * Real PostgreSQL uses two pools and a forced initialization race; synchronous SQLite shares its serialized connection.
+         *
+         * @returns Scoped Effect asserting exactly one of two opposite kit edges commits and the other fails as a cycle.
+         */
+        () =>
             Effect.gen(
                 /** A fresh observer must see a DAG even when two hosts both preflight against an empty composition graph. */ function* () {
                     // First guard initialization is the hardest race: no preexisting row can act as an accidental lock.
@@ -603,7 +787,12 @@ for (const dialect of ['sqlite', 'postgres'] as const) {
 
     it.scopedLive(
         `bounded complete kit graph validation: ${dialect}`,
-        /** Seed existing valid metadata through Resources only, then enforce both boundary sides through the public host. */ () =>
+        /**
+         * Seed existing valid metadata through Resources only, then enforce both boundary sides through the public host.
+         *
+         * @returns Scoped Effect asserting the graph-size and component-count limits and refusal of corrupt stored definitions.
+         */
+        () =>
             Effect.gen(
                 /** A long graph and a wide leaf set distinguish complete checking from first-page/depth truncation. */ function* () {
                     // Bulk setup is not a business writer: no kit implementation receives direct product mutation capability.
@@ -647,10 +836,14 @@ for (const dialect of ['sqlite', 'postgres'] as const) {
                     expect(yield* f.get(10000)).toMatchObject({ revision: 2, components: [edge(10001, 1, true)] });
                     const hundred = Array.from(
                         { length: 100 },
-                        /** Existing unique products make the container ceiling independent of duplicate rejection. */ (
-                            _,
-                            n
-                        ) => edge(10001 + n, n + 1, n % 2 === 0)
+                        /**
+                         * Existing unique products make the container ceiling independent of duplicate rejection.
+                         *
+                         * @param _ - Unused undefined element of the length-only array.
+                         * @param n - Zero-based component position.
+                         * @returns Component for a distinct existing product with a position-derived quantity.
+                         */
+                        (_, n) => edge(10001 + n, n + 1, n % 2 === 0)
                     );
                     expect(yield* f.define(10000, 2, hundred)).toEqual({
                         id: id(10000),
@@ -680,7 +873,12 @@ for (const dialect of ['sqlite', 'postgres'] as const) {
 
 it.scopedLive(
     'revocation while a PostgreSQL graph writer waits on an independent connection',
-    /** Hold an actual SQL guard lock, revoke after the second attempt starts, then release it. */ () =>
+    /**
+     * Hold an actual SQL guard lock, revoke after the second attempt starts, then release it.
+     *
+     * @returns Scoped Effect asserting both the lock holder and the waiting writer refuse after revocation.
+     */
+    () =>
         Effect.gen(
             /** Both the holder and waiter must refuse rather than reuse their earlier granted admission. */ function* () {
                 // A busy simulation alone would not prove that permission is rechecked after a real PostgreSQL lock wait.

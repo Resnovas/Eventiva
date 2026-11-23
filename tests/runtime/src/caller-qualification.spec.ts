@@ -25,7 +25,12 @@ import { makeTestOnlyHarness } from '@eventiva/runtime/testing';
 import { describe, expect, it } from '@effect/vitest';
 import { Context, Effect, Exit, Layer, Option, Ref, Schema } from 'effect';
 
-/** Allocate distinct valid identity fields so accidental registration capture cannot resemble invocation authority. */
+/**
+ * Allocate distinct valid identity fields so accidental registration capture cannot resemble invocation authority.
+ *
+ * @param suffix - Two-digit hex suffix differentiating synthetic UUID identifiers.
+ * @returns Constructed human CallerIdentity test fixture.
+ */
 const person = (suffix: string): CallerIdentity => ({
     subject: SubjectId.make(`0193a4f0-0000-7000-8000-0000000000${suffix}`),
     session: SessionId.make(`0193a4f0-0000-7000-8001-0000000000${suffix}`),
@@ -46,7 +51,14 @@ class ModuleMarker extends Context.Tag('qualification/CallerModuleMarker')<Modul
 /** Distinguish ambient context from its replacement service scoped to the Integrity callback. */
 class TransactionMarker extends Context.Tag('qualification/CallerTransactionMarker')<TransactionMarker, string>() {}
 
-/** Build only public host services; the volatile ledger proves identity selection, not SQL durability or trusted ingress. */
+/**
+ * Build only public host services; the volatile ledger proves identity selection, not SQL durability or trusted ingress.
+ *
+ * @param sideEffect - Action classification toggling read vs durable write execution.
+ * @param initial - Initial resolved canonical identity returned by the harness resolver.
+ * @param moduleMode - Module layer service mode testing absent, benign, or conflicting Caller injection.
+ * @returns Scoped effect returning test harness references, counters and an invocation runner.
+ */
 const fixture = (
     sideEffect: 'read' | 'write',
     initial: CallerIdentity,
@@ -65,9 +77,13 @@ const fixture = (
                 ModuleMarker,
                 Ref.update(
                     moduleBuilds,
-                    /** Count actual Layer acquisition so per-invocation rebuilding cannot hide registration capture. */ (
-                        n
-                    ) => n + 1
+                    /**
+                     * Count actual Layer acquisition so per-invocation rebuilding cannot hide registration capture.
+                     *
+                     * @param n - Previous count of module layer constructions.
+                     * @returns Incremented construction count.
+                     */
+                    (n) => n + 1
                 ).pipe(Effect.as('module-service'))
             );
             const action = define(`qualification.caller-${sideEffect}`, {
@@ -83,24 +99,50 @@ const fixture = (
                 sideEffect,
                 offline: 'local',
             });
-            /** Keep full identity values so a correct subject cannot conceal a wrong tenant, session or delegation. */
+            /**
+             * Keep full identity values so a correct subject cannot conceal a wrong tenant, session or delegation.
+             *
+             * @param caller - Observed CallerIdentity passed into authorizer or policy hooks.
+             * @returns Effect appending `caller` to the observation log.
+             */
             const observe = (caller: CallerIdentity) =>
                 Ref.update(
                     observations,
-                    /** Append one live authority observation in encounter order. */ (all) => [...all, caller]
+                    /**
+                     * Append one live authority observation in encounter order.
+                     *
+                     * @param all - Prior sequence of observed CallerIdentity values.
+                     * @returns Extended observation list ending with `caller`.
+                     */
+                    (all) => [...all, caller]
                 );
             const context = yield* Layer.build(
                 ActionHostLive.pipe(
                     Layer.provide(
                         Layer.mergeAll(
                             Layer.succeed(Authorizer, {
-                                /** Record coarse authority independently of handler environment. */
+                                /**
+                                 * Record coarse authority independently of handler environment.
+                                 *
+                                 * @param caller - Live caller observed at coarse invocation check.
+                                 * @returns Effect appending `caller` to observations.
+                                 */
                                 canInvoke: (caller) => observe(caller),
-                                /** Record decoded-target authority independently of coarse admission. */
+                                /**
+                                 * Record decoded-target authority independently of coarse admission.
+                                 *
+                                 * @param caller - Live caller observed at target resource check.
+                                 * @returns Effect appending `caller` to observations.
+                                 */
                                 check: (caller) => observe(caller),
                             }),
                             Layer.succeed(ExecutionPolicy, {
-                                /** Permit routine delegated work explicitly so missing approval cannot mask propagation behavior. */
+                                /**
+                                 * Permit routine delegated work explicitly so missing approval cannot mask propagation behavior.
+                                 *
+                                 * @param caller - Live caller inspected by execution policy.
+                                 * @returns Effect logging `caller` and resolving to preauthorized routine policy.
+                                 */
                                 inspect: (caller) =>
                                     observe(caller).pipe(
                                         Effect.as({
@@ -117,7 +159,13 @@ const fixture = (
                     ),
                     Layer.provide(
                         Layer.succeed(Integrity, {
-                            /** Preserve the existing transaction while injecting a callback-only context service. */
+                            /**
+                             * Preserve the existing transaction while injecting a callback-only context service.
+                             *
+                             * @param request - Integrity commit envelope carrying idempotency and target metadata.
+                             * @param execute - Handler callback effect executed inside the simulated transaction.
+                             * @returns Effect delegating to the base Integrity provider with TransactionMarker attached.
+                             */
                             commit: (request, execute) =>
                                 originalIntegrity.commit(
                                     request,
@@ -151,7 +199,12 @@ const fixture = (
                     actions: [
                         implement(
                             action,
-                            /** Observe ambient Caller without declaring a module-owned Caller dependency or capturing registration identity. */ () =>
+                            /**
+                             * Observe ambient Caller without declaring a module-owned Caller dependency or capturing registration identity.
+                             *
+                             * @returns Effect capturing ambient services, incrementing execution counts and staging ledger rows.
+                             */
+                            () =>
                                 Effect.gen(
                                     /** Count actual work and stage its identity observations under the same test Integrity owner. */ function* () {
                                         // Optional service lookup is the public Effect mechanism already used by settings' handler boundary.
@@ -166,7 +219,13 @@ const fixture = (
                                         };
                                         yield* Ref.update(
                                             entries,
-                                            /** Count real executions, excluding deduplicated replies. */ (n) => n + 1
+                                            /**
+                                             * Count real executions, excluding deduplicated replies.
+                                             *
+                                             * @param n - Prior handler entry counter value.
+                                             * @returns Incremented entry counter value.
+                                             */
+                                            (n) => n + 1
                                         );
                                         if (sideEffect === 'write') {
                                             yield* harness.ledger.stage('domain', output);
@@ -181,7 +240,13 @@ const fixture = (
                     ],
                 })
                 .pipe(Effect.provideService(Caller, registration));
-            /** Execute the same logical key with a separately supplied ambient identity; only mutation results deduplicate. */
+            /**
+             * Execute the same logical key with a separately supplied ambient identity; only mutation results deduplicate.
+             *
+             * @param caller - Ambient Caller identity supplied for the invocation.
+             * @param key - Idempotency key controlling write deduplication.
+             * @returns Effect executing the qualification action under ambient decoy markers.
+             */
             const execute = (caller: CallerIdentity = presented, key = 'same-key') =>
                 host
                     .execute(action.name, {}, { idempotencyKey: key })
@@ -200,7 +265,12 @@ describe('Caller public-path qualification', /** Separate production-compatible 
         for (const substitution of [false, true]) {
             it.scoped(
                 `${sideEffect}: ${substitution ? 'uses resolved canonical identity rather than presented identity' : 'uses invocation identity rather than registration identity'}`,
-                /** Compare successful handler output, policy and persisted evidence through the real executor. */ () =>
+                /**
+                 * Compare successful handler output, policy and persisted evidence through the real executor.
+                 *
+                 * @returns Scoped effect asserting canonical vs presented Caller propagation across reads, writes and replay.
+                 */
+                () =>
                     Effect.gen(
                         /** Require successful positive controls so a denial or missing service cannot masquerade as identity propagation. */ function* () {
                             // Current production resolution preserves identity fields; only the substitution branch deliberately violates that equality.
@@ -261,7 +331,12 @@ describe('Caller public-path qualification', /** Separate production-compatible 
         for (const moduleMode of ['benign', 'conflicting'] as const) {
             it.scoped(
                 `${sideEffect}: canonical Caller wins with ${moduleMode} once-built module services`,
-                /** Cross module precedence with both executor branches and independent invocation identities. */ () =>
+                /**
+                 * Cross module precedence with both executor branches and independent invocation identities.
+                 *
+                 * @returns Scoped effect verifying canonical Caller precedence over benign or conflicting module layers.
+                 */
+                () =>
                     Effect.gen(
                         /** Preserve captured non-Caller services and transaction-local context without rebuilding the module. */ function* () {
                             const f = yield* fixture(sideEffect, resolved, moduleMode);
@@ -299,7 +374,12 @@ describe('Caller public-path qualification', /** Separate production-compatible 
 
     it.scoped(
         'rolls back canonical module-backed writes when identity changes after the handler',
-        /** Contrast denied post-handler authority with recovery and once-only replay on the same public key. */ () =>
+        /**
+         * Contrast denied post-handler authority with recovery and once-only replay on the same public key.
+         *
+         * @returns Scoped effect asserting write rollback on mid-flight session change and subsequent replay recovery.
+         */
+        () =>
             Effect.gen(
                 /** Keep staged domain/history/outbox and successful dedup evidence absent after commit denial. */ function* () {
                     const f = yield* fixture('write', resolved, 'conflicting');
@@ -345,7 +425,12 @@ describe('Caller public-path qualification', /** Separate production-compatible 
 
     it.scoped(
         'preserves an already-canonical delegated caller through handler execution and replay',
-        /** Supply matching presented/resolved agent identity as the production-compatible delegation control. */ () =>
+        /**
+         * Supply matching presented/resolved agent identity as the production-compatible delegation control.
+         *
+         * @returns Scoped effect asserting delegated agent execution and write deduplication preservation.
+         */
+        () =>
             Effect.gen(
                 /** Require successful delegated work rather than treating approval rejection as propagation proof. */ function* () {
                     // The explicit trusted policy permits this routine agent; it is not a production grant or approval-store test.
@@ -366,7 +451,12 @@ describe('Caller public-path qualification', /** Separate production-compatible 
     for (const field of ['subject', 'tenant', 'session', 'kind', 'onBehalfOf'] as const) {
         it.scoped(
             `denies ${field} substitution after Integrity admission wait`,
-            /** Change one resolved identity field only after successful preflight, with the handler still unentered. */ () =>
+            /**
+             * Change one resolved identity field only after successful preflight, with the handler still unentered.
+             *
+             * @returns Scoped effect asserting mid-flight identity field tampering rejects before handler execution.
+             */
+            () =>
                 Effect.gen(
                     /** Require the established identity tuple to stay stable across lock waits without silently rerouting work. */ function* () {
                         const f = yield* fixture('write', presented);

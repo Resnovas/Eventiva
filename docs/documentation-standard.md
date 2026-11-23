@@ -42,7 +42,7 @@ As of 2026-11-21 ([ADR-0001](adr/0001-no-inline-comments-and-ratchet.md)), non-J
 
 ## JSDoc tags and the lint rule set
 
-Since 2026-11-21, `eslint.config.mjs` holds editable production TypeScript to a JSDoc tag contract with `eslint-plugin-jsdoc` 65.4.6. The target is every JavaScript and TypeScript file in `packages`, `apps`, `tests`, `tools`, `scripts` and `storage`, except files synced from `Resnovas/.github`, which are fixed there. It is switched on one package or tool at a time through `jsdocAdoptedFiles`, without baselines or suppressions: when a group's findings reach zero, add its glob to the list in the same commit. The standalone checker below still runs on every file.
+Since 2026-11-21, `eslint.config.mjs` holds editable JavaScript and TypeScript to a JSDoc tag contract with `eslint-plugin-jsdoc` 65.4.6 through `jsdocFiles`, without baselines or suppressions, covering `packages`, `apps`, `tests`, `tools`, `scripts`, `storage` and the root configuration files (`eslint.config.mjs` and `vitest.shared.ts`), except files synced from `Resnovas/.github`, which are fixed there. The standalone checker below still runs on every file.
 
 Three details:
 
@@ -52,16 +52,16 @@ Three details:
 
 Every callable and exported type needs a description written as a full sentence. Then add:
 
-| Tag | When | Notes |
-| --- | --- | --- |
-| `@param name - text` | Every parameter | One spelling only: `@arg`, `@argument` and `@return` are rejected. |
-| `@returns text` | Every function that returns a value | For an Effect, describe the success value and that it never fails, or name the failures with `@fails`. |
-| `@fails {ErrorTag} text` | Each typed failure in an Effect's error channel | Replaces `@throws`. |
-| `@since version` | Every export | The package version the export first shipped in. Replaces `@version`, which goes stale. |
-| `@example` | Every export and public exported method | A short, real call. |
-| `@access permission` | Code guarded by a resource or action permission | The dotted, lower-case permission a caller must hold, as the `Permission` schema in `packages/contracts/src/action.ts` defines it, for example `@access inventory.catalogue.write`. Never a role or a TypeScript visibility. |
-| `@yields text` | Real generator APIs | Not on callbacks passed to `Effect.gen`: the outer function's `@returns` and `@fails` document the Effect. |
-| `@default`, `@deprecated`, `@fires`, `@implements`, `@inheritdoc`, `@see`, `@this`, `@class`, `@constructs` | When they apply | `@emits` is rewritten to `@fires`. |
+| Tag                                                                                                         | When                                            | Notes                                                                                                                                                                                                                        |
+| ----------------------------------------------------------------------------------------------------------- | ----------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `@param name - text`                                                                                        | Every parameter                                 | One spelling only: `@arg`, `@argument` and `@return` are rejected.                                                                                                                                                           |
+| `@returns text`                                                                                             | Every function that returns a value             | For an Effect, describe the success value and that it never fails, or name the failures with `@fails`.                                                                                                                       |
+| `@fails {ErrorTag} text`                                                                                    | Each typed failure in an Effect's error channel | Replaces `@throws`.                                                                                                                                                                                                          |
+| `@since version`                                                                                            | Every export                                    | The package version the export first shipped in. Replaces `@version`, which goes stale.                                                                                                                                      |
+| `@example`                                                                                                  | Every export and public exported method         | A short, real call.                                                                                                                                                                                                          |
+| `@access permission`                                                                                        | Code guarded by a resource or action permission | The dotted, lower-case permission a caller must hold, as the `Permission` schema in `packages/contracts/src/action.ts` defines it, for example `@access inventory.catalogue.write`. Never a role or a TypeScript visibility. |
+| `@yields text`                                                                                              | Real generator APIs                             | Not on callbacks passed to `Effect.gen`: the outer function's `@returns` and `@fails` document the Effect.                                                                                                                   |
+| `@default`, `@deprecated`, `@fires`, `@implements`, `@inheritdoc`, `@see`, `@this`, `@class`, `@constructs` | When they apply                                 | `@emits` is rewritten to `@fires`.                                                                                                                                                                                           |
 
 Never use `@throws` or `@exception` (Effect code does not throw), `@author` (git records it), `@license` (the file header holds it) or `@version` (use `@since`). The rule's message names the replacement. Tests in `tests/boundaries/src/boundaries.spec.ts` prove each ban and a passing control.
 

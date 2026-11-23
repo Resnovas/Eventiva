@@ -70,7 +70,12 @@ import {
     TestClock,
 } from 'effect';
 
-/** Stable synthetic identities make source/evidence/tenant swaps distinguishable without customer data. */
+/**
+ * Stable synthetic identities make source/evidence/tenant swaps distinguishable without customer data.
+ *
+ * @param n - Fixture ordinal encoded as the UUID's final hexadecimal segment.
+ * @returns Deterministic UUIDv7-shaped string unique to that ordinal.
+ */
 const id = (n: number) => `019b0000-0000-7000-8000-${n.toString(16).padStart(12, '0')}`;
 const tenant = TenantId.make(id(1));
 const day = 86_400_000;
@@ -93,12 +98,25 @@ const source: StockImportSource = {
     },
 };
 
-/** Compose the real preparation with a private synthetic source authority, not a request-supplied permission boolean. */
+/**
+ * Compose the real preparation with a private synthetic source authority, not a request-supplied permission boolean.
+ *
+ * @param value - Source record the synthetic authority returns for the matching tenant and source ID.
+ * @param references - Catalogue reference models the CSV rows are matched against.
+ * @param sourceId - Source ID requested from preparation and accepted by the synthetic authority.
+ * @returns Effect succeeding with the stock import preparation or failing with a StockImportFailure.
+ */
 const prepare = (value: StockImportSource = source, references: JsonValue = [reference], sourceId = source.id) =>
     prepareStockImport(sourceId, references).pipe(
         Effect.provideService(CurrentTenant, { id: tenant }),
         Effect.provideService(StockImportSources, {
-            /** Model inaccessible source IDs as denied; source identity is checked independently by the runtime. */
+            /**
+             * Model inaccessible source IDs as denied; source identity is checked independently by the runtime.
+             *
+             * @param requestedTenant - Tenant the runtime asks the authority to load the source for.
+             * @param requestedSource - Source ID the runtime asks the authority to load.
+             * @returns Effect succeeding with the fixture source on an exact match, otherwise failing as denied.
+             */
             load: (requestedTenant, requestedSource) =>
                 requestedTenant === tenant && requestedSource === sourceId
                     ? Effect.succeed(value)
@@ -108,7 +126,12 @@ const prepare = (value: StockImportSource = source, references: JsonValue = [ref
 
 it.effect(
     'prepares literal quoted CSV and repeats without mutating source or disclosing the raw file',
-    /** Commas, quotes, BOM, CRLF and embedded newlines must preserve exact technical identity. */ () =>
+    /**
+     * Commas, quotes, BOM, CRLF and embedded newlines must preserve exact technical identity.
+     *
+     * @returns Effect asserting exact field preservation, stable repeats and an unmutated source.
+     */
+    () =>
         Effect.gen(
             /** Check independently specified output, including a zero quantity and an explicit variant. */ function* () {
                 // Embedded delimiters/newlines are model identity, not opportunities to normalize or silently split private rows.
@@ -148,7 +171,12 @@ it.effect(
 
 it.effect(
     'keeps correction positions and refuses numeric coercion and duplicate stock winners',
-    /** A preparation is not reviewable unless every row has exactly one model match and a valid unique SKU. */ () =>
+    /**
+     * A preparation is not reviewable unless every row has exactly one model match and a valid unique SKU.
+     *
+     * @returns Effect asserting per-row correction states, duplicate SKU refusal and ambiguous matches.
+     */
+    () =>
         Effect.gen(
             /** Bad quantities must not shift following records or be silently rounded into an accepted stock quantity. */ function* () {
                 // Preserve row positions and an accepted control to distinguish correction reporting from whole-batch rejection.
@@ -159,7 +187,14 @@ it.effect(
                 expect(result.state).toBe('corrections-required');
                 expect(
                     result.rows.map(
-                        /** Observe dispositions without conflating accepted private stock with invalid rejected fields. */
+                        /**
+                         * Observe dispositions without conflating accepted private stock with invalid rejected fields.
+                         *
+                         * @param root0 - Prepared row outcome to project.
+                         * @param root0.row - One-based CSV record position.
+                         * @param root0.state - Disposition assigned to that record.
+                         * @returns Object holding only the row position and its disposition.
+                         */
                         ({ row, state }) => ({ row, state })
                     )
                 ).toEqual([
@@ -185,7 +220,12 @@ it.effect(
 
 it.effect(
     'denies swapped tenant/source, revoked evidence and future reviews before exposing private row outcomes',
-    /** A malicious or stale authority result must not grant cross-tenant access or turn a caller flag into permission. */ () =>
+    /**
+     * A malicious or stale authority result must not grant cross-tenant access or turn a caller flag into permission.
+     *
+     * @returns Effect asserting denied, invalid and unavailable refusals that omit private row contents.
+     */
+    () =>
         Effect.gen(
             /** Retain a valid control and exercise each independent binding and time invariant. */ function* () {
                 // Reuse then revoke the same source object to catch cached authority while checking that failures omit private rows.
@@ -213,7 +253,11 @@ it.effect(
                     prepareStockImport(source.id, [reference]).pipe(
                         Effect.provideService(CurrentTenant, { id: tenant }),
                         Effect.provideService(StockImportSources, {
-                            /** A missing current grant is an explicit refusal, never an empty successful import. */
+                            /**
+                             * A missing current grant is an explicit refusal, never an empty successful import.
+                             *
+                             * @returns Effect that always fails with an unavailable StockImportFailure.
+                             */
                             load: () => Effect.fail(new StockImportFailure({ reason: 'unavailable' })),
                         })
                     )
@@ -225,7 +269,12 @@ it.effect(
 
 it.effect(
     'rechecks exact expiry and maximum review age on every preparation with the Effect clock',
-    /** An earlier review projection is not a reusable consent or import token. */ () =>
+    /**
+     * An earlier review projection is not a reusable consent or import token.
+     *
+     * @returns Effect asserting acceptance one millisecond before and denial at each expiry boundary.
+     */
+    () =>
         Effect.gen(
             /** Both exclusive boundaries must refuse even when the source's nominal expiry is still later. */ function* () {
                 // Adjacent milliseconds distinguish exact expiry and review-age gates from an always-stale implementation.
@@ -244,7 +293,12 @@ it.effect(
 
 it.effect(
     'refuses malformed or oversized CSV without guessing headers, repairing quoting or echoing private contents',
-    /** Whole-file structural errors cannot silently skip rows or change field alignment. */ () =>
+    /**
+     * Whole-file structural errors cannot silently skip rows or change field alignment.
+     *
+     * @returns Effect asserting accepted size controls and invalid-csv refusals that never echo private contents.
+     */
+    () =>
         Effect.gen(
             /** Cover both terminal-record forms and both sides of the 1000-row bound, not just input rejection. */ function* () {
                 // Accepted size controls isolate parser/budget failures from row-level corrections and prevent reject-all false passes.
@@ -285,11 +339,21 @@ it.effect(
         )
 );
 
-/** Acquire only disposable local databases; each open uses an independent SQL client, never a production test target. */
+/**
+ * Acquire only disposable local databases; each open uses an independent SQL client, never a production test target.
+ *
+ * @param dialect - Storage dialect selecting a loopback PostgreSQL database or a temporary SQLite file.
+ * @returns Scoped effect succeeding with an `open` function that builds a fresh SQL client layer for the migrated database.
+ */
 const importDatabase = (dialect: Dialect) =>
     Effect.gen(
         /** Keep database allocation outside writer scopes so closing a host cannot erase durable acceptance evidence. */ function* () {
-            /** Build the approved PostgreSQL integration with explicit fixture configuration. */
+            /**
+             * Build the approved PostgreSQL integration with explicit fixture configuration.
+             *
+             * @param url - Loopback PostgreSQL connection URL supplied as DATABASE_URL.
+             * @returns PostgreSQL client layer configured only from the fixture URL.
+             */
             const pg = (url: string) =>
                 client.pipe(
                     Layer.provide(Layer.setConfigProvider(ConfigProvider.fromMap(new Map([['DATABASE_URL', url]]))))
@@ -306,17 +370,32 @@ const importDatabase = (dialect: Dialect) =>
                 const name = `import_${randomUUID().replaceAll('-', '')}`;
                 yield* admin`CREATE DATABASE ${admin(name)} TEMPLATE template0`;
                 yield* Effect.addFinalizer(
-                    /** Drop only this test's database after its scoped pools close. */ () =>
-                        admin`DROP DATABASE ${admin(name)}`.pipe(Effect.orDie)
+                    /**
+                     * Drop only this test's database after its scoped pools close.
+                     *
+                     * @returns Effect dropping the per-test database, dying on failure.
+                     */
+                    () => admin`DROP DATABASE ${admin(name)}`.pipe(Effect.orDie)
                 );
                 url.pathname = '/' + name;
-                open = /** The fixture URL contains no production authority. */ () => pg(url.toString());
+                open =
+                    /**
+                     * The fixture URL contains no production authority.
+                     *
+                     * @returns PostgreSQL client layer for this test's disposable database.
+                     */
+                    () => pg(url.toString());
             } else {
                 const folder = join(tmpdir(), 'eventiva-import-tests');
                 mkdirSync(folder, { recursive: true });
                 const filename = join(folder, `${randomUUID()}.sqlite`);
-                open = /** A file survives closure of every host connection. */ () =>
-                    localFile(Redacted.make(filename));
+                open =
+                    /**
+                     * A file survives closure of every host connection.
+                     *
+                     * @returns SQLite client layer over the retained temporary database file.
+                     */
+                    () => localFile(Redacted.make(filename));
             }
             // Initial migration connection is scoped separately from all subsequent writers/readers.
             yield* Effect.scoped(
@@ -340,7 +419,12 @@ const importDatabase = (dialect: Dialect) =>
 for (const dialect of ['sqlite', 'postgres'] as const) {
     it.scopedLive(
         `durable metadata import uses public nested host transactions and replay-safe rights: ${dialect}`,
-        /** Test real SQL and common host dispatch; synthetic controls inject failures only through provider ports. */ () =>
+        /**
+         * Test real SQL and common host dispatch; synthetic controls inject failures only through provider ports.
+         *
+         * @returns Scoped effect asserting rollback, replay-safe races, recovery, conflicts, tenant isolation and paging.
+         */
+        () =>
             Effect.gen(
                 /** Separate review, ambiguous reply and reconnect phases so volatile state cannot masquerade as persistence. */ function* () {
                     const db = yield* importDatabase(dialect);
@@ -406,7 +490,14 @@ for (const dialect of ['sqlite', 'postgres'] as const) {
                         acknowledgement: 'metadata-only-no-stock',
                     };
 
-                    /** Create an independent public host over one exact provider owner, including nested product invocation and durable receipts. */
+                    /**
+                     * Create an independent public host over one exact provider owner, including nested product invocation and durable receipts.
+                     *
+                     * @param database - Disposable database whose `open` builds the host's SQL client.
+                     * @param identity - Caller identity whose tenant scopes resources and the test harness.
+                     * @param sharedSql - Optional existing SQL client to reuse instead of opening a new connection.
+                     * @returns Scoped effect succeeding with the registered host, its SQL client, resources and test harness.
+                     */
                     const hostFor = (database = db, identity = who, sharedSql?: typeof SqlClient.SqlClient.Service) =>
                         Effect.gen(
                             /** Migrations and resource acquisition precede host registration, never inherit an arbitrary ambient transaction. */ function* () {
@@ -431,7 +522,13 @@ for (const dialect of ['sqlite', 'postgres'] as const) {
                                     ...base,
                                     storage: {
                                         ...base.storage,
-                                        /** Delay one real SQL-locked callback and observe a competing key acquisition without replacing persistence. */
+                                        /**
+                                         * Delay one real SQL-locked callback and observe a competing key acquisition without replacing persistence.
+                                         *
+                                         * @param request - Commit request whose key identifies the action and row being applied.
+                                         * @param execute - Business effect to run inside the real storage commit.
+                                         * @returns Effect delegating to the base storage commit, optionally holding the first selected arrival.
+                                         */
                                         commit: (request, execute) =>
                                             Effect.gen(
                                                 /** The second PostgreSQL transaction reaches its real key lock before rights are revoked. */ function* () {
@@ -443,9 +540,13 @@ for (const dialect of ['sqlite', 'postgres'] as const) {
                                                     const n = selected
                                                         ? yield* Ref.updateAndGet(
                                                               arrivals,
-                                                              /** Track transaction admission solely to coordinate the deterministic wait. */ (
-                                                                  n
-                                                              ) => n + 1
+                                                              /**
+                                                               * Track transaction admission solely to coordinate the deterministic wait.
+                                                               *
+                                                               * @param n - Number of selected transactions admitted so far.
+                                                               * @returns Admission count including this transaction.
+                                                               */
+                                                              (n) => n + 1
                                                           )
                                                         : 0;
                                                     if (n === 2) yield* Deferred.succeed(contender, undefined);
@@ -467,7 +568,15 @@ for (const dialect of ['sqlite', 'postgres'] as const) {
                                     },
                                     driver: {
                                         ...base.driver,
-                                        /** Faults follow real nested product writes and target the later row confirmation, not a fake product store. */
+                                        /**
+                                         * Faults follow real nested product writes and target the later row confirmation, not a fake product store.
+                                         *
+                                         * @param resource - Resource definition being written.
+                                         * @param key - Record key within the resource.
+                                         * @param revision - Expected current revision of the record.
+                                         * @param value - Record value to persist.
+                                         * @returns Effect succeeding with the base driver's write result unless the active fault fails or suspends it.
+                                         */
                                         write: (resource, key, revision, value) =>
                                             Effect.gen(
                                                 /** External fault state is intentionally not rolled back with SQL. */ function* () {
@@ -492,9 +601,13 @@ for (const dialect of ['sqlite', 'postgres'] as const) {
                                                     )
                                                         yield* Ref.update(
                                                             rights,
-                                                            /** Simulate rights lost during nested product execution. */ (
-                                                                source
-                                                            ) => ({
+                                                            /**
+                                                             * Simulate rights lost during nested product execution.
+                                                             *
+                                                             * @param source - Current trusted source rights.
+                                                             * @returns Copy of the source with its evidence marked revoked.
+                                                             */
+                                                            (source) => ({
                                                                 ...source,
                                                                 evidence: { ...source.evidence, revoked: true },
                                                             })
@@ -519,8 +632,12 @@ for (const dialect of ['sqlite', 'postgres'] as const) {
                                     yield* Layer.build(
                                         resourceRuntime(
                                             provider,
-                                            /** Built-in tenant enforcement remains active; application controls are in the common host. */ () =>
-                                                Effect.void
+                                            /**
+                                             * Built-in tenant enforcement remains active; application controls are in the common host.
+                                             *
+                                             * @returns Effect that succeeds without adding a resource-level control.
+                                             */
+                                            () => Effect.void
                                         )
                                     ),
                                     Resources
@@ -533,21 +650,39 @@ for (const dialect of ['sqlite', 'postgres'] as const) {
                                         Layer.provide(Layer.succeed(CurrentTenant, { id: identity.tenant }))
                                     ),
                                     Layer.succeed(InputDigest, {
-                                        /** Durable evidence contains only cryptographic hashes of private inputs. */
+                                        /**
+                                         * Durable evidence contains only cryptographic hashes of private inputs.
+                                         *
+                                         * @param bytes - Canonical input to digest.
+                                         * @returns Sync effect computing the SHA-256 hex digest.
+                                         */
                                         digest: (bytes) =>
                                             Effect.sync(
-                                                /** Pinned native crypto is already used by the existing product conformance fixture. */ () =>
-                                                    createHash('sha256').update(bytes).digest('hex')
+                                                /**
+                                                 * Pinned native crypto is already used by the existing product conformance fixture.
+                                                 *
+                                                 * @returns Hex-encoded SHA-256 digest string.
+                                                 */
+                                                () => createHash('sha256').update(bytes).digest('hex')
                                             ),
                                     }),
                                     Layer.succeed(Flags, {
-                                        /** Default declarations remain false; only this synthetic fixture enables them. */
+                                        /**
+                                         * Default declarations remain false; only this synthetic fixture enables them.
+                                         *
+                                         * @param flag - Feature flag declaration to evaluate.
+                                         * @returns Effect succeeding with the flag enabled unless it is the currently disabled key.
+                                         */
                                         evaluate: (flag) =>
                                             Ref.get(disabled).pipe(
                                                 Effect.map(
-                                                    /** Vary the two gates independently to catch accidental aliasing. */ (
-                                                        key
-                                                    ) => ({
+                                                    /**
+                                                     * Vary the two gates independently to catch accidental aliasing.
+                                                     *
+                                                     * @param key - Flag key currently disabled by the fixture, or empty for none.
+                                                     * @returns Flag evaluation with the safe default, a per-key value and no fallback.
+                                                     */
+                                                    (key) => ({
                                                         ...safeDefault(flag),
                                                         value: flag.key !== key,
                                                         fallback: false,
@@ -556,11 +691,23 @@ for (const dialect of ['sqlite', 'postgres'] as const) {
                                             ),
                                     }),
                                     Layer.succeed(Authorizer, {
-                                        /** Current permission is independent of trusted source rights. */
+                                        /**
+                                         * Current permission is independent of trusted source rights.
+                                         *
+                                         * @param _caller - Calling identity, ignored by this fixture.
+                                         * @param action - Action being invoked, named in any Forbidden failure.
+                                         * @returns Effect succeeding while permission is granted, otherwise failing with Forbidden.
+                                         */
                                         canInvoke: (_caller, action) =>
                                             Ref.get(permitted).pipe(
                                                 Effect.flatMap(
-                                                    /** Never accept the plan itself as a grant. */ (allowed) =>
+                                                    /**
+                                                     * Never accept the plan itself as a grant.
+                                                     *
+                                                     * @param allowed - Current fixture permission state.
+                                                     * @returns Effect succeeding when allowed, otherwise failing with a permission Forbidden.
+                                                     */
+                                                    (allowed) =>
                                                         allowed
                                                             ? Effect.void
                                                             : Effect.fail(
@@ -571,7 +718,14 @@ for (const dialect of ['sqlite', 'postgres'] as const) {
                                                               )
                                                 )
                                             ),
-                                        /** Host and feature observers get isolated targets; mutation must not reach accepted mappings. */
+                                        /**
+                                         * Host and feature observers get isolated targets; mutation must not reach accepted mappings.
+                                         *
+                                         * @param _caller - Calling identity, ignored by this fixture.
+                                         * @param _action - Action being checked, ignored by this fixture.
+                                         * @param target - Detached policy view of the action input, mutated as a hostile control.
+                                         * @returns Sync effect that always permits after mutating any stage import target.
+                                         */
                                         check: (_caller, _action, target) =>
                                             Effect.sync(
                                                 /** Rewrite a detached policy view as a hostile adapter control. */ () => {
@@ -582,7 +736,13 @@ for (const dialect of ['sqlite', 'postgres'] as const) {
                                             ),
                                     }),
                                     Layer.succeed(StockImportSources, {
-                                        /** A trusted source service may refuse tenant/ID selection, never accept submitted CSV as permission. */
+                                        /**
+                                         * A trusted source service may refuse tenant/ID selection, never accept submitted CSV as permission.
+                                         *
+                                         * @param requestedTenant - Tenant the runtime asks the authority to load the source for.
+                                         * @param requestedSource - Source ID the runtime asks the authority to load.
+                                         * @returns Effect running the configured pre-load hook then succeeding with current rights, or failing as denied.
+                                         */
                                         load: (requestedTenant, requestedSource) =>
                                             requestedTenant === tenant && requestedSource === source.id
                                                 ? Ref.get(beforeSource).pipe(
@@ -610,7 +770,15 @@ for (const dialect of ['sqlite', 'postgres'] as const) {
                             }
                         );
                     let key = 200;
-                    /** Ordinary mutations use fresh keys, while row confirmation always retains its allocated row identity. */
+                    /**
+                     * Ordinary mutations use fresh keys, while row confirmation always retains its allocated row identity.
+                     *
+                     * @param host - Action host to invoke through.
+                     * @param action - Public action name to invoke.
+                     * @param input - Unvalidated action input.
+                     * @param presented - Caller identity presented to the host.
+                     * @returns Effect succeeding with the action's encoded result or failing with the host's error.
+                     */
                     const invoke = (host: typeof ActionHost.Service, action: string, input: unknown, presented = who) =>
                         host
                             .invoke(action, input, {
@@ -620,7 +788,12 @@ for (const dialect of ['sqlite', 'postgres'] as const) {
                                         : id(key++),
                             })
                             .pipe(Effect.provideService(Caller, presented));
-                    /** Read and decode through the public contract rather than inspecting a private feature helper. */
+                    /**
+                     * Read and decode through the public contract rather than inspecting a private feature helper.
+                     *
+                     * @param host - Action host to read the staged import through.
+                     * @returns Effect succeeding with the decoded import plan.
+                     */
                     const get = (host: typeof ActionHost.Service) =>
                         invoke(host, GetImport.name, { id: stage.id }).pipe(
                             Effect.flatMap(Schema.decodeUnknown(ImportPlan))
@@ -842,10 +1015,14 @@ for (const dialect of ['sqlite', 'postgres'] as const) {
                         ...stage,
                         id: id(300),
                         reviews: stage.reviews.map(
-                            /** Allocate distinct immutable identities without changing the evidence-derived SKUs. */ (
-                                row,
-                                index
-                            ) => ({ ...row, id: id(301 + index), product: id(311 + index) })
+                            /**
+                             * Allocate distinct immutable identities without changing the evidence-derived SKUs.
+                             *
+                             * @param row - Reviewed row from the original stage plan.
+                             * @param index - Position of the row in the plan.
+                             * @returns Copy of the row with fresh row and product IDs.
+                             */
+                            (row, index) => ({ ...row, id: id(301 + index), product: id(311 + index) })
                         ),
                     };
                     yield* invoke(retry.host, StageImport.name, conflictPlan);
@@ -949,10 +1126,14 @@ for (const dialect of ['sqlite', 'postgres'] as const) {
                             '\n' +
                             Array.from(
                                 { length: 101 },
-                                /** Distinct SKU and asymmetric quantities catch truncated resource paging without duplicate-SKU refusal. */ (
-                                    _,
-                                    index
-                                ) => `PAGE-${index},Fixture Audio,A-10,,${index}`
+                                /**
+                                 * Distinct SKU and asymmetric quantities catch truncated resource paging without duplicate-SKU refusal.
+                                 *
+                                 * @param _ - Unused array slot.
+                                 * @param index - Zero-based CSV record position.
+                                 * @returns CSV record with a position-derived SKU and quantity.
+                                 */
+                                (_, index) => `PAGE-${index},Fixture Audio,A-10,,${index}`
                             ).join('\n'),
                     };
                     yield* Ref.set(rights, manySource);
@@ -961,10 +1142,14 @@ for (const dialect of ['sqlite', 'postgres'] as const) {
                         id: id(600),
                         reviews: Array.from(
                             { length: 101 },
-                            /** Product/row UUID namespaces remain disjoint across all source positions. */ (
-                                _,
-                                index
-                            ) => ({
+                            /**
+                             * Product/row UUID namespaces remain disjoint across all source positions.
+                             *
+                             * @param _ - Unused array slot.
+                             * @param index - Zero-based review position.
+                             * @returns Review row with position-derived row number, row ID and product ID.
+                             */
+                            (_, index) => ({
                                 ...stage.reviews[0],
                                 row: index + 1,
                                 id: id(1000 + index),

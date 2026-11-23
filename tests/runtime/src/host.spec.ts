@@ -58,7 +58,14 @@ const Gated = define('test.gated', {
 
 const gatedFlag = { key: 'test.gated-enabled', description: 'Gate.', owner: 'test', safeDefault: false };
 
-/** Build module metadata with explicit malformed-case overrides for registration validation. */
+/**
+ * Build module metadata with explicit malformed-case overrides for registration validation.
+ *
+ * @param id - Module identifier written into the manifest.
+ * @param actions - Action names the manifest declares.
+ * @param extra - Fields that override or extend the defaults, such as a module flag, resources or malformed values.
+ * @returns Manifest object with format 1, the gated flag declaration and the overrides applied last.
+ */
 const manifest = (id: string, actions: ReadonlyArray<string>, extra: object = {}) => ({
     format: 1,
     id,
@@ -69,14 +76,35 @@ const manifest = (id: string, actions: ReadonlyArray<string>, extra: object = {}
     ...extra,
 });
 
-/** Bind transforming and flagged actions to a shared entry counter without platform adapter dependencies. */
+/**
+ * Bind transforming and flagged actions to a shared entry counter without platform adapter dependencies.
+ *
+ * @param calls - Counter incremented each time either handler is entered.
+ * @returns Server module binding the double and gated actions under the maths manifest.
+ */
 const counted = (calls: Ref.Ref<number>): ServerModule => ({
     manifest: manifest('maths', ['test.double', 'test.gated']),
     actions: [
         implement(
             Double,
-            /** Double decoded values or emit the declared limit failure after counting entry. */ ({ value }) =>
-                Ref.update(calls, /** Count executed handlers, not rejected host invocations. */ (n) => n + 1).pipe(
+            /**
+             * Double decoded values or emit the declared limit failure after counting entry.
+             *
+             * @param root0 - Decoded action input.
+             * @param root0.value - Number to double, already decoded from its wire string.
+             * @returns Effect that counts entry, then fails with LimitReached above 100 or succeeds with the doubled value.
+             */
+            ({ value }) =>
+                Ref.update(
+                    calls,
+                    /**
+                     * Count executed handlers, not rejected host invocations.
+                     *
+                     * @param n - Handler entry count so far.
+                     * @returns The count plus one.
+                     */
+                    (n) => n + 1
+                ).pipe(
                     Effect.zipRight(
                         value > 100
                             ? Effect.fail(new LimitReached({ limit: 100 }))
@@ -86,17 +114,41 @@ const counted = (calls: Ref.Ref<number>): ServerModule => ({
         ),
         implement(
             Gated,
-            /** Expose successful flag admission through the shared handler counter. */ () =>
-                Ref.update(calls, /** Record one admitted gated handler execution. */ (n) => n + 1).pipe(Effect.as({}))
+            /**
+             * Expose successful flag admission through the shared handler counter.
+             *
+             * @returns Effect that counts entry and succeeds with an empty object.
+             */
+            () =>
+                Ref.update(
+                    calls,
+                    /**
+                     * Record one admitted gated handler execution.
+                     *
+                     * @param n - Handler entry count so far.
+                     * @returns The count plus one.
+                     */
+                    (n) => n + 1
+                ).pipe(Effect.as({}))
         ),
     ],
 });
 
 const flagsOn = Layer.succeed(Flags, {
-    /** Force explicit feature enablement without changing production safe defaults. */
+    /**
+     * Force explicit feature enablement without changing production safe defaults.
+     *
+     * @param flag - Flag definition being evaluated.
+     * @returns Effect succeeding with an enabled STATIC evaluation for that flag key.
+     */
     evaluate: (flag) => Effect.succeed({ flag: flag.key, value: true, reason: 'STATIC', fallback: false }),
 });
-/** Build same-tenant humans with distinct subjects for per-invocation caller-policy checks. */
+/**
+ * Build same-tenant humans with distinct subjects for per-invocation caller-policy checks.
+ *
+ * @param subject - UUID string used as the caller's subject ID.
+ * @returns Human caller identity in the shared test tenant and session.
+ */
 const person = (subject: string): CallerIdentity => ({
     subject: SubjectId.make(subject),
     kind: 'human',
@@ -107,9 +159,18 @@ const alice = person('0193a4f0-0000-7000-8000-000000000001');
 const bob = person('0193a4f0-0000-7000-8000-000000000002');
 
 const allowAll = Layer.succeed(Authorizer, {
-    /** Isolate host mechanics from coarse permission policy in non-authorization cases. */ canInvoke: () =>
-        Effect.void,
-    /** Admit decoded targets in tests that exercise unrelated host behavior. */ check: () => Effect.void
+    /**
+     * Isolate host mechanics from coarse permission policy in non-authorization cases.
+     *
+     * @returns Effect that always succeeds, admitting every caller.
+     */
+    canInvoke: () => Effect.void,
+    /**
+     * Admit decoded targets in tests that exercise unrelated host behavior.
+     *
+     * @returns Effect that always succeeds, admitting every target.
+     */
+    check: () => Effect.void,
 });
 // These existing host/lifecycle cases are independent of durable platform adapters.
 // Use the explicitly volatile fixture, never a fallback in ActionHostLive.
@@ -117,16 +178,33 @@ const invocationServices = Layer.merge(
     Layer.unwrapScoped(
         Effect.map(
             makeTestOnlyHarness(alice),
-            /** Extract explicitly volatile invocation services for host lifecycle tests. */ ({ TestOnly }) => TestOnly
+            /**
+             * Extract explicitly volatile invocation services for host lifecycle tests.
+             *
+             * @param root0 - Harness built for the default caller.
+             * @param root0.TestOnly - Layer of volatile invocation services.
+             * @returns The TestOnly invocation services layer.
+             */
+            ({ TestOnly }) => TestOnly
         )
     ),
     Layer.succeed(IdentityResolver, {
-        /** Preserve the presented caller so host policy tests can vary it independently per invocation. */ resolve: (
-            caller
-        ) => Effect.succeed(caller)
+        /**
+         * Preserve the presented caller so host policy tests can vary it independently per invocation.
+         *
+         * @param caller - Presented caller identity.
+         * @returns Effect succeeding with the same caller unchanged.
+         */
+        resolve: (caller) => Effect.succeed(caller),
     })
 );
-/** Assemble a scoped host with selected flag/authorization policy and the default presented caller. */
+/**
+ * Assemble a scoped host with selected flag/authorization policy and the default presented caller.
+ *
+ * @param flags - Flags layer controlling action and module availability.
+ * @param authorizer - Authorizer layer for coarse and target checks; defaults to admitting everything.
+ * @returns Layer providing ActionHost and Alice as the default Caller.
+ */
 const hostWith = (flags: Layer.Layer<Flags>, authorizer: Layer.Layer<Authorizer> = allowAll) =>
     Layer.merge(
         ActionHostLive.pipe(Layer.provide(flags), Layer.provide(authorizer), Layer.provide(invocationServices)),
@@ -137,7 +215,12 @@ const host = hostWith(FlagsSafeDefaults);
 describe('ActionHost.invoke', /** Register wire-boundary, feature-gating and diagnostic privacy cases. */ () => {
     it.scoped(
         'decodes wire input, runs the handler and encodes the output',
-        /** Invoke a transforming schema through the real host boundary. */ () =>
+        /**
+         * Invoke a transforming schema through the real host boundary.
+         *
+         * @returns Effect asserting the double action decodes '21', returns '42' and runs the handler once.
+         */
+        () =>
             Effect.gen(
                 /** Require numeric handler computation between wire-string decoding and output encoding. */ function* () {
                     // A string on the wire must become a number only inside the handler, then return to wire form.
@@ -152,7 +235,12 @@ describe('ActionHost.invoke', /** Register wire-boundary, feature-gating and dia
 
     it.scoped(
         'rejects invalid input and unknown actions without running a handler',
-        /** Exercise invalid wire input and absent action discovery. */ () =>
+        /**
+         * Exercise invalid wire input and absent action discovery.
+         *
+         * @returns Effect asserting InvalidInput and UnknownAction failures with no handler entry.
+         */
+        () =>
             Effect.gen(
                 /** Require typed preflight rejection without any handler execution. */ function* () {
                     // Separate lookup and decoding failures must both leave the shared handler counter untouched.
@@ -170,7 +258,12 @@ describe('ActionHost.invoke', /** Register wire-boundary, feature-gating and dia
 
     it.scoped(
         'encodes a declared error and treats an undeclared failure as a defect',
-        /** Compare schema-declared failure with deliberate handler-contract violation. */ () =>
+        /**
+         * Compare schema-declared failure with deliberate handler-contract violation.
+         *
+         * @returns Effect asserting LimitReached is encoded as ActionFailed and an undeclared failure dies as a defect.
+         */
+        () =>
             Effect.gen(
                 /** Require declared errors to encode while undeclared failures remain defects. */ function* () {
                     // The never assertion deliberately violates the handler contract to exercise the defensive host boundary.
@@ -194,9 +287,13 @@ describe('ActionHost.invoke', /** Register wire-boundary, feature-gating and dia
                         actions: [
                             implement(
                                 Fragile,
-                                /** Inject an undeclared failure that a correctly typed implementation cannot return. */ () =>
-                                    Effect.fail('boom' as never)
-                            )
+                                /**
+                                 * Inject an undeclared failure that a correctly typed implementation cannot return.
+                                 *
+                                 * @returns Effect failing with an undeclared string error cast to never.
+                                 */
+                                () => Effect.fail('boom' as never)
+                            ),
                         ],
                     });
                     const exit = yield* Effect.exit(actions.invoke('test.fragile', {}));
@@ -204,9 +301,13 @@ describe('ActionHost.invoke', /** Register wire-boundary, feature-gating and dia
                         Exit.isFailure(exit) &&
                             Exit.causeOption(exit).pipe(
                                 Option.exists(
-                                    /** Confirm contract violation is classified as a defect rather than typed failure. */ (
-                                        cause
-                                    ) => cause._tag === 'Die'
+                                    /**
+                                     * Confirm contract violation is classified as a defect rather than typed failure.
+                                     *
+                                     * @param cause - Failure cause of the fragile invocation's exit.
+                                     * @returns True when the cause is a Die defect.
+                                     */
+                                    (cause) => cause._tag === 'Die'
                                 )
                             )
                     ).toBe(true);
@@ -216,7 +317,12 @@ describe('ActionHost.invoke', /** Register wire-boundary, feature-gating and dia
 
     it.scoped(
         'refuses a flagged action while its flag is off, before decoding or running it',
-        /** Supply invalid input to a disabled action as an ordering probe. */ () =>
+        /**
+         * Supply invalid input to a disabled action as an ordering probe.
+         *
+         * @returns Effect asserting a flag-off Unavailable refusal and no handler entry.
+         */
+        () =>
             Effect.gen(
                 /** Require flag denial to precede schema decoding and handler execution. */ function* () {
                     // Deliberately malformed input would expose decoding if the availability gate ran too late.
@@ -232,7 +338,12 @@ describe('ActionHost.invoke', /** Register wire-boundary, feature-gating and dia
 
     it.scoped(
         'keeps invalid input, handler defects and non-JSON output out of returned diagnostics',
-        /** Inject private canaries at input, handler and encoded-output boundaries. */ () =>
+        /**
+         * Inject private canaries at input, handler and encoded-output boundaries.
+         *
+         * @returns Effect asserting denied and defect receipts whose diagnostics omit the canary values.
+         */
+        () =>
             Effect.gen(
                 /** Require public diagnostics to omit payload and defect secrets while preserving outcome classification. */ function* () {
                     const actions = yield* ActionHost;
@@ -253,13 +364,21 @@ describe('ActionHost.invoke', /** Register wire-boundary, feature-gating and dia
                         actions: [
                             implement(
                                 Defect,
-                                /** Raise a private defect whose contents must not cross the diagnostic boundary. */ () =>
-                                    Effect.die({ secret: 'handler-secret-canary' })
+                                /**
+                                 * Raise a private defect whose contents must not cross the diagnostic boundary.
+                                 *
+                                 * @returns Effect that dies with a secret-bearing defect value.
+                                 */
+                                () => Effect.die({ secret: 'handler-secret-canary' })
                             ),
                             implement(
                                 NonJson,
-                                /** Return schema-valid but non-JSON data to exercise wire-output rejection. */ () =>
-                                    Effect.succeed(new Date(0))
+                                /**
+                                 * Return schema-valid but non-JSON data to exercise wire-output rejection.
+                                 *
+                                 * @returns Effect succeeding with a Date, which has no JSON wire form.
+                                 */
+                                () => Effect.succeed(new Date(0))
                             ),
                         ],
                     });
@@ -283,7 +402,12 @@ describe('ActionHost.invoke', /** Register wire-boundary, feature-gating and dia
 
     it.scoped(
         'runs a flagged action once its flag is on',
-        /** Use explicit enablement as the positive gated-action control. */ () =>
+        /**
+         * Use explicit enablement as the positive gated-action control.
+         *
+         * @returns Effect asserting the gated action succeeds with an empty object and runs once.
+         */
+        () =>
             Effect.gen(
                 /** Require enabled keyed mutation to reach its handler exactly once. */ function* () {
                     // Explicit enablement is the positive control against an implementation that refuses every mutation.
@@ -298,7 +422,12 @@ describe('ActionHost.invoke', /** Register wire-boundary, feature-gating and dia
 
     it.scoped(
         'gates every action of a module behind the module flag',
-        /** Apply a disabled module flag to an otherwise ungated action. */ () =>
+        /**
+         * Apply a disabled module flag to an otherwise ungated action.
+         *
+         * @returns Effect asserting the ungated double action is Unavailable under the module flag.
+         */
+        () =>
             Effect.gen(
                 /** Require module-level availability policy to cover all registered actions. */ function* () {
                     // test.double has no action flag, so only the module flag can explain its unavailability.
@@ -316,7 +445,12 @@ describe('ActionHost.invoke', /** Register wire-boundary, feature-gating and dia
 
     it.scoped(
         'runs the handler inside the span action.<name>',
-        /** Observe the current span from inside an invoked handler. */ () =>
+        /**
+         * Observe the current span from inside an invoked handler.
+         *
+         * @returns Effect asserting the handler ran in the action.test.traced span with the action-name attribute.
+         */
+        () =>
             Effect.gen(
                 /** Require the host to install the action span and action-name attribute before handler entry. */ function* () {
                     // Read tracing from the invoked handler rather than accepting a span fabricated by the test harness.
@@ -335,12 +469,21 @@ describe('ActionHost.invoke', /** Register wire-boundary, feature-gating and dia
                         actions: [
                             implement(
                                 Traced,
-                                /** Report handler-visible tracing context instead of inventing an expected span externally. */ () =>
+                                /**
+                                 * Report handler-visible tracing context instead of inventing an expected span externally.
+                                 *
+                                 * @returns Effect succeeding with the current span name and its eventiva.action.name attribute.
+                                 */
+                                () =>
                                     Effect.orDie(Effect.currentSpan).pipe(
                                         Effect.map(
-                                            /** Expose only the span name and action attribute required by this assertion. */ (
-                                                span
-                                            ) => ({
+                                            /**
+                                             * Expose only the span name and action attribute required by this assertion.
+                                             *
+                                             * @param span - Current span inside the handler.
+                                             * @returns Object with the span name and the action-name attribute as a string.
+                                             */
+                                            (span) => ({
                                                 span: span.name,
                                                 action: String(span.attributes.get('eventiva.action.name')),
                                             })
@@ -361,7 +504,12 @@ describe('ActionHost.invoke', /** Register wire-boundary, feature-gating and dia
 describe('ActionHost.register', /** Register manifest validation, atomic admission and scoped removal cases. */ () => {
     it.scoped(
         'registers all of a module or none of it',
-        /** Attempt a module combining a fresh action with a conflicting action. */ () =>
+        /**
+         * Attempt a module combining a fresh action with a conflicting action.
+         *
+         * @returns Effect asserting a DuplicateAction failure and an unchanged action list.
+         */
+        () =>
             Effect.gen(
                 /** Require duplicate-action rejection to leave the complete prior registry unchanged. */ function* () {
                     // Place the fresh binding before the conflict so incremental publication cannot hide behind early refusal.
@@ -383,13 +531,21 @@ describe('ActionHost.register', /** Register manifest validation, atomic admissi
                             actions: [
                                 implement(
                                     Other,
-                                    /** Supply a valid fresh binding that must not be partially registered. */ () =>
-                                        Effect.succeed({})
+                                    /**
+                                     * Supply a valid fresh binding that must not be partially registered.
+                                     *
+                                     * @returns Effect succeeding with an empty output.
+                                     */
+                                    () => Effect.succeed({})
                                 ),
                                 implement(
                                     Double,
-                                    /** Supply the conflicting action binding without relying on handler execution. */ () =>
-                                        Effect.succeed({ value: 0 })
+                                    /**
+                                     * Supply the conflicting action binding without relying on handler execution.
+                                     *
+                                     * @returns Effect succeeding with a zero value.
+                                     */
+                                    () => Effect.succeed({ value: 0 })
                                 ),
                             ],
                         })
@@ -407,7 +563,12 @@ describe('ActionHost.register', /** Register manifest validation, atomic admissi
 
     it.scoped(
         'rejects manifests that disagree with their implementations',
-        /** Compare action, flag and manifest-shape mismatches through registration. */ () =>
+        /**
+         * Compare action, flag and manifest-shape mismatches through registration.
+         *
+         * @returns Effect asserting the ordered error tags and reasons, and an empty registry.
+         */
+        () =>
             Effect.gen(
                 /** Require every invalid module to fail without publishing any action. */ function* () {
                     // Error categories alone cannot distinguish the direction of a declaration/implementation mismatch.
@@ -418,12 +579,12 @@ describe('ActionHost.register', /** Register manifest validation, atomic admissi
                         [
                             {
                                 ...counted(calls),
-                                manifest: manifest('m1', ['test.double', 'test.gated', 'test.missing'])
+                                manifest: manifest('m1', ['test.double', 'test.gated', 'test.missing']),
                             },
                             { ...counted(calls), manifest: manifest('m2', ['test.double']) },
                             {
                                 ...counted(calls),
-                                manifest: { ...manifest('m3', ['test.double', 'test.gated']), flags: [] }
+                                manifest: { ...manifest('m3', ['test.double', 'test.gated']), flags: [] },
                             },
                             {
                                 ...counted(calls),
@@ -436,13 +597,23 @@ describe('ActionHost.register', /** Register manifest validation, atomic admissi
                                 actions: double === undefined ? [] : [double, double],
                             },
                         ],
-                        /** Capture registration errors as values for ordered manifest-case assertions. */ (module) =>
-                            Effect.flip(actions.register(module))
+                        /**
+                         * Capture registration errors as values for ordered manifest-case assertions.
+                         *
+                         * @param module - Candidate module, valid or malformed.
+                         * @returns Effect succeeding with the registration error the host raised.
+                         */
+                        (module) => Effect.flip(actions.register(module))
                     );
                     expect(
                         reasons.map(
-                            /** Compare error categories without coupling every case to diagnostic prose. */ (error) =>
-                                error._tag
+                            /**
+                             * Compare error categories without coupling every case to diagnostic prose.
+                             *
+                             * @param error - Registration error captured for one case.
+                             * @returns The error's _tag.
+                             */
+                            (error) => error._tag
                         )
                     ).toEqual([
                         'InvalidModule',
@@ -455,7 +626,7 @@ describe('ActionHost.register', /** Register manifest validation, atomic admissi
                     ]);
                     expect(reasons[0]).toMatchObject({
                         module: 'm1',
-                        reason: 'declared but not implemented: test.missing'
+                        reason: 'declared but not implemented: test.missing',
                     });
                     expect(reasons[1]).toMatchObject({ reason: 'implemented but not declared: test.gated' });
                     expect(reasons[4]).toMatchObject({ module: 'm5' });
@@ -467,12 +638,23 @@ describe('ActionHost.register', /** Register manifest validation, atomic admissi
 
     it.scoped(
         'rejects invalid action names, empty descriptions and a second registration of a module',
-        /** Exercise malformed action metadata and duplicate module identity. */ () =>
+        /**
+         * Exercise malformed action metadata and duplicate module identity.
+         *
+         * @returns Effect asserting the bad-name, empty-description and duplicate-module refusals.
+         */
+        () =>
             Effect.gen(
                 /** Require canonical names, useful descriptions and unique module registration. */ function* () {
                     // A valid registration between refusals distinguishes malformed metadata from an unusable registry.
                     const actions = yield* ActionHost;
-                    /** Vary only metadata under validation while keeping schemas and side-effect policy valid. */
+                    /**
+                     * Vary only metadata under validation while keeping schemas and side-effect policy valid.
+                     *
+                     * @param name - Action name, also used as its permission.
+                     * @param description - Action description under validation.
+                     * @returns Action definition with empty schemas and a local read policy.
+                     */
                     const spec = (name: string, description: string) =>
                         define(name, {
                             version: 1,
@@ -489,9 +671,13 @@ describe('ActionHost.register', /** Register manifest validation, atomic admissi
                             actions: [
                                 implement(
                                     spec('Bad', 'x'),
-                                    /** Keep handler valid so registration failure isolates the noncanonical name. */ () =>
-                                        Effect.succeed({})
-                                )
+                                    /**
+                                     * Keep handler valid so registration failure isolates the noncanonical name.
+                                     *
+                                     * @returns Effect succeeding with an empty output.
+                                     */
+                                    () => Effect.succeed({})
+                                ),
                             ],
                         })
                     );
@@ -502,9 +688,13 @@ describe('ActionHost.register', /** Register manifest validation, atomic admissi
                             actions: [
                                 implement(
                                     spec('m.a', ' '),
-                                    /** Keep handler valid while testing an empty action description. */ () =>
-                                        Effect.succeed({})
-                                )
+                                    /**
+                                     * Keep handler valid while testing an empty action description.
+                                     *
+                                     * @returns Effect succeeding with an empty output.
+                                     */
+                                    () => Effect.succeed({})
+                                ),
                             ],
                         })
                     );
@@ -514,9 +704,13 @@ describe('ActionHost.register', /** Register manifest validation, atomic admissi
                         actions: [
                             implement(
                                 spec('m.a', 'A.'),
-                                /** Provide the valid control binding before duplicate module registration. */ () =>
-                                    Effect.succeed({})
-                            )
+                                /**
+                                 * Provide the valid control binding before duplicate module registration.
+                                 *
+                                 * @returns Effect succeeding with an empty output.
+                                 */
+                                () => Effect.succeed({})
+                            ),
                         ],
                     });
                     const twice = yield* Effect.flip(actions.register({ manifest: manifest('m', []), actions: [] }));
@@ -527,7 +721,12 @@ describe('ActionHost.register', /** Register manifest validation, atomic admissi
 
     it.effect(
         'removes a module when its scope closes, so it can register again',
-        /** Open and close explicit registration scopes under a live host. */ () =>
+        /**
+         * Open and close explicit registration scopes under a live host.
+         *
+         * @returns Effect asserting the actions disappear on scope close and the module can register again.
+         */
+        () =>
             Effect.gen(
                 /** Require scope finalization to remove action discovery and permit a later registration. */ function* () {
                     // Keep the host alive outside registration scope so removal is observable before host shutdown.
@@ -554,48 +753,85 @@ describe('ActionHost.register', /** Register manifest validation, atomic admissi
 
 describe('ActionHost authorisation', /** Register ordering, decoded-target and per-call identity authorization cases. */ () => {
     // Records what the authoriser saw, and denies according to the given rules.
-    /** Log coarse and target checks while applying independently configurable denial predicates. */
+    /**
+     * Log coarse and target checks while applying independently configurable denial predicates.
+     *
+     * @param seen - Log receiving each coarse and target check in order.
+     * @param rules - Optional denial predicates.
+     * @param rules.invoke - Coarse caller predicate; when absent every caller is admitted.
+     * @param rules.target - Decoded-input predicate; when absent every target is admitted.
+     * @returns Authorizer layer that logs each check and fails with Forbidden when a predicate returns false.
+     */
     const recording = (
         seen: Ref.Ref<ReadonlyArray<string>>,
         rules: {
             /** Decide coarse caller permission before any input decoding. */ readonly invoke?: (
                 caller: CallerIdentity
             ) => boolean;
-            /** Decide target access using the already decoded input. */ readonly target?: (input: unknown) => boolean
+            /** Decide target access using the already decoded input. */ readonly target?: (input: unknown) => boolean;
         }
     ) =>
         Layer.succeed(Authorizer, {
-            /** Record coarse permission entry and return Forbidden when the caller predicate denies. */
+            /**
+             * Record coarse permission entry and return Forbidden when the caller predicate denies.
+             *
+             * @param caller - Caller identity under the coarse check.
+             * @param action - Action definition whose permission is logged.
+             * @returns Effect that logs the check, then succeeds or fails with Forbidden 'no grant'.
+             */
             canInvoke: (caller, action) =>
                 Ref.update(
                     seen,
-                    /** Preserve coarse-check order for boundary sequencing assertions. */ (log) => [
-                        ...log,
-                        `invoke ${action.permission}`
-                    ]
+                    /**
+                     * Preserve coarse-check order for boundary sequencing assertions.
+                     *
+                     * @param log - Check log so far.
+                     * @returns The log with the coarse check entry appended.
+                     */
+                    (log) => [...log, `invoke ${action.permission}`]
                 ).pipe(
                     Effect.zipRight(
                         (
                             rules.invoke ??
-                            /** Admit coarse permission when this case tests only target policy. */ (() => true)
+                            /**
+                             * Admit coarse permission when this case tests only target policy.
+                             *
+                             * @returns Always true.
+                             */
+                            (() => true)
                         )(caller)
                             ? Effect.void
                             : Effect.fail(new Forbidden({ action: action.name, reason: 'no grant' }))
                     )
                 ),
-            /** Record the policy-visible decoded target and return Forbidden on target denial. */
+            /**
+             * Record the policy-visible decoded target and return Forbidden on target denial.
+             *
+             * @param _caller - Caller identity, unused by this fixture.
+             * @param action - Action definition named in a Forbidden failure.
+             * @param input - Decoded input the authorizer checks.
+             * @returns Effect that logs the decoded input, then succeeds or fails with Forbidden 'not this target'.
+             */
             check: (_caller, action, input) =>
                 Ref.update(
                     seen,
-                    /** Capture the exact decoded target observed by the authorizer. */ (log) => [
-                        ...log,
-                        `check ${JSON.stringify(input)}`
-                    ]
+                    /**
+                     * Capture the exact decoded target observed by the authorizer.
+                     *
+                     * @param log - Check log so far.
+                     * @returns The log with the target check entry appended.
+                     */
+                    (log) => [...log, `check ${JSON.stringify(input)}`]
                 ).pipe(
                     Effect.zipRight(
                         (
                             rules.target ??
-                            /** Admit targets when this case configures only coarse caller permission. */ (() => true)
+                            /**
+                             * Admit targets when this case configures only coarse caller permission.
+                             *
+                             * @returns Always true.
+                             */
+                            (() => true)
                         )(input)
                             ? Effect.void
                             : Effect.fail(new Forbidden({ action: action.name, reason: 'not this target' }))
@@ -605,7 +841,12 @@ describe('ActionHost authorisation', /** Register ordering, decoded-target and p
 
     it.scoped(
         'refuses an unauthorised caller before decoding, so invalid input is not revealed',
-        /** Use malformed input to probe the coarse authorization boundary. */ () =>
+        /**
+         * Use malformed input to probe the coarse authorization boundary.
+         *
+         * @returns Effect asserting Forbidden before decoding, a single coarse log entry and no handler entry.
+         */
+        () =>
             Effect.gen(
                 /** Require caller denial before decoding can reveal input validity or invoke a handler. */ function* () {
                     // The gate log and zero handler count independently rule out target checks or execution after coarse denial.
@@ -624,8 +865,12 @@ describe('ActionHost authorisation', /** Register ordering, decoded-target and p
                             hostWith(
                                 FlagsSafeDefaults,
                                 recording(seen, {
-                                    /** Deny every caller to isolate coarse authorization ordering. */ invoke: () =>
-                                        false
+                                    /**
+                                     * Deny every caller to isolate coarse authorization ordering.
+                                     *
+                                     * @returns Always false.
+                                     */
+                                    invoke: () => false,
                                 })
                             )
                         )
@@ -639,12 +884,22 @@ describe('ActionHost authorisation', /** Register ordering, decoded-target and p
 
     it.scoped(
         'checks the decoded input and never runs the handler for a refused target',
-        /** Compare allowed and refused targets under one decoded-input policy. */ () =>
+        /**
+         * Compare allowed and refused targets under one decoded-input policy.
+         *
+         * @returns Effect asserting both decoded targets were checked, one call allowed and one refused.
+         */
+        () =>
             Effect.gen(
                 /** Require target checks on decoded values and no handler entry for refused targets. */ function* () {
                     const seen = yield* Ref.make<ReadonlyArray<string>>([]);
                     const calls = yield* Ref.make(0);
-                    /** Admit only decoded numeric targets below ten; the host schema establishes this fixture shape. */
+                    /**
+                     * Admit only decoded numeric targets below ten; the host schema establishes this fixture shape.
+                     *
+                     * @param input - Decoded action input, an object with a numeric value.
+                     * @returns True when the value is below ten.
+                     */
                     const small = (input: unknown) => (input as { readonly value: number }).value < 10;
                     const results = yield* Effect.gen(
                         /** Invoke the same registered action with one allowed and one forbidden wire value. */ function* () {
@@ -672,7 +927,12 @@ describe('ActionHost authorisation', /** Register ordering, decoded-target and p
 
     it.scoped(
         'does not consult the authoriser for an action whose flag is off',
-        /** Observe authorizer entry while the action uses safe-default disablement. */ () =>
+        /**
+         * Observe authorizer entry while the action uses safe-default disablement.
+         *
+         * @returns Effect asserting Unavailable with an empty authorizer log.
+         */
+        () =>
             Effect.gen(
                 /** Require availability gating to short-circuit both coarse and target authorization. */ function* () {
                     // An empty authorizer log is stronger evidence of short-circuiting than the public error tag alone.
@@ -694,16 +954,25 @@ describe('ActionHost authorisation', /** Register ordering, decoded-target and p
 
     it.scoped(
         'reads the caller on every call',
-        /** Reuse a registration while changing the caller service between invocations. */ () =>
+        /**
+         * Reuse a registration while changing the caller service between invocations.
+         *
+         * @returns Effect asserting Alice is admitted and Bob is Forbidden under one registration.
+         */
+        () =>
             Effect.gen(
                 /** Require authorization to observe each invocation's caller rather than retaining registration identity. */ function* () {
                     // Share the policy and module but vary Caller at invocation time to expose cached registration identity.
                     const seen = yield* Ref.make<ReadonlyArray<string>>([]);
                     const calls = yield* Ref.make(0);
                     const onlyAlice = recording(seen, {
-                        /** Grant only Alice's subject so caller reuse would incorrectly admit Bob. */ invoke: (
-                            caller
-                        ) => caller.subject === alice.subject
+                        /**
+                         * Grant only Alice's subject so caller reuse would incorrectly admit Bob.
+                         *
+                         * @param caller - Caller identity of the current invocation.
+                         * @returns True only for Alice's subject.
+                         */
+                        invoke: (caller) => caller.subject === alice.subject,
                     });
                     const [first, second] = yield* Effect.gen(
                         /** Invoke under Alice and Bob independently without rebuilding the registered module. */ function* () {
@@ -739,7 +1008,13 @@ const Label = define('store.label', {
     offline: 'local',
 });
 
-/** Bind a handler requiring Store to its module-provided layer, optionally mismatching manifest action names. */
+/**
+ * Bind a handler requiring Store to its module-provided layer, optionally mismatching manifest action names.
+ *
+ * @param layer - Layer providing Store to the module's handlers.
+ * @param actions - Action names declared in the manifest; defaults to the label action.
+ * @returns Server module with the label handler and the given layer.
+ */
 const storeModule = <E>(
     layer: Layer.Layer<Store, E>,
     actions: ReadonlyArray<string> = [Label.name]
@@ -748,12 +1023,24 @@ const storeModule = <E>(
     actions: [
         implement(
             Label,
-            /** Read the Store supplied by this module's scoped layer. */ () =>
+            /**
+             * Read the Store supplied by this module's scoped layer.
+             *
+             * @returns Effect succeeding with the label of the provided Store.
+             */
+            () =>
                 Effect.map(
                     Store,
-                    /** Expose the injected label without retaining the service object. */ ({ label }) => ({ label })
+                    /**
+                     * Expose the injected label without retaining the service object.
+                     *
+                     * @param root0 - Store service.
+                     * @param root0.label - Label the store was built with.
+                     * @returns Object holding only the label.
+                     */
+                    ({ label }) => ({ label })
                 )
-        )
+        ),
     ],
     layer,
 });
@@ -761,7 +1048,12 @@ const storeModule = <E>(
 describe('module lifecycle', /** Register dependency ownership, failed activation and admission-order cases. */ () => {
     it.effect(
         'builds a module layer once, serves its handlers from it and releases it after removing them',
-        /** Keep the host alive while a module dependency scope opens and closes. */ () =>
+        /**
+         * Keep the host alive while a module dependency scope opens and closes.
+         *
+         * @returns Effect asserting one acquisition, release after removal and an empty registry.
+         */
+        () =>
             Effect.gen(
                 /** Require a single dependency acquisition and release only after handlers leave discovery. */ function* () {
                     // Release inspects the still-live host registry, proving removal precedes dependency finalization.
@@ -772,23 +1064,39 @@ describe('module lifecycle', /** Register dependency ownership, failed activatio
                         Effect.acquireRelease(
                             Ref.update(
                                 log,
-                                /** Record dependency acquisition independently of handler count. */ (l) => [
-                                    ...l,
-                                    'acquire'
-                                ]
+                                /**
+                                 * Record dependency acquisition independently of handler count.
+                                 *
+                                 * @param l - Lifecycle log so far.
+                                 * @returns The log with 'acquire' appended.
+                                 */
+                                (l) => [...l, 'acquire']
                             ).pipe(Effect.as({ label: 'main' })),
-                            /** Inspect registry state at dependency release, after module removal. */ () =>
+                            /**
+                             * Inspect registry state at dependency release, after module removal.
+                             *
+                             * @returns Effect that logs how many actions are registered at release time.
+                             */
+                            () =>
                                 // Actions are already gone when the layer is released.
                                 Effect.flatMap(
                                     actions.actions,
-                                    /** Bind the registry snapshot observed during finalization into the release log. */ (
-                                        names
-                                    ) =>
+                                    /**
+                                     * Bind the registry snapshot observed during finalization into the release log.
+                                     *
+                                     * @param names - Action names registered when release runs.
+                                     * @returns Effect appending the release entry with that count.
+                                     */
+                                    (names) =>
                                         Ref.update(
                                             log,
-                                            /** Record how many actions remained when the dependency was released. */ (
-                                                l
-                                            ) => [...l, `release with ${names.length} actions`]
+                                            /**
+                                             * Record how many actions remained when the dependency was released.
+                                             *
+                                             * @param l - Lifecycle log so far.
+                                             * @returns The log with the release entry appended.
+                                             */
+                                            (l) => [...l, `release with ${names.length} actions`]
                                         )
                                 )
                         )
@@ -811,7 +1119,12 @@ describe('module lifecycle', /** Register dependency ownership, failed activatio
 
     it.effect(
         'releases what a failed layer acquired and registers nothing',
-        /** Fail activation only after a scoped dependency has been acquired. */ () =>
+        /**
+         * Fail activation only after a scoped dependency has been acquired.
+         *
+         * @returns Effect asserting a sanitized ActivationFailed error, acquire then release, and no actions.
+         */
+        () =>
             Effect.gen(
                 /** Require rollback cleanup, no published handlers and sanitized activation diagnostics. */ function* () {
                     // Acquire before injecting failure; initial refusal would not exercise partially constructed layer cleanup.
@@ -822,15 +1135,29 @@ describe('module lifecycle', /** Register dependency ownership, failed activatio
                         Effect.acquireRelease(
                             Ref.update(
                                 log,
-                                /** Mark the resource as acquired before activation fails. */ (l) => [...l, 'acquire']
+                                /**
+                                 * Mark the resource as acquired before activation fails.
+                                 *
+                                 * @param l - Lifecycle log so far.
+                                 * @returns The log with 'acquire' appended.
+                                 */
+                                (l) => [...l, 'acquire']
                             ),
-                            /** Observe cleanup of a partially activated module dependency. */ () =>
+                            /**
+                             * Observe cleanup of a partially activated module dependency.
+                             *
+                             * @returns Effect appending 'release' to the log.
+                             */
+                            () =>
                                 Ref.update(
                                     log,
-                                    /** Record release even though registration never succeeded. */ (l) => [
-                                        ...l,
-                                        'release'
-                                    ]
+                                    /**
+                                     * Record release even though registration never succeeded.
+                                     *
+                                     * @param l - Lifecycle log so far.
+                                     * @returns The log with 'release' appended.
+                                     */
+                                    (l) => [...l, 'release']
                                 )
                         ).pipe(Effect.zipRight(Effect.fail({ secret: 'activation-secret-canary' })))
                     );
@@ -847,7 +1174,12 @@ describe('module lifecycle', /** Register dependency ownership, failed activatio
 
     it.effect(
         'never starts the layer of an invalid module',
-        /** Give a malformed module a visibly effectful dependency layer. */ () =>
+        /**
+         * Give a malformed module a visibly effectful dependency layer.
+         *
+         * @returns Effect asserting InvalidModule and an empty lifecycle log.
+         */
+        () =>
             Effect.gen(
                 /** Require manifest validation before any dependency acquisition side effect. */ function* () {
                     // The layer is intentionally observable, so an empty log proves admission did not start it.
@@ -857,10 +1189,13 @@ describe('module lifecycle', /** Register dependency ownership, failed activatio
                         Store,
                         Ref.update(
                             log,
-                            /** Detect activation that must not happen for a rejected manifest. */ (l) => [
-                                ...l,
-                                'acquire'
-                            ]
+                            /**
+                             * Detect activation that must not happen for a rejected manifest.
+                             *
+                             * @param l - Lifecycle log so far.
+                             * @returns The log with 'acquire' appended.
+                             */
+                            (l) => [...l, 'acquire']
                         ).pipe(Effect.as({ label: 'x' }))
                     );
                     const error = yield* Effect.flip(
@@ -887,39 +1222,75 @@ describe('module schema', /** Register resource/contribution ownership, conflict
         actions: [],
         resources: [Event],
     };
-    /** Contribute caller-selected fields to the events resource with otherwise valid action bindings. */
+    /**
+     * Contribute caller-selected fields to the events resource with otherwise valid action bindings.
+     *
+     * @param fields - Fields contributed to events.event by the tickets module.
+     * @returns Server module with valid double and gated bindings and that contribution.
+     */
     const tickets = (fields: Resource.Fields): ServerModule => ({
         manifest: manifest('tickets', ['test.double', 'test.gated']),
         actions: [
             implement(
                 Double,
-                /** Supply a valid transforming-action result while schema composition is under test. */ () =>
-                    Effect.succeed({ value: 0 })
+                /**
+                 * Supply a valid transforming-action result while schema composition is under test.
+                 *
+                 * @returns Effect succeeding with a zero value.
+                 */
+                () => Effect.succeed({ value: 0 })
             ),
             implement(
                 Gated,
-                /** Supply a valid gated binding independent of contribution validity. */ () => Effect.succeed({})
-            )
+                /**
+                 * Supply a valid gated binding independent of contribution validity.
+                 *
+                 * @returns Effect succeeding with an empty output.
+                 */
+                () => Effect.succeed({})
+            ),
         ],
         contributions: [contribute(Event, 'tickets', fields)],
     });
-    /** Project ordered field ownership pairs so scope removal can distinguish base and contributed fields. */
+    /**
+     * Project ordered field ownership pairs so scope removal can distinguish base and contributed fields.
+     *
+     * @param composed - Composed schema view.
+     * @param composed.resources - Resources with their owned fields.
+     * @returns Field labels as module:name, in resource then field order.
+     */
     const fieldsOf = (composed: {
         readonly resources: ReadonlyArray<{
             readonly fields: ReadonlyArray<{ readonly name: string; readonly module: string }>;
         }>;
     }) =>
         composed.resources.flatMap(
-            /** Preserve resource ordering while flattening owned fields. */ (resource) =>
+            /**
+             * Preserve resource ordering while flattening owned fields.
+             *
+             * @param resource - One composed resource.
+             * @returns Its fields as module:name labels.
+             */
+            (resource) =>
                 resource.fields.map(
-                    /** Expose each field's contributor alongside its local name. */ (field) =>
-                        `${field.module}:${field.name}`
+                    /**
+                     * Expose each field's contributor alongside its local name.
+                     *
+                     * @param field - One composed field.
+                     * @returns The label module:name.
+                     */
+                    (field) => `${field.module}:${field.name}`
                 )
         );
 
     it.scoped(
         'isolates admitted declarations and returned views until their own scopes close',
-        /** Mutate ordinary typed fixture inputs and public views without casting away readonly contracts. */ () =>
+        /**
+         * Mutate ordinary typed fixture inputs and public views without casting away readonly contracts.
+         *
+         * @returns Effect asserting the schema keeps admitted ownership, security and schemas despite mutations, and empties as scopes close.
+         */
+        () =>
             Effect.gen(
                 /** Preserve ownership, protection and exact value schemas despite unscoped caller mutations. */ function* () {
                     // Independent scopes distinguish real unregistering from accidental declaration aliasing.
@@ -927,7 +1298,12 @@ describe('module schema', /** Register resource/contribution ownership, conflict
                     const baseScope = yield* Scope.make();
                     const addonScope = yield* Scope.make();
                     yield* Effect.addFinalizer(
-                        /** Close both fixture scopes even if a regression assertion fails. */ () =>
+                        /**
+                         * Close both fixture scopes even if a regression assertion fails.
+                         *
+                         * @returns Effect closing the addon scope, then the base scope.
+                         */
+                        () =>
                             Scope.close(addonScope, Exit.void).pipe(Effect.zipRight(Scope.close(baseScope, Exit.void)))
                     );
                     const title = { ...Field.text().pipe(Field.classify('sensitive'), Field.label('probe.title')) };
@@ -1041,7 +1417,12 @@ describe('module schema', /** Register resource/contribution ownership, conflict
 
     it.scoped(
         'publishes the preflight schema snapshot after activation waits and rechecks concurrent conflicts',
-        /** Use a deterministic layer barrier to mutate declarations between preflight and atomic publication. */ () =>
+        /**
+         * Use a deterministic layer barrier to mutate declarations between preflight and atomic publication.
+         *
+         * @returns Effect asserting the preflight snapshot is published and released once, and a concurrent conflict loses with DuplicateField.
+         */
+        () =>
             Effect.gen(
                 /** Keep activation cleanup and latest-state composition authoritative without rereading caller declarations. */ function* () {
                     const actions = yield* ActionHost;
@@ -1069,17 +1450,32 @@ describe('module schema', /** Register resource/contribution ownership, conflict
                                 Effect.zipRight(Deferred.await(resume)),
                                 Effect.as({ label: 'waiting' })
                             ),
-                            /** Count each acquired module dependency release, including failed atomic publication. */ () =>
+                            /**
+                             * Count each acquired module dependency release, including failed atomic publication.
+                             *
+                             * @returns Effect incrementing the release count.
+                             */
+                            () =>
                                 Ref.update(
                                     releases,
-                                    /** Increment the cleanup count once per acquired layer. */ (n) => n + 1
+                                    /**
+                                     * Increment the cleanup count once per acquired layer.
+                                     *
+                                     * @param n - Release count so far.
+                                     * @returns The count plus one.
+                                     */
+                                    (n) => n + 1
                                 )
                         )
                     );
                     const scope = yield* Scope.make();
                     yield* Effect.addFinalizer(
-                        /** Close the independent registration scope on assertion failure too. */ () =>
-                            Scope.close(scope, Exit.void)
+                        /**
+                         * Close the independent registration scope on assertion failure too.
+                         *
+                         * @returns Effect closing the registration scope.
+                         */
+                        () => Scope.close(scope, Exit.void)
                     );
                     const candidate = {
                         manifest: manifest('waiting', [], { resources: ['waiting.record'] }),
@@ -1117,8 +1513,22 @@ describe('module schema', /** Register resource/contribution ownership, conflict
                                 Effect.zipRight(Deferred.await(conflictResume)),
                                 Effect.as({ label: 'conflict' })
                             ),
-                            /** Release the losing candidate's acquired dependency on commit rejection. */ () =>
-                                Ref.update(releases, /** Count the failed candidate's single release. */ (n) => n + 1)
+                            /**
+                             * Release the losing candidate's acquired dependency on commit rejection.
+                             *
+                             * @returns Effect incrementing the release count.
+                             */
+                            () =>
+                                Ref.update(
+                                    releases,
+                                    /**
+                                     * Count the failed candidate's single release.
+                                     *
+                                     * @param n - Release count so far.
+                                     * @returns The count plus one.
+                                     */
+                                    (n) => n + 1
+                                )
                         )
                     );
                     const conflict = yield* actions
@@ -1158,7 +1568,12 @@ describe('module schema', /** Register resource/contribution ownership, conflict
 
     it.effect(
         'adds resources and contributions with their module and removes them with it',
-        /** Nest contributor registration inside its base resource scope. */ () =>
+        /**
+         * Nest contributor registration inside its base resource scope.
+         *
+         * @returns Effect asserting contributed fields leave with their module and resources leave with theirs.
+         */
+        () =>
             Effect.gen(
                 /** Require contribution cleanup to preserve base fields until their own module closes. */ function* () {
                     // Nested scopes expose contributor removal separately from removal of the resource owner.
@@ -1192,7 +1607,12 @@ describe('module schema', /** Register resource/contribution ownership, conflict
 
     it.scoped(
         'refuses a conflicting contribution and registers none of that module',
-        /** Attempt to contribute an already owned base field name. */ () =>
+        /**
+         * Attempt to contribute an already owned base field name.
+         *
+         * @returns Effect asserting DuplicateField, no actions and unchanged base fields.
+         */
+        () =>
             Effect.gen(
                 /** Require schema conflict to reject the whole module, including its unrelated action bindings. */ function* () {
                     // Actions and existing field ownership are independent atomicity controls for the rejected contributor.
@@ -1213,7 +1633,12 @@ describe('module schema', /** Register resource/contribution ownership, conflict
 
     it.scoped(
         'requires every resource to be listed in the manifest and owned by the module',
-        /** Exercise missing declarations, missing definitions, foreign ownership and orphan contributions. */ () =>
+        /**
+         * Exercise missing declarations, missing definitions, foreign ownership and orphan contributions.
+         *
+         * @returns Effect asserting the unlisted, missing, foreign and orphan refusals.
+         */
+        () =>
             Effect.gen(
                 /** Require manifest/resource agreement and a registered target owner before contribution admission. */ function* () {
                     // Exercise both declaration directions separately; an orphan target is a different ownership failure.

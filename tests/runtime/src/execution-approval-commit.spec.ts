@@ -68,11 +68,23 @@ const action = define('fixture.commit', {
     output: Schema.Struct({ payload: Schema.String }),
 });
 const local = process.env['STORAGE_TEST_POSTGRES_URL'] ?? 'postgres://postgres@127.0.0.1:5432/eventiva_test';
-/** Configure only the trusted disposable database selected by the fixture, not application configuration. */
+/**
+ * Configure only the trusted disposable database selected by the fixture, not application configuration.
+ *
+ * @param url - Local test PostgreSQL connection string.
+ * @returns Layer providing configured PostgreSQL client services.
+ */
 const pg = (url: string) =>
     client.pipe(Layer.provide(Layer.setConfigProvider(ConfigProvider.fromMap(new Map([['DATABASE_URL', url]])))));
 
-/** Compose actual SQL identity, Resources, paired Integrity/Audit and the public ActionHost around a synthetic mutation. */
+/**
+ * Compose actual SQL identity, Resources, paired Integrity/Audit and the public ActionHost around a synthetic mutation.
+ *
+ * @param dialect - Storage engine dialect under test (`sqlite` or `postgres`).
+ * @param initiallyRequired - Initial state of dynamic execution-policy approval requirement.
+ * @param consumesPreconditions - Whether policy inspection queries domain resource state consumed by mutation.
+ * @returns Scoped effect returning action execution harness, SQL inspection queries and wait barriers.
+ */
 const fixture = (dialect: Dialect, initiallyRequired: boolean, consumesPreconditions = false) =>
     Effect.gen(
         /** A barrier after real domain/guard writes isolates the post-handler gate from pre-handler authorization. */ function* () {
@@ -87,8 +99,12 @@ const fixture = (dialect: Dialect, initiallyRequired: boolean, consumesPrecondit
                 const name = `approval_${randomUUID().replaceAll('-', '')}`;
                 yield* admin`CREATE DATABASE ${admin(name)} TEMPLATE template0`;
                 yield* Effect.addFinalizer(
-                    /** Drop only this uniquely owned database after the nested connection pool finalizes. */ () =>
-                        admin`DROP DATABASE ${admin(name)}`.pipe(Effect.orDie)
+                    /**
+                     * Drop only this uniquely owned database after the nested connection pool finalizes.
+                     *
+                     * @returns Effect dropping the disposable test PostgreSQL database.
+                     */
+                    () => admin`DROP DATABASE ${admin(name)}`.pipe(Effect.orDie)
                 );
                 url.pathname = `/${name}`;
                 target = url.toString();
@@ -134,7 +150,13 @@ const fixture = (dialect: Dialect, initiallyRequired: boolean, consumesPrecondit
             const grants = Context.get(yield* Layer.build(security), Authorizer);
             const targetPolicy = Layer.succeed(Authorizer, {
                 ...grants,
-                /** The synthetic action has one fixed tenant-local target and only a wildcard fixture grant; refresh SQL authority each time. */
+                /**
+                 * The synthetic action has one fixed tenant-local target and only a wildcard fixture grant; refresh SQL authority each time.
+                 *
+                 * @param current - Resolved caller identity checked before target dispatch.
+                 * @param spec - Target action specification checked against SQL grants.
+                 * @returns Effect succeeding when invocation grant holds in live identity storage.
+                 */
                 check: (current, spec) => grants.canInvoke(current, spec),
             });
             const domain = yield* declareResource({
@@ -165,8 +187,12 @@ const fixture = (dialect: Dialect, initiallyRequired: boolean, consumesPrecondit
                 yield* Layer.build(
                     resourceRuntime(
                         provider,
-                        /** Trusted synthetic scope only; production Resources checks tenant/caller binding before this policy. */ () =>
-                            Effect.void
+                        /**
+                         * Trusted synthetic scope only; production Resources checks tenant/caller binding before this policy.
+                         *
+                         * @returns Succeeding void effect permitting direct fixture resource writes.
+                         */
+                        () => Effect.void
                     )
                 ),
                 Resources
@@ -180,19 +206,39 @@ const fixture = (dialect: Dialect, initiallyRequired: boolean, consumesPrecondit
             const services = Layer.mergeAll(
                 security,
                 Layer.succeed(Flags, {
-                    /** This unflagged core invariant introduces no capability flag or remote ingestion. */ evaluate: (
-                        flag
-                    ) => Effect.succeed({ flag: flag.key, value: flag.safeDefault, reason: 'TEST', fallback: true }),
+                    /**
+                     * This unflagged core invariant introduces no capability flag or remote ingestion.
+                     *
+                     * @param flag - Declared feature flag inspected during invocation.
+                     * @returns Succeeding effect resolving to the flag's static safe default.
+                     */
+                    evaluate: (flag) =>
+                        Effect.succeed({ flag: flag.key, value: flag.safeDefault, reason: 'TEST', fallback: true }),
                 }),
                 Layer.succeed(InputDigest, {
-                    /** Hash the private canonical bytes; no raw input is placed into receipts. */ digest: (text) =>
+                    /**
+                     * Hash the private canonical bytes; no raw input is placed into receipts.
+                     *
+                     * @param text - Canonical UTF-8 payload string to hash.
+                     * @returns Sync effect computing the SHA-256 hex digest.
+                     */
+                    digest: (text) =>
                         Effect.sync(
-                            /** Use the same cryptographic boundary as existing real-SQL host fixtures. */ () =>
-                                createHash('sha256').update(text).digest('hex')
+                            /**
+                             * Use the same cryptographic boundary as existing real-SQL host fixtures.
+                             *
+                             * @returns Hex-encoded SHA-256 digest string.
+                             */
+                            () => createHash('sha256').update(text).digest('hex')
                         ),
                 }),
                 Layer.succeed(ExecutionPolicy, {
-                    /** Approval may change while the handler holds a SQL transaction; prior inspection is not a capability. */
+                    /**
+                     * Approval may change while the handler holds a SQL transaction; prior inspection is not a capability.
+                     *
+                     * @param current - Resolved caller identity inspected inside transaction context.
+                     * @returns Effect resolving to dynamic policy approval/precondition bounds or InvocationDenied.
+                     */
                     inspect: (current) =>
                         Effect.gen(
                             /** Derive consumed preconditions from actual SQL state, not call counts or an assumed execution phase. */ function* () {
@@ -213,20 +259,32 @@ const fixture = (dialect: Dialect, initiallyRequired: boolean, consumesPrecondit
                             Effect.provideService(CurrentTenant, { id: tenantId }),
                             Effect.provideService(Caller, current),
                             Effect.mapError(
-                                /** Policy-store failure stays a bounded admission failure, never private SQL diagnostics. */ () =>
-                                    new InvocationDenied({ action: action.name, reason: 'policy-unavailable' })
+                                /**
+                                 * Policy-store failure stays a bounded admission failure, never private SQL diagnostics.
+                                 *
+                                 * @returns InvocationDenied error hiding underlying SQL failures.
+                                 */
+                                () => new InvocationDenied({ action: action.name, reason: 'policy-unavailable' })
                             )
                         ),
                 }),
                 Layer.succeed(Approvals, {
-                    /** Resolve a trusted human proof for the original exact canonical input, or a bounded revocation refusal. */ get: (
-                        key
-                    ) =>
+                    /**
+                     * Resolve a trusted human proof for the original exact canonical input, or a bounded revocation refusal.
+                     *
+                     * @param key - Submitted approval proof identifier.
+                     * @returns Effect resolving to fixture approval evidence or failing revoked InvocationDenied.
+                     */
+                    get: (key) =>
                         Ref.get(approved).pipe(
                             Effect.flatMap(
-                                /** A supplied reference is never authority when the trusted store has revoked its proof. */ (
-                                    valid
-                                ) =>
+                                /**
+                                 * A supplied reference is never authority when the trusted store has revoked its proof.
+                                 *
+                                 * @param valid - Mutable boolean indicating whether fixture approval remains active.
+                                 * @returns Succeeding approval metadata or InvocationDenied error.
+                                 */
+                                (valid) =>
                                     key === 'human-proof' && valid
                                         ? Effect.succeed({
                                               principal: caller.subject,
@@ -247,17 +305,36 @@ const fixture = (dialect: Dialect, initiallyRequired: boolean, consumesPrecondit
                                           )
                             )
                         ),
-                    /** Preserve the same live synthetic revocation control at successful-use acceptance. */
-                    use: (key) => Ref.get(approved).pipe(
-                        Effect.flatMap(
-                            /** A revoked fixture proof cannot acknowledge acceptance after the handler. */
-                            (valid) => key === 'human-proof' && valid
-                                ? Effect.void
-                                : Effect.fail(new InvocationDenied({ action: action.name, reason: 'approval-revoked' }))
-                        )
-                    ),
-                    /** This mutation-only proof fixture does not provide approved-read lifecycle support. */
-                    transaction: () => Effect.fail(new InvocationDenied({ action: action.name, reason: 'read-approval-unavailable' })),
+                    /**
+                     * Preserve the same live synthetic revocation control at successful-use acceptance.
+                     *
+                     * @param key - Approval proof identifier consumed on commit.
+                     * @returns Void effect when proof remains valid, or InvocationDenied when revoked.
+                     */
+                    use: (key) =>
+                        Ref.get(approved).pipe(
+                            Effect.flatMap(
+                                /**
+                                 * A revoked fixture proof cannot acknowledge acceptance after the handler.
+                                 *
+                                 * @param valid - Mutable boolean indicating whether fixture approval remains active.
+                                 * @returns Succeeding void effect or InvocationDenied error.
+                                 */
+                                (valid) =>
+                                    key === 'human-proof' && valid
+                                        ? Effect.void
+                                        : Effect.fail(
+                                              new InvocationDenied({ action: action.name, reason: 'approval-revoked' })
+                                          )
+                            )
+                        ),
+                    /**
+                     * This mutation-only proof fixture does not provide approved-read lifecycle support.
+                     *
+                     * @returns Failing read-approval-unavailable InvocationDenied effect.
+                     */
+                    transaction: () =>
+                        Effect.fail(new InvocationDenied({ action: action.name, reason: 'read-approval-unavailable' })),
                 })
             );
             const host = Context.get(
@@ -283,16 +360,24 @@ const fixture = (dialect: Dialect, initiallyRequired: boolean, consumesPrecondit
                 actions: [
                     implement(
                         action,
-                        /** Stage guard and domain history before waiting; no extra gate inside this handler may mask missing core revalidation. */ (
-                            value
-                        ) =>
+                        /**
+                         * Stage guard and domain history before waiting; no extra gate inside this handler may mask missing core revalidation.
+                         *
+                         * @param value - Validated payload written to domain resource within the SQL transaction.
+                         * @returns Effect creating guard/domain records, optionally suspending on barrier and yielding `value`.
+                         */
+                        (value) =>
                             Effect.gen(
                                 /** All writes join the exact Resources/Integrity owner; a final denial must undo both histories and dedup. */ function* () {
                                     yield* Ref.update(
                                         entries,
-                                        /** Count handler entry independently from successful commits and replay receipts. */ (
-                                            n
-                                        ) => n + 1
+                                        /**
+                                         * Count handler entry independently from successful commits and replay receipts.
+                                         *
+                                         * @param n - Prior handler entry count.
+                                         * @returns Incremented entry count.
+                                         */
+                                        (n) => n + 1
                                     );
                                     yield* resources.create(guard, guardId, { locked: true });
                                     yield* resources.create(domain, recordId, value);
@@ -311,14 +396,25 @@ const fixture = (dialect: Dialect, initiallyRequired: boolean, consumesPrecondit
                     ),
                 ],
             });
-            /** Invoke only the common public host with captured trusted caller, never a handler or private execution helper. */
+            /**
+             * Invoke only the common public host with captured trusted caller, never a handler or private execution helper.
+             *
+             * @param key - Idempotency write key bound to this invocation.
+             * @param options - Optional extra invoke options such as approval identifier and expected state.
+             * @param value - Submitted payload overriding default fixture input when provided.
+             * @returns Effect resolving to InvocationResult and signalling the test barrier on pre-handler rejection.
+             */
             const execute = (key: string, options: InvokeOptions = {}, value = input) =>
                 host.execute(action.name, value, { idempotencyKey: key, ...options }).pipe(
                     Effect.provideService(Caller, caller),
                     Effect.tap(
-                        /** Fail the one-use barrier promptly if setup/admission refuses before handler entry. */ (
-                            result
-                        ) =>
+                        /**
+                         * Fail the one-use barrier promptly if setup/admission refuses before handler entry.
+                         *
+                         * @param result - Completed InvocationResult inspected for pre-handler rejection.
+                         * @returns Effect resolving to void or failing the `arrived` Deferred barrier.
+                         */
+                        (result) =>
                             Exit.isFailure(result.result) ? Deferred.die(arrived, inspect(result.result)) : Effect.void
                     )
                 );
@@ -331,9 +427,13 @@ const fixture = (dialect: Dialect, initiallyRequired: boolean, consumesPrecondit
                     const commits = yield* sql`SELECT result FROM action_commit WHERE result IS NOT NULL`;
                     const receipts = yield* Effect.forEach(
                         yield* sql<{ receipt: string }>`SELECT receipt FROM action_receipt`,
-                        /** Validate durable audit structure rather than trusting untyped JSON parsing in the proof. */ (
-                            row
-                        ) => Schema.decodeUnknown(Schema.parseJson(Receipt))(row.receipt)
+                        /**
+                         * Validate durable audit structure rather than trusting untyped JSON parsing in the proof.
+                         *
+                         * @param row - Database row containing serialized receipt JSON text.
+                         * @returns Effect resolving to the schema-validated Receipt value.
+                         */
+                        (row) => Schema.decodeUnknown(Schema.parseJson(Receipt))(row.receipt)
                     );
                     return {
                         domain: yield* resources.get(domain, recordId),
@@ -342,8 +442,13 @@ const fixture = (dialect: Dialect, initiallyRequired: boolean, consumesPrecondit
                         guardHistory,
                         commits,
                         successfulReceipts: receipts.filter(
-                            /** Count success separately from the permitted durable denial receipt. */ (row) =>
-                                row.outcome === 'succeeded'
+                            /**
+                             * Count success separately from the permitted durable denial receipt.
+                             *
+                             * @param row - Decoded durable audit receipt.
+                             * @returns True when the recorded outcome is `succeeded`.
+                             */
+                            (row) => row.outcome === 'succeeded'
                         ),
                     };
                 }
@@ -358,7 +463,12 @@ for (const dialect of ['sqlite', 'postgres'] as const)
         for (const change of ['raise', 'revoke'] as const)
             it.scoped(
                 `rolls back staged domain/guard/success evidence when approval ${change}s during handler wait`,
-                /** A pre-handler-only check wrongly succeeds and leaves both resource histories committed. */ () =>
+                /**
+                 * A pre-handler-only check wrongly succeeds and leaves both resource histories committed.
+                 *
+                 * @returns Scoped effect verifying atomic rollback when policy or approval mutates mid-transaction.
+                 */
+                () =>
                     Effect.gen(
                         /** Confirm refusal, sanitized evidence and deliberate same-intent recovery without automatic mutation retry. */ function* () {
                             // Start with authority that permits real writes, then revoke only while the transaction is held open.
@@ -415,7 +525,12 @@ for (const dialect of ['sqlite', 'postgres'] as const)
         for (const window of ['deadline', 'approval'] as const)
             it.scoped(
                 `rolls back staged effects at the exclusive ${window} expiry during handler wait`,
-                /** A proof or invocation valid on admission must remain valid when its SQL changes are about to commit. */ () =>
+                /**
+                 * A proof or invocation valid on admission must remain valid when its SQL changes are about to commit.
+                 *
+                 * @returns Scoped effect asserting rollback when deadline or approval expires before commit.
+                 */
+                () =>
                     Effect.gen(
                         /** Advance only the deterministic trusted clock after the actual writes, not before handler admission. */ function* () {
                             const f = yield* fixture(dialect, true);
@@ -455,7 +570,12 @@ for (const dialect of ['sqlite', 'postgres'] as const)
 
         it.scoped(
             'permits unchanged human approval and preserves original durable commit under replay and later revocation',
-            /** Extra checks must not reject valid proofs, run mutations on replay or replace original success evidence. */ () =>
+            /**
+             * Extra checks must not reject valid proofs, run mutations on replay or replace original success evidence.
+             *
+             * @returns Scoped effect asserting durable commit retention across replay and post-commit revocation.
+             */
+            () =>
                 Effect.gen(
                     /** Exercise an authorized proof across the same barrier and a denied replay after success. */ function* () {
                         const f = yield* fixture(dialect, true);
@@ -498,7 +618,12 @@ for (const dialect of ['sqlite', 'postgres'] as const)
 
         it.scoped(
             'commits authorized self-mutation without reapplying consumed state/version/capacity preconditions',
-            /** Commit-time freshness must not turn an expected successful state transition into an optimistic conflict. */ () =>
+            /**
+             * Commit-time freshness must not turn an expected successful state transition into an optimistic conflict.
+             *
+             * @returns Scoped effect asserting self-mutation commits and subsequent replay optimistic conflict detection.
+             */
+            () =>
                 Effect.gen(
                     /** Preserve full pre-mutation and replay checks while allowing the new transaction's own effects. */ function* () {
                         const f = yield* fixture(dialect, true, true);

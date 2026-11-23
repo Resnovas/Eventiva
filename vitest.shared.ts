@@ -27,9 +27,15 @@ const workspaceRoot = dirname(fileURLToPath(import.meta.url));
  * `@eventiva/source` condition. Coverage of the package under test below 90%
  * fails the run.
  *
- * @param name - The test project's name.
+ * @since 0.0.1
+ * @param name - Identifier shown for this suite in Vitest and Nx reports.
  * @param covers - Source globs of the package under test, relative to the workspace root.
- * @param configUrl - The suite config's import.meta.url, anchoring discovery and reports.
+ * @param configUrl - The suite config's `import.meta.url`, anchoring discovery and reports.
+ * @returns Shared Vitest configuration object with source resolution and 90% coverage thresholds.
+ * @example
+ * ```ts
+ * export default testProject('runtime-tests', ['packages/runtime/src/**'], import.meta.url);
+ * ```
  */
 export const testProject = (name: string, covers: ReadonlyArray<string>, configUrl: string) => {
     const projectRoot = dirname(fileURLToPath(configUrl));
@@ -55,9 +61,13 @@ export const testProject = (name: string, covers: ReadonlyArray<string>, configU
                 reportsDirectory: join(projectRoot, 'test-output/coverage'),
                 allowExternal: true,
                 include: covers.map(
-                    /** Anchor coverage globs at the shared Vite root rather than the suite config directory. */ (
-                        glob
-                    ) => join(workspaceRoot, glob)
+                    /**
+                     * Anchor coverage globs at the shared Vite root rather than the suite config directory.
+                     *
+                     * @param glob - Package coverage glob relative to the workspace root.
+                     * @returns Workspace-root-anchored coverage pattern.
+                     */
+                    (glob) => join(workspaceRoot, glob)
                 ),
                 thresholds: { lines: 90, functions: 90, statements: 90, branches: 90 },
             },

@@ -91,7 +91,12 @@ describe('trusted approval policy contract', /** Check public policy and calenda
 
     it.scoped(
         'enforces lifecycle and live policy against real profile target authority and SQLite evidence',
-        /** Exercise runtime policy branches without substituting a proof map or permissive target authorizer. */ () =>
+        /**
+         * Exercise runtime policy branches without substituting a proof map or permissive target authorizer.
+         *
+         * @returns Scoped effect asserting live policy, revocation, expiry and SQLite evidence behavior.
+         */
+        () =>
             Effect.gen(
                 /** Keep canonical preparation and policy freshness visible through the public runtime operations. */
                 function* () {
@@ -145,37 +150,58 @@ describe('trusted approval policy contract', /** Check public policy and calenda
                     const services = Context.merge(stores, security).pipe(
                         Context.add(Caller, human),
                         Context.add(InputDigest, {
-                            /** Bind canonical encoded input using the actual platform digest primitive. */ digest: (
-                                text
-                            ) =>
+                            /**
+                             * Bind canonical encoded input using the actual platform digest primitive.
+                             *
+                             * @param text - Canonical UTF-8 payload string to digest.
+                             * @returns Sync effect computing the SHA-256 hex digest.
+                             */
+                            digest: (text) =>
                                 Effect.sync(
-                                    /** Defer hashing until the operation executes. */ () =>
-                                        createHash('sha256').update(text).digest('hex')
+                                    /**
+                                     * Defer hashing until the operation executes.
+                                     *
+                                     * @returns Hex-encoded SHA-256 digest string.
+                                     */
+                                    () => createHash('sha256').update(text).digest('hex')
                                 ),
                         }),
                         Context.add(ExecutionPolicy, {
-                            /** Mutable fixture policy permits independent increases in live required limits. */ inspect:
-                                () =>
-                                    Effect.gen(
-                                        /** Read each current server-side requirement instead of retaining initial consent policy. */ function* () {
-                                            return {
-                                                approval: 'confirm' as const,
-                                                routinePreauthorized: false,
-                                                stepUp: yield* Ref.get(stepUp),
-                                                bounds: { records: yield* Ref.get(bound) },
-                                                dependenciesReady: true,
-                                                capacityAvailable: true,
-                                            };
-                                        }
-                                    ),
+                            /**
+                             * Mutable fixture policy permits independent increases in live required limits.
+                             *
+                             * @returns Effect resolving to current fixture bounds and step-up flags.
+                             */
+                            inspect: () =>
+                                Effect.gen(
+                                    /** Read each current server-side requirement instead of retaining initial consent policy. */ function* () {
+                                        return {
+                                            approval: 'confirm' as const,
+                                            routinePreauthorized: false,
+                                            stepUp: yield* Ref.get(stepUp),
+                                            bounds: { records: yield* Ref.get(bound) },
+                                            dependenciesReady: true,
+                                            capacityAvailable: true,
+                                        };
+                                    }
+                                ),
                         })
                     );
-                    /** Provide the live routed services while preserving transaction-local SQL fiber state. */
+                    /**
+                     * Provide the live routed services while preserving transaction-local SQL fiber state.
+                     *
+                     * @param operation - Runtime approval effect requiring stores and security services.
+                     * @returns Effect provided with the combined fixture context.
+                     */
                     const run = <A, E, R>(operation: Effect.Effect<A, E, R>) => Effect.provide(operation, services);
                     const action = implement(
                         profileSet,
-                        /** Preparation must never invoke this fixture handler to create consent. */ () =>
-                            Effect.dieMessage('Consent preparation executed the handler.')
+                        /**
+                         * Preparation must never invoke this fixture handler to create consent.
+                         *
+                         * @returns Defect effect failing the test if handler execution occurs during approval setup.
+                         */
+                        () => Effect.dieMessage('Consent preparation executed the handler.')
                     );
                     const input = { value: { id: human.subject, displayName: 'Approved name' }, expectedVersion: null };
                     const settings = { sessionLifetimeMs: 7_200_000, lifetimeMs: 600_000 };

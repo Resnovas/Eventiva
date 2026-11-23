@@ -110,9 +110,13 @@ void [provided, swapped, empty, needsStore, output, failure, Other, noError, che
         positive +
         negatives
             .map(
-                /** Preserve declarations while making rejected expression fixtures valid statements. */ (
-                    expression
-                ) => (expression.startsWith('const ') ? expression : `void ${expression}`)
+                /**
+                 * Preserve declarations while making rejected expression fixtures valid statements.
+                 *
+                 * @param expression - Negative type-level assertion expression string.
+                 * @returns Compilable TypeScript statement preserving declaration syntax.
+                 */
+                (expression) => (expression.startsWith('const ') ? expression : `void ${expression}`)
             )
             .join('\n');
     const parsed = ts.parseJsonSourceFileConfigFileContent(
@@ -134,15 +138,31 @@ void [provided, swapped, empty, needsStore, output, failure, Other, noError, che
     const read = compiler.readFile;
     const exists = compiler.fileExists;
     compiler.readFile =
-        /** Overlay only the virtual fixture; dependencies still resolve through the real compiler host. */ (path) =>
-            path === filename ? source : read(path);
-    compiler.fileExists = /** Advertise the virtual fixture without masking real dependency existence checks. */ (
-        path
-    ) => path === filename || exists(path);
+        /**
+         * Overlay only the virtual fixture; dependencies still resolve through the real compiler host.
+         *
+         * @param path - Source file path requested by TypeScript compiler host.
+         * @returns In-memory fixture source for the virtual path, or disk file contents.
+         */
+        (path) => (path === filename ? source : read(path));
+    compiler.fileExists =
+        /**
+         * Advertise the virtual fixture without masking real dependency existence checks.
+         *
+         * @param path - Candidate file path tested by the TypeScript compiler host.
+         * @returns True if the path matches the virtual fixture or exists on disk.
+         */
+        (path) => path === filename || exists(path);
     const program = ts.createProgram([filename], options, compiler);
     const diagnostics = ts.getPreEmitDiagnostics(program);
     const observed = diagnostics.map(
-        /** Retain line attribution, code and readable compiler text for fixture assertions. */ (diagnostic) => ({
+        /**
+         * Retain line attribution, code and readable compiler text for fixture assertions.
+         *
+         * @param diagnostic - Raw compiler pre-emit diagnostic object.
+         * @returns Simplified line, code and formatted message projection.
+         */
+        (diagnostic) => ({
             line: diagnostic.file?.getLineAndCharacterOfPosition(diagnostic.start ?? 0).line,
             code: diagnostic.code,
             text: ts.flattenDiagnosticMessageText(diagnostic.messageText, '\n'),
@@ -151,18 +171,33 @@ void [provided, swapped, empty, needsStore, output, failure, Other, noError, che
     const firstNegative = positive.split('\n').length - 1;
     expect(
         observed.filter(
-            /** Catch configuration errors and regressions in the positive contract examples. */ (diagnostic) =>
-                diagnostic.line === undefined || diagnostic.line < firstNegative
+            /**
+             * Catch configuration errors and regressions in the positive contract examples.
+             *
+             * @param diagnostic - Recorded compiler diagnostic entry.
+             * @returns True when the diagnostic occurs before the negative fixture lines.
+             */
+            (diagnostic) => diagnostic.line === undefined || diagnostic.line < firstNegative
         )
     ).toEqual([]);
     const standard = observed.filter(
-        /** Separate TypeScript diagnostics from the patched Effect compiler's low-numbered checks. */ (diagnostic) =>
-            diagnostic.code >= 1000
+        /**
+         * Separate TypeScript diagnostics from the patched Effect compiler's low-numbered checks.
+         *
+         * @param diagnostic - Recorded compiler diagnostic entry.
+         * @returns True for standard TypeScript diagnostics (`code >= 1000`).
+         */
+        (diagnostic) => diagnostic.code >= 1000
     );
     expect(
         standard.map(
-            /** Compare compiler codes in source order without coupling to message wording. */ (diagnostic) =>
-                diagnostic.code
+            /**
+             * Compare compiler codes in source order without coupling to message wording.
+             *
+             * @param diagnostic - Standard TypeScript diagnostic entry.
+             * @returns Numeric TypeScript diagnostic error code.
+             */
+            (diagnostic) => diagnostic.code
         )
     ).toEqual([
         2345, 2375, 2375, 2375, 2345, 2322, 2375, 2322, 2322, 2322, 2322, 2322, 2322, 2345, 2375, 2322, 2322, 2322,
@@ -172,15 +207,33 @@ void [provided, swapped, empty, needsStore, output, failure, Other, noError, che
     expect(
         observed
             .filter(
-                /** Select Effect-specific missing error/environment diagnostics. */ (diagnostic) =>
-                    diagnostic.code < 1000
+                /**
+                 * Select Effect-specific missing error/environment diagnostics.
+                 *
+                 * @param diagnostic - Recorded compiler diagnostic entry.
+                 * @returns True for patched Effect compiler diagnostics (`code < 1000`).
+                 */
+                (diagnostic) => diagnostic.code < 1000
             )
-            .map(/** Preserve the patched compiler's diagnostic ordering. */ (diagnostic) => diagnostic.code)
+            .map(
+                /**
+                 * Preserve the patched compiler's diagnostic ordering.
+                 *
+                 * @param diagnostic - Effect-specific compiler diagnostic entry.
+                 * @returns Numeric diagnostic code.
+                 */
+                (diagnostic) => diagnostic.code
+            )
     ).toEqual([1, 1, 1]);
     for (const [index, expression] of negatives.entries()) {
         const errors = standard.filter(
-            /** Bind this negative source line to its diagnostic rather than relying only on totals. */ (diagnostic) =>
-                diagnostic.line === firstNegative + index
+            /**
+             * Bind this negative source line to its diagnostic rather than relying only on totals.
+             *
+             * @param diagnostic - Standard TypeScript diagnostic entry.
+             * @returns True when the diagnostic originates on the negative fixture's exact line.
+             */
+            (diagnostic) => diagnostic.line === firstNegative + index
         );
         expect(errors, expression).toHaveLength(1);
     }

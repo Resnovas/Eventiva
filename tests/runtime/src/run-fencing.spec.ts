@@ -58,7 +58,12 @@ import {
     Schema,
 } from 'effect';
 
-/** Stable synthetic identities make tenant and business-key assertions independent of fixture ordering. */
+/**
+ * Stable synthetic identities make tenant and business-key assertions independent of fixture ordering.
+ *
+ * @param n - Numeric fixture index encoded as the trailing UUID segment.
+ * @returns Deterministic synthetic UUID string.
+ */
 const id = (n: number) => `019b0000-0000-7000-8000-${n.toString(16).padStart(12, '0')}`;
 const caller = Schema.decodeUnknownSync(CallerIdentity)({
     subject: id(1),
@@ -79,11 +84,22 @@ const action = define('fixture.fenced', {
     output: Schema.Number,
 });
 const local = process.env['STORAGE_TEST_POSTGRES_URL'] ?? 'postgres://postgres@127.0.0.1:5432/eventiva_test';
-/** Configure a trusted fixture connection, never a caller-selected database. */
+
+/**
+ * Configure a trusted fixture connection, never a caller-selected database.
+ *
+ * @param url - Local test Postgres connection URI string.
+ * @returns Layer providing a configured PostgreSQL SqlClient service.
+ */
 const pg = (url: string) =>
     client.pipe(Layer.provide(Layer.setConfigProvider(ConfigProvider.fromMap(new Map([['DATABASE_URL', url]])))));
 
-/** Open independent clients on one disposable real database and return public persistence/host seams. */
+/**
+ * Open independent clients on one disposable real database and return public persistence/host seams.
+ *
+ * @param dialect - Storage engine dialect under test (`sqlite` or `postgres`).
+ * @returns Scoped effect provisioning two independent ActionHosts, clients and inspection helpers.
+ */
 const fixture = (dialect: Dialect) =>
     Effect.gen(
         /** Release pools before deleting the uniquely owned database or SQLite file. */ function* () {
@@ -96,23 +112,42 @@ const fixture = (dialect: Dialect) =>
                 const name = `fencing_${randomUUID().replaceAll('-', '')}`;
                 yield* admin`CREATE DATABASE ${admin(name)} TEMPLATE template0`;
                 yield* Effect.addFinalizer(
-                    /** Only this fixture database may be dropped after its clients close. */ () =>
-                        admin`DROP DATABASE ${admin(name)}`.pipe(Effect.orDie)
+                    /**
+                     * Only this fixture database may be dropped after its clients close.
+                     *
+                     * @returns Effect dropping the temporary PostgreSQL test database.
+                     */
+                    () => admin`DROP DATABASE ${admin(name)}`.pipe(Effect.orDie)
                 );
                 url.pathname = `/${name}`;
                 connection = pg(url.toString());
             } else {
                 const directory = yield* Effect.acquireRelease(
                     Effect.sync(
-                        /** Allocate a unique OS temporary directory for disposable SQLite files. */ () => {
+                        /**
+                         * Allocate a unique OS temporary directory for disposable SQLite files.
+                         *
+                         * @returns Path to the newly created temporary fixture directory.
+                         */
+                        () => {
                             // Each independent SQLite connection must address this same uniquely owned file.
                             return mkdtempSync(join(tmpdir(), 'eventiva-fencing-'));
                         }
                     ),
-                    /** Close all clients before removing this test-owned file tree. */ (path) =>
+                    /**
+                     * Close all clients before removing this test-owned file tree.
+                     *
+                     * @param path - Temporary directory path created during fixture setup.
+                     * @returns Sync cleanup effect deleting the temporary directory recursively.
+                     */
+                    (path) =>
                         Effect.sync(
-                            /** Remove no state outside the uniquely allocated directory. */ () =>
-                                rmSync(path, { recursive: true, force: true })
+                            /**
+                             * Remove no state outside the uniquely allocated directory.
+                             *
+                             * @returns Deletes the fixture directory and its SQLite database files.
+                             */
+                            () => rmSync(path, { recursive: true, force: true })
                         )
                 );
                 connection = localFile(Redacted.make(join(directory, 'run.sqlite')));
@@ -127,19 +162,34 @@ const fixture = (dialect: Dialect) =>
                 composition: { modules: [{ id: 'fixture', version: '1.0.0' }], bindings: [] },
                 providers: [],
                 schema: migrations.map(
-                    /** Record actual immutable migration bytes, not a fixture-invented compatible version. */ ({
-                        name,
-                        checksum,
-                    }) => ({ name, checksum })
+                    /**
+                     * Record actual immutable migration bytes, not a fixture-invented compatible version.
+                     *
+                     * @param root0 - Loaded migration descriptor entry.
+                     * @param root0.name - Migration filename identifier.
+                     * @param root0.checksum - Immutable SHA checksum of the migration SQL.
+                     * @returns Minimal migration pin included in RunSnapshot.
+                     */
+                    ({ name, checksum }) => ({ name, checksum })
                 ),
                 origin: { incarnation: 'origin-a', generation: 7 },
             };
-            /** Construct a new public Storage service on each independent SQL client. */
+            /**
+             * Construct a new public Storage service on each independent SQL client.
+             *
+             * @param sql - Independent database client connection bound to this host instance.
+             * @returns Effect resolving to the built SQL Storage service.
+             */
             const open = (sql: SqlClient.SqlClient) =>
                 Layer.build(storage(dialect).pipe(Layer.provide(Layer.succeed(SqlClient.SqlClient, sql)))).pipe(
                     Effect.map(
-                        /** Expose the actual integration, not a simulated transaction. */ (context) =>
-                            Context.get(context, Storage)
+                        /**
+                         * Expose the actual integration, not a simulated transaction.
+                         *
+                         * @param context - Service context built from `storage(dialect)`.
+                         * @returns Resolved Storage service instance.
+                         */
+                        (context) => Context.get(context, Storage)
                     )
                 );
             const first = yield* open(a);
@@ -149,7 +199,12 @@ const fixture = (dialect: Dialect) =>
             const entered = yield* Deferred.make<void>();
             const release = yield* Deferred.make<void>();
             const hold = yield* Ref.make(false);
-            /** Compose real A1 storage around a synthetic handler with observable domain/history/outbox effects. */
+            /**
+             * Compose real A1 storage around a synthetic handler with observable domain/history/outbox effects.
+             *
+             * @param store - Independent Storage client backing this ActionHost instance.
+             * @returns Scoped effect resolving to a configured ActionHost bound to `store`.
+             */
             const host = (store: Storage['Type']) =>
                 Effect.gen(
                     /** Host and durable owner close over exactly the same Storage service. */ function* () {
@@ -159,12 +214,21 @@ const fixture = (dialect: Dialect) =>
                             Layer.succeed(Storage, store),
                             Layer.succeed(CurrentTenant, { id: tenant }),
                             Layer.succeed(IdentityResolver, {
-                                /** Refresh authority on admission and after the handler. */ resolve: () =>
+                                /**
+                                 * Refresh authority on admission and after the handler.
+                                 *
+                                 * @returns Effect resolving to the fixture caller unless revoked.
+                                 */
+                                resolve: () =>
                                     Ref.get(revoked).pipe(
                                         Effect.flatMap(
-                                            /** Revoked authority must deny even an otherwise current ownership epoch. */ (
-                                                value
-                                            ) =>
+                                            /**
+                                             * Revoked authority must deny even an otherwise current ownership epoch.
+                                             *
+                                             * @param value - Current boolean revocation state.
+                                             * @returns Succeeding Effect with caller or failing revoked denial.
+                                             */
+                                            (value) =>
                                                 value
                                                     ? Effect.fail(
                                                           new InvocationDenied({
@@ -177,40 +241,73 @@ const fixture = (dialect: Dialect) =>
                                     ),
                             }),
                             Layer.succeed(Authorizer, {
-                                /** Synthetic grants are deliberately separate from epoch authority. */ canInvoke: () =>
-                                    Effect.void,
-                                /** No hidden resource grant is inferred by the fence. */ check: () => Effect.void,
+                                /**
+                                 * Synthetic grants are deliberately separate from epoch authority.
+                                 *
+                                 * @returns Void effect permitting action discovery in test host.
+                                 */
+                                canInvoke: () => Effect.void,
+                                /**
+                                 * No hidden resource grant is inferred by the fence.
+                                 *
+                                 * @returns Void effect permitting decoded resource target checks.
+                                 */
+                                check: () => Effect.void,
                             }),
                             Layer.succeed(ExecutionPolicy, {
-                                /** State/version/capacity are consumed by the handler; commit must not repeat these preconditions. */ inspect:
-                                    () =>
-                                        Effect.succeed({
-                                            approval: 'none' as const,
-                                            routinePreauthorized: true,
-                                            stepUp: false,
-                                            bounds: {},
-                                            dependenciesReady: true,
-                                            capacityAvailable: true,
-                                        }),
+                                /**
+                                 * State/version/capacity are consumed by the handler; commit must not repeat these preconditions.
+                                 *
+                                 * @returns Effect resolving to permissive non-approval policy bounds.
+                                 */
+                                inspect: () =>
+                                    Effect.succeed({
+                                        approval: 'none' as const,
+                                        routinePreauthorized: true,
+                                        stepUp: false,
+                                        bounds: {},
+                                        dependenciesReady: true,
+                                        capacityAvailable: true,
+                                    }),
                             }),
                             Layer.succeed(Approvals, {
-                                /** Unused approval references never grant permission. */ get: () =>
+                                /**
+                                 * Unused approval references never grant permission.
+                                 *
+                                 * @returns Failing missing-proof InvocationDenied effect.
+                                 */
+                                get: () =>
                                     Effect.fail(new InvocationDenied({ action: action.name, reason: 'missing-proof' })),
-                                /** Preserve missing-proof denial at the accepting-use capability too. */ use: () =>
+                                /**
+                                 * Preserve missing-proof denial at the accepting-use capability too.
+                                 *
+                                 * @returns Failing missing-proof InvocationDenied effect.
+                                 */
+                                use: () =>
                                     Effect.fail(new InvocationDenied({ action: action.name, reason: 'missing-proof' })),
-                                /** No protected read transaction is available from this denying fixture. */ transaction:
-                                    () =>
-                                        Effect.fail(
-                                            new InvocationDenied({ action: action.name, reason: 'missing-proof' })
-                                        ),
+                                /**
+                                 * No protected read transaction is available from this denying fixture.
+                                 *
+                                 * @returns Failing missing-proof InvocationDenied effect.
+                                 */
+                                transaction: () =>
+                                    Effect.fail(new InvocationDenied({ action: action.name, reason: 'missing-proof' })),
                             }),
                             Layer.succeed(InputDigest, {
-                                /** Hash canonical private input with the approved local fixture boundary. */ digest: (
-                                    text
-                                ) =>
+                                /**
+                                 * Hash canonical private input with the approved local fixture boundary.
+                                 *
+                                 * @param text - Canonical UTF-8 payload string to digest.
+                                 * @returns Sync effect computing the SHA-256 hex digest.
+                                 */
+                                digest: (text) =>
                                     Effect.sync(
-                                        /** Persist only its digest in evidence. */ () =>
-                                            createHash('sha256').update(text).digest('hex')
+                                        /**
+                                         * Persist only its digest in evidence.
+                                         *
+                                         * @returns Hex-encoded SHA-256 digest string.
+                                         */
+                                        () => createHash('sha256').update(text).digest('hex')
                                     ),
                             })
                         );
@@ -230,10 +327,15 @@ const fixture = (dialect: Dialect) =>
                             actions: [
                                 implement(
                                     action,
-                                    /** Mutate only the tenant-bound public storage port so A1 owns every successful write. */ ({
-                                        id: recordId,
-                                        value,
-                                    }) =>
+                                    /**
+                                     * Mutate only the tenant-bound public storage port so A1 owns every successful write.
+                                     *
+                                     * @param root0 - Decoded fixture action payload.
+                                     * @param root0.id - Identifier assigned to the synthetic domain record.
+                                     * @param root0.value - Numeric value persisted in storage transitions.
+                                     * @returns Effect applying domain, CAS and outbox mutations or failing when toggled.
+                                     */
+                                    ({ id: recordId, value }) =>
                                         Effect.gen(
                                             /** All successful evidence must roll back together when either ownership or execution fails. */ function* () {
                                                 // Fail only after domain/history/outbox work, making partial rollback visible to the independent observer.
@@ -278,7 +380,16 @@ const fixture = (dialect: Dialect) =>
                 );
             const oldHost = yield* host(first);
             const newHost = yield* host(second);
-            /** Enter the public ActionHost with a trusted attempt context, never a caller-supplied intent field. */
+            /**
+             * Enter the public ActionHost with a trusted attempt context, never a caller-supplied intent field.
+             *
+             * @param host - Registered ActionHost owner handling this execution attempt.
+             * @param fence - Authoritative RunFence epoch presented in ambient service context.
+             * @param key - Idempotency key scoping the execution commit.
+             * @param record - Synthetic target record identifier.
+             * @param value - Input numeric payload value.
+             * @returns Effect resolving to the InvocationResult envelope for the run.
+             */
             const invoke = (host: ActionHost['Type'], fence: RunFence, key: string, record = id(10), value = 13) =>
                 host
                     .execute(action.name, { id: record, value }, { idempotencyKey: key })
@@ -286,7 +397,12 @@ const fixture = (dialect: Dialect) =>
             const output = Context.get(
                 yield* Layer.build(
                     agentOutputLog(
-                        /** Resolve only the already authenticated fixture tenant. */ () => Effect.succeed(b)
+                        /**
+                         * Resolve only the already authenticated fixture tenant.
+                         *
+                         * @returns Succeeding effect returning database client `b`.
+                         */
+                        () => Effect.succeed(b)
                     )
                 ),
                 AgentOutputLog
@@ -305,8 +421,13 @@ const fixture = (dialect: Dialect) =>
                         outbox.length,
                         commits.length,
                         receipts.filter(
-                            /** Failure audit is allowed but may never masquerade as committed success. */ (row) =>
-                                JSON.parse(row.receipt).outcome === 'succeeded'
+                            /**
+                             * Failure audit is allowed but may never masquerade as committed success.
+                             *
+                             * @param row - Persisted receipt row JSON wrapper.
+                             * @returns True when the parsed receipt records a succeeded outcome.
+                             */
+                            (row) => JSON.parse(row.receipt).outcome === 'succeeded'
                         ).length,
                     ];
                 }
@@ -336,7 +457,12 @@ describe('tenant-local authoritative run fences', /** Test both real engines; mi
     for (const dialect of ['sqlite', 'postgres'] as const) {
         it.scopedLive(
             `rejects stale writes/replay/output and preserves atomic rollback on ${dialect}`,
-            /** Exercise observable public host and persistence contracts with independent owners. */ () =>
+            /**
+             * Exercise observable public host and persistence contracts with independent owners.
+             *
+             * @returns Scoped live effect verifying stale owner fencing, replay isolation and rollback on `dialect`.
+             */
+            () =>
                 Effect.gen(
                     /** Ownership transfer is committed before the surviving old owner is released to invoke. */ function* () {
                         // Use exactly the original input for stale replay, otherwise input-conflict could conceal a missing epoch check.
@@ -444,7 +570,12 @@ describe('tenant-local authoritative run fences', /** Test both real engines; mi
         );
         it.scopedLive(
             `orders transactions before takeover and preserves immutable acceptance on ${dialect}`,
-            /** Distinguish a committed takeover from merely attempting to acquire its lock. */ () =>
+            /**
+             * Distinguish a committed takeover from merely attempting to acquire its lock.
+             *
+             * @returns Scoped live effect verifying transaction ordering across lock takeover attempts.
+             */
+            () =>
                 Effect.gen(
                     /** The owner transaction starts first and holds the fence until all business evidence commits. */ function* () {
                         const f = yield* fixture(dialect);

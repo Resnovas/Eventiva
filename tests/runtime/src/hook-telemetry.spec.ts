@@ -31,7 +31,12 @@ import { HookDispatcher, HookDispatcherLive, HookSink } from '@eventiva/runtime/
 import { TelemetryControl, telemetryLayer } from '@eventiva/runtime/telemetry';
 import { Cause, Context, Deferred, Effect, Exit, Fiber, Layer, Ref, Schema, TestClock } from 'effect';
 
-/** Produce deterministic UUID-shaped canaries whose appearance in telemetry would expose private identifiers. */
+/**
+ * Produce deterministic UUID-shaped canaries whose appearance in telemetry would expose private identifiers.
+ *
+ * @param n - Numeric fixture index encoded as the trailing UUID segment.
+ * @returns Synthetic UUID canary string.
+ */
 const uuid = (n: number) => `019b0000-0000-7000-8000-${n.toString().padStart(12, '0')}`;
 const owner = { module: 'private-module', version: '1.2.3', generation: 7 };
 const declaration = Schema.decodeUnknownSync(HookDeclaration)({
@@ -48,7 +53,13 @@ const declaration = Schema.decodeUnknownSync(HookDeclaration)({
     concurrency: 1,
     capacity: 4,
 });
-/** Decode a fixed private envelope with the selected attempt so exhaustion uses the same event and lease. */
+
+/**
+ * Decode a fixed private envelope with the selected attempt so exhaustion uses the same event and lease.
+ *
+ * @param attempt - One-based delivery attempt number recorded on the claimed lease.
+ * @returns Decoded HookClaim test fixture carrying synthetic private identifiers.
+ */
 const claim = (attempt: number) =>
     Schema.decodeUnknownSync(HookClaim)({
         pin: declaration.pin,
@@ -108,7 +119,12 @@ for (const scenario of [
 ] as const) {
     it.scoped(
         `emits real bounded worker spans and preserves ${scenario} settlement`,
-        /** Supply isolated scoped worker and telemetry state for this outcome scenario. */ () =>
+        /**
+         * Supply isolated scoped worker and telemetry state for this outcome scenario.
+         *
+         * @returns Scoped effect driving one dispatch lifecycle scenario and asserting telemetry bounds.
+         */
+        () =>
             Effect.gen(
                 /** Assert telemetry reflects real worker order without changing settlement or disclosing private data. */ function* () {
                     // Separate durable-protocol observations from emitted spans so telemetry cannot stand in for settlement proof.
@@ -118,37 +134,64 @@ for (const scenario of [
                     const started = yield* Deferred.make<void>();
                     const telemetry = telemetryLayer({
                         messages,
-                        attributes: { 'eventiva.hook.outcome': outcomes }
+                        attributes: { 'eventiva.hook.outcome': outcomes },
                     }).pipe(
                         Layer.provide(
                             Layer.succeed(TelemetrySink, {
-                                /** Capture emitted records in arrival order for parentage and privacy assertions. */
+                                /**
+                                 * Capture emitted records in arrival order for parentage and privacy assertions.
+                                 *
+                                 * @param record - Emitted telemetry span or log record.
+                                 * @returns Effect appending the telemetry record.
+                                 */
                                 write: (record) =>
                                     Ref.update(
                                         records,
-                                        /** Retain every emitted record without rewriting its attributes. */ (all) => [
-                                            ...all,
-                                            record
-                                        ]
+                                        /**
+                                         * Retain every emitted record without rewriting its attributes.
+                                         *
+                                         * @param all - Previously collected telemetry records.
+                                         * @returns Updated telemetry record array including `record`.
+                                         */
+                                        (all) => [...all, record]
                                     ),
                                 flush: Effect.void,
                             })
                         )
                     );
                     const blocked = Deferred.succeed(started, undefined).pipe(Effect.zipRight(Effect.never));
-                    /** Observe actual adapter entry order independently of the tracing implementation. */
+                    /**
+                     * Observe actual adapter entry order independently of the tracing implementation.
+                     *
+                     * @param name - Adapter lifecycle phase name being entered.
+                     * @returns Effect appending `name` to the recorded call list.
+                     */
                     const recordCall = (name: string) =>
                         Ref.update(
                             calls,
-                            /** Append the entered protocol phase without deduplication. */ (all) => [...all, name]
+                            /**
+                             * Append the entered protocol phase without deduplication.
+                             *
+                             * @param all - Previously recorded adapter call names.
+                             * @returns Extended sequence of entered protocol phase names.
+                             */
+                            (all) => [...all, name]
                         );
                     const worker = HookDispatcherLive.pipe(
                         Layer.provide(
                             Layer.mergeAll(
                                 Layer.succeed(HookOutbox, {
-                                    /** Accept unused staging calls; this fixture starts with a predetermined lease. */
+                                    /**
+                                     * Accept unused staging calls; this fixture starts with a predetermined lease.
+                                     *
+                                     * @returns Succeeding void effect ignoring unused outbox staging calls.
+                                     */
                                     stage: () => Effect.void,
-                                    /** Supply an empty queue or selected attempt after recording claim admission. */
+                                    /**
+                                     * Supply an empty queue or selected attempt after recording claim admission.
+                                     *
+                                     * @returns Effect recording the claim call and yielding a synthetic HookClaim or undefined.
+                                     */
                                     claim: () =>
                                         recordCall('claim').pipe(
                                             Effect.as(
@@ -157,7 +200,13 @@ for (const scenario of [
                                                     : claim(scenario === 'exhausted' ? 2 : 1)
                                             )
                                         ),
-                                    /** Observe lease settlement and optionally simulate a lost durable acknowledgement. */
+                                    /**
+                                     * Observe lease settlement and optionally simulate a lost durable acknowledgement.
+                                     *
+                                     * @param leased - HookClaim lease previously returned by `claim`.
+                                     * @param settlement - Settlement outcome computed by the hook dispatcher.
+                                     * @returns Effect recording the acknowledged settlement or failing for `settlement-failed`.
+                                     */
                                     settle: (leased, settlement) =>
                                         Effect.gen(
                                             /** Validate exact lease ownership before recording only acknowledged settlements. */ function* () {
@@ -168,15 +217,23 @@ for (const scenario of [
                                                     return yield* new HookOutboxFailure({ reason: 'lease-lost' });
                                                 yield* Ref.update(
                                                     settlements,
-                                                    /** Preserve acknowledged settlements for comparison with worker outcomes. */ (
-                                                        all
-                                                    ) => [...all, settlement]
+                                                    /**
+                                                     * Preserve acknowledged settlements for comparison with worker outcomes.
+                                                     *
+                                                     * @param all - Prior acknowledged settlements recorded for the run.
+                                                     * @returns Extended settlement history array.
+                                                     */
+                                                    (all) => [...all, settlement]
                                                 );
                                             }
                                         ),
                                 }),
                                 Layer.succeed(HookReleasePolicy, {
-                                    /** Model release denial or a blocked policy phase independently from observer delivery. */
+                                    /**
+                                     * Model release denial or a blocked policy phase independently from observer delivery.
+                                     *
+                                     * @returns Effect applying scenario-specific release authorization behavior.
+                                     */
                                     authorize: () =>
                                         recordCall('release').pipe(
                                             Effect.zipRight(
@@ -190,7 +247,11 @@ for (const scenario of [
                                         ),
                                 }),
                                 Layer.succeed(HookSink, {
-                                    /** Inject the selected observer failure, defect or wait after recording delivery entry. */
+                                    /**
+                                     * Inject the selected observer failure, defect or wait after recording delivery entry.
+                                     *
+                                     * @returns Effect executing the scenario's synthetic observer delivery behavior.
+                                     */
                                     deliver: () =>
                                         recordCall('deliver').pipe(
                                             Effect.zipRight(
@@ -205,7 +266,12 @@ for (const scenario of [
                                         ),
                                 }),
                                 Layer.succeed(Flags, {
-                                    /** Enable the worker except in the explicit disabled scenario. */
+                                    /**
+                                     * Enable the worker except in the explicit disabled scenario.
+                                     *
+                                     * @param flag - Declared feature flag gate inspected by the dispatcher.
+                                     * @returns Succeeding effect carrying the scenario's boolean gate state.
+                                     */
                                     evaluate: (flag) =>
                                         Effect.succeed({
                                             flag: flag.key,
@@ -270,13 +336,26 @@ for (const scenario of [
                                 : ['claim', 'release', 'deliver', 'settle']
                     );
                     expect(
-                        spans.map(/** Compare emitted phase codes in completion order. */ (entry) => entry.code)
+                        spans.map(
+                            /**
+                             * Compare emitted phase codes in completion order.
+                             *
+                             * @param entry - Emitted telemetry record.
+                             * @returns Telemetry span code naming the completed hook phase.
+                             */
+                            (entry) => entry.code
+                        )
                     ).toEqual([
                         ...order.map(
-                            /** Derive expected span codes from independently observed adapter calls. */ (name) =>
-                                `hook.${name}`
+                            /**
+                             * Derive expected span codes from independently observed adapter calls.
+                             *
+                             * @param name - Protocol phase name recorded by the harness.
+                             * @returns Qualified hook span code string.
+                             */
+                            (name) => `hook.${name}`
                         ),
-                        'hook.dispatch'
+                        'hook.dispatch',
                     ]);
                     const root = spans.at(-1);
                     for (const span of spans) {
@@ -288,8 +367,13 @@ for (const scenario of [
                     }
                     expect(
                         spans.find(
-                            /** Locate claim telemetry without assuming all scenarios enter that phase. */ (entry) =>
-                                entry.code === 'hook.claim'
+                            /**
+                             * Locate claim telemetry without assuming all scenarios enter that phase.
+                             *
+                             * @param entry - Emitted telemetry record under search.
+                             * @returns True when the record corresponds to `hook.claim`.
+                             */
+                            (entry) => entry.code === 'hook.claim'
                         )?.attributes['eventiva.hook.outcome']
                     ).toBe(
                         ['disabled', 'unloaded'].includes(scenario)
@@ -300,8 +384,13 @@ for (const scenario of [
                     );
                     expect(
                         spans.find(
-                            /** Locate the release span, absent when admission or claiming short-circuits. */ (entry) =>
-                                entry.code === 'hook.release'
+                            /**
+                             * Locate the release span, absent when admission or claiming short-circuits.
+                             *
+                             * @param entry - Emitted telemetry record under search.
+                             * @returns True when the record corresponds to `hook.release`.
+                             */
+                            (entry) => entry.code === 'hook.release'
                         )?.attributes['eventiva.hook.outcome']
                     ).toBe(
                         ['disabled', 'unloaded', 'empty'].includes(scenario)
@@ -316,8 +405,13 @@ for (const scenario of [
                     );
                     expect(
                         spans.find(
-                            /** Locate delivery telemetry only when release allowed observer entry. */ (entry) =>
-                                entry.code === 'hook.deliver'
+                            /**
+                             * Locate delivery telemetry only when release allowed observer entry.
+                             *
+                             * @param entry - Emitted telemetry record under search.
+                             * @returns True when the record corresponds to `hook.deliver`.
+                             */
+                            (entry) => entry.code === 'hook.deliver'
                         )?.attributes['eventiva.hook.outcome']
                     ).toBe(
                         ['disabled', 'unloaded', 'empty', 'denied', 'release-timeout', 'release-interrupted'].includes(
@@ -334,8 +428,13 @@ for (const scenario of [
                     );
                     expect(
                         spans.find(
-                            /** Locate settlement telemetry including failed durable acknowledgement. */ (entry) =>
-                                entry.code === 'hook.settle'
+                            /**
+                             * Locate settlement telemetry including failed durable acknowledgement.
+                             *
+                             * @param entry - Emitted telemetry record under search.
+                             * @returns True when the record corresponds to `hook.settle`.
+                             */
+                            (entry) => entry.code === 'hook.settle'
                         )?.attributes['eventiva.hook.outcome']
                     ).toBe(
                         ['disabled', 'unloaded', 'empty'].includes(scenario)
@@ -358,9 +457,13 @@ for (const scenario of [
                     if (scenario === 'timeout' || scenario === 'release-timeout')
                         expect(
                             spans.find(
-                                /** Select the phase deliberately blocked for the virtual timeout measurement. */ (
-                                    entry
-                                ) => entry.code === (scenario === 'timeout' ? 'hook.deliver' : 'hook.release')
+                                /**
+                                 * Select the phase deliberately blocked for the virtual timeout measurement.
+                                 *
+                                 * @param entry - Emitted telemetry record under search.
+                                 * @returns True for the phase span that timed out in this scenario.
+                                 */
+                                (entry) => entry.code === (scenario === 'timeout' ? 'hook.deliver' : 'hook.release')
                             )
                         ).toMatchObject({ durationMs: 100, attributes: { 'eventiva.hook.outcome': 'timeout' } });
                     for (const canary of [

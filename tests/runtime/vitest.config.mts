@@ -18,6 +18,16 @@ import { defineConfig } from 'vitest/config';
 import { testProject } from '../../vitest.shared.ts';
 
 const config = testProject('runtime-tests', ['packages/runtime/src/**'], import.meta.url);
+
+/**
+ * Vitest project configuration for the runtime conformance, resources and telemetry test suites.
+ *
+ * @since 0.0.1
+ * @example
+ * ```ts
+ * // pnpm nx run @eventiva/runtime-tests:test
+ * ```
+ */
 export default defineConfig({
     ...config,
     test: {

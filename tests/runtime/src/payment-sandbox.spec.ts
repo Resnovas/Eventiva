@@ -19,7 +19,12 @@ import { InvoiceProvider, type InvoiceRevision } from '@eventiva/contracts/invoi
 import { fakeInvoiceProviderLayer, PaymentSandbox } from '@eventiva/runtime/payment-sandbox';
 import { Effect } from 'effect';
 
-/** Produce deterministic independent canonical fixture identities, not provider-issued identifiers. */
+/**
+ * Produce deterministic independent canonical fixture identities, not provider-issued identifiers.
+ *
+ * @param n - Numeric fixture index encoded into the synthetic UUID suffix.
+ * @returns Deterministic UUID string for sandbox test fixtures.
+ */
 const id = (n: number) => `019b0000-0000-7000-8000-${n.toString(16).padStart(12, '0')}`;
 const merchant = { connection: id(1), supplier: id(2) };
 const invoice: InvoiceRevision = {
@@ -36,7 +41,12 @@ const issue = { operation: 'issue', connection: merchant.connection, key: id(5),
 
 it.effect(
     'simulates card and bank issue/payment/refund/read-back with cumulative exact commission',
-    /** Exercise both simulated methods through the same neutral port; no real payment rail is contacted. */ () =>
+    /**
+     * Exercise both simulated methods through the same neutral port; no real payment rail is contacted.
+     *
+     * @returns Effect verifying card and bank issue, payment, refund and read-back calculations.
+     */
+    () =>
         Effect.gen(
             /** Independent expected totals expose per-refund rounding and duplicate-confirmation mistakes. */ function* () {
                 // Split refunds make cumulative commission differ from rounding each refund independently; replay must not count twice.
@@ -88,7 +98,12 @@ it.effect(
 
 it.effect(
     'binds idempotency to exact revision and merchant and rejects over-refund or unpaid refund',
-    /** Neither cross-connection lookup nor an issue-key collision may select a different invoice snapshot. */ () =>
+    /**
+     * Neither cross-connection lookup nor an issue-key collision may select a different invoice snapshot.
+     *
+     * @returns Effect asserting idempotency scoping, conflict rejections and not-found boundaries.
+     */
+    () =>
         Effect.gen(
             /** Exercise both valid controls and refusal paths through the public provider interface. */ function* () {
                 // Establish a real mapping before tampering, then settle before testing refund limits so failures isolate their own gate.
@@ -145,7 +160,12 @@ it.effect(
 
 it.effect(
     'keeps outage failures explicit and retained provider state detached from callers',
-    /** A lost response or mutated read projection must never manufacture payment or change a retained amount. */ () =>
+    /**
+     * A lost response or mutated read projection must never manufacture payment or change a retained amount.
+     *
+     * @returns Effect verifying outage error visibility and immutable internal state isolation.
+     */
+    () =>
         Effect.gen(
             /** Recover by authoritative read-back rather than inferring success from the original command. */ function* () {
                 // Mutate both returned and submitted objects to expose shared references before checking outage/recovery behavior.

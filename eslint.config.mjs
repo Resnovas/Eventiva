@@ -91,15 +91,36 @@ const portableOnly = [
 ];
 
 const nodeGlobals = ['process', 'Buffer', 'require', 'module', 'global', '__dirname', '__filename', 'setImmediate'].map(
+    /**
+     * Turn a Node-only global into a restricted-globals entry for portable code.
+     *
+     * @param name - Global identifier that Hermes and browsers do not provide.
+     * @returns Restricted-globals entry naming the service-based alternative.
+     */
     (name) => ({ name, message: 'Portable code runs on Hermes and in browsers: take this from a service.' })
 );
 const nodeBuiltins = [
-    ...new Set(builtinModules.flatMap((name) => [name.replace(/^node:/, ''), `node:${name.replace(/^node:/, '')}`])),
+    ...new Set(
+        builtinModules.flatMap(
+            /**
+             * List both the bare and the `node:` spelling of one built-in module.
+             *
+             * @param name - Built-in module name as Node reports it.
+             * @returns Bare and `node:`-prefixed specifiers for the module.
+             */
+            (name) => [name.replace(/^node:/, ''), `node:${name.replace(/^node:/, '')}`]
+        )
+    ),
 ];
 
 const root = dirname(fileURLToPath(import.meta.url));
 const skip = new Set(['node_modules', 'dist', '.git', '.nx', 'examples', 'graphify-out', 'test-output', '.expo']);
 const projects = [];
+/**
+ * Collect every Nx project's root and tags below a directory into `projects`.
+ *
+ * @param dir - Absolute directory to scan, skipping build output and vendored trees.
+ */
 const walk = (dir) => {
     for (const entry of readdirSync(dir)) {
         if (skip.has(entry)) continue;
@@ -111,10 +132,41 @@ const walk = (dir) => {
     }
 };
 for (const top of ['apps', 'packages', 'tests']) walk(join(root, top));
+/**
+ * List the source globs of every project carrying at least one of the tags.
+ *
+ * @param tags - Nx project tags to match.
+ * @returns TypeScript source globs for the matching projects.
+ */
 const filesTagged = (...tags) =>
     projects
-        .filter((project) => tags.some((tag) => project.tags.includes(tag)))
-        .map((project) => `${project.root}/**/*.{ts,tsx,mts}`);
+        .filter(
+            /**
+             * Keep a project that carries any requested tag.
+             *
+             * @param project - Discovered project root and tags.
+             * @returns Whether the project has a requested tag.
+             */
+            (project) =>
+                tags.some(
+                    /**
+                     * Check one requested tag against the project.
+                     *
+                     * @param tag - Requested Nx tag.
+                     * @returns Whether the project carries the tag.
+                     */
+                    (tag) => project.tags.includes(tag)
+                )
+        )
+        .map(
+            /**
+             * Turn a project root into its TypeScript source glob.
+             *
+             * @param project - Matching project root and tags.
+             * @returns Glob covering the project's TypeScript sources.
+             */
+            (project) => `${project.root}/**/*.{ts,tsx,mts}`
+        );
 const portableFiles = filesTagged('layer:shared', 'layer:frontend');
 const runtimeFiles = filesTagged('capability:actions');
 
@@ -163,10 +215,32 @@ const noZeroDelayUiTimer = {
                 'Do not defer UI state with a zero-delay timer. Keep state in one owner and update it from the event; use scoped Effect scheduling for genuine timed work.',
         },
     },
+    /**
+     * Build the visitor that reports zero-delay or delay-less global `setTimeout` calls.
+     *
+     * @param context - ESLint rule context for the file being linted.
+     * @returns Visitor checking each call expression.
+     */
     create(context) {
         return {
+            /**
+             * Report a global `setTimeout` call with no delay or a zero delay.
+             *
+             * @param node - Call expression under inspection.
+             */
             CallExpression(node) {
-                if (node.arguments.some((argument) => argument.type === 'SpreadElement')) return;
+                if (
+                    node.arguments.some(
+                        /**
+                         * Detect a spread argument, whose delay cannot be read statically.
+                         *
+                         * @param argument - One call argument.
+                         * @returns Whether the argument is a spread element.
+                         */
+                        (argument) => argument.type === 'SpreadElement'
+                    )
+                )
+                    return;
                 const delay = node.arguments[1];
                 const literal =
                     delay?.type === 'UnaryExpression' && ['-', '+'].includes(delay.operator) ? delay.argument : delay;
@@ -187,9 +261,15 @@ const noZeroDelayUiTimer = {
                 )
                     global = callee.object;
                 if (!global) return;
-                const reference = context.sourceCode
-                    .getScope(node)
-                    .references.find((entry) => entry.identifier === global);
+                const reference = context.sourceCode.getScope(node).references.find(
+                    /**
+                     * Match the scope reference for the global object or `setTimeout` identifier.
+                     *
+                     * @param entry - Reference in the call's scope.
+                     * @returns Whether the reference points at the identifier being checked.
+                     */
+                    (entry) => entry.identifier === global
+                );
                 if (reference?.resolved?.defs.length) return;
                 context.report({ node, messageId: 'stateOwner' });
             },
@@ -204,18 +284,11 @@ const eventivaPlugin = {
     },
 };
 
-const jsdocAdoptedFiles = [
-    'apps/**/*.{ts,tsx,mts,mjs,js}',
-    'packages/**/*.{ts,tsx,mts,mjs,js}',
-    'tests/boundaries/{src/**/*.ts,vitest.config.mts}',
-    'tests/contracts/{src/**/*.ts,vitest.config.mts}',
-    'tests/integrations/*/{src/**/*.ts,vitest.config.mts}',
-    'tests/resources/{src/**/*.ts,vitest.config.mts}',
-    'tests/schema/**/*.{ts,mts}',
-    'tests/storage/{src/**/*.ts,fixtures/**/*.mjs,vitest.config.mts}',
-    'tests/telemetry/{src/**/*.ts,fixtures/**/*.mjs,vitest.config.mts}',
-    'tests/ui-modules/{src/**/*.{ts,tsx},vitest.config.mts}',
-    'tools/**/*.{ts,mts,mjs,js}',
+const jsdocFiles = [
+    '{apps,packages,tests}/**/*.{ts,tsx,mts,mjs,js}',
+    '{tools,scripts,storage}/**/*.{ts,mts,mjs,js}',
+    'eslint.config.mjs',
+    'vitest.shared.ts',
 ];
 const effectGenCallback =
     'CallExpression[callee.type="MemberExpression"][callee.object.name="Effect"][callee.property.name="gen"] > FunctionExpression';
@@ -355,6 +428,15 @@ const jsdocContracts = {
     },
 };
 
+/**
+ * Flat ESLint configuration for the workspace: Nx defaults, module boundaries, portability and JSDoc contracts.
+ *
+ * @since 0.0.1
+ * @example
+ * ```sh
+ * pnpm exec eslint packages/runtime/src
+ * ```
+ */
 export default [
     ...nx.configs['flat/base'],
     ...nx.configs['flat/typescript'],
@@ -443,9 +525,14 @@ export default [
                         reactLifecycleRestriction,
                         { name: 'zod', message: 'Eventiva is Zod-free: use effect/Schema.' },
                         ...['node:child_process', 'child_process'].map(
-                            /** Build the finite forbidden-import declarations once. @agent-optimization reviewed=2026-11-20; result=best-found; evidence=docs/core-qualification/telemetry-timeouts.md#function-optimization-review */ (
-                                name
-                            ) => ({
+                            /**
+                             * Build the finite forbidden-import declarations once.
+                             *
+                             * @param name - Module specifier to forbid.
+                             * @returns Restricted-import entry for the specifier.
+                             * @agent-optimization reviewed=2026-11-20; result=best-found; evidence=docs/core-qualification/telemetry-timeouts.md#function-optimization-review
+                             */
+                            (name) => ({
                                 name,
                                 message:
                                     'Use childTests/runChild from ./child-process.ts: record every child timing and declare budgets that fit the test timeout.',
@@ -486,9 +573,14 @@ export default [
                         reactLifecycleRestriction,
                         { name: 'zod', message: 'Eventiva is Zod-free: use effect/Schema.' },
                         ...nodeBuiltins.map(
-                            /** Preserve the existing portable boundary declarations. @agent-optimization reviewed=2026-11-20; result=best-found; evidence=docs/core-qualification/telemetry-timeouts.md#function-optimization-review */ (
-                                name
-                            ) => ({
+                            /**
+                             * Preserve the existing portable boundary declarations.
+                             *
+                             * @param name - Module specifier to forbid.
+                             * @returns Restricted-import entry for the specifier.
+                             * @agent-optimization reviewed=2026-11-20; result=best-found; evidence=docs/core-qualification/telemetry-timeouts.md#function-optimization-review
+                             */
+                            (name) => ({
                                 name,
                                 message: 'Portable code runs on Hermes and in browsers: no Node built-ins.',
                             })
@@ -509,9 +601,14 @@ export default [
                         reactLifecycleRestriction,
                         { name: 'zod', message: 'Eventiva is Zod-free: use effect/Schema.' },
                         ...nodeBuiltins.map(
-                            /** Preserve the existing service-owned platform boundary declarations. @agent-optimization reviewed=2026-11-20; result=best-found; evidence=docs/core-qualification/telemetry-timeouts.md#function-optimization-review */ (
-                                name
-                            ) => ({
+                            /**
+                             * Preserve the existing service-owned platform boundary declarations.
+                             *
+                             * @param name - Module specifier to forbid.
+                             * @returns Restricted-import entry for the specifier.
+                             * @agent-optimization reviewed=2026-11-20; result=best-found; evidence=docs/core-qualification/telemetry-timeouts.md#function-optimization-review
+                             */
+                            (name) => ({
                                 name,
                                 message:
                                     'The action runtime takes platform capabilities from services, not Node built-ins.',
@@ -538,7 +635,7 @@ export default [
             'formatjs/no-offset': 'error',
         },
     },
-    { files: jsdocAdoptedFiles, ...jsdocContracts },
+    { files: jsdocFiles, ...jsdocContracts },
     { files: ['**/*.{js,mjs,cjs}'], plugins: { jsdoc }, rules: { 'jsdoc/no-types': 'off' } },
     prettier,
 ];

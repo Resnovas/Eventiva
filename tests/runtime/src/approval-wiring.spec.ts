@@ -53,7 +53,12 @@ const fixture = Effect.gen(
         const beforePolicy = yield* Ref.make<Effect.Effect<void>>(Effect.void);
         yield* Ref.update(
             harness.policy,
-            /** Distinct nonempty bounds make missing policy inspection and shared return references observable. */
+            /**
+             * Distinct nonempty bounds make missing policy inspection and shared return references observable.
+             *
+             * @param policy - Default execution policy fixture state.
+             * @returns Updated policy copy carrying non-trivial `bounds` entries.
+             */
             (policy) => ({ ...policy, bounds: { amount: 17, items: 4 } })
         );
         const context = yield* Layer.build(
@@ -62,7 +67,11 @@ const fixture = Effect.gen(
                     Layer.merge(
                         harness.TestOnly,
                         Layer.succeed(ExecutionPolicy, {
-                            /** Suspend target-policy inspection only at an explicit fixture barrier, then read current bounds. */
+                            /**
+                             * Suspend target-policy inspection only at an explicit fixture barrier, then read current bounds.
+                             *
+                             * @returns Effect waiting on `beforePolicy` barrier before resolving current bounds.
+                             */
                             inspect: () =>
                                 Ref.get(beforePolicy).pipe(Effect.flatten, Effect.zipRight(Ref.get(harness.policy))),
                         })
@@ -70,11 +79,21 @@ const fixture = Effect.gen(
                 ),
                 Layer.provide(
                     Layer.succeed(Flags, {
-                        /** Recheck the same live flag on preparation and after policy/codec waits. */
+                        /**
+                         * Recheck the same live flag on preparation and after policy/codec waits.
+                         *
+                         * @param flag - Declared module or action flag gate inspected during review.
+                         * @returns Effect resolving to current live flag status.
+                         */
                         evaluate: (flag) =>
                             Ref.get(enabled).pipe(
                                 Effect.map(
-                                    /** Keep flag metadata intact while varying only the test's live enablement. */
+                                    /**
+                                     * Keep flag metadata intact while varying only the test's live enablement.
+                                     *
+                                     * @param value - Mutable enabled boolean read from fixture Ref.
+                                     * @returns Flag evaluation record for `flag.key`.
+                                     */
                                     (value) => ({ flag: flag.key, value, reason: 'STATIC' as const, fallback: false })
                                 )
                             ),
@@ -102,11 +121,24 @@ const fixture = Effect.gen(
             actions: [
                 implement(
                     action,
-                    /** A preparation must never execute even this local mutation. */
+                    /**
+                     * A preparation must never execute even this local mutation.
+                     *
+                     * @param root0 - Decoded action input containing numeric amount.
+                     * @param root0.amount - Parsed numeric amount carried by the request.
+                     * @returns Effect incrementing handler execution counter and yielding `amount`.
+                     */
                     ({ amount }) =>
-                        Ref.update(executions, /** Count actual target executions only. */ (n) => n + 1).pipe(
-                            Effect.as(amount)
-                        )
+                        Ref.update(
+                            executions,
+                            /**
+                             * Count actual target executions only.
+                             *
+                             * @param n - Prior execution count recorded by fixture.
+                             * @returns Incremented execution count.
+                             */
+                            (n) => n + 1
+                        ).pipe(Effect.as(amount))
                 ),
             ],
         };
@@ -120,7 +152,12 @@ describe('registered approval preparation', /** Review uses the execution regist
     // Distinguishing identities and transformed wire input prevent a cached caller or decoded-object hash from passing.
     it.scoped(
         'binds transformed input, live principal, version, limits and the exact target write key without running',
-        /** A presented identity and a different refreshed identity distinguish canonical authority from caller claims. */ () =>
+        /**
+         * A presented identity and a different refreshed identity distinguish canonical authority from caller claims.
+         *
+         * @returns Scoped effect asserting prepared consent bindings and handler non-execution.
+         */
+        () =>
             Effect.gen(
                 /** Compare exact bounded review data while proving neither handler execution nor consent creation occurs. */
                 function* () {
@@ -157,7 +194,12 @@ describe('registered approval preparation', /** Review uses the execution regist
 
     it.scoped(
         'rejects wrong registered version, flags, missing registration and replacement drift without handler entry',
-        /** Same-name actions and inventory metadata cannot substitute for the host's captured live registration. */ () =>
+        /**
+         * Same-name actions and inventory metadata cannot substitute for the host's captured live registration.
+         *
+         * @returns Scoped effect verifying version, flag and registration lifecycle denials.
+         */
+        () =>
             Effect.gen(
                 /** Keep every denial independent of codec/policy failures and confirm re-registration is newly resolved. */
                 function* () {
@@ -194,7 +236,12 @@ describe('registered approval preparation', /** Review uses the execution regist
 
     it.scoped(
         'refuses a captured registration removed or gated off while live target policy is waiting',
-        /** Both controls fail when preparation checks availability only before entering the codec/policy path. */ () =>
+        /**
+         * Both controls fail when preparation checks availability only before entering the codec/policy path.
+         *
+         * @returns Scoped effect asserting re-availability verification after suspended policy inspection.
+         */
+        () =>
             Effect.gen(
                 /** Replace or disable a real registered action between deterministic public preparation checkpoints. */
                 function* () {
@@ -228,7 +275,12 @@ describe('registered approval preparation', /** Review uses the execution regist
 
     it.scoped(
         'refreshes identity, decoded target authorization and policy, refusing unsupported step-up and invalid keys',
-        /** Preparation cannot mint review evidence using stale permission, malformed input or caller-selected bounds. */ () =>
+        /**
+         * Preparation cannot mint review evidence using stale permission, malformed input or caller-selected bounds.
+         *
+         * @returns Scoped effect testing authorization, invalid write key, malformed bounds, step-up and revoked identity.
+         */
+        () =>
             Effect.gen(
                 /** Alter one authority at a time so each denial would fail if its live gate were omitted. */
                 function* () {
@@ -247,7 +299,12 @@ describe('registered approval preparation', /** Review uses the execution regist
                     ).toMatchObject({ reason: 'invalid' });
                     yield* Ref.update(
                         f.harness.policy,
-                        /** Invalid live bounds cannot be published as review evidence or deferred until persistence. */
+                        /**
+                         * Invalid live bounds cannot be published as review evidence or deferred until persistence.
+                         *
+                         * @param policy - Live execution policy fixture state.
+                         * @returns Policy snapshot modified with invalid NaN amount bound.
+                         */
                         (policy) => ({ ...policy, bounds: { amount: Number.NaN } })
                     );
                     expect(
@@ -255,7 +312,13 @@ describe('registered approval preparation', /** Review uses the execution regist
                     ).toMatchObject({ reason: 'invalid' });
                     yield* Ref.update(
                         f.harness.policy,
-                        /** Require assurance that the platform cannot fabricate. */ (policy) => ({
+                        /**
+                         * Require assurance that the platform cannot fabricate.
+                         *
+                         * @param policy - Live execution policy fixture state.
+                         * @returns Policy snapshot requiring unsupported step-up assurance.
+                         */
+                        (policy) => ({
                             ...policy,
                             bounds: {},
                             stepUp: true,
@@ -276,7 +339,12 @@ describe('registered approval preparation', /** Review uses the execution regist
     for (const sideEffect of ['write', 'read'] as const) {
         it.scoped(
             `binds ${sideEffect} proof lookup and successful use to live invocation input/key without consuming on replay or refusal`,
-            /** Distinguish accepting lifecycle from admission, approved reads from replay and transactional writes from failures. */ () =>
+            /**
+             * Distinguish accepting lifecycle from admission, approved reads from replay and transactional writes from failures.
+             *
+             * @returns Scoped effect asserting proof binding checks, transactional use and failure rollbacks.
+             */
+            () =>
                 Effect.gen(
                     /** Exercise only volatile adapter mechanics; the SQL suites own durable rollback and same-client evidence. */
                     function* () {
@@ -309,7 +377,13 @@ describe('registered approval preparation', /** Review uses the execution regist
                             limits: {},
                         };
                         const approvals = Layer.succeed(Approvals, {
-                            /** Deny a changed canonical target or key even when the opaque approval id remains unchanged. */
+                            /**
+                             * Deny a changed canonical target or key even when the opaque approval id remains unchanged.
+                             *
+                             * @param id - Submitted approval proof identifier.
+                             * @param target - Live target binding, input and write key prepared by executor.
+                             * @returns Effect resolving to fixture proof or failing with binding InvocationDenied.
+                             */
                             get: (id, target) =>
                                 Effect.gen(
                                     /** The context must come from the registered executor, never a fixture-captured binding. */
@@ -331,7 +405,11 @@ describe('registered approval preparation', /** Review uses the execution regist
                                         return proof;
                                     }
                                 ),
-                            /** Refusal before publication leaves no staged accepting mutation in the volatile ledger. */
+                            /**
+                             * Refusal before publication leaves no staged accepting mutation in the volatile ledger.
+                             *
+                             * @returns Effect simulating approval consumption inside the appropriate transaction boundary.
+                             */
                             use: () =>
                                 Effect.gen(
                                     /** Require the correct accepting transaction instead of treating a successful lookup as consumption. */
@@ -346,17 +424,38 @@ describe('registered approval preparation', /** Review uses the execution regist
                                         else yield* ledger.stage('outbox', { proof: 'used' });
                                         yield* Ref.update(
                                             uses,
-                                            /** Count accepting uses, not admission/replay lookups. */ (n) => n + 1
+                                            /**
+                                             * Count accepting uses, not admission/replay lookups.
+                                             *
+                                             * @param n - Prior count of approval consumptions.
+                                             * @returns Incremented consumption count.
+                                             */
+                                            (n) => n + 1
                                         );
                                     }
                                 ),
-                            /** Mark the approved-read lifecycle scope; no durable or SQL claim is made by this fixture. */
+                            /**
+                             * Mark the approved-read lifecycle scope; no durable or SQL claim is made by this fixture.
+                             *
+                             * @param effect - Approved read effect wrapped by the test transaction boundary.
+                             * @returns Effect scoping `inReadTransaction` around execution of `effect`.
+                             */
                             transaction: (effect) =>
                                 Effect.acquireUseRelease(
                                     Ref.getAndSet(inReadTransaction, true),
-                                    /** Preserve the callback's own error and service requirements. */ () => effect,
-                                    /** Restore nesting state after success, refusal or interruption. */ (previous) =>
-                                        Ref.set(inReadTransaction, previous)
+                                    /**
+                                     * Preserve the callback's own error and service requirements.
+                                     *
+                                     * @returns Inner transactional read effect.
+                                     */
+                                    () => effect,
+                                    /**
+                                     * Restore nesting state after success, refusal or interruption.
+                                     *
+                                     * @param previous - Prior boolean transaction state to restore.
+                                     * @returns Effect resetting `inReadTransaction`.
+                                     */
+                                    (previous) => Ref.set(inReadTransaction, previous)
                                 ),
                         });
                         const host = Context.get(
@@ -381,7 +480,13 @@ describe('registered approval preparation', /** Review uses the execution regist
                             actions: [
                                 implement(
                                     spec,
-                                    /** Stage only mutation effects; an approved read still needs successful use and durable audit. */
+                                    /**
+                                     * Stage only mutation effects; an approved read still needs successful use and durable audit.
+                                     *
+                                     * @param root0 - Decoded action input containing numeric amount.
+                                     * @param root0.amount - Parsed amount staged for write actions.
+                                     * @returns Effect resolving to `amount`.
+                                     */
                                     ({ amount }) =>
                                         (sideEffect === 'write'
                                             ? ledger.stage('domain', { amount })
@@ -424,8 +529,13 @@ describe('registered approval preparation', /** Review uses the execution regist
                         expect(state.outbox).toHaveLength(sideEffect === 'write' ? 1 : 0);
                         expect(
                             state.receipts.filter(
-                                /** Count only successful receipts, never durable denials. */ (r) =>
-                                    r.outcome === 'succeeded'
+                                /**
+                                 * Count only successful receipts, never durable denials.
+                                 *
+                                 * @param r - Persisted invocation audit receipt.
+                                 * @returns True when the invocation succeeded.
+                                 */
+                                (r) => r.outcome === 'succeeded'
                             )
                         ).toHaveLength(2);
                     }
