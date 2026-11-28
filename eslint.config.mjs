@@ -24,6 +24,7 @@ import formatjs from 'eslint-plugin-formatjs';
 import jsdoc from 'eslint-plugin-jsdoc';
 import reactHooks from 'eslint-plugin-react-hooks';
 import { noInlineCommentsRule } from './tools/comments/no-inline-comments.mjs';
+import { isHouseSyncedSource } from './tools/comments/policy.mjs';
 import { security, securityClient, securityDeclarations, securityServer } from './tools/lint/security.mjs';
 
 const typeConstraints = [
@@ -133,6 +134,50 @@ const walk = (dir) => {
     }
 };
 for (const top of ['apps', 'packages', 'tests']) walk(join(root, top));
+
+const lintable = /\.(?:[cm]?[jt]s|[jt]sx)$/;
+/**
+ * List the house-synced JavaScript and TypeScript sources below one workspace directory.
+ * Resnovas/.github owns their text: a local finding cannot be fixed here, because the next house sync overwrites the edit, so it is reported upstream instead.
+ * The marker test is `isHouseSyncedSource`, the same opening-lines check that exempts these files from the inline-comment ban (ADR-0001).
+ *
+ * @since 0.0.1
+ * @param {string} dir - Directory to scan, relative to the workspace root.
+ * @returns {string[]} Sorted workspace-relative POSIX paths of the files whose opening lines carry the house sync marker.
+ * @example
+ * houseSyncedSources('tools').includes('tools/lint/security.mjs'); // true
+ */
+export const houseSyncedSources = (dir) =>
+    readdirSync(join(root, dir), { recursive: true, withFileTypes: true })
+        .filter(
+            /**
+             * Keep only files ESLint could lint; directories and other assets carry no source header.
+             *
+             * @param {import('node:fs').Dirent} entry - One entry below the directory.
+             * @returns {boolean} Whether it is a JavaScript or TypeScript file.
+             */
+            (entry) => entry.isFile() && lintable.test(entry.name)
+        )
+        .map(
+            /**
+             * Express the file as a pattern relative to this config, which is where flat-config ignores are anchored.
+             *
+             * @param {import('node:fs').Dirent} entry - One lintable file.
+             * @returns {string} Its workspace-relative POSIX path.
+             */
+            (entry) => relative(root, join(entry.parentPath, entry.name)).replaceAll('\\', '/')
+        )
+        .filter(
+            /**
+             * Decide ownership from the file's own header, so a newly synced or newly localized file needs no list edit.
+             *
+             * @param {string} path - Workspace-relative file path.
+             * @returns {boolean} Whether its opening lines carry the house sync marker.
+             */
+            (path) => isHouseSyncedSource(readFileSync(join(root, path), 'utf8'))
+        )
+        .sort();
+
 /**
  * Scope a lint rule to projects carrying at least one requested tag.
  *
@@ -407,7 +452,16 @@ const eventivaPlugin = {
     },
 };
 
-const jsdocAdoptedFiles = [
+/**
+ * The globs held to the JSDoc contract, adopted one group at a time once its findings reach zero.
+ * Every matching file must be linted by exactly one Nx `lint` target; the root project's target covers the root-owned paths.
+ * House-synced files under a glob stay excluded by the global ignores, because Resnovas/.github owns them.
+ *
+ * @since 0.0.1
+ * @example
+ * jsdocAdoptedFiles.includes('eslint.config.mjs'); // true
+ */
+export const jsdocAdoptedFiles = [
     'eslint.config.mjs',
     'vitest.shared.ts',
     'ai-docs/src/**/*.ts',
@@ -428,7 +482,6 @@ const jsdocAdoptedFiles = [
     'tools/references/**/*.mjs',
     'tools/resources/**/*.mjs',
     'tools/storage/**/*.mjs',
-    'tools/test/**/*.ts',
     'tools/test-process/**/*.mjs',
     'tools/toolchain/**/*.mjs',
     'tools/verification/**/*.mjs',
@@ -599,6 +652,7 @@ export default [
             '.cursor/**',
             '.opencode/**',
             'tests/boundaries/fixtures/**',
+            ...houseSyncedSources('tools'),
         ],
     },
     {

@@ -13,6 +13,31 @@
     "nx": {
         "includedScripts": [],
         "targets": {
+            "lint": {
+                "executor": "nx:run-commands",
+                "cache": true,
+                "inputs": [
+                    "sharedGlobals",
+                    "{workspaceRoot}/tools/**/*",
+                    {
+                        "externalDependencies": [
+                            "eslint",
+                            "@eslint/js",
+                            "@nx/eslint-plugin",
+                            "eslint-config-prettier",
+                            "eslint-plugin-formatjs",
+                            "eslint-plugin-jsdoc",
+                            "eslint-plugin-react-hooks",
+                            "typescript",
+                            "typescript-eslint"
+                        ]
+                    }
+                ],
+                "options": {
+                    "cwd": "{workspaceRoot}",
+                    "command": "eslint eslint.config.mjs vitest.shared.ts tools"
+                }
+            },
             "documentation": {
                 "executor": "nx:run-commands",
                 "cache": false,

@@ -2408,7 +2408,7 @@ The full settings-integrated repeat at dcab6a3b exits zero: 104 documentation fi
 
 ## Banned JSDoc tags
 
-Never write `@throws`, `@exception`, `@author` or `@license` (owner decision, 2026-11-21). Effect failures travel in the typed error channel, git records authors and the file header holds the licence. `eslint.config.mjs` enforces these bans (plus `@version`) on `jsdocAdoptedFiles` through `jsdocContracts` with `eslint-plugin-jsdoc` 65.4.6 (see `ai-docs/src/39_jsdoc_contract/index.md`). Outside the synced `tools/lint/funnel.mjs`, `tools/documentation/jsdoc-tags.mjs` also exports `jsdocTagBan(files)`, a standalone flat-config override entry setting `jsdoc/no-restricted-syntax` to error for composing after `{ ...contracts, files }` without editing the synced module. See `docs/documentation-standard.md#banned-jsdoc-tags`.
+Never write `@throws`, `@exception`, `@author` or `@license` (owner decision, 2026-11-21). Effect failures travel in the typed error channel, git records authors and the file header holds the licence. `eslint.config.mjs` enforces these bans (plus `@version`) on `jsdocAdoptedFiles` through `jsdocContracts` with `eslint-plugin-jsdoc` 65.5.0 (see `ai-docs/src/39_jsdoc_contract/index.md`). Outside the synced `tools/lint/funnel.mjs`, `tools/documentation/jsdoc-tags.mjs` also exports `jsdocTagBan(files)`, a standalone flat-config override entry setting `jsdoc/no-restricted-syntax` to error for composing after `{ ...contracts, files }` without editing the synced module. See `docs/documentation-standard.md#banned-jsdoc-tags`.
 
 ```js
 import { jsdocTagBan } from './tools/documentation/jsdoc-tags.mjs';
@@ -3990,7 +3990,7 @@ export const openInvoices = (invoices: ReadonlyArray<{ readonly status: string }
 
 # The JSDoc tag contract
 
-`eslint.config.mjs` applies `eslint-plugin-jsdoc` 65.4.6 to the globs in `jsdocAdoptedFiles`. The target is every JS/TS file in `packages`, `apps`, `tests`, `tools`, `scripts` and `storage`, except files synced from `Resnovas/.github`. Add a group's glob in the commit that clears its findings; never add a baseline or suppression. Read the table in `docs/documentation-standard.md` before writing JSDoc.
+`eslint.config.mjs` applies `eslint-plugin-jsdoc` 65.5.0 to the globs in `jsdocAdoptedFiles`. The target is every JS/TS file in `packages`, `apps`, `tests`, `tools`, `scripts` and `storage`, except files synced from `Resnovas/.github`. Add a group's glob in the commit that clears its findings; never add a baseline or suppression. `nx run-many -t lint` runs it: each project lints its own root, and the root project's `lint` target lints `eslint.config.mjs`, `vitest.shared.ts` and `tools/`, skipping files whose opening lines carry `Synced from Resnovas/.github`. Read the table in `docs/documentation-standard.md` before writing JSDoc.
 
 - Each callable gets a sentence description, `@param` per parameter and `@returns` when it returns a value.
 - Each export gets `@since <package version>` and `@example`.

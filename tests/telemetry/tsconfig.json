@@ -4,7 +4,8 @@
         "noEmit": true,
         "composite": false,
         "emitDeclarationOnly": false,
-        "types": ["node"]
+        "types": ["node"],
+        "allowJs": true
     },
     "include": ["src/**/*.ts", "vitest.config.mts"],
     "references": [

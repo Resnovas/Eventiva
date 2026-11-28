@@ -171,7 +171,7 @@ The full settings-integrated repeat at dcab6a3b exits zero: 104 documentation fi
 
 ## Banned JSDoc tags
 
-Never write `@throws`, `@exception`, `@author` or `@license` (owner decision, 2026-11-21). Effect failures travel in the typed error channel, git records authors and the file header holds the licence. `eslint.config.mjs` enforces these bans (plus `@version`) on `jsdocAdoptedFiles` through `jsdocContracts` with `eslint-plugin-jsdoc` 65.4.6 (see `ai-docs/src/39_jsdoc_contract/index.md`). Outside the synced `tools/lint/funnel.mjs`, `tools/documentation/jsdoc-tags.mjs` also exports `jsdocTagBan(files)`, a standalone flat-config override entry setting `jsdoc/no-restricted-syntax` to error for composing after `{ ...contracts, files }` without editing the synced module. See `docs/documentation-standard.md#banned-jsdoc-tags`.
+Never write `@throws`, `@exception`, `@author` or `@license` (owner decision, 2026-11-21). Effect failures travel in the typed error channel, git records authors and the file header holds the licence. `eslint.config.mjs` enforces these bans (plus `@version`) on `jsdocAdoptedFiles` through `jsdocContracts` with `eslint-plugin-jsdoc` 65.5.0 (see `ai-docs/src/39_jsdoc_contract/index.md`). Outside the synced `tools/lint/funnel.mjs`, `tools/documentation/jsdoc-tags.mjs` also exports `jsdocTagBan(files)`, a standalone flat-config override entry setting `jsdoc/no-restricted-syntax` to error for composing after `{ ...contracts, files }` without editing the synced module. See `docs/documentation-standard.md#banned-jsdoc-tags`.
 
 ```js
 import { jsdocTagBan } from './tools/documentation/jsdoc-tags.mjs';

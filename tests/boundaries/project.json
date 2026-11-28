@@ -9,6 +9,16 @@
             "executor": "nx:run-commands",
             "options": { "command": "tsc -p tests/boundaries/tsconfig.json --noEmit", "cwd": "{workspaceRoot}" },
             "dependsOn": ["^build"]
+        },
+        "test": {
+            "inputs": [
+                "...",
+                "{workspaceRoot}/package.json",
+                "{workspaceRoot}/nx.json",
+                "{workspaceRoot}/tools/**/*",
+                "{workspaceRoot}/**/project.json",
+                "{workspaceRoot}/*.{js,cjs,mjs,jsx,ts,cts,mts,tsx}"
+            ]
         }
     }
 }

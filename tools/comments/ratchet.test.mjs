@@ -105,7 +105,12 @@ test('the approved directive removes only unused native definitions from real Vi
                 {
                     name: 'consumer',
                     enforce: 'pre',
-                    /** Supply the consumer at a real module path so the installed Effect resolves through Vite. */
+                    /**
+                     * Supply the consumer at a real module path so the installed Effect resolves through Vite.
+                     *
+                     * @param {string} id - The absolute id of the module Vite is loading.
+                     * @returns {string | undefined} The consumer source for this test file's own id; undefined lets Vite load every other module, including Effect, from disk.
+                     */
                     load(id) {
                         if (id === entry)
                             return `import { Effect } from 'effect'; ${definition} export const value = ${live ? 'Effect.runSync(operation())' : 'Effect.runSync(Effect.succeed(19))'};`;
