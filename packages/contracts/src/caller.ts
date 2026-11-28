@@ -26,11 +26,31 @@ import { SessionId, SubjectId, TenantId } from './ids.ts';
  * privileged agent or UI route.
  */
 
-/** The kind of subject behind a call. */
+/**
+ * The kind of subject behind a call. The runtime treats both agent kinds as agents when it sets approval floors and
+ * accepts approval evidence only from a `human`; no kind grants a privileged route.
+ *
+ * @since 0.0.1
+ * @example
+ * const kind = Schema.decodeUnknownSync(CallerKind)('first-party-agent');
+ */
 export const CallerKind = Schema.Literal('human', 'first-party-agent', 'external-agent', 'service');
+/**
+ * One of the four decoded caller kinds.
+ *
+ * @since 0.0.1
+ * @example
+ * const kind: CallerKind = 'service';
+ */
 export type CallerKind = typeof CallerKind.Type;
 
-/** The identity of one call. It carries identifiers only, never credentials or personal data. */
+/**
+ * The identity of one call. It carries identifiers only, never credentials or personal data.
+ *
+ * @since 0.0.1
+ * @example
+ * const caller = Schema.decodeUnknownSync(CallerIdentity)({ subject, kind: 'human', tenant, session });
+ */
 export const CallerIdentity = Schema.Struct({
     subject: SubjectId,
     kind: CallerKind,
@@ -40,9 +60,22 @@ export const CallerIdentity = Schema.Struct({
     onBehalfOf: Schema.optional(SubjectId),
     session: SessionId,
 });
+/**
+ * A decoded caller identity whose subject, tenant, delegator and session are branded UUIDs.
+ *
+ * @since 0.0.1
+ * @example
+ * const caller: CallerIdentity = { subject: agent, kind: 'external-agent', tenant, onBehalfOf: person, session };
+ */
 export type CallerIdentity = typeof CallerIdentity.Type;
 
-/** The caller of the current invocation. A surface provides it per call. */
+/**
+ * The caller of the current invocation. A surface provides it per call.
+ *
+ * @since 0.0.1
+ * @example
+ * const status = yield* host.invoke('platform.status', {}).pipe(Effect.provideService(Caller, caller));
+ */
 export class Caller extends Context.Tag('@eventiva/contracts/Caller')<Caller, CallerIdentity>() {}
 
 /**
@@ -50,7 +83,11 @@ export class Caller extends Context.Tag('@eventiva/contracts/Caller')<Caller, Ca
  * call: `canInvoke` before decoding, from the specification's permission, and
  * `check` after decoding, so a policy can look at the target the input names.
  * It looks permissions up on every call, so a revoked grant stops working
- * inside a running session.
+ * inside a running session. Both methods deny by failing with `Forbidden`.
+ *
+ * @since 0.0.1
+ * @example
+ * yield* (yield* Authorizer).canInvoke(caller, spec);
  */
 export class Authorizer extends Context.Tag('@eventiva/contracts/Authorizer')<
     Authorizer,

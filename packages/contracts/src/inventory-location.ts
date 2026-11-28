@@ -25,7 +25,15 @@ const Name = Schema.NonEmptyTrimmedString.pipe(Schema.maxLength(200));
 const Revision = Schema.Int.pipe(Schema.between(1, 2147483646));
 const Parent = Schema.NullOr(UuidV7);
 
-/** Physical metadata only: kind and identity are immutable; null parent denotes a root, not an unknown stock level. */
+/**
+ * Physical metadata only: kind and identity are immutable; null parent denotes a root, not an unknown stock level.
+ * `kind` is `warehouse`, `zone` or `bin`, `name` is trimmed text of at most 200 characters, `parent` is a UUIDv7
+ * or `null`, and unknown fields are rejected.
+ *
+ * @since 0.0.1
+ * @example
+ * const location = yield* Schema.decodeUnknown(Location)(output);
+ */
 export const Location = Schema.Struct({
     id: UuidV7,
     revision: Schema.Int.pipe(Schema.between(1, 2147483647)),
@@ -33,9 +41,23 @@ export const Location = Schema.Struct({
     name: Name,
     parent: Parent,
 }).annotations(strict);
+/**
+ * A decoded physical location as the location actions return it.
+ *
+ * @since 0.0.1
+ * @example
+ * const isRoot = (location: Location) => location.parent === null;
+ */
 export type Location = typeof Location.Type;
 
-/** Finite failures carry neither private ancestor names nor persistence/authorization diagnostics. */
+/**
+ * Finite failures carry neither private ancestor names nor persistence/authorization diagnostics. `reason` is
+ * `not-found`, `conflict`, `invalid-parent`, `cycle` or `unavailable`.
+ *
+ * @since 0.0.1
+ * @example
+ * const failure = new LocationFailure({ reason: 'cycle' });
+ */
 export class LocationFailure extends Schema.TaggedError<LocationFailure>()('LocationFailure', {
     reason: Schema.Literal('not-found', 'conflict', 'invalid-parent', 'cycle', 'unavailable'),
 }) {}
@@ -50,7 +72,16 @@ const common = {
 const write = { ...common, permission: 'inventory.location.write', sideEffect: 'write' } as const;
 const read = { ...common, permission: 'inventory.location.read', sideEffect: 'read' } as const;
 
-/** Create a distinct client UUIDv7 identity; omitted or null parent means root, with no kind hierarchy inferred. */
+/**
+ * Create a distinct client UUIDv7 identity; omitted or null parent means root, with no kind hierarchy inferred.
+ * Like every location action it is sensitive, online-only, version 1, gated by `inventoryFlag` and fails with a
+ * `LocationFailure`.
+ *
+ * @since 0.0.1
+ * @access inventory.location.write
+ * @example
+ * const bin = yield* host.invoke(locationCreate.name, { id, kind: 'bin', name: 'Bin A1', parent: zone }, { idempotencyKey });
+ */
 export const locationCreate = define('inventory.location.create', {
     ...write,
     description: 'Create tenant-private physical location metadata without adding stock.',
@@ -63,7 +94,15 @@ export const locationCreate = define('inventory.location.create', {
     output: Location,
 });
 
-/** Rename/reparent at an explicit revision; omitted fields remain unchanged and explicit null detaches the parent. */
+/**
+ * Rename/reparent at an explicit revision; omitted fields remain unchanged and explicit null detaches the parent.
+ * `expectedRevision` runs from 1 to 2147483646.
+ *
+ * @since 0.0.1
+ * @access inventory.location.write
+ * @example
+ * const moved = yield* host.invoke(locationUpdate.name, { id, expectedRevision: 1, parent: null }, { idempotencyKey });
+ */
 export const locationUpdate = define('inventory.location.update', {
     ...write,
     description: 'Rename or reparent a physical location at its expected revision.',
@@ -76,7 +115,14 @@ export const locationUpdate = define('inventory.location.update', {
     output: Location,
 });
 
-/** Read one strict current projection from the trusted tenant only, never a stock or availability assertion. */
+/**
+ * Read one strict current projection from the trusted tenant only, never a stock or availability assertion.
+ *
+ * @since 0.0.1
+ * @access inventory.location.read
+ * @example
+ * const location = yield* host.invoke(locationGet.name, { id });
+ */
 export const locationGet = define('inventory.location.get', {
     ...read,
     description: 'Read tenant-private physical location metadata.',
@@ -84,7 +130,15 @@ export const locationGet = define('inventory.location.get', {
     output: Location,
 });
 
-/** Exclusive-ID page, limit 1..100/default 50; omitted parent selects all, null selects roots, UUID selects exact children. */
+/**
+ * Exclusive-ID page, limit 1..100/default 50; omitted parent selects all, null selects roots, UUID selects exact children.
+ * The runtime returns `next` after a full page of `limit` rows, otherwise `null`.
+ *
+ * @since 0.0.1
+ * @access inventory.location.read
+ * @example
+ * const roots = yield* host.invoke(locationList.name, { parent: null, limit: 25 });
+ */
 export const locationList = define('inventory.location.list', {
     ...read,
     description: 'List physical locations in exclusive UUID order, optionally filtering their exact parent.',
@@ -96,13 +150,28 @@ export const locationList = define('inventory.location.list', {
     output: Schema.Struct({ items: Schema.Array(Location), next: Schema.NullOr(UuidV7) }).annotations(strict),
 });
 
-/** No archive/delete exists until an authoritative ledger can enforce LocationNotEmpty. Import grants no authority. */
+/**
+ * No archive/delete exists until an authoritative ledger can enforce LocationNotEmpty. Import grants no authority.
+ *
+ * @since 0.0.1
+ * @example
+ * yield* validateDefinitions(locationActions);
+ */
 export const locationActions = [locationCreate, locationUpdate, locationGet, locationList] as const;
 
-/** Declare the metadata and tenant-local graph lock through normalized Resources, without a new physical SQL schema. */
+/**
+ * Declare the metadata and tenant-local graph lock through normalized Resources, without a new physical SQL schema.
+ * `locations` stores `kind`, `name` and `parent` as required text; `parent` uses text solely to represent a root
+ * as `''`, while public codecs still require a UUIDv7 or `null`. `guard` holds one boolean `marker`. Both are
+ * owned by `inventory` at module version 1.0.0.
+ *
+ * @since 0.0.1
+ * @fails {ResourceFailure} When a declaration is invalid; these fixed definitions are expected to pass.
+ * @example
+ * const { locations, guard } = yield* locationResources;
+ */
 export const locationResources = Effect.gen(
     /** A scalar parent sentinel stays feature-local because Resources deliberately has no nullable/unset field. */ function* () {
-        // Parent uses text solely to represent a root as ''; public codecs still require UUIDv7 or null.
         const locations = yield* declareResource({
             id: 'inventory.location',
             owner: 'inventory',

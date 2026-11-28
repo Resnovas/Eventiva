@@ -17,11 +17,32 @@
 import { type Cause, Data, Effect, Either, Option, Schema, SchemaAST } from 'effect';
 import type { ActionSchema } from './action.ts';
 
-/** Conservative tool-schema profiles, not provider request envelopes or strict-mode guarantees. */
+/**
+ * Conservative tool-schema profiles, not provider request envelopes or strict-mode guarantees. `make` compiles one
+ * action schema per profile, and inventory validation requires every profile to succeed.
+ *
+ * @since 0.0.1
+ * @example
+ * const profiles = Provider.literals;
+ */
 export const Provider = Schema.Literal('anthropic', 'openai', 'google');
+/**
+ * The decoded type of `Provider`: one model-provider profile name.
+ *
+ * @since 0.0.1
+ * @example
+ * const provider: Provider = 'anthropic';
+ */
 export type Provider = typeof Provider.Type;
 
-/** Conservative JSON-valued tool-schema subset; optional keys remain optional and arbitrary provider keywords are absent. */
+/**
+ * Conservative JSON-valued tool-schema subset; optional keys remain optional and arbitrary provider keywords are
+ * absent.
+ *
+ * @since 0.0.1
+ * @example
+ * const schema: ProviderSchema = { type: 'object', properties: { active: { type: 'boolean' } }, required: ['active'], additionalProperties: false };
+ */
 export interface ProviderSchema {
     readonly type: 'string' | 'number' | 'integer' | 'boolean' | 'null' | 'object' | 'array';
     readonly properties?: Readonly<Record<string, ProviderSchema>>;
@@ -54,7 +75,14 @@ const UnsupportedSchemaBase: new (args: UnsupportedSchemaFields) => Cause.Yielda
     UnsupportedSchemaFields & {
         readonly _tag: 'UnsupportedSchema';
     } = Data.TaggedError('UnsupportedSchema');
-/** Schema conversion failed closed rather than advertising a weakened provider contract. */
+/**
+ * Schema conversion failed closed rather than advertising a weakened provider contract. `path` locates the node from
+ * the root `$`, such as `$.name` or `$.items[]`, and `reason` is a fixed message that never contains input values.
+ *
+ * @since 0.0.1
+ * @example
+ * const failure = new UnsupportedSchema({ provider: 'google', path: '$.name', reason: 'Unsupported string keyword: maxLength' });
+ */
 export class UnsupportedSchema extends UnsupportedSchemaBase {}
 
 const constraints: Readonly<Record<string, ReadonlyArray<string>>> = {
@@ -78,11 +106,23 @@ const Refinement = Schema.Struct({
     maxItems: Schema.optionalWith(Schema.Number, { exact: true }),
 });
 const isConstraint = Schema.is(Schema.keyof(Refinement));
-// The pinned Effect UUID already spells out both ASCII cases; its i flag adds no accepted characters.
+/**
+ * The source of the pinned Effect `Schema.UUID` regular expression. It already spells out both ASCII cases, so that
+ * regex's `i` flag adds no accepted characters and this flagless source is an exact JSON Schema equivalent.
+ */
 const uuidPattern = '^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$';
+/**
+ * The exact lower-case `UuidV7` pattern. This subset implies the entire UUID pattern, so it is the one pattern that may
+ * narrow `uuidPattern` in a composed refinement; no general regular-expression intersection is attempted.
+ */
 const uuidV7Pattern = '^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$';
 
-/** Classify a JSON literal without treating null as an object; callers reject nonfinite numeric literals. */
+/**
+ * Classify a JSON literal without treating null as an object; callers reject nonfinite numeric literals.
+ *
+ * @param value - A string, number, boolean or null literal from the schema AST.
+ * @returns The JSON Schema `type` name for the literal.
+ */
 const primitiveType = (value: string | number | boolean | null) =>
     value === null ? 'null' : typeof value === 'string' ? 'string' : typeof value === 'number' ? 'number' : 'boolean';
 
@@ -90,23 +130,56 @@ const primitiveType = (value: string | number | boolean | null) =>
  * Compile the structural, JSON-valued part of Effect Schema without executing user code.
  * Transformations, recursive schemas, unannotated filters, records, tuples and general
  * unions fail closed. Object composition via Schema.extend is already flattened in
- * the Effect AST. Explicit JSON Schema overrides are not trusted to replace the AST.
- * Refinement annotations are treated as the author's declared wire constraints.
+ * the Effect AST. Explicit JSON Schema overrides are not trusted to replace the AST:
+ * they fail on any node that is not a refinement, because a structural override could
+ * hide transforms or validation absent from the advertised contract.
+ * Refinement annotations are treated as the author's declared wire constraints, so a
+ * keyword the provider profile cannot express, or one that conflicts with a composed
+ * inner constraint, fails rather than weakening them. Google accepts only `minimum`,
+ * `maximum`, `minItems`, `maxItems` and `format`. `Schema.UUID` compiles to its exact
+ * pattern without `format: 'uuid'`: its runtime contract is exactly the pattern, not a
+ * provider-specific format validator. `Schema.Int` gains `minimum` and `maximum` within
+ * the safe-integer range.
  * encodedSchema is deliberately not used: it erases post-transform validation,
  * including the numeric-string constraint of NumberFromString.
- * Optional keys stay optional; callers must not enable OpenAI strict mode implicitly.
+ * Optional keys stay optional: the `undefined` arm of an optional property is dropped
+ * because a missing key has no JSON value, while a required `undefined` remains
+ * unsupported. Callers must not enable OpenAI strict mode implicitly.
+ *
+ * @since 0.0.1
+ * @param schema - The schema to compile; only its AST is read.
+ * @param provider - The provider profile whose supported keywords bound the result.
+ * @returns An Effect that succeeds with the compiled provider schema.
+ * @fails {UnsupportedSchema} When any node or constraint cannot be represented exactly for the provider.
+ * @example
+ * const schema = yield* make(Schema.Struct({ active: Schema.Boolean }), 'google');
  */
 export const make = (
     schema: Pick<ActionSchema, 'ast'>,
     provider: Provider
 ): Effect.Effect<ProviderSchema, UnsupportedSchema> => {
-    /** Attribute unsupported syntax or constraints to the exact traversal path and requested provider. */
+    /**
+     * Attribute unsupported syntax or constraints to the exact traversal path and requested provider.
+     *
+     * @param path - The location of the node being compiled, such as `$.name`.
+     * @param reason - The fixed message that says what is unsupported.
+     * @returns An Effect that always fails.
+     * @fails {UnsupportedSchema} Always, carrying the provider, path and reason.
+     */
     const fail = (path: string, reason: string) => Effect.fail(new UnsupportedSchema({ provider, path, reason }));
-    /** Recursively compile only explicitly supported structural nodes, never execute refinement predicates or transformations. */
+    /**
+     * Recursively compile only explicitly supported structural nodes, never execute refinement predicates or
+     * transformations. Each object property is defined as an own enumerable data property, so a schema key such as
+     * `__proto__` cannot change the result's prototype.
+     *
+     * @param ast - The schema AST node to compile.
+     * @param path - The node's location from the root `$`, with `.key` for properties and `[]` for array items.
+     * @returns An Effect that succeeds with the node's provider schema.
+     * @fails {UnsupportedSchema} When the node or any descendant cannot be represented for the provider.
+     */
     const visit = (ast: SchemaAST.AST, path: string): Effect.Effect<ProviderSchema, UnsupportedSchema> =>
         Effect.gen(
             /** Preserve supported wire constraints or reject the node instead of silently erasing validation. */ function* () {
-                // Structural overrides could hide transforms or validation absent from the advertised contract.
                 const annotation = SchemaAST.getJSONSchemaAnnotation(ast);
                 if (ast._tag !== 'Refinement' && Option.isSome(annotation)) {
                     return yield* fail(path, 'JSON Schema overrides are unsupported');
@@ -136,8 +209,13 @@ export const make = (
                         if (
                             path === '$' ||
                             !ast.types.every(
-                                /** Only literal members can form this conservative nested enum subset. */ (member) =>
-                                    member._tag === 'Literal'
+                                /**
+                                 * Only literal members can form this conservative nested enum subset.
+                                 *
+                                 * @param member - One member of the union.
+                                 * @returns Whether the member is a literal.
+                                 */
+                                (member) => member._tag === 'Literal'
                             )
                         ) {
                             return yield* fail(path, 'Only nested homogeneous literal unions are supported');
@@ -171,15 +249,17 @@ export const make = (
                                 return yield* fail(path, 'Non-string keys are unsupported');
                             let type = property.type;
                             if (property.isOptional && type._tag === 'Union') {
-                                // Missing optional keys have no JSON value; required undefined remains unsupported.
                                 const members = type.types.filter(
-                                    /** Remove only the undefined arm introduced for an optional property. */ (
-                                        member
-                                    ) => member._tag !== 'UndefinedKeyword'
+                                    /**
+                                     * Remove only the undefined arm introduced for an optional property.
+                                     *
+                                     * @param member - One arm of the optional property's union.
+                                     * @returns Whether the arm is kept because it is not `undefined`.
+                                     */
+                                    (member) => member._tag !== 'UndefinedKeyword'
                                 );
                                 type = SchemaAST.Union.make(members);
                             }
-                            // Define an own data property so a schema key such as __proto__ cannot change the result's prototype.
                             Object.defineProperty(properties, property.name, {
                                 value: yield* visit(type, `${path}.${property.name}`),
                                 enumerable: true,
@@ -220,7 +300,6 @@ export const make = (
                             parsed.right.pattern === uuidPattern &&
                             parsed.right.format === 'uuid' &&
                             Object.keys(parsed.right).length === 2;
-                        // UUID's runtime contract is exactly the pattern, not a provider-specific format validator.
                         const additions = exactUuid ? { pattern: uuidPattern } : parsed.right;
                         if (Object.keys(additions).length === 0)
                             return yield* fail(path, 'Empty refinement annotation');
@@ -236,7 +315,6 @@ export const make = (
                         }
                         const type = additions.type === 'integer' && base.type === 'number' ? 'integer' : base.type;
                         const allowed = constraints[type] ?? [];
-                        // An annotation declares wire constraints; unsupported or conflicting composition must not weaken them.
                         for (const [key, value] of Object.entries(additions)) {
                             if (key === 'type' && value === type) continue;
                             if (
@@ -261,7 +339,6 @@ export const make = (
                             ) {
                                 return yield* fail(path, `Invalid constraint: ${key}`);
                             }
-                            // This exact lower-case v7 subset implies the entire UUID pattern; no general regex intersection is attempted.
                             const uuidV7Narrowing =
                                 key === 'pattern' && base.pattern === uuidPattern && value === uuidV7Pattern;
                             if (

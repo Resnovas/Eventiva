@@ -31,7 +31,15 @@ const InvalidActionDefinitionBase: new (args: InvalidActionDefinitionFields) => 
     InvalidActionDefinitionFields & {
         readonly _tag: 'InvalidActionDefinition';
     } = Data.TaggedError('InvalidActionDefinition');
-/** Registration or inventory admission rejected one portable definition before deriving provider metadata. */
+/**
+ * Registration or inventory admission rejected one portable definition before deriving provider metadata.
+ * `action` is the submitted name, `field` the first failing top-level key (`definition` when none is reported),
+ * and `reason` the fixed text `Invalid <field>` or `Invalid <field> schema`, so the rejected value is never kept.
+ *
+ * @since 0.0.1
+ * @example
+ * const error = new InvalidActionDefinition({ action: 'events.get', field: 'version', reason: 'Invalid version' });
+ */
 export class InvalidActionDefinition extends InvalidActionDefinitionBase {}
 
 /** Identify the repeated action name; version differences do not create separate registration identities. */
@@ -43,7 +51,14 @@ const DuplicateActionBase: new (args: DuplicateActionFields) => Cause.YieldableE
     DuplicateActionFields & {
         readonly _tag: 'DuplicateAction';
     } = Data.TaggedError('DuplicateAction');
-/** Reject ambiguous action-name registration instead of selecting a winner by ordering. */
+/**
+ * Reject ambiguous action-name registration instead of selecting a winner by ordering. Two specifications with
+ * the same name collide even when their versions differ.
+ *
+ * @since 0.0.1
+ * @example
+ * const error = new DuplicateAction({ action: 'events.get' });
+ */
 export class DuplicateAction extends DuplicateActionBase {}
 
 /** Identify the surface/action mismatch found by build-time parity validation, not caller-filtered discovery. */
@@ -57,13 +72,42 @@ const InventoryParityErrorBase: new (args: InventoryParityErrorFields) => Cause.
     InventoryParityErrorFields & {
         readonly _tag: 'InventoryParityError';
     } = Data.TaggedError('InventoryParityError');
-/** An unfiltered surface omitted, duplicated or changed the canonical action contract. */
+/**
+ * An unfiltered surface omitted, duplicated or changed the canonical action contract. `surface` is `inventory`
+ * when the canonical list itself repeats an id, and `action` is empty when a whole required surface is missing.
+ *
+ * @since 0.0.1
+ * @example
+ * const error = new InventoryParityError({ surface: 'ui', action: 'events.get', reason: 'Mismatched version' });
+ */
 export class InventoryParityError extends InventoryParityErrorBase {}
 
+/**
+ * The failures `validateDefinitions` reports for one registration batch.
+ *
+ * @since 0.0.1
+ * @example
+ * const failure: DefinitionError = new DuplicateAction({ action: 'events.get' });
+ */
 export type DefinitionError = InvalidActionDefinition | DuplicateAction;
+/**
+ * The failures `validateInventory` reports: a definition failure, or a schema a provider cannot represent.
+ *
+ * @since 0.0.1
+ * @example
+ * const failure: InventoryError = new UnsupportedSchema({ provider: 'openai', path: '$', reason: 'Tool input for events.get must be an object' });
+ */
 export type InventoryError = DefinitionError | UnsupportedSchema;
 
-/** JSON-valued metadata only: no handlers, Effect schemas, caller data or secrets. */
+/**
+ * JSON-valued metadata only: no handlers, Effect schemas, caller data or secrets. It copies the version, description
+ * and policy fields of one validated `ActionSpec`, with its name as `id`, and adds its input and output JSON Schema
+ * for every provider.
+ *
+ * @since 0.0.1
+ * @example
+ * const inventory: ReadonlyArray<ActionMetadata> = yield* validateInventory(productActions);
+ */
 export interface ActionMetadata {
     readonly id: string;
     readonly version: number;
@@ -91,6 +135,10 @@ export interface ActionMetadata {
  * and current flag state on every call. Identity denial fails with Forbidden;
  * a permission-filtered, disabled or unknown action returns None from find.
  * Discovery does not authorise invocation or replace the post-decode permission check.
+ *
+ * @since 0.0.1
+ * @example
+ * const visible = yield* (yield* ActionInventory).list(caller);
  */
 export class ActionInventory extends Context.Tag('@eventiva/contracts/ActionInventory')<
     ActionInventory,
@@ -120,7 +168,21 @@ const Definition = Schema.Struct({
     offline: Schema.Literal('local', 'queued', 'online-only'),
 });
 
-/** Pure, lazy validation shared by host registration and inventory construction. */
+/**
+ * Pure, lazy validation shared by host registration and inventory construction. Each specification's top-level
+ * policy fields are decoded against the `ActionSpec` shape. `input` and `output` are checked for schema identity
+ * only, with `Schema.isSchema`, not with sample values: running decoders or filters here would execute author code.
+ * Names must be unique across the batch whatever their version. `error` and `flag` are not checked here.
+ * Checking stops at the first failure, in array order.
+ *
+ * @since 0.0.1
+ * @param specs - The specifications to admit, in registration order.
+ * @returns An Effect that succeeds with nothing when every specification is admissible.
+ * @fails {InvalidActionDefinition} When a policy field or the `input` or `output` schema identity is invalid.
+ * @fails {DuplicateAction} When a specification reuses an earlier name, even with a different version.
+ * @example
+ * yield* validateDefinitions(productActions);
+ */
 export const validateDefinitions = (specs: ReadonlyArray<ActionSpec>): Effect.Effect<void, DefinitionError> =>
     Effect.gen(
         /** Validate portable metadata and schema identities without executing handlers or schema filters. */ function* () {
@@ -132,7 +194,6 @@ export const validateDefinitions = (specs: ReadonlyArray<ActionSpec>): Effect.Ef
                     const field = typeof key === 'string' ? key : 'definition';
                     return yield* new InvalidActionDefinition({ action: spec.name, field, reason: `Invalid ${field}` });
                 }
-                // Admission checks schema identity, not sample values: running filters here would execute author code.
                 for (const field of ['input', 'output'] as const) {
                     if (!Schema.isSchema(spec[field])) {
                         return yield* new InvalidActionDefinition({
@@ -148,25 +209,51 @@ export const validateDefinitions = (specs: ReadonlyArray<ActionSpec>): Effect.Ef
         }
     );
 
-/** Derive all provider profiles from the same validated portable specifications. No IO. */
+/**
+ * Derive all provider profiles from the same validated portable specifications. No IO. The whole batch passes
+ * `validateDefinitions` first, so a definition or duplicate failure is never hidden behind a schema conversion
+ * failure. Each action then compiles its input and output for `anthropic`, `openai` and `google` in turn.
+ *
+ * @since 0.0.1
+ * @param specs - The portable specifications to publish, in the order the inventory lists them.
+ * @returns An Effect that succeeds with one handler-free `ActionMetadata` per specification, in input order.
+ * @fails {InvalidActionDefinition} When a specification fails `validateDefinitions`.
+ * @fails {DuplicateAction} When two specifications share a name.
+ * @fails {UnsupportedSchema} When a provider cannot represent an input or output schema, or an input is not an object.
+ * @example
+ * const inventory = yield* validateInventory(locationActions);
+ */
 export const validateInventory = (
     specs: ReadonlyArray<ActionSpec>
 ): Effect.Effect<ReadonlyArray<ActionMetadata>, InventoryError> =>
     Effect.gen(
         /** Reject invalid or duplicate registrations before deriving any provider-facing inventory. */ function* () {
-            // Validate the whole registry first so duplicate/definition failures are not hidden behind profile conversion errors.
             yield* validateDefinitions(specs);
             return yield* Effect.forEach(
                 specs,
-                /** Derive handler-free metadata for one validated portable action. */ (spec) =>
+                /**
+                 * Derive handler-free metadata for one validated portable action. One profile failure rejects the
+                 * action, and so the whole inventory, rather than advertising incomplete provider support.
+                 *
+                 * @param spec - One specification that already passed `validateDefinitions`.
+                 * @returns An Effect that succeeds with the action's metadata and its schemas for every provider.
+                 * @fails {UnsupportedSchema} When any provider cannot compile the input or output, or the input is not an object.
+                 */
+                (spec) =>
                     Effect.gen(
                         /** Compile every supported profile from this action's same input/output pair. */ function* () {
-                            /** Compile one provider's schemas, requiring object-shaped tool arguments but permitting scalar results. */
+                            /**
+                             * Compile one provider's schemas. Tool arguments must be objects even when a valid output
+                             * schema is a primitive or array, and the input is checked before the output is compiled.
+                             *
+                             * @param provider - The provider whose JSON Schema profile to compile.
+                             * @returns An Effect that succeeds with that provider's input and output schemas.
+                             * @fails {UnsupportedSchema} When either schema cannot be compiled, or the input is not an object.
+                             */
                             const profile = (provider: Provider) =>
                                 Effect.gen(
                                     /** Reject unsupported tool inputs before exposing either half of a provider schema pair. */ function* () {
                                         const input = yield* make(spec.input, provider);
-                                        // Tool arguments must be objects even when a valid output schema is a primitive or array.
                                         if (input.type !== 'object') {
                                             return yield* new UnsupportedSchema({
                                                 provider,
@@ -178,7 +265,6 @@ export const validateInventory = (
                                         return { input, output };
                                     }
                                 );
-                            // One profile failure rejects the action rather than advertising incomplete provider support.
                             const providerSchemas = yield* Effect.all({
                                 anthropic: profile('anthropic'),
                                 openai: profile('openai'),
@@ -202,7 +288,14 @@ export const validateInventory = (
         }
     );
 
-/** What a surface advertises; permission is required, never inferred from the id. */
+/**
+ * What a surface advertises; permission is required, never inferred from the id. `validateParity` compares all
+ * three fields with the canonical inventory entry of the same id.
+ *
+ * @since 0.0.1
+ * @example
+ * const advertised: SurfaceAction = { id: 'inventory.product.get', version: 1, permission: 'inventory.catalogue.read' };
+ */
 export interface SurfaceAction {
     readonly id: string;
     readonly version: number;
@@ -211,8 +304,18 @@ export interface SurfaceAction {
 
 /**
  * Compare unfiltered inventories in tests/build validation, not caller-filtered discovery.
- * Required surfaces are explicit so omitting a whole adapter cannot silently pass.
- * Every supplied surface must expose exactly the canonical ids, versions and permissions.
+ * Required surfaces are explicit and checked on their own, because iterating the supplied surfaces alone cannot
+ * detect an omitted adapter. Every supplied surface, required or not, must expose exactly the canonical ids, once
+ * each, with the same version and a valid, equal permission. Checking stops at the first mismatch.
+ *
+ * @since 0.0.1
+ * @param inventory - The canonical metadata, usually from `validateInventory`; a repeated id fails as surface `inventory`.
+ * @param surfaces - The actions each surface advertises, keyed by surface name.
+ * @param requiredSurfaces - The surface names that must be present in `surfaces`.
+ * @returns An Effect that succeeds with nothing when every supplied surface matches the inventory exactly.
+ * @fails {InventoryParityError} With reason `Duplicate action`, `Missing surface`, `Unknown action`, `Missing or mismatched permission`, `Mismatched version` or `Missing action`.
+ * @example
+ * yield* validateParity(inventory, { server: [advertised] }, ['server']);
  */
 export const validateParity = (
     inventory: ReadonlyArray<ActionMetadata>,
@@ -221,7 +324,14 @@ export const validateParity = (
 ): Effect.Effect<void, InventoryParityError> =>
     Effect.gen(
         /** Compare unique canonical actions and all explicit surface contracts without permission filtering. */ function* () {
-            /** Attribute the first parity failure to its surface and action without carrying implementation objects. */
+            /**
+             * Attribute the first parity failure to its surface and action without carrying implementation objects.
+             *
+             * @param surface - The surface name, or `inventory` for a repeated canonical id.
+             * @param action - The offending action id, or an empty string when a whole surface is missing.
+             * @param reason - The fixed parity failure text.
+             * @returns The error to yield, naming only the surface, action and reason.
+             */
             const fail = (surface: string, action: string, reason: string) =>
                 new InventoryParityError({ surface, action, reason });
             const canonical = new Map<string, ActionMetadata>();
@@ -229,7 +339,6 @@ export const validateParity = (
                 if (canonical.has(action.id)) return yield* fail('inventory', action.id, 'Duplicate action');
                 canonical.set(action.id, action);
             }
-            // Check required names independently: iterating supplied surfaces alone cannot detect an omitted adapter.
             for (const surface of requiredSurfaces) {
                 if (!Object.hasOwn(surfaces, surface)) return yield* fail(surface, '', 'Missing surface');
             }

@@ -23,13 +23,31 @@ import { Context, Effect, Layer, Schema } from 'effect';
  * error or offline cold start yields the flag's safe default.
  */
 
-/** A canonical flag key: dotted, lower case, such as `client.shell.offline-banner`. */
+/**
+ * A canonical flag key: dotted, lower case, such as `client.shell.offline-banner`. It needs at least two segments,
+ * the first starting with a letter, and hyphens are allowed within a segment.
+ *
+ * @since 0.0.1
+ * @example
+ * const key = Schema.decodeUnknownSync(FlagKey)('client.shell.offline-banner');
+ */
 export const FlagKey = Schema.String.pipe(Schema.pattern(/^[a-z][a-z0-9-]*(\.[a-z0-9-]+)+$/));
+/**
+ * The decoded type of `FlagKey`, a plain string; only decoding enforces the dotted pattern.
+ *
+ * @since 0.0.1
+ * @example
+ * const key: FlagKey = 'crm.enabled';
+ */
 export type FlagKey = typeof FlagKey.Type;
 
 /**
  * Where a flag value comes from, highest precedence first (2026-11-11 feature
  * configuration decision). A higher source always wins over a lower one.
+ *
+ * @since 0.0.1
+ * @example
+ * const highest = FlagSource.literals[0];
  */
 export const FlagSource = Schema.Literal(
     'core-invariant',
@@ -40,9 +58,24 @@ export const FlagSource = Schema.Literal(
     'remote',
     'targeting'
 );
+/**
+ * The decoded type of `FlagSource`: one precedence source name.
+ *
+ * @since 0.0.1
+ * @example
+ * const source: FlagSource = 'git-baseline';
+ */
 export type FlagSource = typeof FlagSource.Type;
 
-/** A boolean capability flag as declared in a module manifest. */
+/**
+ * A boolean capability flag as declared in a module manifest. `description` and `owner` must be non-blank after
+ * trimming; `expires`, when present, must have the `YYYY-MM-DD` shape, which decoding does not check against the
+ * calendar.
+ *
+ * @since 0.0.1
+ * @example
+ * const flag = Schema.decodeUnknownSync(FlagDefinition)({ key: 'crm.enabled', description: 'Enable CRM actions.', owner: 'crm', safeDefault: false });
+ */
 export const FlagDefinition = Schema.Struct({
     key: FlagKey,
     description: Schema.NonEmptyTrimmedString,
@@ -52,15 +85,35 @@ export const FlagDefinition = Schema.Struct({
     /** ISO 8601 date after which the flag must be removed. */
     expires: Schema.optional(Schema.String.pipe(Schema.pattern(/^\d{4}-\d{2}-\d{2}$/))),
 });
+/**
+ * The decoded type of `FlagDefinition`, which every `Flags.evaluate` call takes.
+ *
+ * @since 0.0.1
+ * @example
+ * const flag: Flag = { key: 'crm.enabled', description: 'Enable CRM actions.', owner: 'crm', safeDefault: false };
+ */
 export type Flag = typeof FlagDefinition.Type;
 
-/** Targeting input for one evaluation. It carries opaque identifiers only, never personal data. */
+/**
+ * Targeting input for one evaluation. It carries opaque identifiers only, never personal data.
+ *
+ * @since 0.0.1
+ * @example
+ * const context: EvaluationContext = { targetingKey: 'device-7f3a', attributes: { platform: 'ios' } };
+ */
 export interface EvaluationContext {
     readonly targetingKey?: string;
     readonly attributes?: Readonly<Record<string, string | number | boolean>>;
 }
 
-/** The outcome of one evaluation. */
+/**
+ * The outcome of one flag evaluation: the key, the resolved boolean, the provider's reason and whether the safe
+ * default stood in.
+ *
+ * @since 0.0.1
+ * @example
+ * const evaluation: Evaluation = { flag: 'crm.enabled', value: false, reason: 'SAFE_DEFAULT', fallback: true };
+ */
 export interface Evaluation {
     readonly flag: FlagKey;
     readonly value: boolean;
@@ -70,7 +123,14 @@ export interface Evaluation {
     readonly fallback: boolean;
 }
 
-/** Evaluates flags. Implementations never fail and never block on the network for longer than they must. */
+/**
+ * Evaluates flags. Implementations never fail and never block on the network for longer than they must.
+ *
+ * @since 0.0.1
+ * @example
+ * const flags = yield* Flags;
+ * const { value } = yield* flags.evaluate({ key: 'crm.enabled', description: 'Enable CRM actions.', owner: 'crm', safeDefault: false });
+ */
 export class Flags extends Context.Tag('@eventiva/contracts/Flags')<
     Flags,
     {
@@ -79,7 +139,16 @@ export class Flags extends Context.Tag('@eventiva/contracts/Flags')<
     }
 >() {}
 
-/** The evaluation that falls back to the flag's safe default. */
+/**
+ * Build the evaluation that answers a flag with its declared safe default and marks it as a fallback.
+ *
+ * @since 0.0.1
+ * @param flag - The flag whose `safeDefault` becomes the value.
+ * @param reason - The reason to report; it defaults to `SAFE_DEFAULT`, and integrations pass the provider's error code.
+ * @returns An evaluation of the flag's safe default with `fallback: true`.
+ * @example
+ * const evaluation = safeDefault(flag, 'PROVIDER_NOT_READY');
+ */
 export const safeDefault = (flag: Flag, reason = 'SAFE_DEFAULT'): Evaluation => ({
     flag: flag.key,
     value: flag.safeDefault,
@@ -87,15 +156,42 @@ export const safeDefault = (flag: Flag, reason = 'SAFE_DEFAULT'): Evaluation => 
     fallback: true,
 });
 
-/** Orders sourced entries by precedence, highest first, keeping the given order within one source. */
+/**
+ * Order sourced entries by `FlagSource` precedence, highest first, without mutating the input. The sort is stable, so
+ * entries from the same source keep their given order.
+ *
+ * @since 0.0.1
+ * @param entries - Entries tagged with the source they speak for, in any order.
+ * @returns A new array with the highest-precedence source first.
+ * @example
+ * const ordered = byPrecedence([{ source: 'remote', id: 1 }, { source: 'core-invariant', id: 2 }]);
+ */
 export const byPrecedence = <A extends { readonly source: FlagSource }>(entries: ReadonlyArray<A>): ReadonlyArray<A> =>
     [...entries].sort(
-        /** Compare only source rank so stable sorting preserves order among entries from the same source. */
+        /**
+         * Compare only source rank so stable sorting preserves order among entries from the same source.
+         *
+         * @param a - The first entry to compare.
+         * @param b - The second entry to compare.
+         * @returns A negative number when `a`'s source ranks higher, a positive number when it ranks lower, else zero.
+         */
         (a, b) => FlagSource.literals.indexOf(a.source) - FlagSource.literals.indexOf(b.source)
     );
 
-/** A `Flags` service that answers every flag with its safe default: tests, offline cold start, no provider. */
+/**
+ * A `Flags` service that answers every flag with its safe default: tests, offline cold start, no provider. Each
+ * evaluation reports `SAFE_DEFAULT` with `fallback: true` and ignores the targeting context.
+ *
+ * @since 0.0.1
+ * @example
+ * const flags = yield* Effect.provide(Flags, FlagsSafeDefaults);
+ */
 export const FlagsSafeDefaults: Layer.Layer<Flags> = Layer.succeed(Flags, {
-    /** Ignore targeting when no provider is configured; the declaration remains the safe source of truth. */
+    /**
+     * Ignore targeting when no provider is configured; the declaration remains the safe source of truth.
+     *
+     * @param flag - The flag to answer.
+     * @returns An Effect that succeeds with the flag's safe-default evaluation and never fails.
+     */
     evaluate: (flag) => Effect.succeed(safeDefault(flag)),
 });

@@ -467,6 +467,7 @@ export const jsdocAdoptedFiles = [
     'ai-docs/src/**/*.ts',
     'apps/client/**/*.{ts,tsx,mts,js}',
     'apps/client-e2e/**/*.{ts,mts}',
+    'packages/contracts/src/**/*.ts',
     'packages/integrations/*/src/**/*.{ts,tsx}',
     'packages/schema/src/**/*.ts',
     'packages/ui-modules/src/**/*.{ts,tsx}',

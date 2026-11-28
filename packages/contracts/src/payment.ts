@@ -20,7 +20,15 @@ import { EpochMillis, type JsonValue } from './storage.ts';
 const day = 86_400_000;
 const strict = { parseOptions: { onExcessProperty: 'error' } } as const;
 
-/** Version-one calibration only; qualifying for a level requires a separate verified maturity assessment. */
+/**
+ * Version-one calibration only; qualifying for a level requires a separate verified maturity assessment. Times are
+ * integer epoch milliseconds, unknown fields are rejected, and a buyer confirmation is accepted only at or after a
+ * recorded fulfilment.
+ *
+ * @since 0.0.1
+ * @example
+ * const assessment = yield* Schema.decodeUnknown(FulfilmentAssessment)(input);
+ */
 export const FulfilmentAssessment = Schema.Struct({
     policyVersion: Schema.Literal(1),
     obligation: Schema.UUID,
@@ -35,14 +43,33 @@ export const FulfilmentAssessment = Schema.Struct({
     .annotations(strict)
     .pipe(
         Schema.filter(
-            /** Buyer acceptance cannot precede the supplier's fulfilment evidence for this obligation. */
+            /**
+             * Buyer acceptance cannot precede the supplier's fulfilment evidence for this obligation.
+             *
+             * @param value - The structurally decoded evidence.
+             * @returns Whether the evidence has no confirmation, or a confirmation at or after a recorded fulfilment.
+             */
             (value) =>
                 value.confirmedAt === null || (value.fulfilledAt !== null && value.confirmedAt >= value.fulfilledAt)
         )
     );
+/**
+ * Decoded version-one evidence for one fulfilment obligation.
+ *
+ * @since 0.0.1
+ * @example
+ * const evidence: FulfilmentAssessment = { policyVersion: 1, obligation, maturity: 'new', contractedCompletionAt, fulfilledAt: null, confirmedAt: null, remindersSent: false, openDispute: false, providerHoldSupported: true };
+ */
 export type FulfilmentAssessment = typeof FulfilmentAssessment.Type;
 
-/** Advisory local result, never a provider release instruction or proof that funds moved. */
+/**
+ * Advisory local result, never a provider release instruction or proof that funds moved. `blocked` names the first
+ * gate that failed; `pending` and `eligible` carry the epoch-millisecond time `eligibleAt`.
+ *
+ * @since 0.0.1
+ * @example
+ * const decision: FulfilmentDecision = { state: 'blocked', reason: 'disputed' };
+ */
 export type FulfilmentDecision =
     | {
           readonly state: 'blocked';
@@ -54,13 +81,25 @@ export type FulfilmentDecision =
  * Assess one obligation using the Effect clock and policy v1 (14/7/3 days).
  * Input is trusted evidence supplied by a future authorized action, not buyer-editable policy.
  * Provider capabilities, authorization and disputes must be checked again before any online release.
+ * Gates apply in order. An unsupported provider hold blocks first and an open dispute next, so a local timer
+ * never substitutes for a missing provider hold or overrides a contractual dispute. A missing or future fulfilment
+ * blocks, then an unconfirmed obligation whose reminders were not sent. Eligibility starts at the confirmation or,
+ * with none, at the later of the contracted completion plus 14 days and the actual fulfilment, so a late supplier
+ * declaration cannot mature the no-response route early. It then waits 14, 7 or 3 days for `new`, `established`
+ * or `proven` maturity.
+ *
+ * @since 0.0.1
+ * @param input - JSON evidence, decoded against `FulfilmentAssessment` before any gate runs.
+ * @returns An Effect that succeeds with a `FulfilmentDecision`, `eligible` once the clock reaches `eligibleAt`.
+ * @fails {ParseError} When the input does not decode as version-one evidence.
+ * @example
+ * const decision = yield* assessFulfilment(evidence);
  */
 export const assessFulfilment = (input: JsonValue) =>
     Effect.gen(
         /** Decode evidence before computing a clock-relative advisory result; no external command is emitted. */ function* () {
             const assessment = yield* Schema.decodeUnknown(FulfilmentAssessment)(input);
             const now = yield* Clock.currentTimeMillis;
-            // Never substitute a local timer for a missing provider hold or override a contractual dispute.
             if (!assessment.providerHoldSupported) return { state: 'blocked', reason: 'unsupported-hold' } as const;
             if (assessment.openDispute) return { state: 'blocked', reason: 'disputed' } as const;
             if (assessment.fulfilledAt === null || assessment.fulfilledAt > now)
@@ -68,7 +107,6 @@ export const assessFulfilment = (input: JsonValue) =>
             if (assessment.confirmedAt === null && !assessment.remindersSent)
                 return { state: 'blocked', reason: 'reminders-required' } as const;
 
-            // A late supplier declaration cannot make the no-response route mature before actual fulfilment.
             const eligibility =
                 assessment.confirmedAt ??
                 Math.max(assessment.contractedCompletionAt + 14 * day, assessment.fulfilledAt);

@@ -17,11 +17,19 @@
 import { Schema } from 'effect';
 import { CallerIdentity } from './caller.ts';
 
-/** Portable audit evidence, consumable without importing the backend runtime. */
+/**
+ * Portable audit evidence, consumable without importing the backend runtime.
+ * `action` stays a plain string rather than `ActionName` so denied calls naming an unknown or malformed action still
+ * receive receipts. `version` is `null` when no action version was resolved, `inputHash` is a digest rather than the
+ * input itself, and `startedAt` and `durationMs` are milliseconds.
+ *
+ * @since 0.0.1
+ * @example
+ * const receipt = yield* Schema.decode(Receipt)({ id, caller, action: 'identity.session.renew', version: 1, inputHash, outcome: 'succeeded', startedAt: now, durationMs: 0 });
+ */
 export const Receipt = Schema.Struct({
     id: Schema.NonEmptyString,
     caller: CallerIdentity,
-    // Unknown/invalid action names also receive receipts, so this is not ActionName.
     action: Schema.String,
     version: Schema.NullOr(Schema.Int.pipe(Schema.positive())),
     inputHash: Schema.NonEmptyString,
@@ -29,4 +37,11 @@ export const Receipt = Schema.Struct({
     startedAt: Schema.NonNegative.pipe(Schema.finite()),
     durationMs: Schema.NonNegative.pipe(Schema.finite()),
 });
+/**
+ * A decoded receipt, as written to the audit log and returned with each committed invocation.
+ *
+ * @since 0.0.1
+ * @example
+ * const receipt: Receipt = { id: 'receipt', caller, action: 'test.write', version: 1, inputHash: 'hash', outcome: 'succeeded', startedAt: 1, durationMs: 0 };
+ */
 export type Receipt = typeof Receipt.Type;
