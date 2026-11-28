@@ -1,5 +1,9 @@
 # Foundation and integration timeline
 
+## Boundary guide drift check - 2026-11-28
+
+At about 23:20 UTC the Gate 1 core-correctness thread (Claude Code, claude-opus-5-5) took Plane EVE-288 / [#789](https://github.com/Eventiva/Eventiva/issues/789) (Linear EVE-22). The rewritten foundation guide already matched lint, and the house reference already used colon tags. The remaining drift was the unconstrained-capability list (missing `identity`, `transport` and `trust`), ADR-0002's `type:test` rule and the tracked Cursor `module-boundaries` skill, which still described the archived `type:database` tier. `tests/boundaries/src/boundary-docs.spec.ts` now compares the guide with the resolved ESLint rule and fails on drift. The existing `tools/resources/boundaries.mjs` gate is the cycle check.
+
 ## Shared security checks - 2026-11-28
 
 On 2026-11-28 (start time unknown; recorded about 17:00 UTC), [this Amp thread](https://ampcode.com/threads/T-82fb050f-8dc8-4713-9756-fb75a59c5726) took [EVE-330](https://linear.app/resnovas/issue/EVE-330) / [#1155](https://github.com/Resnovas/Eventiva/issues/1155). It adds seven security checks, synced from Resnovas/.github: secrets, row-level security, sequential IDs, admin permission declarations, common credentials, rate limits and input validation with bound SQL and no raw HTML. The checks are the `house-security/*` ESLint rules (`tools/lint/security.mjs`) and the scanner `tools/security/scan.mjs`, which `verify:static` runs. The client `smoke` target now depends on `security-bundle`, so the web and Android bundles are scanned after export. The `security-checks` skill documents every rule.
