@@ -1,0 +1,19 @@
+{
+    "extends": "./tsconfig.base.json",
+    "compileOnSave": false,
+    "files": [],
+    "references": [
+        {
+            "path": "./libs/api"
+        },
+        {
+            "path": "./libs/domain/gdpr"
+        },
+        {
+            "path": "./libs/core"
+        },
+        {
+            "path": "./libs/core"
+        }
+    ]
+}

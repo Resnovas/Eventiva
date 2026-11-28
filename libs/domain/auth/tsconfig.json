@@ -1,0 +1,13 @@
+{
+  "extends": "../../../tsconfig.base.json",
+  "compilerOptions": {
+    "module": "nodenext",
+    "moduleResolution": "nodenext",
+    "target": "es2022",
+    "rootDir": "./src",
+    "composite": false,
+    "declarationMap": false
+  },
+  "include": ["src/**/*"],
+  "references": []
+}
