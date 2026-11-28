@@ -112,6 +112,14 @@ const event = (sequence = 1, resource = 'fixture.record') =>
 /** Require an admitted lease in scenarios that cannot continue meaningfully without one. */
 const required = (claim: HookClaim | undefined): Effect.Effect<HookClaim, HookOutboxFailure> =>
     claim === undefined ? Effect.fail(new HookOutboxFailure({ reason: 'unavailable' })) : Effect.succeed(claim);
+/** Read the database epoch milliseconds that the hook outbox compares retry due times and leases with, not the TestClock or process clock. */
+const databaseNow = (sql: SqlClient.SqlClient, dialect: Dialect) =>
+    Effect.map(
+        dialect === 'postgres'
+            ? sql<{ now: string | number }>`SELECT CAST(EXTRACT(EPOCH FROM clock_timestamp()) * 1000 AS bigint) AS now`
+            : sql<{ now: string | number }>`SELECT CAST((julianday('now') - 2440587.5) * 86400000 AS integer) AS now`,
+        /** Normalize the driver's bigint text or integer into epoch milliseconds. */ ([row]) => Number(row?.now)
+    );
 /** Configure a scoped PostgreSQL client only from fixture-owned connection URLs. */
 const pg = (url: string) =>
     client.pipe(Layer.provide(Layer.setConfigProvider(ConfigProvider.fromMap(new Map([['DATABASE_URL', url]])))));
@@ -1431,10 +1439,7 @@ for (const dialect of ['sqlite', 'postgres'] as const)
                             )
                         );
                         const a = yield* required(yield* f.outbox.claim(d, 1000));
-                        const availableAt = yield* Effect.sync(
-                            /** Choose a wall-clock retry deadline beyond the database's current lease clock. */ () =>
-                                Date.now() + 60_000
-                        );
+                        const availableAt = (yield* databaseNow(f.sql, dialect)) + 60_000;
                         yield* f.outbox.settle(a, { state: 'retry', availableAt });
                         yield* f.outbox.settle(a, { state: 'retry', availableAt });
                         expect((yield* required(yield* f.outbox.claim(d, 999999))).event.sequence).toBe(3);

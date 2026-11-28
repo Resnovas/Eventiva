@@ -290,6 +290,46 @@ describe(
             ).toEqual([]);
         });
 
+        it('rejects wall-clock reads in TestClock files while keeping the Effect Clock, explicit instants and other files', /** Exercise the real configuration on test paths, pairing each rejected read with a nearby legitimate time read. */ async () => {
+            /**
+             * Spell the exact corrective diagnostic for one wall-clock read form.
+             *
+             * @param read - The wall-clock expression the rule names.
+             * @returns The full message the rule must report.
+             */
+            const correction = (read: string) =>
+                `This file drives time with TestClock, but ${read} reads the wall clock, which keeps moving while TestClock.adjust moves only test time. Read the time from the clock the code under test reads (yield* Clock.currentTimeMillis for the Effect Clock) so fixture deadlines and the code under test share one timeline.`;
+            for (const file of ['tests/storage/src/clock-probe.spec.ts', 'apps/server/tests/clock-probe.spec.ts']) {
+                for (const [code, read] of [
+                    [
+                        "import { Effect, TestClock } from 'effect';\nexport const deadline = Effect.as(TestClock.adjust('2 seconds'), Date.now() + 1000);\n",
+                        'Date.now()',
+                    ],
+                    [
+                        "import { Effect, TestClock } from 'effect';\nexport const deadline = Effect.as(TestClock.adjust('2 seconds'), new Date().getTime() + 1000);\n",
+                        'new Date()',
+                    ],
+                    [
+                        "import { Effect, TestClock as Fake } from 'effect';\nexport const deadline = Effect.as(Fake.adjust(1), Date['now']() + 1000);\n",
+                        'Date.now()',
+                    ],
+                ] as const) {
+                    expect(await rulesInText(file, code)).toEqual([
+                        ['eventiva/no-wall-clock-with-test-clock', correction(read)],
+                    ]);
+                }
+                for (const code of [
+                    "import { Clock, Effect, TestClock } from 'effect';\nexport const deadline = Effect.zipRight(TestClock.adjust('2 seconds'), Effect.map(Clock.currentTimeMillis, (now) => now + 1000));\n",
+                    "import { Effect } from 'effect';\nexport const deadline = Effect.sync(() => Date.now() + 1000);\n",
+                    "import { Effect, TestClock } from 'effect';\nexport const start = Effect.zipRight(TestClock.setTime(new Date(0)), TestClock.adjust(1));\n",
+                    "import type { TestClock } from 'effect';\nexport type Probe = TestClock.TestClock;\nexport const deadline = () => Date.now() + 1000;\n",
+                    "import { TestClock } from 'effect';\nexport const local = (Date: { now: () => number }) => TestClock.adjust(Date.now());\n",
+                ]) {
+                    expect(await rulesInText(file, code)).toEqual([]);
+                }
+            }
+        });
+
         it('holds adopted packages to the JSDoc contract and refuses banned tags', /** Exercise the jsdoc rule set through ESLint on an adopted package path, with a passing control. */ async () => {
             const filePath = join(root, 'packages/integrations/formatjs/src/jsdoc-probe.ts');
             /**

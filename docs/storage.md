@@ -184,7 +184,7 @@ docker network rm eventiva-storage-test
 unset STORAGE_TEST_POSTGRES_URL
 ```
 
-The same suite runs against that PostgreSQL database and fresh in-memory Node SQLite. It creates unique PostgreSQL fixture databases and removes them after scoped clients close. It deliberately rejects remote URLs and any admin database other than `eventiva_test`. Always set `STORAGE_TEST_POSTGRES_URL` to the generated disposable loopback fixture URL. The legacy passwordless default (`postgres://postgres@127.0.0.1:5432/eventiva_test`) is not an instruction to enable trust. Never point this destructive harness at Neon or real data. Provider tests require a separate approved synthetic target and secret path.
+The same suite runs against that PostgreSQL database and fresh in-memory Node SQLite. It creates unique PostgreSQL fixture databases and removes them after scoped clients close. Each store pins `TestClock` to a fixed instant and scenarios derive every deadline from `Clock.currentTimeMillis`, so database setup time cannot keep an expiry control live. It deliberately rejects remote URLs and any admin database other than `eventiva_test`. Always set `STORAGE_TEST_POSTGRES_URL` to the generated disposable loopback fixture URL. The legacy passwordless default (`postgres://postgres@127.0.0.1:5432/eventiva_test`) is not an instruction to enable trust. Never point this destructive harness at Neon or real data. Provider tests require a separate approved synthetic target and secret path.
 
 Cleanup must not rely on `DROP DATABASE ... WITH (FORCE)`. On PostgreSQL 17,
 FORCE checks permission to terminate every attached backend, including roleless
