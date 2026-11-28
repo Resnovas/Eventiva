@@ -1,6 +1,6 @@
 # SQL storage increment
 
-EVE-42's first increment is SQL-only, not completion of deferred Drizzle/device-sync scope. Read `docs/storage.md` and `docs/neon-storage.md`. Portable storage/capability and machine contracts occupy distinct subpaths; driver clients remain in `@eventiva/integrations.sql`. PostgreSQL/Neon and in-memory Node SQLite share conformance; Node SQLite is not device storage.
+EVE-42's first increment is SQL-only, not completion of deferred Drizzle/device-sync scope. Read `docs/storage.md` and `docs/neon-storage.md`. Portable storage/capability and machine contracts occupy distinct subpaths; driver clients remain in `@eventiva/integrations.sql`. PostgreSQL/Neon and in-memory Node SQLite share conformance; Node SQLite is not device storage. Conformance pins `TestClock` to a fixed instant and derives deadlines from `Clock.currentTimeMillis`, never the wall clock.
 
 Authenticate before `TenantRouter.run`. Inject a trusted resolver and an authorization callback that also audits current control-plane access; no caller-supplied URL, cross-tenant operational query or tenant ID in isolated database primary keys. Build the runtime `durable` layer inside that tenant scope and use the same Storage service in handlers. Do not wire server main until a separate durable integration is accepted.
 

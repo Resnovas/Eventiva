@@ -31,11 +31,13 @@ import { durable } from '@eventiva/runtime/storage';
 import { Audit, Integrity } from '@eventiva/runtime/invocation';
 import type { Receipt } from '@eventiva/contracts/receipt';
 import { describe, expect, expectTypeOf, it } from '@effect/vitest';
-import { ConfigProvider, Context, Deferred, Effect, Either, Exit, Fiber, Layer, Schema, TestClock } from 'effect';
+import { Clock, ConfigProvider, Context, Deferred, Effect, Either, Exit, Fiber, Layer, Schema, TestClock } from 'effect';
 
 /** Produce stable UUIDv7-shaped fixture identifiers without a database extension. */
 const id = (n: number) => `019b0000-0000-7000-8000-${n.toString(16).padStart(12, '0')}`;
 const instant = 1794700000123;
+/** Pin every fixture store's test clock just after `instant`, so a lease ending at that instant has already expired. */
+const clockStart = instant + 1000;
 /** Seed an unversioned pending record with a decimal too precise for a JavaScript number. */
 const record = (n: number) => ({
     id: id(n),
@@ -44,14 +46,14 @@ const record = (n: number) => ({
     payload: { decimal: '9007199254740993.1200' },
     leaseUntil: null,
 });
-/** Build a live pending-state CAS request, allowing each negative test to alter one guard. */
-const command = (n: number, overrides: Partial<GuardedCommand> = {}): GuardedCommand => ({
+/** Build a pending-state CAS request live for 60 seconds after the test-clock time `now`, allowing each negative test to alter one guard. */
+const command = (n: number, now: number, overrides: Partial<GuardedCommand> = {}): GuardedCommand => ({
     id: id(n),
     expectedVersion: 0,
     expectedState: 'pending',
     idempotencyKey: 'command',
     clientMutationId: id(n + 1000),
-    deadline: Date.now() + 60000,
+    deadline: now + 60000,
     ...overrides,
 });
 
@@ -67,9 +69,9 @@ const pg = (url: string) =>
 const withStore = <A, E, R>(dialect: Dialect, effect: Effect.Effect<A, E, R | Storage | SqlClient.SqlClient>) =>
     Effect.scoped(
         Effect.gen(
-            /** Allocate an isolated backend and align the test clock with wall-clock fixture deadlines. */ function* () {
+            /** Allocate an isolated backend on the fixed test-clock start that every scenario derives its deadlines from. */ function* () {
                 // PostgreSQL databases are unique per invocation; SQLite uses a scoped in-memory database.
-                yield* TestClock.setTime(Date.now());
+                yield* TestClock.setTime(clockStart);
                 let connection;
                 if (dialect === 'postgres') {
                     const adminContext = yield* Layer.build(pg(local));
@@ -110,6 +112,7 @@ for (const dialect of ['postgres', 'sqlite'] as const)
                             // Retained SQL evidence, not just returned receipts, establishes the transaction boundary.
                             const s = yield* Storage;
                             const sql = yield* SqlClient.SqlClient;
+                            const now = yield* Clock.currentTimeMillis;
                             const caller: CallerIdentity = {
                                 subject: Schema.decodeUnknownSync(SubjectId)(id(800)),
                                 kind: 'human',
@@ -143,7 +146,7 @@ for (const dialect of ['postgres', 'sqlite'] as const)
                                         /** Stage a domain transition and external-work intent with the handler receipt. */ function* () {
                                             // These writes must share the integrity commit so audit failure cannot leave business effects.
                                             yield* s.create(record(800));
-                                            yield* s.compareAndSet(command(800), 'confirmed', null, {
+                                            yield* s.compareAndSet(command(800, now), 'confirmed', null, {
                                                 pending: ['confirmed']
                                             });
                                             yield* s.enqueue('runtime-outbox', { amount: '999' });
@@ -268,22 +271,23 @@ for (const dialect of ['postgres', 'sqlite'] as const)
                         /** Vary each CAS guard before racing equivalent version-zero transitions. */ function* () {
                             // Only one contender may advance a record; invalid requests must not consume its version.
                             const s = yield* Storage;
+                            const now = yield* Clock.currentTimeMillis;
                             yield* s.create(record(10));
                             const machine = { pending: ['confirmed'], confirmed: [] };
                             for (const [cmd, state, reason] of [
-                                [command(10, { expectedVersion: 1 }), 'confirmed', 'stale'],
-                                [command(10, { expectedState: 'other' }), 'confirmed', 'stale'],
-                                [command(10), 'illegal', 'illegal-transition'],
-                                [command(10, { deadline: 0 }), 'confirmed', 'expired'],
+                                [command(10, now, { expectedVersion: 1 }), 'confirmed', 'stale'],
+                                [command(10, now, { expectedState: 'other' }), 'confirmed', 'stale'],
+                                [command(10, now), 'illegal', 'illegal-transition'],
+                                [command(10, now, { deadline: 0 }), 'confirmed', 'expired'],
                             ] as const)
                                 expect(yield* Effect.either(s.compareAndSet(cmd, state, null, machine))).toMatchObject({
                                     left: { reason },
                                 });
                             const results = yield* Effect.all(
                                 [
-                                    s.compareAndSet(command(10), 'confirmed', { done: true }, machine),
+                                    s.compareAndSet(command(10, now), 'confirmed', { done: true }, machine),
                                     s.compareAndSet(
-                                        command(10, { clientMutationId: id(2010) }),
+                                        command(10, now, { clientMutationId: id(2010) }),
                                         'confirmed',
                                         null,
                                         machine
@@ -295,7 +299,7 @@ for (const dialect of ['postgres', 'sqlite'] as const)
                             expect(yield* s.get(id(10))).toMatchObject({ state: 'confirmed', version: 1 });
                             yield* s.create({ ...record(11), leaseUntil: instant });
                             expect(
-                                yield* Effect.either(s.compareAndSet(command(11), 'confirmed', null, machine))
+                                yield* Effect.either(s.compareAndSet(command(11, now), 'confirmed', null, machine))
                             ).toMatchObject({ left: { reason: 'expired' } });
                         }
                     )
@@ -310,13 +314,14 @@ for (const dialect of ['postgres', 'sqlite'] as const)
                         /** Race unequal demand, then distinguish confirmed consumption from released or expired holds. */ function* () {
                             // Count accepted quantities, not just winners: asymmetric requests expose stock overbooking.
                             const s = yield* Storage;
+                            const now = yield* Clock.currentTimeMillis;
                             yield* s.stock(id(20), 7);
                             const attempts = yield* Effect.all(
                                 [4, 3, 2, 5].map(
                                     /** Give each competing quantity a distinct reservation identity and live deadline. */ (
                                         quantity,
                                         i
-                                    ) => Effect.either(s.reserve(id(21 + i), id(20), quantity, Date.now() + 60000))
+                                    ) => Effect.either(s.reserve(id(21 + i), id(20), quantity, now + 60000))
                                 ),
                                 { concurrency: 'unbounded' }
                             );
@@ -331,19 +336,19 @@ for (const dialect of ['postgres', 'sqlite'] as const)
                             expect(consumed).toBeLessThanOrEqual(7);
                             expect(yield* s.available(id(20))).toBe(7 - consumed);
                             yield* s.stock(id(30), 9);
-                            yield* s.reserve(id(31), id(30), 3, Date.now() + 60000);
+                            yield* s.reserve(id(31), id(30), 3, now + 60000);
                             yield* s.settle(id(31), 'released');
                             expect(yield* s.available(id(30))).toBe(9);
                             expect(yield* Effect.either(s.settle(id(31), 'released'))).toMatchObject({
                                 left: { reason: 'stale' },
                             });
-                            yield* s.reserve(id(32), id(30), 4, Date.now() + 60000);
+                            yield* s.reserve(id(32), id(30), 4, now + 60000);
                             yield* s.settle(id(32), 'confirmed');
                             expect(yield* s.available(id(30))).toBe(5);
                             expect(yield* Effect.either(s.reserve(id(33), id(30), 1, 0))).toMatchObject({
                                 left: { reason: 'expired' },
                             });
-                            yield* s.reserve(id(34), id(30), 2, Date.now() + 1000);
+                            yield* s.reserve(id(34), id(30), 2, now + 1000);
                             yield* TestClock.adjust('2 seconds');
                             expect(yield* Effect.either(s.settle(id(34), 'confirmed'))).toMatchObject({
                                 left: { reason: 'expired' },
@@ -381,9 +386,10 @@ for (const dialect of ['postgres', 'sqlite'] as const)
                                 )
                             );
                             yield* Deferred.await(locked);
+                            const now = yield* Clock.currentTimeMillis;
                             const pending = yield* Effect.fork(
                                 Effect.either(
-                                    s.compareAndSet(command(400, { deadline: Date.now() + 1000 }), 'confirmed', null, {
+                                    s.compareAndSet(command(400, now, { deadline: now + 1000 }), 'confirmed', null, {
                                         pending: ['confirmed'],
                                     })
                                 )
@@ -491,6 +497,7 @@ for (const dialect of ['postgres', 'sqlite'] as const)
                                 // Inspect every participant table so a partial rollback cannot masquerade as handler failure.
                                 const s = yield* Storage;
                                 const sql = yield* SqlClient.SqlClient;
+                                const now = yield* Clock.currentTimeMillis;
                                 const stop =
                                     failure === 'failure'
                                         ? Effect.fail(new Conflict({ id: 'test', reason: 'stale' }))
@@ -504,7 +511,7 @@ for (const dialect of ['postgres', 'sqlite'] as const)
                                             /** Populate domain, history, outbox and audit before the selected unsuccessful exit. */ function* () {
                                                 // The injected stop comes after all writes, maximizing observable rollback coverage.
                                                 yield* s.create(record(50));
-                                                yield* s.compareAndSet(command(50), 'confirmed', null, {
+                                                yield* s.compareAndSet(command(50, now), 'confirmed', null, {
                                                     pending: ['confirmed']
                                                 });
                                                 yield* s.enqueue('send-50', { amount: '1' });

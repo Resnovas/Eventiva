@@ -285,10 +285,125 @@ const noZeroDelayUiTimer = {
     },
 };
 
+/**
+ * Decide whether a top-level statement imports the runtime TestClock service from `effect`.
+ * Type-only imports cannot move test time, so they do not put a file under the wall-clock rule.
+ *
+ * @param statement - One top-level statement of the linted program.
+ * @returns Whether it is a value import of the named `TestClock` export, under any local name.
+ */
+const importsTestClock = (statement) =>
+    statement.type === 'ImportDeclaration' &&
+    statement.source.value === 'effect' &&
+    statement.importKind !== 'type' &&
+    statement.specifiers.some(
+        /**
+         * Match the exported name rather than the local binding, so a renamed import still counts.
+         *
+         * @param specifier - One specifier of the `effect` import declaration.
+         * @returns Whether it imports the `TestClock` value.
+         */
+        (specifier) =>
+            specifier.type === 'ImportSpecifier' &&
+            specifier.importKind !== 'type' &&
+            (specifier.imported.type === 'Identifier' ? specifier.imported.name : specifier.imported.value) ===
+                'TestClock'
+    );
+
+/**
+ * Reject `Date.now()` and argument-less `new Date()` in files that drive time with TestClock. TestClock.adjust
+ * moves only test time while the wall clock keeps moving, so a fixture deadline read from the wall clock drifts
+ * away from the time the code under test compares it with. The check is lexical: it follows the global `Date`
+ * binding, skips local shadows and explicit instants such as `new Date(0)`, and does not track aliases,
+ * `globalThis.Date` or other clock APIs.
+ */
+const noWallClockWithTestClock = {
+    meta: {
+        type: 'problem',
+        schema: [],
+        messages: {
+            sharedTimeline:
+                'This file drives time with TestClock, but {{read}} reads the wall clock, which keeps moving while TestClock.adjust moves only test time. Read the time from the clock the code under test reads (yield* Clock.currentTimeMillis for the Effect Clock) so fixture deadlines and the code under test share one timeline.',
+        },
+    },
+    /**
+     * Build the per-file visitors; a file without a TestClock value import reports nothing.
+     *
+     * @param context - ESLint rule context for this source file.
+     * @returns Visitors that report wall-clock reads through the global `Date` binding.
+     */
+    create(context) {
+        let drivesTestClock = false;
+        /**
+         * Resolve the occurrence through its lexical scope so a local `Date` parameter or variable is not flagged.
+         *
+         * @param identifier - The `Date` identifier under inspection.
+         * @returns Whether it refers to the global `Date` constructor.
+         */
+        const isGlobalDate = (identifier) =>
+            !context.sourceCode.getScope(identifier).references.find(
+                /**
+                 * Locate the reference recorded for this exact identifier rather than matching its text.
+                 *
+                 * @param entry - One reference recorded by ESLint for the identifier's scope.
+                 * @returns Whether it describes the identifier under inspection.
+                 */
+                (entry) => entry.identifier === identifier
+            )?.resolved?.defs.length;
+        return {
+            /**
+             * Record whether this file drives time with TestClock before any expression is visited.
+             *
+             * @param program - The root node whose body holds every import declaration.
+             */
+            Program(program) {
+                drivesTestClock = program.body.some(importsTestClock);
+            },
+            /**
+             * Report `Date.now()`, including computed literal and optional calls, through the global binding.
+             *
+             * @param node - Call whose callee can establish the wall-clock read.
+             */
+            CallExpression(node) {
+                const callee = node.callee;
+                if (
+                    !drivesTestClock ||
+                    callee.type !== 'MemberExpression' ||
+                    callee.object.type !== 'Identifier' ||
+                    callee.object.name !== 'Date'
+                )
+                    return;
+                const property = callee.computed
+                    ? callee.property.type === 'Literal' && callee.property.value
+                    : callee.property.name;
+                if (property !== 'now' || !isGlobalDate(callee.object)) return;
+                context.report({ node, messageId: 'sharedTimeline', data: { read: 'Date.now()' } });
+            },
+            /**
+             * Report `new Date()` without an explicit instant through the global binding.
+             *
+             * @param node - Construction whose callee and arguments establish the wall-clock read.
+             */
+            NewExpression(node) {
+                if (
+                    !drivesTestClock ||
+                    node.callee.type !== 'Identifier' ||
+                    node.callee.name !== 'Date' ||
+                    node.arguments.length > 0 ||
+                    !isGlobalDate(node.callee)
+                )
+                    return;
+                context.report({ node, messageId: 'sharedTimeline', data: { read: 'new Date()' } });
+            },
+        };
+    },
+};
+
 const eventivaPlugin = {
     rules: {
         'no-zero-delay-ui-timer': noZeroDelayUiTimer,
         'no-inline-comments': noInlineCommentsRule,
+        'no-wall-clock-with-test-clock': noWallClockWithTestClock,
     },
 };
 
@@ -508,6 +623,7 @@ export default [
             '@typescript-eslint/no-explicit-any': 'error',
             '@typescript-eslint/no-unused-vars': ['error', { argsIgnorePattern: '^_', varsIgnorePattern: '^_' }],
             'eventiva/no-inline-comments': ['error', { ratchetPath: 'tools/comments/ratchet.json', root }],
+            'eventiva/no-wall-clock-with-test-clock': 'error',
             'no-restricted-imports': [
                 'error',
                 {
