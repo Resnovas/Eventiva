@@ -38,5 +38,6 @@
     "targetDefaults": {
         "smoke": { "cache": false },
         "export-android": { "dependsOn": ["export-web"] }
-    }
+    },
+    "nxCloudId": "6b0b555e63e0c9c562b7cc69"
 }
