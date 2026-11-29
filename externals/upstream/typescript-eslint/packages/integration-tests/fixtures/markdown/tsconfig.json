@@ -1,8 +1,0 @@
-{
-  "compilerOptions": {
-    "strict": true,
-    "types": ["node"],
-    "module": "commonjs"
-  },
-  "include": []
-}

@@ -1,4 +1,0 @@
-// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
-
-exports[`AST Fixtures > declaration > TSModuleDeclaration > module-id-identifier > Babel - Error`]
-SyntaxError: `module ... {}` declarations must have a string name. Use `namespace ... {}` instead. (1:0)

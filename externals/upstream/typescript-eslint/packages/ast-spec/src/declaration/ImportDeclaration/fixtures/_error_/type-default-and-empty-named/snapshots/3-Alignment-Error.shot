@@ -1,4 +1,0 @@
-// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
-
-exports[`AST Fixtures > declaration > ImportDeclaration > _error_ > type-default-and-empty-named > Error Alignment`]
-TSESTree errored but Babel didn't

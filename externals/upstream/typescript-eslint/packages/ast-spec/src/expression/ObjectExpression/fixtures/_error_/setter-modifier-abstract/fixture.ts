@@ -1,1 +1,0 @@
-({abstract set setter(v){}})

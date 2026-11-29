@@ -1,1 +1,0 @@
-({static get getter(){}})

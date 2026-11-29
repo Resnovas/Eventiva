@@ -14,240 +14,105 @@
  * DELETING THIS NOTICE AUTOMATICALLY VOIDS YOUR LICENSE.
  */
 
-import { createHash } from 'node:crypto';
-import { lstatSync, readFileSync, readlinkSync, readdirSync } from 'node:fs';
-import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
+import { execFileSync } from 'node:child_process';
+import { existsSync, readFileSync, readdirSync } from 'node:fs';
+import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { referencePath, sparsePatterns } from './pin.mjs';
 
 /**
- * Hash data the way Git hashes an object, so working bytes can be compared with upstream tree and blob identities.
+ * Read `.gitmodules` keys, treating an absent key as no values.
  *
- * @param {'blob' | 'tree'} kind - The Git object type.
- * @param {Buffer} data - The object's content.
- * @returns {Buffer} The SHA-1 object identity.
+ * @param {string} root - The repository root.
+ * @param {Array<string>} args - The `git config` arguments after `-f .gitmodules`.
+ * @returns {Array<string>} The values, one per line.
  */
-const objectHash = (kind, data) => createHash('sha1').update(`${kind} ${data.length}\0`).update(data).digest();
-
-/**
- * Sort key for tree entries in Git's order, where a directory sorts as if its name ended with a slash.
- *
- * @param {{ name: string, mode: string }} entry - One tree entry.
- * @returns {Buffer} The bytes Git compares.
- */
-const treeOrder = (entry) => Buffer.from(entry.name + (entry.mode === '40000' ? '/' : ''));
-
-/**
- * Reconstruct upstream Git tree/blob identities from the working bytes, modes and symlinks. A symlink that escapes
- * the source tree, or anything that is not a file, directory or symlink, is rejected.
- *
- * @since 0.0.1
- * @param {string} path - The file or directory to identify.
- * @param {string} [root] - The source tree's root, used to keep symlinks inside it; defaults to `path`.
- * @returns {{ hash: Buffer, mode: string, bytes: number, files: number }} The Git object identity, Git file mode, total bytes and file count.
- * @example
- * const identity = sourceIdentity('externals/upstream/effect-stable').hash.toString('hex');
- */
-export const sourceIdentity = (path, root = path) => {
-    const stat = lstatSync(path);
-    if (!stat.isDirectory()) {
-        const link = stat.isSymbolicLink();
-        if (!link && !stat.isFile()) throw new Error(`Not source data: ${path}`);
-        const data = link ? Buffer.from(readlinkSync(path)) : readFileSync(path);
-        if (link) {
-            const target = relative(resolve(root), resolve(dirname(path), data.toString()));
-            if (target === '..' || target.startsWith(`..${sep}`) || isAbsolute(target))
-                throw new Error(`Reference symlink escapes its source tree: ${path}`);
-        }
-        return {
-            hash: objectHash('blob', data),
-            mode: link ? '120000' : stat.mode & 0o111 ? '100755' : '100644',
-            bytes: data.length,
-            files: 1,
-        };
+const gitmodules = (root, args) => {
+    try {
+        return execFileSync('git', ['config', '-f', '.gitmodules', ...args], {
+            cwd: root,
+            encoding: 'utf8',
+            stdio: ['ignore', 'pipe', 'pipe'],
+        })
+            .split('\n')
+            .filter(Boolean);
+    } catch (error) {
+        if (error.status === 1) return [];
+        throw error;
     }
-    const entries = readdirSync(path).map(
-        /**
-         * Identify one directory entry.
-         *
-         * @param {string} name - The entry's file name.
-         * @returns {object} The entry's name with its identity.
-         */
-        (name) => ({ name, ...sourceIdentity(join(path, name), root) })
-    );
-    entries.sort(
-        /**
-         * Order entries as Git does.
-         *
-         * @param {{ name: string, mode: string }} a - One entry.
-         * @param {{ name: string, mode: string }} b - Another entry.
-         * @returns {number} The Git comparison result.
-         */
-        (a, b) => Buffer.compare(treeOrder(a), treeOrder(b))
-    );
-    const data = Buffer.concat(
-        entries.map(
-            /**
-             * Encode one tree entry in Git's binary tree format.
-             *
-             * @param {{ name: string, mode: string, hash: Buffer }} entry - One identified entry.
-             * @returns {Buffer} Its mode, name and identity.
-             */
-            (entry) => Buffer.concat([Buffer.from(`${entry.mode} ${entry.name}\0`), entry.hash])
-        )
-    );
-    return {
-        hash: objectHash('tree', data),
-        mode: '40000',
-        bytes: entries.reduce(
-            /**
-             * Sum entry sizes.
-             *
-             * @param {number} n - The running total.
-             * @param {{ bytes: number }} e - One entry.
-             * @returns {number} The total including this entry.
-             */
-            (n, e) => n + e.bytes,
-            0
-        ),
-        files: entries.reduce(
-            /**
-             * Sum entry file counts.
-             *
-             * @param {number} n - The running total.
-             * @param {{ files: number }} e - One entry.
-             * @returns {number} The total including this entry.
-             */
-            (n, e) => n + e.files,
-            0
-        ),
-    };
 };
 
 /**
- * Prove the vendored upstream references under `externals/upstream` match their catalogue exactly. It checks pins,
- * source and notice trees, that no uncatalogued file is present, the 350 MiB budget, that no package depends on a
- * reference or drifts from its pinned version, and that pnpm, Nx and CodeQL all exclude `externals/`.
+ * The commit a submodule path is pinned to in the index, or undefined when the path is not a gitlink.
+ *
+ * @param {string} root - The repository root.
+ * @param {string} path - The submodule path.
+ * @returns {string | undefined} The pinned commit.
+ */
+const gitlink = (root, path) => {
+    const [mode, commit] = execFileSync('git', ['ls-files', '--stage', '--', path], {
+        cwd: root,
+        encoding: 'utf8',
+    }).split(/\s+/);
+    return mode === '160000' ? commit : undefined;
+};
+
+/**
+ * Check that every catalog entry is a submodule of its upstream repository under `externals/upstream/`, pinned to
+ * the catalog commit, with `update = none` and the catalog's sparse paths; that nothing else lives there; that the
+ * pinned package versions match the workspace manifests; and that the workspace, Nx and CodeQL keep the references
+ * out. Git verifies a checkout's bytes against the pinned commit, so the files themselves need no second hash.
  *
  * @since 0.0.1
  * @param {string} root - The repository root.
- * @returns {{ sources: number, files: number, bytes: number }} The number of pinned trees and their total files and bytes.
+ * @returns {{ sources: number }} The number of pinned references.
  * @example
- * const { sources } = checkReferences(process.cwd());
+ * checkReferences(process.cwd()).sources; // 45
  */
 export const checkReferences = (root) => {
     const catalog = JSON.parse(readFileSync(join(root, 'tools/references/catalog.json'), 'utf8'));
-    const bundle = join(root, 'externals/upstream');
-    const sources = JSON.parse(readFileSync(join(bundle, 'sources.json'), 'utf8'));
-    if (
-        sources.length !== catalog.length ||
-        new Set(
-            sources.map(
-                /**
-                 * Select a source's identifier.
-                 *
-                 * @param {{ id: string }} entry - One source inventory entry.
-                 * @returns {string} Its identifier.
-                 */
-                (entry) => entry.id
-            )
-        ).size !== sources.length
-    )
-        throw new Error('Reference catalog and source inventory differ');
-    if (
-        readdirSync(bundle).some(
+    const ids = new Set(
+        catalog.map(
             /**
-             * Detect a reference directory the catalogue does not list.
+             * Read a catalog entry's id.
              *
-             * @param {string} name - One entry in `externals/upstream`.
-             * @returns {boolean} Whether it is neither the inventory nor a catalogued tree.
+             * @param {{ id: string }} entry - One catalog entry.
+             * @returns {string} Its id.
              */
-            (name) =>
-                name !== 'sources.json' &&
-                !catalog.some(
-                    /**
-                     * Match the directory to a catalogue entry.
-                     *
-                     * @param {{ id: string }} entry - One catalogue entry.
-                     * @returns {boolean} Whether it names this directory.
-                     */
-                    (entry) => entry.id === name
-                )
+            (entry) => entry.id
         )
-    )
-        throw new Error('Uncatalogued reference tree');
-    let bytes = 0;
-    let files = 0;
-    for (const requested of catalog) {
-        const entry = sources.find(
-            /**
-             * Find the inventory entry for this catalogue pin.
-             *
-             * @param {{ id: string }} source - One source inventory entry.
-             * @returns {boolean} Whether it has the requested identifier.
-             */
-            (source) => source.id === requested.id
-        );
-        for (const key of ['upstream', 'commit', 'ref', 'license', 'packages'])
-            if (JSON.stringify(entry?.[key]) !== JSON.stringify(requested[key]))
-                throw new Error(`Reference pin drift: ${requested.id}/${key}`);
+    );
+    if (ids.size !== catalog.length) throw new Error('Duplicate reference id');
+    const paths = new Set([...ids].map(referencePath));
+    for (const line of gitmodules(root, ['--get-regexp', '^submodule\\..*\\.path$'])) {
+        const path = line.split(' ')[1];
+        if (path.startsWith('externals/upstream/') && !paths.has(path))
+            throw new Error(`Uncatalogued reference submodule: ${path}`);
+    }
+    const tree = join(root, 'externals/upstream');
+    for (const name of existsSync(tree) ? readdirSync(tree) : [])
+        if (!ids.has(name)) throw new Error(`Uncatalogued reference tree: externals/upstream/${name}`);
+    for (const entry of catalog) {
         if (!/^[a-z0-9-]+$/.test(entry.id) || !/^[a-f0-9]{40}$/.test(entry.commit))
             throw new Error('Invalid source identity');
-        const base = join(bundle, entry.id);
-        const total = sourceIdentity(base);
-        bytes += total.bytes;
-        files += total.files;
-        if (!entry.notices.length) throw new Error(`No upstream notices: ${entry.id}`);
-        for (const path of [...requested.paths, ...entry.notices]) {
+        for (const path of entry.paths)
             if (path !== '.' && (path.startsWith('/') || path.split('/').includes('..')))
                 throw new Error('Unsafe source path');
-            const actual = sourceIdentity(join(base, path), base).hash.toString('hex');
-            if (actual !== entry.trees[path])
-                throw new Error(`Upstream source changed or incomplete: ${entry.id}/${path}`);
-        }
-        for (const [path, expected] of Object.entries(entry.trees))
-            if (sourceIdentity(join(base, path), base).hash.toString('hex') !== expected)
-                throw new Error(`Upstream metadata changed: ${entry.id}/${path}`);
-        const scopes = Object.keys(entry.trees);
-        /**
-         * Reject any file in the reference tree that no pinned scope covers.
-         *
-         * @param {string} directory - The directory to scan.
-         * @param {string} [prefix] - The directory's path relative to the reference root.
-         */
-        const scopedFiles = (directory, prefix = '') => {
-            for (const item of readdirSync(directory, { withFileTypes: true })) {
-                const path = prefix + item.name;
-                if (
-                    scopes.some(
-                        /**
-                         * Check whether a pinned scope covers this path.
-                         *
-                         * @param {string} scope - One pinned tree path.
-                         * @returns {boolean} Whether the scope is the whole tree, this path, or an ancestor of it.
-                         */
-                        (scope) => scope === '.' || path === scope || path.startsWith(scope + '/')
-                    )
-                )
-                    continue;
-                if (
-                    item.isDirectory() &&
-                    scopes.some(
-                        /**
-                         * Check whether a pinned scope lies inside this directory.
-                         *
-                         * @param {string} scope - One pinned tree path.
-                         * @returns {boolean} Whether the scope is a descendant of this directory.
-                         */
-                        (scope) => scope.startsWith(path + '/')
-                    )
-                )
-                    scopedFiles(join(directory, item.name), path + '/');
-                else throw new Error(`Uncatalogued reference file: ${entry.id}/${path}`);
-            }
-        };
-        scopedFiles(base);
+        const name = `submodule.upstream/${entry.id}`;
+        const path = referencePath(entry.id);
+        if (gitmodules(root, ['--get', `${name}.path`])[0] !== path)
+            throw new Error(`Reference is not a submodule: ${entry.id}`);
+        if (gitmodules(root, ['--get', `${name}.url`])[0] !== entry.upstream)
+            throw new Error(`Reference url drift: ${entry.id}`);
+        if (gitmodules(root, ['--get', `${name}.update`])[0] !== 'none')
+            throw new Error(`Reference must set update = none: ${entry.id}`);
+        if (
+            JSON.stringify(gitmodules(root, ['--get-all', `${name}.sparse`])) !==
+            JSON.stringify(sparsePatterns(entry.paths))
+        )
+            throw new Error(`Reference sparse paths drift: ${entry.id}`);
+        if (gitlink(root, path) !== entry.commit) throw new Error(`Reference pin drift: ${entry.id}`);
     }
-    if (bytes > 350 * 1024 * 1024) throw new Error('Reference source exceeds the reviewed 350 MiB budget');
     const rootManifest = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'));
     const manifests = [rootManifest];
     /**
@@ -303,12 +168,12 @@ export const checkReferences = (root) => {
     if (!/^\s+- externals\/\*\*\s*$/m.test(readFileSync(join(root, '.github/codeql/codeql-config.yml'), 'utf8')))
         throw new Error('CodeQL reference exclusion is missing');
     if (!workspace.includes(`effect: ${pins.get('effect')}`)) throw new Error('Effect catalog/reference drift');
-    return { sources: sources.length, files, bytes };
+    return { sources: catalog.length };
 };
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
     const result = checkReferences(resolve(dirname(fileURLToPath(import.meta.url)), '../..'));
     console.log(
-        `Upstream references: ${result.sources} pinned trees, ${result.files} files, ${result.bytes} bytes; exact source identities and workspace isolation pass`
+        `Upstream references: ${result.sources} pinned submodules match the catalog; versions and workspace isolation pass`
     );
 }

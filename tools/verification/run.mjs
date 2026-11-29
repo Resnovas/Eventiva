@@ -21,6 +21,7 @@ import { join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import { fileURLToPath } from 'node:url';
 import { checkWorkspaceGraph } from '../resources/boundaries.mjs';
+import { stagedPaths } from './static-affected.mjs';
 
 const root = resolve(import.meta.dirname, '../..');
 
@@ -419,13 +420,14 @@ export function main() {
     const base = git('rev-parse', '--verify', `${values.base}^{commit}`).trim();
     const paths = [
         ...new Set(
-            (values.staged
-                ? git('diff', '--cached', '--name-only', '--no-renames', '-z')
-                : git('diff', '--name-only', '--no-renames', '-z', base, '--') +
-                  git('ls-files', '--others', '--exclude-standard', '-z')
-            )
-                .split('\0')
-                .filter(Boolean)
+            values.staged
+                ? stagedPaths(root)
+                : (
+                      git('diff', '--name-only', '--no-renames', '-z', base, '--') +
+                      git('ls-files', '--others', '--exclude-standard', '-z')
+                  )
+                      .split('\0')
+                      .filter(Boolean)
         ),
     ].sort();
     const graph = checkWorkspaceGraph(root);
