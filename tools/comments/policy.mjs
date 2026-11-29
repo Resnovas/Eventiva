@@ -33,6 +33,7 @@ const TS_EXPECT_ERROR = /^\s*@ts-expect-error\b/;
  * Locate exact outer compiler directives on module-level native Effect generator definitions.
  * Inspect only direct const initializers and previously initialized pipeable bindings: names inside functions cannot borrow the module import.
  *
+ * @since 0.0.1
  * @param {string} text - Complete module text, including comment trivia.
  * @param {string} filename - Source path used for TS/TSX parsing.
  * @returns {Set<number>} Offsets of directives safe to exclude from the comment budget.

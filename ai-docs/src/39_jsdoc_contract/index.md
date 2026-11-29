@@ -1,6 +1,6 @@
 # The JSDoc tag contract
 
-`eslint.config.mjs` applies `eslint-plugin-jsdoc` 65.4.6 to the globs in `jsdocAdoptedFiles`. The target is every JS/TS file in `packages`, `apps`, `tests`, `tools`, `scripts` and `storage`, except files synced from `Resnovas/.github`. Add a group's glob in the commit that clears its findings; never add a baseline or suppression. Read the table in `docs/documentation-standard.md` before writing JSDoc.
+`eslint.config.mjs` applies `eslint-plugin-jsdoc` 65.5.0 to the globs in `jsdocAdoptedFiles`. The target is every JS/TS file in `packages`, `apps`, `tests`, `tools`, `scripts` and `storage`, except files synced from `Resnovas/.github`. Add a group's glob in the commit that clears its findings; never add a baseline or suppression. `nx run-many -t lint` runs it: each project lints its own root, and the root project's `lint` target lints `eslint.config.mjs`, `vitest.shared.ts` and `tools/`, skipping files whose opening lines carry `Synced from Resnovas/.github`. Read the table in `docs/documentation-standard.md` before writing JSDoc.
 
 - Each callable gets a sentence description, `@param` per parameter and `@returns` when it returns a value.
 - Each export gets `@since <package version>` and `@example`.
