@@ -21,7 +21,14 @@ import type { SqlError } from '@effect/sql/SqlError';
 import { Caller, type CallerIdentity } from '@eventiva/contracts/caller';
 import { SessionId, SubjectId, TenantId } from '@eventiva/contracts/ids';
 import type { Receipt } from '@eventiva/contracts/receipt';
-import { CurrentTenant, type GuardedCommand, RoutingDenied, Storage, TenantRouter } from '@eventiva/contracts/storage';
+import {
+    Conflict,
+    CurrentTenant,
+    type GuardedCommand,
+    RoutingDenied,
+    Storage,
+    TenantRouter,
+} from '@eventiva/contracts/storage';
 import { load, migrate, type Dialect } from '@eventiva/integrations.sql/migrations';
 import { client } from '@eventiva/integrations.sql/postgres';
 import { router, sqlRouter } from '@eventiva/integrations.sql/router';
@@ -642,6 +649,129 @@ for (const dialect of ['postgres', 'sqlite'] as const)
                                     version: 1,
                                     payload: { winner: winner.i },
                                 });
+                            }
+                        )
+                    ),
+                30000
+            );
+
+            it.effect(
+                'reusing a client mutation id on another record is a typed duplicate that rolls the update back',
+                /** Verify the transition history key cannot be reused across records, even while its first use is uncommitted. */ () =>
+                    withStore(
+                        dialect,
+                        Effect.gen(
+                            /** Reuse one id after commit, then race a second use against an uncommitted first use. */ function* () {
+                                const s = yield* Storage;
+                                const sql = yield* SqlClient.SqlClient;
+                                for (const n of [600, 601, 602, 603, 604]) yield* s.create(record(n));
+                                const now = yield* Clock.currentTimeMillis;
+                                const reused = id(6000);
+                                yield* s.compareAndSet(
+                                    command(600, now, { clientMutationId: reused }),
+                                    'confirmed',
+                                    null,
+                                    machine
+                                );
+                                expect(
+                                    yield* Effect.either(
+                                        s.compareAndSet(
+                                            command(600, now, { clientMutationId: reused }),
+                                            'confirmed',
+                                            null,
+                                            machine
+                                        )
+                                    )
+                                ).toMatchObject({ left: { id: id(600), reason: 'stale' } });
+                                for (const [overrides, reason] of [
+                                    [{ expectedVersion: 3 }, 'stale'],
+                                    [{ deadline: now }, 'expired'],
+                                    [{}, 'duplicate'],
+                                ] as const)
+                                    expect(
+                                        yield* Effect.either(
+                                            s.compareAndSet(
+                                                command(601, now, { ...overrides, clientMutationId: reused }),
+                                                'confirmed',
+                                                null,
+                                                machine
+                                            )
+                                        )
+                                    ).toMatchObject({
+                                        left: {
+                                            _tag: 'StorageConflict',
+                                            id: reason === 'duplicate' ? reused : id(601),
+                                            reason,
+                                        },
+                                    });
+                                expect(yield* s.get(id(601))).toEqual(record(601));
+                                for (const [holder, contender, outcome] of [
+                                    [602, 603, 'commit'],
+                                    [604, 601, 'rollback'],
+                                ] as const) {
+                                    const shared = id(7000 + holder);
+                                    const locked = yield* Deferred.make<void>();
+                                    const release = yield* Deferred.make<void>();
+                                    const first = yield* Effect.fork(
+                                        Effect.either(
+                                            s.transaction(
+                                                Effect.gen(
+                                                    /** Keep the first use's history row uncommitted until released. */ function* () {
+                                                        yield* s.compareAndSet(
+                                                            command(holder, now, { clientMutationId: shared }),
+                                                            'confirmed',
+                                                            null,
+                                                            machine
+                                                        );
+                                                        yield* Deferred.succeed(locked, undefined);
+                                                        yield* Deferred.await(release);
+                                                        if (outcome === 'rollback')
+                                                            return yield* new Conflict({ id: shared, reason: 'stale' });
+                                                    }
+                                                )
+                                            )
+                                        )
+                                    );
+                                    yield* Deferred.await(locked);
+                                    const second = yield* Effect.fork(
+                                        Effect.either(
+                                            s.compareAndSet(
+                                                command(contender, now, { clientMutationId: shared }),
+                                                'confirmed',
+                                                null,
+                                                machine
+                                            )
+                                        )
+                                    );
+                                    if (dialect === 'postgres')
+                                        expect(yield* waiters(sql, 'INSERT INTO transition_history', 1)).toBe(1);
+                                    yield* Deferred.succeed(release, undefined);
+                                    expect(Either.isRight(yield* Fiber.join(first))).toBe(outcome === 'commit');
+                                    const result = yield* Fiber.join(second);
+                                    if (outcome === 'commit') {
+                                        expect(result).toMatchObject({ left: { id: shared, reason: 'duplicate' } });
+                                        expect(yield* s.get(id(contender))).toEqual(record(contender));
+                                        expect(yield* s.get(id(holder))).toMatchObject({ version: 1 });
+                                    } else {
+                                        expect(Either.isRight(result)).toBe(true);
+                                        expect(yield* s.get(id(contender))).toMatchObject({ version: 1 });
+                                        expect(yield* s.get(id(holder))).toEqual(record(holder));
+                                    }
+                                }
+                                const history = yield* sql<{
+                                    command_id: string;
+                                    record_id: string;
+                                }>`SELECT command_id, record_id FROM transition_history`;
+                                expect(
+                                    [...history].sort(
+                                        /** Order rows by command id code units. */ (a, b) =>
+                                            a.command_id < b.command_id ? -1 : a.command_id > b.command_id ? 1 : 0
+                                    )
+                                ).toEqual([
+                                    { command_id: reused, record_id: id(600) },
+                                    { command_id: id(7602), record_id: id(602) },
+                                    { command_id: id(7604), record_id: id(601) },
+                                ]);
                             }
                         )
                     ),
