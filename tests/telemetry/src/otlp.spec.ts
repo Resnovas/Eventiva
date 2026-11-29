@@ -269,7 +269,7 @@ describe('optional OTLP span export', /** Exercise wire compatibility, safe defa
     );
 
     it.effect(
-        'defaults off, and separate flag, authority and local telemetry opt-outs prevent every request',
+        'defaults off, and explicit provider, flag, authority and local telemetry opt-outs prevent every request',
         /**
          * Test each disabled gate with all other prerequisites enabled.
          *
@@ -294,6 +294,31 @@ describe('optional OTLP span export', /** Exercise wire compatibility, safe defa
                     const config = yield* otlpConfig.pipe(Effect.withConfigProvider(ConfigProvider.fromMap(new Map())));
                     expect(config.enabled).toBe(false);
                     expect(Redacted.value(config.endpoint)).toBe('http://127.0.0.1:4318/v1/traces');
+                    yield* Effect.void.pipe(
+                        Effect.withSpan('sample.completed'),
+                        Effect.provide(
+                            telemetryLayer({ ...catalog, attributes: {} }).pipe(
+                                Layer.provide(
+                                    governedTelemetrySinkLayer(binding, catalog).pipe(
+                                        Layer.provide(otlpTelemetryLayer(binding)),
+                                        Layer.provide(enabled),
+                                        Layer.provide(allow),
+                                        Layer.provide(http.layer)
+                                    )
+                                )
+                            )
+                        ),
+                        Effect.withConfigProvider(
+                            ConfigProvider.fromMap(
+                                new Map([
+                                    ['telemetry.otlp.enabled', 'false'],
+                                    ['telemetry.otlp.endpoint', Redacted.value(settings.endpoint)],
+                                    ['telemetry.otlp.headers', Redacted.value(settings.headers)],
+                                    ['telemetry.otlp.timeoutMs', '100'],
+                                ])
+                            )
+                        )
+                    );
                     for (const gates of [
                         Layer.merge(FlagsSafeDefaults, allow),
                         Layer.merge(enabled, TelemetryExportDeny),

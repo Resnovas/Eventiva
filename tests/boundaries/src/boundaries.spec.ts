@@ -159,6 +159,64 @@ describe(
             ).toEqual(['@nx/enforce-module-boundaries', 'no-restricted-imports']);
         });
 
+        it('F15 keeps telemetry vendor SDKs and their adapters out of core, which still imports effect', /** Pin the name-based vendor rule for every import form, the graph allowlist for installed SDKs, and the integration-owned control (EVE-289). */ async () => {
+            const vendor = 'eventiva/no-vendor-telemetry';
+            /**
+             * Lint one probe at a real project path and keep only the rule identities, sorted.
+             *
+             * @param file - Workspace path the probe is linted as.
+             * @param code - Probe source text.
+             * @returns The sorted rule ids, independent of diagnostic wording and report order.
+             */
+            const ruleIds = async (file: string, code: string) =>
+                (await rulesInText(file, code))
+                    .map(
+                        /**
+                         * Compare enforcement identities rather than diagnostic prose.
+                         *
+                         * @param diagnostic - One rule id and message pair.
+                         * @returns The rule id.
+                         */
+                        (diagnostic) => diagnostic[0]
+                    )
+                    .sort();
+            /**
+             * Build a static named import probe.
+             *
+             * @param from - Module specifier the probe imports.
+             * @returns Probe source text.
+             */
+            const named = (from: string) => `import { x } from '${from}';\nexport const y = x;\n`;
+            for (const core of ['packages/contracts', 'packages/schema', 'packages/runtime']) {
+                const probe = `${core}/src/vendor-probe.ts`;
+                for (const code of [
+                    named('@sentry/node'),
+                    named('@sentry/opentelemetry'),
+                    named('@sentry-internal/browser-utils'),
+                    named('sentry-expo'),
+                    "export { x } from '@sentry/node';\n",
+                    "export const y = () => import('@sentry/node');\n",
+                    "export type Y = typeof import('@sentry/node');\n",
+                ])
+                    expect(await ruleIds(probe, code), code).toEqual([vendor]);
+                for (const from of ['@effect/opentelemetry', '@posthog/core', 'posthog-node', '@opentelemetry/api'])
+                    expect(await ruleIds(probe, named(from))).toContain(vendor);
+                for (const from of ['posthog-node', '@opentelemetry/api'])
+                    expect(await ruleIds(probe, named(from))).toContain('@nx/enforce-module-boundaries');
+                for (const from of [
+                    '@eventiva/integrations.telemetry.server/otlp',
+                    '@eventiva/integrations.posthog.server/telemetry',
+                ])
+                    expect(await ruleIds(probe, named(from))).toContain('@nx/enforce-module-boundaries');
+                for (const from of ['effect', 'effect/Tracer']) expect(await ruleIds(probe, named(from))).toEqual([]);
+                expect(await ruleIds(probe, named('./posthog-adapter'))).not.toContain(vendor);
+            }
+            for (const from of ['@opentelemetry/api', 'posthog-node', '@posthog/core'])
+                expect(
+                    await ruleIds('packages/integrations/telemetry.server/src/vendor-probe.ts', named(from))
+                ).toEqual([]);
+        });
+
         it('F10 refuses hard-coded strings in client JSX', /** Keep visible client copy on the localization path. */ async () => {
             // A client path activates the same JSX policy as production source.
             const [result] = await eslint.lintText(

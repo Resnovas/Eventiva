@@ -18,6 +18,7 @@ import { type ActionSpec, define, type Risk, type SideEffect } from '@eventiva/c
 import { Authorizer, Caller, type CallerIdentity } from '@eventiva/contracts/caller';
 import { FlagsSafeDefaults } from '@eventiva/contracts/flags';
 import { SessionId, SubjectId, TenantId } from '@eventiva/contracts/ids';
+import { TelemetrySink, TelemetrySinkFailure } from '@eventiva/contracts/observability';
 import type { JsonValue } from '@eventiva/contracts/storage';
 import { implement } from '@eventiva/runtime/action';
 import { ActionHost, ActionHostLive } from '@eventiva/runtime/host';
@@ -28,11 +29,13 @@ import {
     type InvocationResult,
     type InvokeOptions,
 } from '@eventiva/runtime/invocation';
+import { telemetryLayer } from '@eventiva/runtime/telemetry';
 import { makeTestOnlyHarness, testOnlyDigest } from '@eventiva/runtime/testing';
 import { describe, expect, it } from '@effect/vitest';
 import {
     Cause,
     Clock,
+    Config,
     Context,
     Deferred,
     Effect,
@@ -1530,6 +1533,87 @@ describe('A4: receipts, fail-closed audit and bounded recovery', /** Register au
                     }
                     expect(receipts).toHaveLength(6);
                     expect(yield* Ref.get(t.calls)).toBe(3);
+                }
+            )
+    );
+
+    it.scopedLive(
+        'keeps durable receipts and outage denial when optional telemetry is off, failing, dying or saturated',
+        /** Vary only the optional telemetry pipeline around real host execution, first with working audit and then without it (EVE-289). */ () =>
+            Effect.gen(
+                /** Require the same receipts and the same fail-closed denial whatever happens to optional telemetry. */ function* () {
+                    const blocked = yield* Deferred.make<void>();
+                    const modes = [
+                        { name: 'opted out', enabled: false, capacity: 16, write: Effect.void },
+                        {
+                            name: 'failing',
+                            enabled: true,
+                            capacity: 16,
+                            write: Effect.fail(new TelemetrySinkFailure({ reason: 'unavailable' })),
+                        },
+                        { name: 'dying', enabled: true, capacity: 16, write: Effect.dieMessage('telemetry-defect') },
+                        { name: 'saturated', enabled: true, capacity: 1, write: Deferred.await(blocked) },
+                    ] as const;
+                    for (const mode of modes) {
+                        const t = yield* setup([spec('write'), spec('read', { sensitive: true })]);
+                        const attempts = yield* Ref.make(0);
+                        const sink = Layer.succeed(TelemetrySink, {
+                            /**
+                             * Count every delivery attempt, then apply this mode's optional-telemetry behaviour.
+                             *
+                             * @returns The mode's write outcome after recording the attempt.
+                             */
+                            write: () =>
+                                Ref.update(
+                                    attempts,
+                                    /** Add one attempted record. */ (n) => n + 1
+                                ).pipe(Effect.zipRight(mode.write)),
+                            flush: Effect.void,
+                        });
+                        const telemetry = telemetryLayer(
+                            {
+                                messages: { 'action.fixture.write': 'Write.', 'action.fixture.read': 'Read.' },
+                                attributes: {},
+                            },
+                            Config.succeed({ enabled: mode.enabled, capacity: mode.capacity, timeoutMs: 100 })
+                        ).pipe(Layer.provide(sink));
+                        yield* Effect.gen(
+                            /** Execute protected work inside this mode's telemetry scope, which closes before the next mode. */ function* () {
+                                const write = yield* t.execute('fixture.write');
+                                const read = yield* t.execute('fixture.read');
+                                for (const result of [write, read]) {
+                                    expect(Exit.isSuccess(result.result), mode.name).toBe(true);
+                                    expect(result.audit, mode.name).toBe('durable');
+                                    expect(result.receipt.outcome, mode.name).toBe('succeeded');
+                                }
+                                const state = yield* Ref.get(t.h.state);
+                                expect(state.receipts, mode.name).toEqual([write.receipt, read.receipt]);
+                                expect(state.spool, mode.name).toEqual([]);
+                                yield* Ref.set(t.h.auditOnline, false);
+                                const denied = [
+                                    yield* Effect.flip(t.execute('fixture.write', input, { idempotencyKey: 'outage' })),
+                                    yield* Effect.flip(t.execute('fixture.read')),
+                                ];
+                                expect(
+                                    denied.map(
+                                        /**
+                                         * Compare the fail-closed tag, not the message.
+                                         *
+                                         * @param error - One typed execution failure.
+                                         * @returns Its tag.
+                                         */
+                                        (error) => error._tag
+                                    ),
+                                    mode.name
+                                ).toEqual(['AuditUnavailable', 'AuditUnavailable']);
+                                expect(yield* Ref.get(t.calls), mode.name).toBe(2);
+                                expect((yield* Ref.get(t.h.state)).domain, mode.name).toHaveLength(1);
+                            }
+                        ).pipe(Effect.provide(telemetry), Effect.scoped);
+                        const attempted = yield* Ref.get(attempts);
+                        if (mode.enabled) expect(attempted, mode.name).toBeGreaterThan(0);
+                        else expect(attempted, mode.name).toBe(0);
+                    }
                 }
             )
     );
