@@ -493,13 +493,18 @@ export const storage = (dialect: Dialect) =>
                     /**
                      * Apply an allowed version/state transition after deadline and lease checks, recording history atomically.
                      *
+                     * The client mutation id is the transition history key. Its insert-or-ignore waits for any concurrent
+                     * holder of the same id, so reuse on any record is a typed `duplicate` conflict that rolls back the
+                     * update rather than a driver failure. An exact retry after success still reports `stale` first;
+                     * action-level replay belongs to `commit`, not to this command.
+                     *
                      * @param input - Guarded command containing record identity, expected version/state, and deadline.
                      * @param next - Target state to transition into.
                      * @param payload - Replacement JSON payload for the updated record.
                      * @param machine - State machine transition map allowing state-to-next edges.
                      * @param leaseUntil - Optional Unix millisecond lease expiry for the updated record.
                      * @returns An Effect yielding the decoded updated stored record.
-                     * @fails Conflict when the command or lease is expired, the record is stale, or the transition is disallowed.
+                     * @fails Conflict when the command or lease is expired, the record is stale, the transition is disallowed, or the client mutation id already recorded a transition.
                      * @fails StorageFailure when validation or persistence fails.
                      */
                     compareAndSet: (input, next, payload, machine, leaseUntil) =>
@@ -542,7 +547,13 @@ export const storage = (dialect: Dialect) =>
                                         yield* sql<Row>`UPDATE operational_record SET state = ${next}, version = version + 1, payload = ${body}, lease_until = ${leaseUntil === undefined ? null : time(leaseUntil)} WHERE id = ${command.id} AND version = ${command.expectedVersion} AND state = ${command.expectedState} RETURNING *`;
                                     const updated = rows[0];
                                     if (!updated) return yield* new Conflict({ id: command.id, reason: 'stale' });
-                                    yield* sql`INSERT INTO transition_history (command_id, record_id, previous_state, next_state, version, occurred_at) VALUES (${command.clientMutationId}, ${command.id}, ${command.expectedState}, ${next}, ${command.expectedVersion + 1}, ${time(now)})`;
+                                    const history =
+                                        yield* sql`INSERT INTO transition_history (command_id, record_id, previous_state, next_state, version, occurred_at) VALUES (${command.clientMutationId}, ${command.id}, ${command.expectedState}, ${next}, ${command.expectedVersion + 1}, ${time(now)}) ON CONFLICT (command_id) DO NOTHING RETURNING command_id`;
+                                    if (history.length !== 1)
+                                        return yield* new Conflict({
+                                            id: command.clientMutationId,
+                                            reason: 'duplicate',
+                                        });
                                     return yield* record(updated);
                                 }
                             )

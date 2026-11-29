@@ -21,8 +21,12 @@ import { Effect, Layer, Redacted } from 'effect';
 /**
  * Persistent Node-local dev/staging database; callers own private directory provisioning and trusted tenant routing.
  *
+ * The client opens the file in write-ahead-log mode. The bundled driver is built with
+ * `SQLITE_DEFAULT_WAL_SYNCHRONOUS=1`, so an existing WAL database would otherwise reopen at NORMAL synchronous,
+ * where a power loss can drop the latest committed transactions. FULL is set explicitly on every open.
+ *
  * @param filename - The redacted path of the SQLite database file; its directory must already exist.
- * @returns A layer providing the SQLite client with foreign-key enforcement enabled.
+ * @returns A layer providing the SQLite client with WAL journaling, FULL synchronous commits and foreign-key enforcement.
  * @since 0.0.1
  * @example
  * const program = Effect.provide(migrate('sqlite', migrations), localFile(Redacted.make('/var/lib/eventiva/tenant.db')));
@@ -30,9 +34,10 @@ import { Effect, Layer, Redacted } from 'effect';
 export const localFile = (filename: Redacted.Redacted<string>) =>
     Layer.effectDiscard(
         Effect.gen(
-            /** Match conformance referential integrity; persistence alone never provisions identity or consent. */ function* () {
+            /** Match conformance referential integrity and make each commit durable; persistence alone never provisions identity or consent. */ function* () {
                 const sql = yield* SqlClient.SqlClient;
                 yield* sql`PRAGMA foreign_keys = ON`;
+                yield* sql`PRAGMA synchronous = FULL`;
             }
         )
     ).pipe(Layer.provideMerge(SqliteClient.layer({ filename: Redacted.value(filename) })));

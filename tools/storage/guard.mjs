@@ -15,7 +15,7 @@
  */
 
 import { createHash } from 'node:crypto';
-import { lstatSync, readdirSync, readFileSync } from 'node:fs';
+import { closeSync, constants, existsSync, fstatSync, lstatSync, openSync, readdirSync, readFileSync } from 'node:fs';
 import { join, relative, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 
@@ -25,8 +25,12 @@ const help = `Usage: node tools/storage/guard.mjs [--root DIR]
 Dependency-free EVE-42 forward-only migration policy check. Never executes SQL
 or commands, connects to a database, or writes a checksum ledger.
 
---root DIR        Repository to scan for package.json scripts (default: cwd).
-                  Skips hidden, archived examples, vendored and build directories.
+--root DIR        Repository to scan (default: cwd): package.json scripts and
+                  nx.targets, project.json targets and root nx.json
+                  targetDefaults (target command/commands, including
+                  configurations), and .github/workflows/*.yml|yaml run steps.
+                  Skips hidden, archived examples, vendored and build directories;
+                  only the root .github/workflows directory is read.
 --migrations DIR  Recursively check every .sql file, relative to --root.
 --applied FILE    Required with --migrations: trusted JSON object mapping applied
                   relative SQL paths to lowercase SHA-256 hashes of exact bytes.
@@ -42,7 +46,12 @@ Examples:
   node tools/storage/guard.mjs --command 'pnpm exec drizzle-kit push'
   node --test tools/storage/guard.test.mjs
 
-Schema push via Drizzle/Prisma commands in scripts or --command is forbidden.
+Schema push via Drizzle/Prisma commands in scripts, Nx targets, workflow run
+steps or --command is forbidden. Workflow run: keys, bare or quoted, are read
+lexically: inline, plain or quoted multi-line, literal and folded values;
+literal blocks are checked line by line after joining backslash continuations.
+Flow-style mappings, composite actions, files outside .github/workflows and
+targets inferred by Nx plugins are not read.
 Every applied migration must still exist with its original checksum. New forward
 migrations need no down step. No tenant-predicate checks are performed.
 
@@ -60,7 +69,10 @@ must precede the statement, not occur inside a string or a previous statement.
 This is a static policy check, not a SQL parser, shell sandbox or proof of safe
 recovery. Dynamic SQL, stored bodies and indirect shell wrappers require review.
 Annotations record intent; compatibility, backfills and restore tests remain
-deployment responsibilities. Root-check/CI wiring is a separate integration.
+deployment responsibilities. Root node --run check runs this guard through
+tools/storage/policy.mjs, which derives --applied from a Git baseline (HEAD, or
+the trusted STORAGE_MIGRATION_BASE commit in CI); deployment must still supply
+the protected database ledger.
 Without --migrations/--applied only command policy is checked; counts say so.
 Exit 0: checked inputs pass. Exit 1: policy violation or invalid/unreadable input.
 `;
@@ -81,12 +93,12 @@ const ignored = new Set([
 ]);
 
 /**
- * Discover package manifests without following symlinks into other source trees.
+ * Discover package and Nx project manifests without following symlinks into other source trees.
  *
  * @param directory - Workspace directory whose entries are in scope.
  * @returns Manifest paths outside the excluded directories.
  */
-function packageFiles(directory) {
+function manifestFiles(directory) {
     return readdirSync(directory, { withFileTypes: true }).flatMap(
         /**
          * Exclude hidden and generated entries before descending into directories.
@@ -96,10 +108,178 @@ function packageFiles(directory) {
          */ (entry) => {
             if (entry.name.startsWith('.') || ignored.has(entry.name)) return [];
             const path = join(directory, entry.name);
-            if (entry.isDirectory()) return packageFiles(path);
-            return entry.isFile() && entry.name === 'package.json' ? [path] : [];
+            if (entry.isDirectory()) return manifestFiles(path);
+            return entry.isFile() && (entry.name === 'package.json' || entry.name === 'project.json') ? [path] : [];
         }
     );
+}
+
+/**
+ * Require a JSON object where a manifest declares a keyed section, so malformed input cannot pass as empty.
+ *
+ * @param value - Parsed section value, possibly absent.
+ * @param label - Diagnostic location of the section.
+ * @returns The section entries, or none when the section is absent.
+ */
+function entries(value, label) {
+    if (value === undefined) return [];
+    if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error(`Invalid ${label}`);
+    return Object.entries(value);
+}
+
+/**
+ * Collect every shell command an Nx target can run, from the target shorthand, its options and each configuration.
+ *
+ * Executors are not filtered: any `command` or `commands` option is inspected, which covers `nx:run-commands`
+ * without trusting an executor name to decide whether a string is a shell command.
+ *
+ * @param target - One parsed target definition.
+ * @param label - Diagnostic location of the target.
+ * @returns Diagnostic labels paired with command text.
+ */
+function targetCommands(target, label) {
+    if (!target || typeof target !== 'object' || Array.isArray(target)) throw new Error(`Invalid target ${label}`);
+    const commands = [];
+    /**
+     * Accept only the run-commands shapes: a command string, or a list of strings or `{ command }` objects.
+     *
+     * @param options - Option object that may declare commands.
+     * @param prefix - Diagnostic location of the option object.
+     */
+    const collect = (options, prefix) => {
+        if (options.command !== undefined) {
+            if (typeof options.command !== 'string') throw new Error(`Invalid command at ${prefix}.command`);
+            commands.push([`${prefix}.command`, options.command]);
+        }
+        if (options.commands === undefined) return;
+        if (!Array.isArray(options.commands)) throw new Error(`Invalid commands at ${prefix}.commands`);
+        options.commands.forEach(
+            /**
+             * Record one listed command by its index.
+             *
+             * @param entry - A command string or an object carrying a command string.
+             * @param index - Position of the entry in the list.
+             */ (entry, index) => {
+                const text = typeof entry === 'string' ? entry : entry?.command;
+                if (typeof text !== 'string') throw new Error(`Invalid command at ${prefix}.commands[${index}]`);
+                commands.push([`${prefix}.commands[${index}]`, text]);
+            }
+        );
+    };
+    collect(target, label);
+    if (target.options !== undefined) {
+        entries(target.options, `options in ${label}`);
+        collect(target.options, `${label}.options`);
+    }
+    for (const [name, options] of entries(target.configurations, `configurations in ${label}`)) {
+        entries(options, `configuration ${name} in ${label}`);
+        collect(options, `${label}.configurations.${name}`);
+    }
+    return commands;
+}
+
+/**
+ * Extract the shell lines of `run:` steps from workflow YAML without a parser dependency.
+ *
+ * Bare, single-quoted and double-quoted `run` keys are read. Literal blocks yield one command per line after joining
+ * backslash continuations. Folded blocks and plain or quoted values, together with their continuation lines indented
+ * deeper than the key, yield one command per paragraph, matching how YAML folds them; quote characters are left for
+ * the command check to strip.
+ *
+ * @param text - Workflow file contents.
+ * @returns One-based line numbers paired with the command text starting there.
+ */
+function workflowRuns(text) {
+    const lines = text.split(/\r?\n/);
+    const runs = [];
+    for (let index = 0; index < lines.length; index++) {
+        const match = /^(\s*)(-\s+)?(["']?)run\3:(?:\s+(.*?))?\s*$/.exec(lines[index]);
+        if (!match) continue;
+        const column = match[1].length + (match[2]?.length ?? 0);
+        const value = match[4] ?? '';
+        const block = /^[|>](?:[1-9][+-]?|[+-][1-9]?)?(?:\s+#.*)?$/.test(value);
+        const literal = block && value.startsWith('|');
+        const body = value && !block ? [[index + 1, value]] : [];
+        let next = index + 1;
+        for (; next < lines.length; next++) {
+            const line = lines[next];
+            if (line.trim() && line.length - line.trimStart().length <= column) break;
+            body.push([next + 1, line.trim()]);
+        }
+        index = next - 1;
+        let pending;
+        for (const [line, content] of body) {
+            if (!content) {
+                if (pending) runs.push(pending);
+                pending = undefined;
+                continue;
+            }
+            if (!pending) pending = [line, content];
+            else pending = [pending[0], `${pending[1]}${literal ? '\n' : ' '}${content}`];
+            if (literal && !content.endsWith('\\')) {
+                runs.push(pending);
+                pending = undefined;
+            }
+        }
+        if (pending) runs.push(pending);
+    }
+    return runs;
+}
+
+/**
+ * Read the root nx.json through one descriptor, so the regular-file check and the read cannot see different files.
+ *
+ * The descriptor is opened without following a final symlink and checked with fstat; a separate existence or lstat
+ * check followed by a read by path would let the file change between the two calls.
+ *
+ * @param root - Repository root being scanned.
+ * @returns The nx.json text, or undefined when the repository has no nx.json.
+ */
+function workspaceConfig(root) {
+    let descriptor;
+    try {
+        descriptor = openSync(join(root, 'nx.json'), constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0));
+    } catch (error) {
+        if (error?.code === 'ENOENT') return undefined;
+        if (error?.code === 'ELOOP') throw new Error('nx.json must be a regular file', { cause: error });
+        throw error;
+    }
+    try {
+        if (!fstatSync(descriptor).isFile()) throw new Error('nx.json must be a regular file');
+        return readFileSync(descriptor, 'utf8');
+    } finally {
+        closeSync(descriptor);
+    }
+}
+
+/**
+ * Read root workflow files only; a missing directory means the repository declares no workflows.
+ *
+ * @param root - Repository root being scanned.
+ * @returns Workflow paths with a YAML extension, in name order.
+ */
+function workflowFiles(root) {
+    const directory = join(root, '.github', 'workflows');
+    if (!existsSync(directory)) return [];
+    if (!lstatSync(directory).isDirectory()) throw new Error('.github/workflows must be a directory');
+    return readdirSync(directory, { withFileTypes: true })
+        .filter(
+            /**
+             * Keep regular YAML files; nested directories are not workflow definitions.
+             *
+             * @param entry - Workflow directory entry with its on-disk file type.
+             * @returns Whether the entry is a workflow file.
+             */ (entry) => entry.isFile() && /\.ya?ml$/i.test(entry.name)
+        )
+        .map(
+            /**
+             * Resolve one workflow entry to its path.
+             *
+             * @param entry - Workflow file entry.
+             * @returns The workflow file path.
+             */ (entry) => join(directory, entry.name)
+        )
+        .sort();
 }
 
 /**
@@ -287,20 +467,44 @@ function main() {
          */ (command) => ['--command', command]
     );
     let packages = 0;
-    for (const path of packageFiles(root)) {
+    let projects = 0;
+    for (const path of manifestFiles(root)) {
         const manifest = JSON.parse(readFileSync(path, 'utf8'));
+        const source = relative(root, path);
+        if (path.endsWith('project.json')) {
+            for (const [name, target] of entries(manifest?.targets, `targets in ${source}`))
+                commands.push(...targetCommands(target, `${source}#targets.${name}`));
+            projects++;
+            continue;
+        }
         if (
             manifest.scripts !== undefined &&
             (!manifest.scripts || typeof manifest.scripts !== 'object' || Array.isArray(manifest.scripts))
         ) {
-            throw new Error(`Invalid scripts in ${relative(root, path)}`);
+            throw new Error(`Invalid scripts in ${source}`);
         }
         for (const [name, command] of Object.entries(manifest.scripts ?? {})) {
-            if (typeof command !== 'string') throw new Error(`Invalid script ${name} in ${relative(root, path)}`);
-            commands.push([`${relative(root, path)}#scripts.${name}`, command]);
+            if (typeof command !== 'string') throw new Error(`Invalid script ${name} in ${source}`);
+            commands.push([`${source}#scripts.${name}`, command]);
+        }
+        if (manifest.nx !== undefined) {
+            entries(manifest.nx, `nx in ${source}`);
+            for (const [name, target] of entries(manifest.nx.targets, `nx.targets in ${source}`))
+                commands.push(...targetCommands(target, `${source}#nx.targets.${name}`));
         }
         packages++;
     }
+    const workspace = workspaceConfig(root);
+    if (workspace !== undefined) {
+        const nx = JSON.parse(workspace);
+        if (!nx || typeof nx !== 'object' || Array.isArray(nx)) throw new Error('Invalid nx.json');
+        for (const [name, target] of entries(nx.targetDefaults, 'targetDefaults in nx.json'))
+            commands.push(...targetCommands(target, `nx.json#targetDefaults.${name}`));
+    }
+    const workflows = workflowFiles(root);
+    for (const path of workflows)
+        for (const [line, command] of workflowRuns(readFileSync(path, 'utf8')))
+            commands.push([`${relative(root, path)}:${line}#run`, command]);
     for (const [source, command] of commands) {
         const normalized = command.replace(/\\\r?\n/g, ' ').replace(/["'`]/g, '');
         if (
@@ -347,7 +551,7 @@ function main() {
     }
     if (problems.length) throw new Error(problems.join('\n'));
     console.log(
-        `Migration policy passed: ${packages} package manifests, ${commands.length} commands, ${migrations.size} SQL migrations, ${Object.keys(applied).length} applied checksums.`
+        `Migration policy passed: ${packages} package manifests, ${projects} project manifests, ${workflows.length} workflows, ${commands.length} commands, ${migrations.size} SQL migrations, ${Object.keys(applied).length} applied checksums.`
     );
 }
 
