@@ -7,7 +7,8 @@
 - **Contracts (`@eventiva/contracts/credential`):** defines `CredentialHandle`, `CredentialId`, `CredentialScope` (`user` or `tenant`), `parseCredentialOrigin`, closed typed failures (`CredentialRevoked`, `CredentialExpired`, `CredentialDenied`, `CredentialUnavailable`, `CredentialActionFailure`), the `SecretSealer` port with `SecretSealerFailClosed`, the `CredentialResolver` port, `credentialResource` and the sensitive online-only actions `credentials.create`, `credentials.revoke` and `credentials.describe`.
 - **Runtime (`@eventiva/runtime/credential`):** exports `credentialsModule` (a pure Resources consumer, adding no SQL migration or vendor secret manager) and `credentialResolverLive`, which rereads persisted credential records on every call and enforces tenant, binding, owner, endpoint origin, revocation (`CredentialRevoked`) and exclusive expiry (`CredentialExpired`) before unsealing into `Redacted`.
 - **HTTP client (`@eventiva/integrations.http-client/credential`):** exports `withCredential(client, { handle, header?, scheme? })`, which resolves the opaque handle per request against the outgoing request's origin and attaches the resolved header without exposing plaintext to agents, outputs, logs or spans.
-- **Fail-closed default:** `SecretSealerFailClosed` refuses all seal/open operations with `sealer-unavailable`. Production encryption (AES-256-GCM over a Config KEK vs KMS non-exportable custody) remains an explicit owner decision outside Gate 1; tests supply a clearly labeled test-only sealer.
+- **Built-in AES-256-GCM sealer and keyed HMAC (`apps/server/src/credentials-crypto.ts`):** exports `aesGcmSecretSealer`, `aesGcmSecretSealerFromConfig` (reading the 32-byte master KEK from `Config.redacted('EVENTIVA_SECRET_KEK')`, wrapping a fresh per-secret DEK with `node:crypto` AES-256-GCM and binding `{ tenant, id }` as AAD), plus `keyedInputDigest` / `inputDigestFromConfig` (reading a 32-byte HMAC key from `Config.redacted('EVENTIVA_INPUT_DIGEST_KEY')` so `credentials.create` deduplication hashes use keyed HMAC-SHA256 instead of unkeyed SHA-256).
+- **Fail-closed default and open KMS port:** `SecretSealerFailClosed` remains the fail-closed default when no sealer is supplied, and the `SecretSealer` port stays open for a future cloud KMS adapter.
 
 ## Actions and inventory
 
@@ -27,10 +28,11 @@ Run the focused suites from the repository root:
 pnpm exec vitest run --config tests/contracts/vitest.config.mts tests/contracts/src/credential.spec.ts --coverage.enabled=false
 pnpm exec vitest run --config tests/runtime/vitest.config.mts tests/runtime/src/credential.spec.ts --coverage.enabled=false
 pnpm exec vitest run --config tests/integrations/http-client/vitest.config.mts tests/integrations/http-client/src/credential.spec.ts --coverage.enabled=false
-pnpm exec vitest run --config apps/server/vitest.config.mts apps/server/tests/credential.spec.ts --coverage.enabled=false
+pnpm exec vitest run --config apps/server/vitest.config.mts apps/server/tests/credentials-crypto.spec.ts apps/server/tests/credential.spec.ts --coverage.enabled=false
 ```
 
-## Open boundaries
+## Owner decisions and deferred scope (2026-11-29)
 
-- Production `SecretSealer` adapter (KMS vs Config KEK) requires explicit owner approval.
-- Keyed `InputDigest` for secret-bearing action inputs, app-scope settings, UI credential management and production activation remain separate work outside this core slice.
+- Built-in AES-256-GCM envelope sealer (`EVENTIVA_SECRET_KEK` via `Config.redacted`, `{ tenant, id }` AAD) and keyed HMAC `InputDigest` for `credentials.create` (`EVENTIVA_INPUT_DIGEST_KEY` via `Config.redacted`) are implemented in `apps/server/src/credentials-crypto.ts`; the `SecretSealer` port stays open for a future cloud KMS adapter.
+- App-scope settings are not added now (app-level defaults stay in Effect `Config` until a consumer needs mutable app-scoped settings).
+- `telemetry.enabled` is deferred to the telemetry/observability phase; UI credential management and production activation remain separate work outside this core slice.

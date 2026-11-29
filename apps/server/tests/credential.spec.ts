@@ -14,7 +14,7 @@
  * DELETING THIS NOTICE AUTOMATICALLY VOIDS YOUR LICENSE.
  */
 
-import { createHash } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import { createServer } from 'node:http';
 import { fileURLToPath } from 'node:url';
 import { inspect } from 'node:util';
@@ -27,8 +27,6 @@ import {
     CredentialHandle,
     CredentialId,
     CredentialResolver,
-    CredentialUnavailable,
-    SecretSealer,
     credentialResource,
     credentialsCreate,
     credentialsDescribe,
@@ -44,11 +42,12 @@ import { migrateResources, resourceProvider } from '@eventiva/integrations.sql/r
 import { memory } from '@eventiva/integrations.sql/sqlite';
 import { credentialResolverLive, credentialsModule } from '@eventiva/runtime/credential';
 import { ActionHost, ActionHostLive } from '@eventiva/runtime/host';
-import { IdentityResolver, InputDigest } from '@eventiva/runtime/invocation';
+import { IdentityResolver } from '@eventiva/runtime/invocation';
 import { resourceRuntime } from '@eventiva/runtime/resource';
 import { durable } from '@eventiva/runtime/storage';
 import { makeTestOnlyHarness } from '@eventiva/runtime/testing';
-import { Cause, Context, Effect, Exit, Layer, Logger, Redacted, Ref, Schema, Tracer } from 'effect';
+import { Cause, ConfigProvider, Context, Effect, Exit, Layer, Logger, Ref, Schema, Tracer } from 'effect';
+import { aesGcmSecretSealerFromConfig, inputDigestFromConfig } from '../src/credentials-crypto.ts';
 
 const tenant = TenantId.make('019b0000-0000-7000-8000-000000000801');
 const humanCaller: CallerIdentity = {
@@ -65,43 +64,6 @@ const agentCaller: CallerIdentity = {
 };
 const credId = Schema.decodeUnknownSync(CredentialId)('019b0000-0000-7000-8000-000000000810');
 const canary = 'EVE269-SECRET-CANARY-DO-NOT-DISCLOSE-8842';
-
-/** Test-only reversible sealer so sealed storage never contains plaintext in this acceptance harness. */
-const testOnlySealer: Layer.Layer<SecretSealer> = Layer.succeed(SecretSealer, {
-    /** Mask UTF-8 bytes with bound tenant/id context into opaque hex text. */
-    seal: (plaintext, context) =>
-        Effect.sync(
-            /** Transform secret bytes so raw canary never appears in Resources storage. */ () => {
-                const raw = Buffer.from(
-                    JSON.stringify([context.tenant, context.id, Redacted.value(plaintext)]),
-                    'utf8'
-                );
-                const out = Buffer.alloc(raw.length);
-                for (let i = 0; i < raw.length; i++) out[i] = (raw[i] ?? 0) ^ 0x5a;
-                return `test-e2e:${out.toString('hex')}`;
-            }
-        ),
-    /** Recover Redacted plaintext only when the bound tenant and credential id match. */
-    open: (ciphertext, context) =>
-        Effect.suspend(
-            /** Decode hex ciphertext into Redacted secret after verifying bound context. */ () => {
-                if (!ciphertext.startsWith('test-e2e:'))
-                    return Effect.fail(new CredentialUnavailable({ reason: 'sealer-unavailable' }));
-                const masked = Buffer.from(ciphertext.slice('test-e2e:'.length), 'hex');
-                const raw = Buffer.alloc(masked.length);
-                for (let i = 0; i < masked.length; i++) raw[i] = (masked[i] ?? 0) ^ 0x5a;
-                const parsed = Schema.decodeUnknownEither(
-                    Schema.parseJson(Schema.Tuple(Schema.String, Schema.String, Schema.String))
-                )(raw.toString('utf8'));
-                if (parsed._tag === 'Left')
-                    return Effect.fail(new CredentialUnavailable({ reason: 'sealer-unavailable' }));
-                const [boundTenant, boundId, secret] = parsed.right;
-                if (boundTenant !== context.tenant || boundId !== context.id)
-                    return Effect.fail(new CredentialUnavailable({ reason: 'sealer-unavailable' }));
-                return Effect.succeed(Redacted.make(secret));
-            }
-        ),
-});
 
 /** Start an ephemeral loopback HTTP stub server recording every incoming Authorization header. */
 const stubServer = Effect.acquireRelease(
@@ -241,6 +203,18 @@ describe(
                             ),
                             Resources
                         );
+                        const kekHex = randomBytes(32).toString('hex');
+                        const hmacKeyHex = randomBytes(32).toString('hex');
+                        const configLayer = Layer.setConfigProvider(
+                            ConfigProvider.fromMap(
+                                new Map([
+                                    ['EVENTIVA_SECRET_KEK', kekHex],
+                                    ['EVENTIVA_INPUT_DIGEST_KEY', hmacKeyHex],
+                                ])
+                            )
+                        );
+                        const sealerLayer = aesGcmSecretSealerFromConfig.pipe(Layer.provide(configLayer));
+                        const digestLayer = inputDigestFromConfig.pipe(Layer.provide(configLayer));
                         const harness = yield* makeTestOnlyHarness(humanCaller);
                         const host = Context.get(
                             yield* Layer.build(
@@ -271,14 +245,7 @@ describe(
                                                 /** Authorize decoded targets for the test principal. */
                                                 check: () => Effect.void,
                                             }),
-                                            Layer.succeed(InputDigest, {
-                                                /** Hash canonical inputs with SHA-256 so raw secrets never enter receipts. */
-                                                digest: (text) =>
-                                                    Effect.sync(
-                                                        /** Compute lowercase SHA-256 hex digest. */ () =>
-                                                            createHash('sha256').update(text).digest('hex')
-                                                    ),
-                                            }),
+                                            digestLayer,
                                             durable.pipe(
                                                 Layer.provide(tenantLayer),
                                                 Layer.provide(Layer.succeed(Storage, provider.storage))
@@ -291,14 +258,14 @@ describe(
                         );
                         const mod = yield* credentialsModule.pipe(
                             Effect.provide(
-                                Layer.mergeAll(Layer.succeed(Resources, resources), testOnlySealer, tenantLayer)
+                                Layer.mergeAll(Layer.succeed(Resources, resources), sealerLayer, tenantLayer)
                             )
                         );
                         yield* host.register(mod);
                         const resolver = Context.get(
                             yield* Layer.build(
                                 credentialResolverLive.pipe(
-                                    Layer.provide(Layer.mergeAll(Layer.succeed(Resources, resources), testOnlySealer))
+                                    Layer.provide(Layer.mergeAll(Layer.succeed(Resources, resources), sealerLayer))
                                 )
                             ),
                             CredentialResolver
@@ -314,21 +281,44 @@ describe(
                         const agentEnv = Layer.mergeAll(baseEnv, Layer.succeed(Caller, agentCaller));
 
                         const futureExpiry = Date.now() + 60_000;
+                        const createInput = {
+                            id: credId,
+                            scope: 'tenant' as const,
+                            endpoint: stub.origin,
+                            label: 'stub-partner',
+                            secret: canary,
+                            expiresAt: futureExpiry,
+                        };
                         const created = yield* host
+                            .execute(credentialsCreate.name, createInput, { idempotencyKey: 'e2e-create-1' })
+                            .pipe(Effect.provide(humanEnv));
+                        expect(Exit.isSuccess(created.result)).toBe(true);
+                        expect(created.receipt.inputHash.startsWith('hmac-sha256:v1:')).toBe(true);
+                        const unkeyedHash = createHash('sha256')
+                            .update(JSON.stringify(createInput), 'utf8')
+                            .digest('hex');
+                        expect(created.receipt.inputHash).not.toContain(unkeyedHash);
+
+                        const replayed = yield* host
+                            .execute(credentialsCreate.name, createInput, { idempotencyKey: 'e2e-create-1' })
+                            .pipe(Effect.provide(humanEnv));
+                        expect(Exit.isSuccess(replayed.result)).toBe(true);
+                        expect(replayed.replayed).toBe(true);
+
+                        const changedInput = yield* host
                             .execute(
                                 credentialsCreate.name,
-                                {
-                                    id: credId,
-                                    scope: 'tenant',
-                                    endpoint: stub.origin,
-                                    label: 'stub-partner',
-                                    secret: canary,
-                                    expiresAt: futureExpiry,
-                                },
+                                { ...createInput, secret: `${canary}-different` },
                                 { idempotencyKey: 'e2e-create-1' }
                             )
                             .pipe(Effect.provide(humanEnv));
-                        expect(Exit.isSuccess(created.result)).toBe(true);
+                        expect(Exit.isFailure(changedInput.result)).toBe(true);
+                        if (Exit.isFailure(changedInput.result)) {
+                            expect(Cause.failureOption(changedInput.result.cause)).toMatchObject({
+                                _tag: 'Some',
+                                value: { _tag: 'InvocationDenied', reason: 'input-changed' },
+                            });
+                        }
                         const handle = Schema.decodeUnknownSync(CredentialHandle)({
                             id: credId,
                             tenant,
@@ -376,8 +366,9 @@ describe(
                         expect(stub.received).toHaveLength(1);
 
                         const receipts = yield* sql`SELECT receipt FROM action_receipt`;
-                        const commits = yield* sql`SELECT result FROM action_commit`;
+                        const commits = yield* sql`SELECT input_hash, result FROM action_commit`;
                         const storedResource = yield* resources.get(resource, credId).pipe(Effect.provide(humanEnv));
+                        expect(storedResource?.value.ciphertext).toContain('"v":1');
 
                         for (const [surfaceName, serialized] of [
                             ['logs', logs.join('\n')],
@@ -399,6 +390,12 @@ describe(
                         ] as const) {
                             expect(serialized, `${surfaceName} must never contain the secret canary`).not.toContain(
                                 canary
+                            );
+                            expect(serialized, `${surfaceName} must never contain the master KEK`).not.toContain(
+                                kekHex
+                            );
+                            expect(serialized, `${surfaceName} must never contain the HMAC key`).not.toContain(
+                                hmacKeyHex
                             );
                         }
                         const hitCount = yield* Ref.make(stub.received.length);
