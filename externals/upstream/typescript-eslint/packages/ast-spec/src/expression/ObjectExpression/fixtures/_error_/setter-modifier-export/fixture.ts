@@ -1,1 +1,0 @@
-({export set setter(v){}})

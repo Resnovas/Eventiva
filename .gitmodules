@@ -3,3 +3,330 @@
 	url = https://github.com/Eventiva/tests
 	active = false
 	update = none
+[submodule "upstream/effect-stable"]
+	path = externals/upstream/effect-stable
+	url = https://github.com/Effect-TS/effect
+	update = none
+[submodule "upstream/effect-main"]
+	path = externals/upstream/effect-main
+	url = https://github.com/Effect-TS/effect
+	update = none
+[submodule "upstream/effect-sql-pg"]
+	path = externals/upstream/effect-sql-pg
+	url = https://github.com/Effect-TS/effect
+	update = none
+	sparse = /*
+	sparse = !/*/
+	sparse = /packages/sql-pg/
+[submodule "upstream/effect-workflow"]
+	path = externals/upstream/effect-workflow
+	url = https://github.com/Effect-TS/effect
+	update = none
+	sparse = /*
+	sparse = !/*/
+	sparse = /packages/workflow/
+[submodule "upstream/effect-language-service"]
+	path = externals/upstream/effect-language-service
+	url = https://github.com/Effect-TS/language-service
+	update = none
+	sparse = /*
+	sparse = !/*/
+	sparse = /packages/language-service/
+[submodule "upstream/react"]
+	path = externals/upstream/react
+	url = https://github.com/facebook/react
+	update = none
+	sparse = /*
+	sparse = !/*/
+	sparse = /packages/
+[submodule "upstream/react-native"]
+	path = externals/upstream/react-native
+	url = https://github.com/facebook/react-native
+	update = none
+	sparse = /*
+	sparse = !/*/
+	sparse = /packages/react-native/
+	sparse = /packages/react-native-codegen/
+[submodule "upstream/react-native-web"]
+	path = externals/upstream/react-native-web
+	url = https://github.com/necolas/react-native-web
+	update = none
+	sparse = /*
+	sparse = !/*/
+	sparse = /packages/react-native-web/
+[submodule "upstream/expo"]
+	path = externals/upstream/expo
+	url = https://github.com/expo/expo
+	update = none
+	sparse = /*
+	sparse = !/*/
+	sparse = /packages/expo/
+[submodule "upstream/formatjs-intl"]
+	path = externals/upstream/formatjs-intl
+	url = https://github.com/formatjs/formatjs
+	update = none
+	sparse = /*
+	sparse = !/*/
+	sparse = /packages/intl/
+[submodule "upstream/react-intl"]
+	path = externals/upstream/react-intl
+	url = https://github.com/formatjs/formatjs
+	update = none
+	sparse = /*
+	sparse = !/*/
+	sparse = /packages/react-intl/
+[submodule "upstream/openfeature-server-sdk"]
+	path = externals/upstream/openfeature-server-sdk
+	url = https://github.com/open-feature/js-sdk
+	update = none
+	sparse = /*
+	sparse = !/*/
+	sparse = /packages/
+[submodule "upstream/openfeature-web-sdk"]
+	path = externals/upstream/openfeature-web-sdk
+	url = https://github.com/open-feature/js-sdk
+	update = none
+	sparse = /*
+	sparse = !/*/
+	sparse = /packages/
+[submodule "upstream/openfeature-react-sdk"]
+	path = externals/upstream/openfeature-react-sdk
+	url = https://github.com/open-feature/js-sdk
+	update = none
+	sparse = /*
+	sparse = !/*/
+	sparse = /packages/
+[submodule "upstream/posthog-node"]
+	path = externals/upstream/posthog-node
+	url = https://github.com/PostHog/posthog-js
+	update = none
+	sparse = /*
+	sparse = !/*/
+	sparse = /packages/node/src/
+	sparse = /packages/node/package.json
+	sparse = /packages/core/src/
+	sparse = /packages/core/package.json
+[submodule "upstream/posthog-react-native"]
+	path = externals/upstream/posthog-react-native
+	url = https://github.com/PostHog/posthog-js
+	update = none
+	sparse = /*
+	sparse = !/*/
+	sparse = /packages/react-native/src/
+	sparse = /packages/react-native/package.json
+	sparse = /packages/core/src/
+	sparse = /packages/core/package.json
+[submodule "upstream/posthog-openfeature"]
+	path = externals/upstream/posthog-openfeature
+	url = https://github.com/PostHog/posthog-js
+	update = none
+	sparse = /*
+	sparse = !/*/
+	sparse = /packages/openfeature-node-provider/src/
+	sparse = /packages/openfeature-node-provider/package.json
+	sparse = /packages/core/src/
+	sparse = /packages/core/package.json
+[submodule "upstream/typescript"]
+	path = externals/upstream/typescript
+	url = https://github.com/microsoft/TypeScript
+	update = none
+	sparse = /*
+	sparse = !/*/
+	sparse = /src/
+[submodule "upstream/nx"]
+	path = externals/upstream/nx
+	url = https://github.com/nrwl/nx
+	update = none
+	sparse = /*
+	sparse = !/*/
+	sparse = /packages/nx/
+	sparse = /packages/devkit/
+	sparse = /packages/eslint/
+	sparse = /packages/eslint-plugin/
+	sparse = /packages/expo/
+	sparse = /packages/js/
+	sparse = /packages/playwright/
+	sparse = /packages/vitest/
+[submodule "upstream/vite"]
+	path = externals/upstream/vite
+	url = https://github.com/vitejs/vite
+	update = none
+	sparse = /*
+	sparse = !/*/
+	sparse = /packages/vite/
+[submodule "upstream/vitest"]
+	path = externals/upstream/vitest
+	url = https://github.com/vitest-dev/vitest
+	update = none
+	sparse = /*
+	sparse = !/*/
+	sparse = /packages/
+[submodule "upstream/playwright"]
+	path = externals/upstream/playwright
+	url = https://github.com/microsoft/playwright
+	update = none
+	sparse = /*
+	sparse = !/*/
+	sparse = /packages/playwright/
+	sparse = /packages/playwright-core/
+	sparse = /packages/playwright-test/
+[submodule "upstream/eslint"]
+	path = externals/upstream/eslint
+	url = https://github.com/eslint/eslint
+	update = none
+	sparse = /*
+	sparse = !/*/
+	sparse = /lib/
+	sparse = /conf/
+[submodule "upstream/prettier"]
+	path = externals/upstream/prettier
+	url = https://github.com/prettier/prettier
+	update = none
+	sparse = /*
+	sparse = !/*/
+	sparse = /src/
+[submodule "upstream/async-storage"]
+	path = externals/upstream/async-storage
+	url = https://github.com/react-native-async-storage/async-storage
+	update = none
+	sparse = /*
+	sparse = !/*/
+	sparse = /packages/default-storage/
+	sparse = /packages/api/
+[submodule "upstream/eslint-plugin-react-hooks"]
+	path = externals/upstream/eslint-plugin-react-hooks
+	url = https://github.com/facebook/react
+	update = none
+	sparse = /*
+	sparse = !/*/
+	sparse = /packages/eslint-plugin-react-hooks/
+[submodule "upstream/openfeature-core"]
+	path = externals/upstream/openfeature-core
+	url = https://github.com/open-feature/js-sdk
+	update = none
+	sparse = /*
+	sparse = !/*/
+	sparse = /packages/
+[submodule "upstream/formatjs-intl-getcanonicallocales"]
+	path = externals/upstream/formatjs-intl-getcanonicallocales
+	url = https://github.com/formatjs/formatjs
+	update = none
+	sparse = /*
+	sparse = !/*/
+	sparse = /packages/intl-getcanonicallocales/
+[submodule "upstream/formatjs-intl-locale"]
+	path = externals/upstream/formatjs-intl-locale
+	url = https://github.com/formatjs/formatjs
+	update = none
+	sparse = /*
+	sparse = !/*/
+	sparse = /packages/intl-locale/
+[submodule "upstream/formatjs-intl-pluralrules"]
+	path = externals/upstream/formatjs-intl-pluralrules
+	url = https://github.com/formatjs/formatjs
+	update = none
+	sparse = /*
+	sparse = !/*/
+	sparse = /packages/intl-pluralrules/
+[submodule "upstream/formatjs-cli"]
+	path = externals/upstream/formatjs-cli
+	url = https://github.com/formatjs/formatjs
+	update = none
+	sparse = /*
+	sparse = !/*/
+	sparse = /packages/cli/
+	sparse = /packages/cli-lib/
+[submodule "upstream/eslint-plugin-formatjs"]
+	path = externals/upstream/eslint-plugin-formatjs
+	url = https://github.com/formatjs/formatjs
+	update = none
+	sparse = /*
+	sparse = !/*/
+	sparse = /packages/eslint-plugin-formatjs/
+[submodule "upstream/babel-core"]
+	path = externals/upstream/babel-core
+	url = https://github.com/babel/babel
+	update = none
+	sparse = /*
+	sparse = !/*/
+	sparse = /packages/babel-core/
+	sparse = /packages/babel-helpers/
+	sparse = /packages/babel-runtime/
+[submodule "upstream/expo-metro-runtime"]
+	path = externals/upstream/expo-metro-runtime
+	url = https://github.com/expo/expo
+	update = none
+	sparse = /*
+	sparse = !/*/
+	sparse = /packages/@expo/metro-runtime/
+[submodule "upstream/expo-cli"]
+	path = externals/upstream/expo-cli
+	url = https://github.com/expo/expo
+	update = none
+	sparse = /*
+	sparse = !/*/
+	sparse = /packages/@expo/cli/
+[submodule "upstream/babel-preset-expo"]
+	path = externals/upstream/babel-preset-expo
+	url = https://github.com/expo/expo
+	update = none
+	sparse = /*
+	sparse = !/*/
+	sparse = /packages/babel-preset-expo/
+[submodule "upstream/expo-localization"]
+	path = externals/upstream/expo-localization
+	url = https://github.com/expo/expo
+	update = none
+	sparse = /*
+	sparse = !/*/
+	sparse = /packages/expo-localization/
+[submodule "upstream/expo-splash-screen"]
+	path = externals/upstream/expo-splash-screen
+	url = https://github.com/expo/expo
+	update = none
+	sparse = /*
+	sparse = !/*/
+	sparse = /packages/expo-splash-screen/
+[submodule "upstream/expo-status-bar"]
+	path = externals/upstream/expo-status-bar
+	url = https://github.com/expo/expo
+	update = none
+	sparse = /*
+	sparse = !/*/
+	sparse = /packages/expo-status-bar/
+[submodule "upstream/expo-system-ui"]
+	path = externals/upstream/expo-system-ui
+	url = https://github.com/expo/expo
+	update = none
+	sparse = /*
+	sparse = !/*/
+	sparse = /packages/expo-system-ui/
+[submodule "upstream/metro"]
+	path = externals/upstream/metro
+	url = https://github.com/facebook/metro
+	update = none
+	sparse = /*
+	sparse = !/*/
+	sparse = /packages/
+[submodule "upstream/typescript-eslint"]
+	path = externals/upstream/typescript-eslint
+	url = https://github.com/typescript-eslint/typescript-eslint
+	update = none
+	sparse = /*
+	sparse = !/*/
+	sparse = /packages/
+[submodule "upstream/eslint-js"]
+	path = externals/upstream/eslint-js
+	url = https://github.com/eslint/eslint
+	update = none
+	sparse = /*
+	sparse = !/*/
+	sparse = /packages/js/
+[submodule "upstream/node-postgres"]
+	path = externals/upstream/node-postgres
+	url = https://github.com/brianc/node-postgres
+	update = none
+[submodule "upstream/eslint-config-prettier"]
+	path = externals/upstream/eslint-config-prettier
+	url = https://github.com/prettier/eslint-config-prettier
+	update = none

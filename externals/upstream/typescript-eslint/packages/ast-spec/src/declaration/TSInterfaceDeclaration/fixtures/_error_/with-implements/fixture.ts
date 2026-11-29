@@ -1,1 +1,0 @@
-interface F implements A {}

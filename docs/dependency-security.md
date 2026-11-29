@@ -73,7 +73,7 @@ lockfile. These counts are not PNPM path counts. Vite's two `lockfile-hash`
 `foo@1.0.0` key without a resolved version: there is no installed package to audit,
 not evidence that Vite itself has zero findings. No other tracked dependency
 lockfile was found in this capture. Vendored files retain upstream provenance;
-repair requires a reviewed subtree refresh rather than a silent local patch.
+repair requires a reviewed pin refresh rather than a silent local patch.
 
 ## Batch 1: Expo development-tool schema validation
 
@@ -118,7 +118,7 @@ only picomatch remains. Exact gate results and signed delivery are on EVE-265.
   EVE-264 preservation. Jonathan instead approved scanning exclusions on
   2026-11-18, without changing these files. Excluding/dismissing is not patching.
 - **Vendored reference lockfiles:** the inventory above needs reviewed upstream
-  or subtree refreshes, not local patches to provenance-preserved source.
+  or pin refreshes, not local patches to provenance-preserved source.
 
 ### Picomatch dependency paths and reachability
 

@@ -35,7 +35,7 @@ Eventiva's verification pipeline runs across local worktrees, pre-commit hooks, 
    - `tools/documentation/linear-mirror.mjs` permanently excludes wrong-repo issue `EVE-10` by owner direction (2026-11-17); `tools/documentation/planning.mjs` wraps SVG roadmap node titles at 23 characters and applies presentation normalization only to generated views while preserving byte-faithful mirror evidence.
    - `tools/documentation/planning.mjs` lets later reported verification change planning readiness but never the captured service fields, and a duplicate or canceled closure never counts as delivering the prerequisite contract it recorded.
    - `tools/documentation/sync-linear.mjs` refuses to carry enrichment onto an edited source whose current accuracy it cannot read, and preflights generated markers and removals before it changes the normalized snapshot or any page.
-   - `tools/references/import.mjs` stages upstream references via `git archive` (no symlinks, no submodules, no install scripts) for manual `git subtree` import; `tools/references/check.test.mjs` pins `ossf/scorecard-action` v2.5.0 for PNPM workspace coverage and verifies OSV `.gitignore` exclusion with `git check-ignore --no-index`.
+   - `tools/references/pin.mjs` writes each catalog entry as a pinned, sparse submodule of its upstream repository (`update = none`, no install scripts), fetched by `node --run setup`; `tools/references/check.test.mjs` pins `ossf/scorecard-action` v2.5.0 for PNPM workspace coverage and verifies OSV `.gitignore` exclusion with `git check-ignore --no-index`.
 
 6. **Resource package boundaries** (`tools/resources/boundaries.mjs`):
    - The approved parser-flag AST fingerprint is evaluated before TypeScript binds the file, because binding annotates those flags.
@@ -63,7 +63,7 @@ Eventiva's verification pipeline runs across local worktrees, pre-commit hooks, 
 - `tools/documentation/linear-mirror.mjs`
 - `tools/documentation/planning.mjs`
 - `tools/function-telemetry/structure.mjs`
-- `tools/references/import.mjs`
+- `tools/references/pin.mjs`
 - `tools/references/check.test.mjs`
 - `tools/documentation/sync-linear.mjs`
 - `tools/resources/boundaries.mjs`

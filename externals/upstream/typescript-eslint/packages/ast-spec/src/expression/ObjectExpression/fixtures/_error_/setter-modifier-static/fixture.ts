@@ -1,1 +1,0 @@
-({static set setter(v){}})
