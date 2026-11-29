@@ -20,7 +20,14 @@
  * never by a contract. Attribute values carry identifiers, never personal data.
  */
 
-/** Span and attribute names, in the style of the OpenTelemetry semantic conventions. */
+/**
+ * Span and attribute names, in the style of the OpenTelemetry semantic conventions. Values recorded under these keys
+ * are identifiers such as action and module names, never personal data.
+ *
+ * @since 0.0.1
+ * @example
+ * yield* Effect.annotateCurrentSpan(Attributes.moduleId, module);
+ */
 export const Attributes = {
     actionName: 'eventiva.action.name',
     actionVersion: 'eventiva.action.version',
@@ -30,8 +37,22 @@ export const Attributes = {
     flagKey: 'feature_flag.key',
 } as const;
 
-/** The outcome recorded on an action span. */
+/**
+ * The closed set of outcomes recorded on an action span under `Attributes.actionOutcome`.
+ *
+ * @since 0.0.1
+ * @example
+ * const outcome: Outcome = 'invalid-input';
+ */
 export type Outcome = 'succeeded' | 'failed' | 'invalid-input' | 'unavailable' | 'forbidden' | 'unknown-action';
 
-/** The span name for one invocation of an action. */
+/**
+ * The span name for one invocation of an action: the action name prefixed with `action.`.
+ *
+ * @since 0.0.1
+ * @param name - The invoked action's name, for example `settings.read`.
+ * @returns The span name, for example `action.settings.read`.
+ * @example
+ * const traced = Effect.withSpan(actionSpan(action), { attributes: { [Attributes.actionName]: action } });
+ */
 export const actionSpan = (name: string): string => `action.${name}`;

@@ -20,7 +20,15 @@ import { TenantId } from './ids.ts';
 import { ModuleId, ModuleVersion } from './module-manifest.ts';
 import { TelemetryRecord, TelemetrySinkFailure } from './observability.ts';
 
-/** Authenticated host provenance, never derived from a record or plugin assertion. */
+/**
+ * The authenticated host provenance of one export pipeline: tenant, module identity and generation, data profile,
+ * operation class, purpose and destination. The host supplies it; it is never derived from a record or plugin
+ * assertion, and decoding rejects excess properties.
+ *
+ * @since 0.0.1
+ * @example
+ * const binding = yield* Schema.decode(TelemetryExportBinding)(hostBinding);
+ */
 export const TelemetryExportBinding = Schema.Struct({
     tenantId: TenantId,
     moduleId: ModuleId,
@@ -33,23 +41,73 @@ export const TelemetryExportBinding = Schema.Struct({
     /** Host-approved opaque export pseudonym, not a tenant/principal identifier. */
     destinationId: Schema.UUID,
 }).annotations({ parseOptions: { onExcessProperty: 'error' } });
+/**
+ * A decoded `TelemetryExportBinding`, passed to every authority and provider call so each sees the same release scope.
+ *
+ * @since 0.0.1
+ * @example
+ * const binding: TelemetryExportBinding = {
+ *     tenantId,
+ *     moduleId: 'example.logger',
+ *     moduleVersion: '1.0.0',
+ *     generation: 3,
+ *     profile: 'baseline',
+ *     operation: 'ordinary',
+ *     purpose: 'diagnostics',
+ *     destinationId: '99999999-9999-4999-8999-999999999999',
+ * };
+ */
 export type TelemetryExportBinding = typeof TelemetryExportBinding.Type;
 
-/** Static reviewed source only. Input text and attributes never cross this boundary. */
+/**
+ * The reviewed export catalog, mapping each exportable record code to static text. It is static reviewed source only:
+ * input text and attributes never cross this boundary. It holds at most 128 codes and rejects excess properties.
+ *
+ * @since 0.0.1
+ * @example
+ * const policy = yield* Schema.decode(TelemetryExportPolicy)({ messages: { 'sample.completed': 'Completed.' } });
+ */
 export const TelemetryExportPolicy = Schema.Struct({
     messages: Schema.Record({ key: TelemetryRecord.fields.code, value: TelemetryRecord.fields.text }).pipe(
         Schema.filter(
-            /** Bound reviewed catalog size independently of application log volume. */ (messages) =>
-                Object.keys(messages).length <= 128
+            /**
+             * Bound reviewed catalog size independently of application log volume.
+             *
+             * @param messages - The decoded code-to-text catalog.
+             * @returns Whether the catalog lists at most 128 codes.
+             */
+            (messages) => Object.keys(messages).length <= 128
         )
     ),
 }).annotations({ parseOptions: { onExcessProperty: 'error' } });
+/**
+ * A decoded `TelemetryExportPolicy`. The governed sink refuses records whose code it does not list and replaces the
+ * text of the rest with the listed entry.
+ *
+ * @since 0.0.1
+ * @example
+ * const policy: TelemetryExportPolicy = { messages: { 'sample.completed': 'Completed.' } };
+ */
 export type TelemetryExportPolicy = typeof TelemetryExportPolicy.Type;
 
-/** Every provider interaction, including a payload-free flush barrier, needs a fresh grant. */
+/**
+ * The provider interaction an export grant covers: a `log` or `span` write, or a payload-free `flush` barrier. Every
+ * provider interaction, including a flush, needs a fresh grant.
+ *
+ * @since 0.0.1
+ * @example
+ * const operation: TelemetryExportOperation = record.signal;
+ */
 export type TelemetryExportOperation = TelemetryRecord['signal'] | 'flush';
 
-/** Must check live tenant/purpose/module-generation grants; registration grants nothing. */
+/**
+ * The live export policy port. Implementations must check the current tenant, purpose and module-generation grant for
+ * the complete binding on every call; registering a pipeline grants nothing.
+ *
+ * @since 0.0.1
+ * @example
+ * yield* (yield* TelemetryExportAuthority).authorize(binding, 'flush');
+ */
 export class TelemetryExportAuthority extends Context.Tag('@eventiva/contracts/TelemetryExportAuthority/v1')<
     TelemetryExportAuthority,
     {
@@ -61,15 +119,31 @@ export class TelemetryExportAuthority extends Context.Tag('@eventiva/contracts/T
     }
 >() {}
 
-/** No remote release is permitted until composition supplies an explicit live policy. */
+/**
+ * The default `TelemetryExportAuthority` layer, which refuses every write and flush. No remote release is permitted
+ * until composition supplies an explicit live policy.
+ *
+ * @since 0.0.1
+ * @example
+ * const dependencies = Layer.merge(FlagsSafeDefaults, TelemetryExportDeny);
+ */
 export const TelemetryExportDeny = Layer.succeed(TelemetryExportAuthority, {
-    /** Missing release policy never permits diagnostic metadata to leave the host. */
+    /**
+     * Missing release policy never permits diagnostic metadata to leave the host.
+     *
+     * @returns An Effect that always fails.
+     * @fails {TelemetrySinkFailure} Always, with reason `unavailable`.
+     */
     authorize: () => new TelemetrySinkFailure({ reason: 'unavailable' }),
 });
 
 /**
- * Trusted composition-only port below the governed sink. No internal payload queue
- * or retry: flush/shutdown must never release records admitted under an old grant.
+ * The trusted composition-only transport below the governed sink. It has no internal payload queue or retry, so a
+ * flush or shutdown never releases records admitted under an old grant.
+ *
+ * @since 0.0.1
+ * @example
+ * yield* (yield* TelemetryExportProvider).write(binding, projected);
  */
 export class TelemetryExportProvider extends Context.Tag('@eventiva/contracts/TelemetryExportProvider/v1')<
     TelemetryExportProvider,
@@ -84,10 +158,25 @@ export class TelemetryExportProvider extends Context.Tag('@eventiva/contracts/Te
     }
 >() {}
 
-/** UTC-aligned hourly linkage; token expiry can shorten but never extend this interval. */
+/**
+ * The length of one correlation epoch in milliseconds: one hour of UTC-aligned linkage, numbered as
+ * `Math.floor(now / correlationEpochMs)`. Token expiry can shorten but never extend this interval.
+ *
+ * @since 0.0.1
+ * @example
+ * const epoch = Math.floor((yield* Clock.currentTimeMillis) / correlationEpochMs);
+ */
 export const correlationEpochMs = 3_600_000;
 
-/** Pseudonyms only: never a credential, raw identity, key locator or arbitrary attribute channel. */
+/**
+ * A correlation token of 64-hex-character `session` and `person` pseudonyms, the hourly `epoch` they belong to and an
+ * `expiresAt` in Unix milliseconds. It carries pseudonyms only: never a credential, raw identity, key locator or
+ * arbitrary attribute channel. Decoding rejects excess properties.
+ *
+ * @since 0.0.1
+ * @example
+ * const token = yield* Schema.decode(TelemetryCorrelation)(input);
+ */
 export const TelemetryCorrelation = Schema.Struct({
     version: Schema.Literal(1),
     session: Schema.String.pipe(Schema.pattern(/^[0-9a-f]{64}$/)),
@@ -95,18 +184,53 @@ export const TelemetryCorrelation = Schema.Struct({
     epoch: Schema.Number.pipe(Schema.int(), Schema.between(0, Number.MAX_SAFE_INTEGER)),
     expiresAt: Schema.Number.pipe(Schema.int(), Schema.between(1, Number.MAX_SAFE_INTEGER)),
 }).annotations({ parseOptions: { onExcessProperty: 'error' } });
+/**
+ * A decoded `TelemetryCorrelation`. Decoding checks syntax only; holders still check that `epoch` is the current hour
+ * and that `expiresAt` has not passed.
+ *
+ * @since 0.0.1
+ * @example
+ * const token: TelemetryCorrelation = yield* (yield* CorrelationIssuer).issue(true);
+ */
 export type TelemetryCorrelation = typeof TelemetryCorrelation.Type;
 
-/** Verified server identity only; an OIDC adapter supplies the exact issuer/subject and live session deadline. */
+/**
+ * The verified server identity a correlation derives from: the issuer `namespace`, `subject` and `session`, each
+ * redacted and length-bounded, plus the live session deadline. It is verified server identity only; an OIDC adapter
+ * supplies the exact issuer, subject and session. Decoding rejects excess properties.
+ *
+ * @since 0.0.1
+ * @example
+ * const principal = yield* Schema.decode(Schema.typeSchema(CorrelationIdentity))(identity);
+ */
 export const CorrelationIdentity = Schema.Struct({
     namespace: Schema.Redacted(Schema.NonEmptyString.pipe(Schema.maxLength(2048))),
     subject: Schema.Redacted(Schema.NonEmptyString.pipe(Schema.maxLength(512))),
     session: Schema.Redacted(Schema.NonEmptyString.pipe(Schema.maxLength(512))),
     expiresAt: Schema.Number.pipe(Schema.int(), Schema.between(1, Number.MAX_SAFE_INTEGER)),
 }).annotations({ parseOptions: { onExcessProperty: 'error' } });
+/**
+ * A decoded `CorrelationIdentity`, whose redacted fields keep the issuer, subject and session out of logs.
+ *
+ * @since 0.0.1
+ * @example
+ * const identity: CorrelationIdentity = {
+ *     namespace: Redacted.make(session.issuer),
+ *     subject: Redacted.make(session.caller.subject),
+ *     session: Redacted.make(session.caller.session),
+ *     expiresAt: session.sessionExpiresAt,
+ * };
+ */
 export type CorrelationIdentity = typeof CorrelationIdentity.Type;
 
-/** Composition-only persistent consent, not a client API or a substitute for authenticated identity/release policy. */
+/**
+ * The composition-only persistent consent store. It is not a client API or a substitute for authenticated identity
+ * or release policy.
+ *
+ * @since 0.0.1
+ * @example
+ * const consent = yield* (yield* TelemetryConsent).get(binding, identity);
+ */
 export class TelemetryConsent extends Context.Tag('@eventiva/contracts/TelemetryConsent/v1')<
     TelemetryConsent,
     {
@@ -125,7 +249,13 @@ export class TelemetryConsent extends Context.Tag('@eventiva/contracts/Telemetry
     }
 >() {}
 
-/** Trusted issuer client; no raw subject, key or trusting request-carried consent is part of this port. */
+/**
+ * The trusted issuer client. No raw subject, key or trust in request-carried consent is part of this port.
+ *
+ * @since 0.0.1
+ * @example
+ * const token = yield* (yield* CorrelationIssuer).issue(true);
+ */
 export class CorrelationIssuer extends Context.Tag('@eventiva/contracts/CorrelationIssuer/v1')<
     CorrelationIssuer,
     {
@@ -134,7 +264,14 @@ export class CorrelationIssuer extends Context.Tag('@eventiva/contracts/Correlat
     }
 >() {}
 
-/** Request-scoped policy must bind presented pseudonyms to the current subject/session and exact release scope. */
+/**
+ * The request-scoped correlation policy. Implementations must bind presented pseudonyms to the current subject,
+ * session and exact release scope.
+ *
+ * @since 0.0.1
+ * @example
+ * yield* (yield* CorrelationAuthority).authorize(binding, token);
+ */
 export class CorrelationAuthority extends Context.Tag('@eventiva/contracts/CorrelationAuthority/v1')<
     CorrelationAuthority,
     {
@@ -146,19 +283,43 @@ export class CorrelationAuthority extends Context.Tag('@eventiva/contracts/Corre
     }
 >() {}
 
-/** Missing trusted issuer or consent composition never permits correlation. */
+/**
+ * The default correlation layer, providing a `CorrelationIssuer` that never issues and a `CorrelationAuthority` that
+ * never authorizes. Missing trusted issuer or consent composition never permits correlation.
+ *
+ * @since 0.0.1
+ * @example
+ * const session = yield* correlationSession.pipe(Effect.provide(CorrelationDeny));
+ */
 export const CorrelationDeny = Layer.merge(
     Layer.succeed(CorrelationIssuer, {
-        /** No fixture or production identity is inferred from a client request. */
+        /**
+         * No fixture or production identity is inferred from a client request.
+         *
+         * @returns An Effect that always fails.
+         * @fails {TelemetrySinkFailure} Always, with reason `unavailable`.
+         */
         issue: () => new TelemetrySinkFailure({ reason: 'unavailable' }),
     }),
     Layer.succeed(CorrelationAuthority, {
-        /** Pseudonym syntax/possession cannot stand in for a current grant. */
+        /**
+         * Pseudonym syntax/possession cannot stand in for a current grant.
+         *
+         * @returns An Effect that always fails.
+         * @fails {TelemetrySinkFailure} Always, with reason `unavailable`.
+         */
         authorize: () => new TelemetrySinkFailure({ reason: 'unavailable' }),
     })
 );
 
-/** Explicit correlated transport: old providers cannot silently ignore a new optional argument. */
+/**
+ * The explicit correlated transport. It is a separate port so that old providers cannot silently ignore a new
+ * optional correlation argument.
+ *
+ * @since 0.0.1
+ * @example
+ * yield* (yield* CorrelationProvider).write(binding, record, token, release);
+ */
 export class CorrelationProvider extends Context.Tag('@eventiva/contracts/CorrelationProvider/v1')<
     CorrelationProvider,
     {

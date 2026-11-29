@@ -22,18 +22,38 @@ import { JsonValue } from './storage.ts';
  * and agent transports, so they are `Schema.TaggedError` classes that encode.
  */
 
-/** No action with this canonical name is registered. */
+/**
+ * No action with this canonical name is registered. It is also raised when the binding found at lookup was removed
+ * or replaced before execution, so an earlier registration is never used.
+ *
+ * @since 0.0.1
+ * @example
+ * const error = new UnknownAction({ action: 'events.create' });
+ */
 export class UnknownAction extends Schema.TaggedError<UnknownAction>()('UnknownAction', {
     action: Schema.String,
 }) {}
 
-/** The wire input does not decode against the action's input schema. */
+/**
+ * The wire input does not decode against the action's input schema, including when it has excess properties or its
+ * decoded value does not encode as JSON. Keep `message` a fixed public summary, never decoder detail or a rejected value.
+ *
+ * @since 0.0.1
+ * @example
+ * const error = new InvalidInput({ action: 'events.create', message: 'Input does not match its schema.' });
+ */
 export class InvalidInput extends Schema.TaggedError<InvalidInput>()('InvalidInput', {
     action: Schema.String,
     message: Schema.String,
 }) {}
 
-/** The action exists but its controlling feature flag is off. */
+/**
+ * The action exists but its controlling feature flag is off; `flag-off` is the only reason.
+ *
+ * @since 0.0.1
+ * @example
+ * const error = new Unavailable({ action: 'inventory.import.stage', reason: 'flag-off' });
+ */
 export class Unavailable extends Schema.TaggedError<Unavailable>()('Unavailable', {
     action: Schema.String,
     reason: Schema.Literal('flag-off'),
@@ -43,18 +63,44 @@ export class Unavailable extends Schema.TaggedError<Unavailable>()('Unavailable'
  * The caller may not invoke the action, or may not act on the target it named.
  * Raised before decoding when the caller lacks the permission, so an
  * unauthorised caller learns nothing about whether its input was valid.
+ * `reason` is a short code such as `resource-policy-required`, never the rejected input.
+ *
+ * @since 0.0.1
+ * @example
+ * const error = new Forbidden({ action: 'events.create', reason: 'resource-policy-required' });
  */
 export class Forbidden extends Schema.TaggedError<Forbidden>()('Forbidden', {
     action: Schema.String,
     reason: Schema.String,
 }) {}
 
-/** The handler failed with one of the action's declared errors, carried encoded. */
+/**
+ * The handler failed with one of the action's declared errors, carried encoded. `error` is that error encoded by the
+ * action's error schema, so it is plain JSON; undeclared failures stay defects and never become this error.
+ *
+ * @since 0.0.1
+ * @example
+ * const error = new ActionFailed({ action: 'events.create', error: { _tag: 'LimitReached', limit: 3 } });
+ */
 export class ActionFailed extends Schema.TaggedError<ActionFailed>()('ActionFailed', {
     action: Schema.String,
     error: JsonValue,
 }) {}
 
-/** Every platform error an invocation can fail with. */
+/**
+ * Every platform error an invocation can fail with. Decoding a wire value through this union restores the concrete
+ * error class.
+ *
+ * @since 0.0.1
+ * @example
+ * const wire = Schema.encodeSync(PlatformError)(new UnknownAction({ action: 'events.create' }));
+ */
 export const PlatformError = Schema.Union(UnknownAction, InvalidInput, Unavailable, Forbidden, ActionFailed);
+/**
+ * Any one decoded platform error, told apart by its `_tag`.
+ *
+ * @since 0.0.1
+ * @example
+ * const error: PlatformError = new Unavailable({ action: 'events.create', reason: 'flag-off' });
+ */
 export type PlatformError = typeof PlatformError.Type;

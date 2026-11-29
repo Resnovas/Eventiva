@@ -17,11 +17,36 @@
 import { Effect } from 'effect';
 import { Conflict } from './storage.ts';
 
-/** Literal state names and edges remain typed; persistence performs CAS under the same transaction. */
+/**
+ * Declare a state machine as a record from each state to the states it may move to. The record is returned
+ * unchanged; the type keeps state names and edges as literals and requires every edge target to be a declared
+ * state. Persistence still performs the compare-and-set under the same transaction.
+ *
+ * @since 0.0.1
+ * @template M - The literal edge map: each key is a state and each value lists its allowed next states.
+ * @param edges - The edge map, whose targets must all be keys of the same map.
+ * @returns The same edge map, typed with its literal state names.
+ * @example
+ * const reservation = define({ pending: ['confirmed', 'expired'], confirmed: [], expired: [] });
+ */
 export const define = <const M extends Readonly<Record<string, ReadonlyArray<string>>>>(
     edges: M & { readonly [K in keyof M]: ReadonlyArray<keyof M & string> }
 ) => edges;
-/** Validate a declared edge without mutating state; storage must still enforce the transition atomically. */
+/**
+ * Check that `to` is a declared edge from `from` without reading or mutating stored state. Storage must still
+ * enforce the transition atomically, because a concurrent writer can move the record after this check.
+ *
+ * @since 0.0.1
+ * @template M - The literal edge map returned by `define`.
+ * @param machine - The edge map to check against.
+ * @param id - The identifier reported in the conflict, such as the record or machine name.
+ * @param from - The record's current state.
+ * @param to - The requested next state.
+ * @returns An Effect that succeeds with `to` when the edge is declared.
+ * @fails {StorageConflict} With reason `illegal-transition` and the given `id` when `to` is not an edge from `from`.
+ * @example
+ * const next = yield* transition(reservation, 'reservation', 'pending', 'confirmed');
+ */
 export const transition = <const M extends Readonly<Record<string, ReadonlyArray<string>>>>(
     machine: M,
     id: string,

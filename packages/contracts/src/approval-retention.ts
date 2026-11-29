@@ -18,15 +18,36 @@ import { Context, type Effect, Schema } from 'effect';
 import { TenantId } from './ids.ts';
 import { UuidV7 } from './storage.ts';
 
-/** Explicit bounded traversal of one physically routed tenant; a cursor is not authorization. */
+/**
+ * Explicit bounded traversal of one physically routed tenant; a cursor is not authorization. `limit` is 1 to 100,
+ * `after` is the previous page's `next` proof id, and excess properties are rejected rather than stripped.
+ *
+ * @since 0.0.1
+ * @example
+ * const request = Schema.decodeUnknownSync(ApprovalRetentionRequest)({ tenant, limit: 100 });
+ */
 export const ApprovalRetentionRequest = Schema.Struct({
     tenant: TenantId,
     limit: Schema.Number.pipe(Schema.int(), Schema.between(1, 100)),
     after: Schema.optional(UuidV7),
 }).annotations({ parseOptions: { onExcessProperty: 'error' } });
+/**
+ * A decoded maintenance request for one tenant page.
+ *
+ * @since 0.0.1
+ * @example
+ * const request: ApprovalRetentionRequest = { tenant, limit: 100 };
+ */
 export type ApprovalRetentionRequest = typeof ApprovalRetentionRequest.Type;
 
-/** Successful page counts; an enclosing SQL owner must commit before acknowledging them. Next also passes retained proofs. */
+/**
+ * Successful page counts; an enclosing SQL owner must commit before acknowledging them. `next`, present only when
+ * more proofs follow, is the last inspected proof id, so the next page also passes proofs this page retained.
+ *
+ * @since 0.0.1
+ * @example
+ * if (result.next !== undefined) yield* maintenance.run({ tenant, limit: 100, after: result.next });
+ */
 export interface ApprovalRetentionResult {
     readonly scanned: number;
     readonly deletedDecisions: number;
@@ -34,7 +55,15 @@ export interface ApprovalRetentionResult {
     readonly next?: string;
 }
 
-/** Closed maintenance failures omit proof content, SQL diagnostics and the rejected request. */
+/**
+ * Closed maintenance failures omit proof content, SQL diagnostics and the rejected request. `invalid` marks a
+ * malformed request or a corrupt proof or decision, `denied` a request for another tenant, and `unavailable` a
+ * missing identity guard or storage failure.
+ *
+ * @since 0.0.1
+ * @example
+ * const failure = new ApprovalRetentionFailure({ reason: 'denied' });
+ */
 export class ApprovalRetentionFailure extends Schema.TaggedError<ApprovalRetentionFailure>()(
     'ApprovalRetentionFailure',
     {
@@ -42,10 +71,17 @@ export class ApprovalRetentionFailure extends Schema.TaggedError<ApprovalRetenti
     }
 ) {}
 
-/** Trusted lifecycle capability only: constructing or exporting it creates no endpoint, schedule or consent. */
+/**
+ * Trusted lifecycle capability only: constructing or exporting it creates no endpoint, schedule or consent.
+ *
+ * @since 0.0.1
+ * @example
+ * const page = yield* (yield* ApprovalRetentionMaintenance).run({ tenant, limit: 100 });
+ */
 export class ApprovalRetentionMaintenance extends Context.Tag('@eventiva/contracts/ApprovalRetentionMaintenance')<
     ApprovalRetentionMaintenance,
     {
+        /** Captured route identity; `run` denies a request that names any other tenant. */
         readonly tenant: TenantId;
         /** Inspect at most limit proofs; typed pre-commit failures roll back the page when SQL finalization succeeds. */
         readonly run: (

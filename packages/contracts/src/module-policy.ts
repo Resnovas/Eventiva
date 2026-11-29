@@ -53,10 +53,24 @@ interface KernelErrorFields {
 const KernelErrorBase: new (
     fields: KernelErrorFields
 ) => Cause.YieldableError & KernelErrorFields & { readonly _tag: 'KernelError' } = Data.TaggedError('KernelError');
-/** Report a closed lifecycle/admission failure without leaking module configuration or arbitrary causes. */
+/**
+ * Report a closed lifecycle/admission failure without leaking module configuration or arbitrary causes.
+ * `module` is the module ID concerned, or a bracketed scope such as `<platform>` when no single module is at fault.
+ *
+ * @since 0.0.1
+ * @example
+ * const error = new KernelError({ module: 'feature', reason: 'assurance-unmet' });
+ */
 export class KernelError extends KernelErrorBase {}
 
-/** No permissive default. Admission verifies provenance, not just the manifest's self-assertion. */
+/**
+ * No permissive default. Admission verifies provenance, not just the manifest's self-assertion.
+ * Both methods refuse by failing with `KernelError`, for example with reason `denied` or `assurance-unmet`.
+ *
+ * @since 0.0.1
+ * @example
+ * yield* (yield* KernelAuthority).authorize(caller, operation, manifest);
+ */
 export class KernelAuthority extends Context.Tag('@eventiva/contracts/KernelAuthority')<
     KernelAuthority,
     {
