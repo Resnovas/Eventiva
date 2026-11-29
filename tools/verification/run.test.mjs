@@ -197,7 +197,7 @@ function fixture({ pipeline = false } = {}) {
     );
     mkdirSync(join(cwd, 'docs/verification'), { recursive: true });
     mkdirSync(join(cwd, 'apps/billing'), { recursive: true });
-    for (const name of ['run.mjs', 'pre-commit.mjs', 'pipeline.mjs', 'affected.mjs'])
+    for (const name of ['run.mjs', 'pre-commit.mjs', 'pipeline.mjs', 'affected.mjs', 'static-affected.mjs', 'database-suites.mjs'])
         copyFileSync(join(import.meta.dirname, name), join(cwd, 'tools/verification', name));
     writeFileSync(join(cwd, '.gitignore'), 'test-output/\n');
     writeFileSync(join(cwd, 'apps/billing/input'), 'before\n');
@@ -230,7 +230,7 @@ function fixture({ pipeline = false } = {}) {
             `const args = process.argv.slice(2).join(' ');
 if (args === 'run-many -t test build parity') console.log('AGGREGATE_OK');
 else if (args === 'run-many -t smoke') console.log('SMOKE_OK');
-else if (args === 'affected -t test --stdin') {
+else if (args.startsWith('affected -t test --stdin --exclude=')) {
     require('node:fs').writeFileSync('test-output/affected-paths.json', JSON.stringify(require('node:fs').readFileSync(0, 'utf8').trimEnd().split('\\n')));
     console.log('AFFECTED_OK');
 }

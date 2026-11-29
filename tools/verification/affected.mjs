@@ -17,6 +17,7 @@
 import { execFileSync, spawnSync } from 'node:child_process';
 import { globSync } from 'node:fs';
 import { resolve } from 'node:path';
+import { databaseSuites } from './database-suites.mjs';
 
 const root = resolve(import.meta.dirname, '../..');
 const paths = execFileSync('git', ['diff', '--cached', '--name-only', '--no-renames', '-z'], {
@@ -39,7 +40,10 @@ if (
     throw new Error('Rename newline-containing paths before testing; Nx stdin accepts one path per line.');
 
 if (paths.length) {
-    const commands = [['node_modules/nx/dist/bin/nx.js', 'affected', '-t', 'test', '--stdin']];
+    const commands = [
+        ['node_modules/nx/dist/bin/nx.js', 'affected', '-t', 'test', '--stdin', `--exclude=${databaseSuites.join(',')}`],
+    ];
+    console.log(`Affected tests: CI runs the PostgreSQL suites (${databaseSuites.join(', ')}).`);
     if (
         paths.some(
             /**

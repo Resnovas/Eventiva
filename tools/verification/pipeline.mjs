@@ -36,6 +36,12 @@ export const verificationStages = [
         'tools/resources/boundaries.test.mjs',
         'tools/resources/types.test.mjs',
         'tools/verification/run.test.mjs',
+        'tools/verification/affected-inputs.test.mjs',
+        'tools/verification/ci-scope.test.mjs',
+        'tools/verification/ci-tasks.test.mjs',
+        'tools/verification/format-scope.test.mjs',
+        'tools/verification/static-affected.test.mjs',
+        'tools/function-telemetry/structure.test.mjs',
     ],
     ['node_modules/nx/dist/bin/nx.js', 'run-many', '-t', 'test', 'build', 'parity'],
     ['node_modules/nx/dist/bin/nx.js', 'run-many', '-t', 'smoke'],
@@ -56,12 +62,12 @@ const noStageCheck = () => undefined;
  * @param {{ env?: object, afterStage?: () => void, staged?: boolean }} [options] - How to run the stages.
  * @param {object} [options.env] - The environment for each stage; defaults to this process's.
  * @param {() => void} [options.afterStage] - Called after each passing stage, for example to check the staged tree is unchanged.
- * @param {boolean} [options.staged] - Run only the static gate and affected tests, for commit admission.
+ * @param {boolean} [options.staged] - Run only the affected static gate and the affected tests that need no database, for commit admission.
  * @example
  * runVerification({ staged: true });
  */
 export function runVerification({ env = process.env, afterStage = noStageCheck, staged = false } = {}) {
-    const stages = staged ? [verificationStages[0], ['--run', 'test:affected']] : verificationStages;
+    const stages = staged ? [['tools/verification/static-affected.mjs'], ['--run', 'test:affected']] : verificationStages;
     for (const argv of stages) {
         const result = spawnSync(process.execPath, argv, { cwd: root, stdio: 'inherit', env });
         if (result.status !== 0 || result.error)
