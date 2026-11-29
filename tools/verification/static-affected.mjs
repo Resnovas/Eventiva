@@ -74,6 +74,25 @@ export const stagedStatic = (script, { parallel } = {}) =>
     );
 
 /**
+ * The staged paths in a repository. A commit that deletes or adds a large tree stages tens of thousands of paths,
+ * whose names exceed `execFileSync`'s default 1 MiB output buffer, so the buffer is sized for that.
+ *
+ * @since 0.0.1
+ * @param {string} cwd - The repository root.
+ * @returns {Array<string>} Every staged path, renames shown as a delete and an add.
+ * @example
+ * stagedPaths(process.cwd()); // ['tools/verification/static-affected.mjs']
+ */
+export const stagedPaths = (cwd) =>
+    execFileSync('git', ['diff', '--cached', '--name-only', '--no-renames', '-z'], {
+        cwd,
+        encoding: 'utf8',
+        maxBuffer: 1024 * 1024 * 1024,
+    })
+        .split('\0')
+        .filter(Boolean);
+
+/**
  * Run the staged static stage: the first `verify:static` command alone, then every other one at once.
  *
  * The first command builds every package, and each later command reads what it emitted (the
@@ -84,12 +103,7 @@ export const stagedStatic = (script, { parallel } = {}) =>
  * @returns {Promise<void>} Resolves when every command passed; a failure rejects.
  */
 const main = async () => {
-    const paths = execFileSync('git', ['diff', '--cached', '--name-only', '--no-renames', '-z'], {
-        cwd: root,
-        encoding: 'utf8',
-    })
-        .split('\0')
-        .filter(Boolean);
+    const paths = stagedPaths(root);
     const script = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')).scripts['verify:static'];
     const env = { ...process.env, PATH: [join(root, 'node_modules/.bin'), process.env.PATH].join(delimiter) };
     const input = `${paths.join('\n')}\n`;
