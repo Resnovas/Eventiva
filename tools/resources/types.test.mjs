@@ -15,10 +15,12 @@
  */
 
 import { strict as assert } from 'node:assert';
+import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { test } from 'node:test';
+import { ESLint } from 'eslint';
 import ts from 'typescript';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
@@ -63,54 +65,57 @@ const cases = [
     ],
 ];
 for (const [name, body, code] of cases)
-    test(`resource compiler contract: ${name}`, /** Compile the case against the real contracts and expect its exact diagnostic, or none. */ () => {
-        mkdirSync(join(root, '.amp/in'), { recursive: true });
-        const directory = mkdtempSync(join(root, '.amp/in/resource-types-'));
-        try {
-            const path = join(directory, 'case.mts');
-            writeFileSync(path, prefix + 'export const result = ' + body);
-            const diagnostics = ts.getPreEmitDiagnostics(ts.createProgram([path], options)).filter(
-                /**
-                 * Keep only errors, ignoring suggestions and messages.
-                 *
-                 * @param {ts.Diagnostic} diagnostic - One pre-emit diagnostic.
-                 * @returns {boolean} Whether it is an error.
-                 */
-                (diagnostic) => diagnostic.category === ts.DiagnosticCategory.Error
-            );
-            assert.equal(
-                diagnostics.length,
-                code === undefined ? 0 : 1,
-                ts.formatDiagnosticsWithColorAndContext(diagnostics, {
+    test(
+        `resource compiler contract: ${name}`,
+        /** Compile the case against the real contracts and expect its exact diagnostic, or none. */ () => {
+            mkdirSync(join(root, '.amp/in'), { recursive: true });
+            const directory = mkdtempSync(join(root, '.amp/in/resource-types-'));
+            try {
+                const path = join(directory, 'case.mts');
+                writeFileSync(path, prefix + 'export const result = ' + body);
+                const diagnostics = ts.getPreEmitDiagnostics(ts.createProgram([path], options)).filter(
                     /**
-                     * Report the repository root as the working directory, so paths print relative to it.
+                     * Keep only errors, ignoring suggestions and messages.
                      *
-                     * @returns {string} The repository root.
+                     * @param {ts.Diagnostic} diagnostic - One pre-emit diagnostic.
+                     * @returns {boolean} Whether it is an error.
                      */
-                    getCurrentDirectory: () => root,
-                    /**
-                     * Keep file names as given, since the test paths are already canonical.
-                     *
-                     * @param {string} file - A diagnostic's file name.
-                     * @returns {string} The same name.
-                     */
-                    getCanonicalFileName: (file) => file,
-                    /**
-                     * Separate formatted diagnostics with a line feed.
-                     *
-                     * @returns {string} A single newline character.
-                     */
-                    getNewLine: () => '\n',
-                })
-            );
-            if (code !== undefined) {
-                assert.equal(diagnostics[0].code, code);
-                assert.equal(diagnostics[0].file.fileName, path);
+                    (diagnostic) => diagnostic.category === ts.DiagnosticCategory.Error
+                );
+                assert.equal(
+                    diagnostics.length,
+                    code === undefined ? 0 : 1,
+                    ts.formatDiagnosticsWithColorAndContext(diagnostics, {
+                        /**
+                         * Report the repository root as the working directory, so paths print relative to it.
+                         *
+                         * @returns {string} The repository root.
+                         */
+                        getCurrentDirectory: () => root,
+                        /**
+                         * Keep file names as given, since the test paths are already canonical.
+                         *
+                         * @param {string} file - A diagnostic's file name.
+                         * @returns {string} The same name.
+                         */
+                        getCanonicalFileName: (file) => file,
+                        /**
+                         * Separate formatted diagnostics with a line feed.
+                         *
+                         * @returns {string} A single newline character.
+                         */
+                        getNewLine: () => '\n',
+                    })
+                );
+                if (code !== undefined) {
+                    assert.equal(diagnostics[0].code, code);
+                    assert.equal(diagnostics[0].file.fileName, path);
+                }
+            } finally {
+                rmSync(directory, { recursive: true, force: true });
             }
-        } finally {
-            rmSync(directory, { recursive: true, force: true });
         }
-    });
+    );
 
 /**
  * Assert that TypeScript text has no erased, placeholder or asserted types and no suppression comments.
@@ -145,58 +150,105 @@ const preciseTypes = (path, text) => {
     assert.deepEqual(findings, []);
 };
 
-test('owned resource TypeScript and emitted contract declarations contain no erasure or unsafe assertions', /** Audit the resource sources and the declaration the contracts module actually emits. */ () => {
-    for (const path of [
-        'packages/contracts/src/resource.ts',
-        'packages/runtime/src/resource.ts',
-        'packages/integrations/sql/src/resource.ts',
-        'tests/resources/src/resource.spec.ts',
-        'tests/resources/src/types.ts',
-    ])
-        preciseTypes(path, readFileSync(join(root, path), 'utf8'));
-    const path = join(root, 'packages/contracts/src/resource.ts');
-    const program = ts.createProgram([path], {
-        ...options,
-        noEmit: false,
-        declaration: true,
-        emitDeclarationOnly: true,
-    });
-    assert.equal(ts.getPreEmitDiagnostics(program).length, 0);
-    let declarations = 0;
-    /**
-     * Audit the emitted contracts declaration in memory instead of writing it to disk.
-     *
-     * @param {string} name - The path the declaration would be written to.
-     * @param {string} text - The emitted declaration text.
-     */
-    const writeFile = (name, text) => {
-        if (name.endsWith('/contracts/src/resource.d.ts')) {
-            preciseTypes(name, text);
-            declarations++;
-        }
-    };
-    const result = program.emit(undefined, writeFile);
-    assert.equal(result.emitSkipped, false);
-    assert.equal(result.diagnostics.length, 0);
-    assert.equal(declarations, 1);
-});
-
-test('strict type audit rejects erasure, casts, non-null, placeholders and suppressions', /** Prove the audit fails each unsafe shape and passes a precise one. */ () => {
-    for (const source of [
-        'type T = any',
-        'type T = unknown',
-        'type T = object',
-        'type T = {}',
-        'type T = Object',
-        'type T = Function',
-        'const x = value as string',
-        'const x = value!',
-        '// @ts-ignore\nconst x = 1',
-    ])
-        assert.throws(
-            /** Audit one unsafe snippet, which must fail. */ () => {
-                preciseTypes('negative.ts', source);
+test(
+    'owned resource TypeScript and emitted contract declarations contain no erasure or unsafe assertions',
+    /** Audit the resource sources and the declaration the contracts module actually emits. */ () => {
+        for (const path of [
+            'packages/contracts/src/resource.ts',
+            'packages/runtime/src/resource.ts',
+            'packages/integrations/sql/src/resource.ts',
+            'tests/resources/src/resource.spec.ts',
+            'tests/resources/src/types.ts',
+        ])
+            preciseTypes(path, readFileSync(join(root, path), 'utf8'));
+        const path = join(root, 'packages/contracts/src/resource.ts');
+        const program = ts.createProgram([path], {
+            ...options,
+            noEmit: false,
+            declaration: true,
+            emitDeclarationOnly: true,
+        });
+        assert.equal(ts.getPreEmitDiagnostics(program).length, 0);
+        let declarations = 0;
+        /**
+         * Audit the emitted contracts declaration in memory instead of writing it to disk.
+         *
+         * @param {string} name - The path the declaration would be written to.
+         * @param {string} text - The emitted declaration text.
+         */
+        const writeFile = (name, text) => {
+            if (name.endsWith('/contracts/src/resource.d.ts')) {
+                preciseTypes(name, text);
+                declarations++;
             }
+        };
+        const result = program.emit(undefined, writeFile);
+        assert.equal(result.emitSkipped, false);
+        assert.equal(result.diagnostics.length, 0);
+        assert.equal(declarations, 1);
+    }
+);
+
+test(
+    'strict type audit rejects erasure, casts, non-null, placeholders and suppressions',
+    /** Prove the audit fails each unsafe shape and passes a precise one. */ () => {
+        for (const source of [
+            'type T = any',
+            'type T = unknown',
+            'type T = object',
+            'type T = {}',
+            'type T = Object',
+            'type T = Function',
+            'const x = value as string',
+            'const x = value!',
+            '// @ts-ignore\nconst x = 1',
+        ])
+            assert.throws(
+                /** Audit one unsafe snippet, which must fail. */ () => {
+                    preciseTypes('negative.ts', source);
+                }
+            );
+        preciseTypes('positive.ts', 'type T = {readonly value:string}; const x = {value:"one"} as const');
+    }
+);
+
+test(
+    'every active tracked tsconfig enforces strict type flags and ESLint rejects explicit any',
+    /** Verify strict compiler flags across all active tsconfigs and the computed ESLint no-explicit-any error level. */ async () => {
+        const tracked = execFileSync('git', ['ls-files', '*tsconfig*.json'], { cwd: root, encoding: 'utf8' })
+            .split('\n')
+            .filter(
+                /**
+                 * Exclude archived historical snapshots, vendored trees and test fixture stubs.
+                 *
+                 * @param {string} file - Tracked repository-relative tsconfig path.
+                 * @returns {boolean} True when the tsconfig governs active workspace code.
+                 */
+                (file) =>
+                    file.length > 0 &&
+                    !file.startsWith('examples/') &&
+                    !file.startsWith('externals/') &&
+                    !file.startsWith('tests/boundaries/fixtures/')
+            );
+        assert.ok(tracked.length > 0, 'expected tracked active tsconfig files');
+        for (const file of tracked) {
+            const full = join(root, file);
+            const parsed = ts.readConfigFile(full, ts.sys.readFile);
+            assert.equal(parsed.error, undefined, `${file}: failed to read tsconfig`);
+            const resolved = ts.parseJsonConfigFileContent(parsed.config, ts.sys, dirname(full));
+            for (const flag of ['strict', 'noUncheckedIndexedAccess', 'exactOptionalPropertyTypes']) {
+                assert.equal(resolved.options[flag], true, `${file} must resolve ${flag} to true`);
+            }
+            assert.notEqual(resolved.options.noImplicitAny, false, `${file} must not disable noImplicitAny`);
+            assert.notEqual(resolved.options.strictNullChecks, false, `${file} must not disable strictNullChecks`);
+        }
+        const eslint = new ESLint({ cwd: root });
+        const computed = await eslint.calculateConfigForFile(join(root, 'packages/contracts/src/action.ts'));
+        const rule = computed?.rules?.['@typescript-eslint/no-explicit-any'];
+        const severity = Array.isArray(rule) ? rule[0] : rule;
+        assert.ok(
+            severity === 2 || severity === 'error',
+            `expected @typescript-eslint/no-explicit-any at error, got ${JSON.stringify(rule)}`
         );
-    preciseTypes('positive.ts', 'type T = {readonly value:string}; const x = {value:"one"} as const');
-});
+    }
+);
