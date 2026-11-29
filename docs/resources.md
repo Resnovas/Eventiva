@@ -26,7 +26,7 @@ const read = Effect.gen(function* () {
 });
 ```
 
-The existing `@eventiva/schema/resource` format is not silently reinterpreted. Its compatibility adapter, shared exports and root gate integration belong to the coordinated integration window. Until those exports are installed, isolated verification uses temporary local aliases only.
+The existing `@eventiva/schema/resource` format is not silently reinterpreted. The `@eventiva/contracts/resource`, `@eventiva/runtime/resource` and `@eventiva/integrations.sql/resource` subpaths are installed, and root `verify` runs the resource tests, type audit and boundary checks. Two owner decisions remain open: a canonical compatibility adapter for `@eventiva/schema/resource`, and field-level masks or denied-field policy.
 
 ## Bind one authenticated tenant and provider
 
@@ -34,7 +34,7 @@ Install only the pinned approved workspace dependencies. Run the existing number
 
 Authenticate before `TenantRouter.run`. The trusted router resolver returns `provider.storage`; build `durable` against that same Storage and provide the matching Resources Layer inside the tenant route. Every resource read, query, history, write and transaction rechecks live Caller, CurrentTenant and the injected resource authorization callback. A mismatched tenant or revoked permission is a failure, not an empty result. Policy callbacks must enforce and audit the required access before returning success; this substrate does not implement field-level redaction, approval, protected-key release or mandatory access-audit policy on their behalf.
 
-Each database is permanently bound to one tenant. Named provider instances may coexist, but cannot inherit each other's transactions. The pinned Effect SQL client uses a global transaction connection tag: the resource adapter explicitly refuses foreign or unowned ambient transactions instead of changing databases or pretending to preserve atomicity. Use `provider.storage.transaction` or Resources.transaction to open an owned transaction; an independently constructed Storage/raw SQL transaction is not a supported outer boundary, even when it appears to target the same database.
+Each database is permanently bound to one tenant. Named provider instances may coexist, but cannot inherit each other's transactions. The pinned Effect SQL client uses a global transaction connection tag: the resource adapter explicitly refuses foreign or unowned ambient transactions instead of changing databases or pretending to preserve atomicity. Every operation, including `create`, `update` and `Resources.transaction`, reports that refusal as `denied`. Use `provider.storage.transaction` or Resources.transaction to open an owned transaction; an independently constructed Storage/raw SQL transaction is not a supported outer boundary, even when it appears to target the same database.
 
 The runtime's validated active catalogue stays private. Each request is validated and compared canonically with that catalogue; drivers receive the detached, equal request definition, never the retained catalogue entry. Changes a query or write adapter makes to its argument cannot make later legitimate declarations fail or admit a widened declaration. This isolation changes no provider/driver contract or configuration default, and does not make an arbitrary driver trustworthy for persistence.
 
@@ -44,7 +44,7 @@ Use Integrity.commit through the existing `durable` runtime for action mutations
 
 ## Queries and retained data
 
-`get(resource, id)` returns a record or `undefined`; `create(resource, id, value)` requires absence; `update(resource, id, expectedRevision, patch)` uses compare-and-set and preserves untouched fields. A conflict is a typed failure, not permission to force a write. Every write appends immutable history. `history` returns original values and schema versions, not coerced current objects. There is no feature delete, drop, reset or down-migration operation.
+`get(resource, id)` returns a record or `undefined`; `create(resource, id, value)` requires absence; `update(resource, id, expectedRevision, patch)` uses compare-and-set and preserves untouched fields. A conflict is a typed failure, not permission to force a write. Every write appends immutable history. `history` returns original values and schema versions, not coerced current objects. There is no feature delete, drop, reset or down-migration operation. Resource migration also installs a `BEFORE DELETE` trigger, so a direct SQL delete of a current record fails on both dialects.
 
 `query` accepts only the following options:
 
@@ -90,6 +90,19 @@ Assertions run before the success report and fail the target on disagreement. Th
 
 Use a privileged migration role separately from runtime credentials. Runtime roles must not own tables, truncate, disable triggers, DDL or alter schema history. These functions do not create roles or grant privileges. SQLite's file owner remains a trust boundary. A database owner can bypass triggers; this is not cryptographic tamper evidence. PostgreSQL migration locks briefly block resource writers; schedule migration under the kernel admission/drain gate and keep transactions short. Deactivation/unregister only closes active registration, never removes stored definitions or records. Recover by verifying history and repairing forward, not by down-migrating or replaying an edited declaration.
 
+## Acceptance evidence
+
+Each spec below runs on PostgreSQL and SQLite in `tests/resources/src`:
+
+- `authorization.spec.ts`: each operation denied for missing scope, a revoked grant, a switched caller or current tenant, another principal or a narrowed grant makes no driver call, SQL statement or storage transaction, changes no row and leaks no value.
+- `atomicity.spec.ts`: a failed insert in any participant table rolls back the record, revision, outbox, commit, receipt and hook staging together. Replay and a concurrent duplicate run the work once.
+- `validation.spec.ts`: malformed equality values, limits, cursors and revisions fail before the driver. Pages are complete and id-ordered. Refused migrations issue no SQL, and providers declare the expected storage capabilities.
+- `retention.spec.ts`: direct record deletes fail, and the service has no delete.
+- `serialization.spec.ts`: storage-failure exits, logs and telemetry exclude record values, while the redacted cause keeps them.
+- `failure-typing.spec.ts`: foreign or unowned ambient transactions are `denied` for all six operations; a malformed policy or identity is `invalid-definition`.
+
+The resource-rooted graph also reports `Resource package reaches SQL driver` when a contracts or runtime file reaches an SQL or network driver. These are local conformance proofs, not production authorization, field policy or server activation.
+
 ## Verify and integrate
 
 Use the approved disposable PostgreSQL fixture procedure and expiry in [Storage conformance](storage.md#run-conformance); set `STORAGE_TEST_POSTGRES_URL` securely. Resource tests refuse remote hosts and databases other than the disposable `eventiva_test` administration database. SQLite uses fresh in-memory databases; it is not an Android/iOS run.
@@ -102,6 +115,6 @@ Resource declarations enter through the concrete `ResourceDefinition` contract. 
 
 The owned resource source, tests and emitted resource declarations are checked for explicit erasure, unsafe assertions, non-null assertions and suppressions. Type fixtures preserve required/optional fields, exact error/environment types, schema field algebra and yieldable errors. Missing-service tests clear the live fiber Context with the supported FiberRef API while retaining type-safe outer provisioning. Existing reachable baseline violations remain outside this increment and must be remediated by their owners, not grandfathered. The resource-rooted graph is not the required whole-workspace Nx plus TypeScript-resolved graph, including exported declarations and generated entrypoints; integration remains blocked on those coordinated gates. The coordinator owns `tools/resources/boundaries.mjs` and its graph fixtures; resource codec changes require no change to them.
 
-Common failures: export resolution requires the coordinated three subpaths; do not add a second alias in production. `schema-mismatch` requires recomposing against the applied current declaration, not forced writes. `unsafe-migration` requires preserving the applied history or a separately reviewed staged protocol. `denied` requires fixing trusted authentication/routing/policy or removing a foreign transaction boundary. A missing local PostgreSQL fixture is a failing check, not a reason to skip conformance. ResourceFailure retains only redacted internal causes; public error serialization must not unwrap them.
+Common failures: import resources only through the three installed subpaths; do not add a second alias in production. `invalid-definition` from planning, migration or provider binding names a malformed declaration, migration policy or provider identity; fix that composition input. `schema-mismatch` requires recomposing against the applied current declaration, not forced writes. `unsafe-migration` requires preserving the applied history or a separately reviewed staged protocol. `denied` requires fixing trusted authentication/routing/policy or removing a foreign transaction boundary. A missing local PostgreSQL fixture is a failing check, not a reason to skip conformance. ResourceFailure retains only redacted internal causes; public error serialization must not unwrap them.
 
 No server wiring, new runtime feature activation, ingestion, dependency, external database or deployment is included. The safe default remains unconfigured/unavailable until the app composition and its existing feature policy explicitly supply the service.

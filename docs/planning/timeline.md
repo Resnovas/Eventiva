@@ -1,5 +1,11 @@
 # Foundation and integration timeline
 
+## Resources core acceptance gaps - 2026-11-29
+
+On 2026-11-29 (start time unknown; recorded about 01:00 UTC), a Claude Code workflow subagent took Plane EVE-322 (Linear EVE-258, [#1032](https://github.com/Resnovas/Eventiva/issues/1032)); the tracker has been Plane since 2026-11-28, so the ID is Plane's. On branch `claude/eve-322-resources-core-acceptance` it closes Gate 1 proof gaps: a two-dialect authorization matrix, same-owner resource/outbox/receipt/hook atomicity, validation, pagination and preflight negatives, record retention with a `resource_record` delete trigger, serialization redaction across exits, logs and telemetry, and process-loss evidence with hook staging on the production SQLite layer. Foreign or unowned ambient transactions are now `denied` for every operation, a malformed policy or identity is `invalid-definition`, and the resource graph rejects SQL drivers reached from contracts or runtime. Local commits only: no push or PR yet.
+
+- Remaining acceptance: the `@eventiva/schema/resource` canonical compatibility adapter and field-level masks (owner decisions), kernel admission translation and privileged migration orchestration in `apps/server`, `migrateResources` caller authorization, a provider capability descriptor and module-prefixed contributed field keys.
+
 ## Storage core acceptance gaps - 2026-11-29
 
 A Claude Code workflow session (`claude-opus-5-5`, no shareable thread link) took the Gate 1 core gaps of EVE-268 / [#809](https://github.com/Eventiva/Eventiva/issues/809) from 2026-11-28 (start time unknown) to 2026-11-29 (recorded about 02:30 UTC). The session brief names the Plane work item EVE-268, formerly Linear EVE-42, and says tracking moved to Plane on 2026-11-28; no owner decision recording that move is in `decisions.md` or AGENTS.md yet. This is local, unpushed evidence on branch `claude/eve-268-storage-core-acceptance`, not delivery or whole-issue acceptance.

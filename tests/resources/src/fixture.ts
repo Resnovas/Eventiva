@@ -25,7 +25,6 @@ import {
     ResourceFailure,
     Resources,
     type ResourceDriver,
-    type ResourceOperation,
     type ResourceProvider,
     type ResourceScope,
 } from '@eventiva/contracts/resource';
@@ -195,6 +194,11 @@ export const auth = <A, E, R>(effect: Effect.Effect<A, E, R | ResourceScope>, wh
 export const denied = (detail: string) => new ResourceFailure({ reason: 'denied', detail });
 
 /**
+ * The live per-operation policy `resourceRuntime` consults, given the caller, resource id or transaction wildcard, and operation class.
+ */
+type Policy = Parameters<typeof resourceRuntime>[1];
+
+/**
  * Permit every request so only the runtime's own scope and schema checks apply.
  *
  * @returns An Effect that always permits the request.
@@ -211,14 +215,7 @@ const permit = () => Effect.void;
  * @example
  * const api = yield* bind(provider);
  */
-export const bind = (
-    provider: ResourceProvider,
-    authorize: (
-        who: CallerIdentity,
-        resource: string,
-        operation: ResourceOperation
-    ) => Effect.Effect<void, ResourceFailure> = permit
-) =>
+export const bind = (provider: ResourceProvider, authorize: Policy = permit) =>
     Layer.build(resourceRuntime(provider, authorize)).pipe(
         Effect.map(
             /**
