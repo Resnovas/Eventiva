@@ -195,8 +195,7 @@ ambient context without adding Caller requirements to the closed ActionBinding;
 the executor owns its provision. Do not capture registration Caller, rebuild the
 Layer per call or merge the whole ambient context over unrelated module services.
 Integrity callback-local services and existing fencing/admission/commit checks
-remain intact. Replay does not enter the handler or rewrite saved output; only
-its fresh receipt is attributed to the currently admitted identity.
+remain intact. Replay does not enter the handler or rewrite the immutable committed `action_commit` output or receipt; each replay attempt records a fresh invocation receipt attributed to the currently admitted identity.
 
 The compiling example is `tests/runtime/src/caller-qualification.spec.ts`.
 Run `pnpm exec vitest run --config tests/runtime/vitest.config.mts tests/runtime/src/caller-qualification.spec.ts --coverage.enabled=false`.
@@ -209,7 +208,7 @@ resolver test is not a demonstrated production-ingress exploit, module sandbox
 or production approval-provider acceptance. Explicit trusted handler-internal
 service overrides and construction-time closures are outside the guarantee.
 
-Execution: refresh trusted identity/delegation; resolve current registration and flags; coarse permission before decode; strict decode; resource permission; canonical input hash; live ExecutionPolicy; timing, state/version, dependency and capacity gates; approval floor/binding/limits; protected audit availability; read handler or A1 integrity transaction; durable receipt. The mutation callback repeats live gates inside the transaction after lock waits. Replays repeat gates before returning and get a fresh invocation receipt. A new mutation returns exactly its transaction-committed successful receipt.
+Execution: refresh trusted identity/delegation; resolve current registration and flags; coarse permission before decode; strict decode; resource permission; canonical input hash; live ExecutionPolicy; timing, state/version, dependency and capacity gates; approval floor/binding/limits; protected audit availability; read handler or A1 integrity transaction; durable receipt. The mutation callback repeats live gates inside the transaction after lock waits. Each replay attempt repeats live gates before returning and records a fresh invocation receipt while the committed `action_commit` receipt stays immutable. A new mutation returns exactly its transaction-committed successful receipt.
 
 EVE-275 / Eventiva#1063 adds a private commit phase after a new mutation handler returns, before Integrity receives its output/success receipt. Refresh identity, captured registration/flags, coarse and decoded-target authority, policy/approval requirements and evidence, timing and audit readiness. Only admission/replay enforces expectedVersion/expectedState/dependenciesReady/capacityAvailable: successful self-mutation can legitimately consume these preconditions. Do not cache approval or replace policy inspection with the earlier observation. Target policies must remain authority checks that can inspect post-mutation state, not duplicate optimistic business preconditions. Public APIs/options/defaults, read execution and replay admission semantics do not change. The real-SQL batch fixture in `apps/server/tests/http-action-batch.spec.ts` preserves this distinction: in-handler session/membership/permission/action revocation rolls back the current item, whereas batch/transport-only admission switches stop the suffix but retain an authorized committed prefix and its original replay evidence.
 

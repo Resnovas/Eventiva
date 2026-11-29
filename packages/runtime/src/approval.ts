@@ -182,7 +182,7 @@ export const lookupApproval = (id: string, action: ActionBinding, input: JsonVal
                 Effect.gen(
                     /** Refresh both actor and consenting human, then compare canonical input and write identity. */
                     function* () {
-                        // Repeating live resolution matters on replay even when the mutation's original receipt is immutable.
+                        // Repeating live resolution matters on replay: each replay records a fresh invocation receipt while the committed action_commit receipt stays immutable.
                         const identity = yield* IdentityResolver;
                         const record = yield* store.get(id);
                         if (!record) return yield* new ApprovalFailure({ reason: 'missing' });
