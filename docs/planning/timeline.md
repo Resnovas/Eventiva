@@ -1,5 +1,12 @@
 # Foundation and integration timeline
 
+## Storage core acceptance gaps - 2026-11-29
+
+A Claude Code workflow session (`claude-opus-5-5`, no shareable thread link) took the Gate 1 core gaps of Plane EVE-268 (formerly Linear EVE-42) / [#809](https://github.com/Eventiva/Eventiva/issues/809) on 2026-11-28 to 2026-11-29; exact start time unknown. Since 2026-11-28 the tracker is Plane, so `EVE-268` here is the Plane work item. This is local, unpushed evidence on branch `claude/eve-268-storage-core-acceptance`, not delivery or whole-issue acceptance.
+
+- Completed locally: `tests/storage/src/contention.spec.ts` proves blocked reservation contention (PostgreSQL waits observed in `pg_stat_activity`), ledger equality, append-only evidence, deadlines after lock waits, history content, typed denials through `Integrity.commit` and authorization before resolution. `compareAndSet` reports a reused `clientMutationId` as `Conflict` `duplicate`. `localFile()` now sets `synchronous = FULL`; reopened WAL files were NORMAL. Envelope, guard and Git-baseline policy tests were added. Each guarded production line was mutated and its test failed; the one exception is removing `foreign_keys = ON`, which this driver build already enables by default.
+- Remaining acceptance: the bounded keyed tenant client pool and server durable wiring, persisted operational tenant binding (needs a migration), Drizzle, PowerSync and device SQLite (unapproved dependencies), the CI `STORAGE_MIGRATION_BASE` fallback, and push, PR and CI evidence for this branch.
+
 ## Boundary guide drift check - 2026-11-28
 
 At about 23:20 UTC the Gate 1 core-correctness thread (Claude Code, claude-opus-5-5) took Plane EVE-288 / [#789](https://github.com/Eventiva/Eventiva/issues/789) (Linear EVE-22). The rewritten foundation guide already matched lint, and the house reference already used colon tags. The remaining drift was the unconstrained-capability list (missing `identity`, `transport` and `trust`), ADR-0002's `type:test` rule and the tracked Cursor `module-boundaries` skill, which still described the archived `type:database` tier. `tests/boundaries/src/boundary-docs.spec.ts` now compares the guide with the resolved ESLint rule and fails on drift. The existing `tools/resources/boundaries.mjs` gate is the cycle check.
