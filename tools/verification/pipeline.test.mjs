@@ -32,11 +32,14 @@ const regressionTests = [
     'tools/resources/boundaries.test.mjs',
     'tools/resources/types.test.mjs',
     'tools/verification/run.test.mjs',
+    'tools/verification/hook.test.mjs',
     'tools/verification/affected-inputs.test.mjs',
     'tools/verification/ci-scope.test.mjs',
     'tools/verification/ci-tasks.test.mjs',
     'tools/verification/format-scope.test.mjs',
     'tools/verification/static-affected.test.mjs',
+    'tools/verification/processes.test.mjs',
+    'tools/verification/typecheck-inputs.test.mjs',
     'tools/function-telemetry/structure.test.mjs',
 ];
 

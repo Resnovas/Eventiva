@@ -62,53 +62,128 @@ const cases = [
         undefined,
     ],
 ];
-for (const [name, body, code] of cases)
-    test(`resource compiler contract: ${name}`, /** Compile the case against the real contracts and expect its exact diagnostic, or none. */ () => {
-        mkdirSync(join(root, '.amp/in'), { recursive: true });
-        const directory = mkdtempSync(join(root, '.amp/in/resource-types-'));
-        try {
-            const path = join(directory, 'case.mts');
-            writeFileSync(path, prefix + 'export const result = ' + body);
-            const diagnostics = ts.getPreEmitDiagnostics(ts.createProgram([path], options)).filter(
-                /**
-                 * Keep only errors, ignoring suggestions and messages.
-                 *
-                 * @param {ts.Diagnostic} diagnostic - One pre-emit diagnostic.
-                 * @returns {boolean} Whether it is an error.
-                 */
-                (diagnostic) => diagnostic.category === ts.DiagnosticCategory.Error
-            );
-            assert.equal(
-                diagnostics.length,
-                code === undefined ? 0 : 1,
-                ts.formatDiagnosticsWithColorAndContext(diagnostics, {
-                    /**
-                     * Report the repository root as the working directory, so paths print relative to it.
-                     *
-                     * @returns {string} The repository root.
-                     */
-                    getCurrentDirectory: () => root,
-                    /**
-                     * Keep file names as given, since the test paths are already canonical.
-                     *
-                     * @param {string} file - A diagnostic's file name.
-                     * @returns {string} The same name.
-                     */
-                    getCanonicalFileName: (file) => file,
-                    /**
-                     * Separate formatted diagnostics with a line feed.
-                     *
-                     * @returns {string} A single newline character.
-                     */
-                    getNewLine: () => '\n',
-                })
-            );
-            if (code !== undefined) {
-                assert.equal(diagnostics[0].code, code);
-                assert.equal(diagnostics[0].file.fileName, path);
+/**
+ * Keep only errors, ignoring suggestions and messages.
+ *
+ * @param {ts.Diagnostic} diagnostic - One pre-emit diagnostic.
+ * @returns {boolean} Whether it is an error.
+ */
+const isError = (diagnostic) => diagnostic.category === ts.DiagnosticCategory.Error;
+
+/** The compiled cases, built on first use; see `compileCases`. */
+let compiled;
+
+/**
+ * Compile every case once, in one program, and keep each case's errors.
+ *
+ * Each case is its own module, so one program checks it exactly as a program of its own would;
+ * building the shared contracts and Effect types once instead of once per case is what makes this
+ * fast. A case's errors are its own file's plus any in the files every case imports, which is what
+ * the whole-program diagnostics of a single-case program contained.
+ *
+ * @returns {Map<number, { path: string, diagnostics: Array<ts.Diagnostic> }>} Each case's file and errors, by case index.
+ */
+const compileCases = () => {
+    if (compiled) return compiled;
+    mkdirSync(join(root, '.amp/in'), { recursive: true });
+    const directory = mkdtempSync(join(root, '.amp/in/resource-types-'));
+    try {
+        const paths = cases.map(
+            /**
+             * Write one case to its own module.
+             *
+             * @param {[string, string, number | undefined]} entry - The case name, body and expected code.
+             * @param {number} index - The case's position.
+             * @returns {string} The module's path.
+             */
+            ([, body], index) => {
+                const path = join(directory, `case-${index}.mts`);
+                writeFileSync(path, prefix + 'export const result = ' + body);
+                return path;
             }
-        } finally {
-            rmSync(directory, { recursive: true, force: true });
+        );
+        const program = ts.createProgram(paths, options);
+        const own = new Set(paths);
+        const shared = program
+            .getSourceFiles()
+            .filter(
+                /**
+                 * Keep the files the cases import, not the cases themselves.
+                 *
+                 * @param {ts.SourceFile} file - One program file.
+                 * @returns {boolean} Whether it is shared by every case.
+                 */
+                (file) => !own.has(file.fileName)
+            )
+            .flatMap(
+                /**
+                 * Collect one shared file's errors.
+                 *
+                 * @param {ts.SourceFile} file - One shared file.
+                 * @returns {Array<ts.Diagnostic>} Its errors.
+                 */
+                (file) => ts.getPreEmitDiagnostics(program, file).filter(isError)
+            );
+        compiled = new Map(
+            paths.map(
+                /**
+                 * Pair a case with its errors and the shared ones.
+                 *
+                 * @param {string} path - One case module.
+                 * @param {number} index - The case's position.
+                 * @returns {[number, { path: string, diagnostics: Array<ts.Diagnostic> }]} The map entry.
+                 */
+                (path, index) => [
+                    index,
+                    {
+                        path,
+                        diagnostics: [
+                            ...ts.sortAndDeduplicateDiagnostics([
+                                ...ts.getPreEmitDiagnostics(program, program.getSourceFile(path)).filter(isError),
+                                ...shared,
+                            ]),
+                        ],
+                    },
+                ]
+            )
+        );
+        return compiled;
+    } finally {
+        rmSync(directory, { recursive: true, force: true });
+    }
+};
+
+for (const [index, [name, , code]] of cases.entries())
+    test(`resource compiler contract: ${name}`, /** Compile the case against the real contracts and expect its exact diagnostic, or none. */ () => {
+        const { path, diagnostics } = compileCases().get(index);
+        assert.equal(
+            diagnostics.length,
+            code === undefined ? 0 : 1,
+            ts.formatDiagnosticsWithColorAndContext(diagnostics, {
+                /**
+                 * Report the repository root as the working directory, so paths print relative to it.
+                 *
+                 * @returns {string} The repository root.
+                 */
+                getCurrentDirectory: () => root,
+                /**
+                 * Keep file names as given, since the test paths are already canonical.
+                 *
+                 * @param {string} file - A diagnostic's file name.
+                 * @returns {string} The same name.
+                 */
+                getCanonicalFileName: (file) => file,
+                /**
+                 * Separate formatted diagnostics with a line feed.
+                 *
+                 * @returns {string} A single newline character.
+                 */
+                getNewLine: () => '\n',
+            })
+        );
+        if (code !== undefined) {
+            assert.equal(diagnostics[0].code, code);
+            assert.equal(diagnostics[0].file.fileName, path);
         }
     });
 

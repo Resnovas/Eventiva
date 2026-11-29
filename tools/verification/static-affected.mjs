@@ -16,15 +16,32 @@
 
 import { execFileSync, spawnSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
+import { availableParallelism } from 'node:os';
 import { delimiter, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { describeFailures, runConcurrently } from './processes.mjs';
 
 const root = resolve(import.meta.dirname, '../..');
 const WHOLE_LINT = 'nx run-many -t lint typecheck';
 
 /**
+ * How many Nx tasks the commit gate's static commands run at once: half the machine.
+ *
+ * Builds, lint and typecheck carry no timing contracts, so they may use far more than the two
+ * workers `nx.json` grants every run; half the cores leaves room for the checks running beside
+ * them and for other work on the machine. Tests keep the `nx.json` limit (see `affected.mjs`).
+ *
+ * @since 0.0.1
+ * @param {number} [cores] - The cores available; defaults to this machine's.
+ * @returns {number} The `--parallel` value, never below the `nx.json` default of 2.
+ * @example
+ * staticParallelism(24); // 12
+ */
+export const staticParallelism = (cores = availableParallelism()) => Math.max(2, Math.floor(cores / 2));
+
+/**
  * The commit gate's static stage: every `verify:static` command, with lint and typecheck narrowed
- * to the projects the staged paths affect.
+ * to the projects the staged paths affect and every Nx command given `parallel` workers.
  *
  * Building every package stays whole-workspace, because the boundary audits read every emitted
  * declaration and unchanged builds replay from the Nx cache. The boundary audits and the security
@@ -33,12 +50,13 @@ const WHOLE_LINT = 'nx run-many -t lint typecheck';
  *
  * @since 0.0.1
  * @param {string} script - The `verify:static` script, commands joined by ` && `.
- * @returns {Array<{ command: string, stdin: boolean }>} Commands to run in order; `stdin` ones read the staged paths.
+ * @param {{ parallel?: number }} [options] - `parallel` is appended to every Nx command when given.
+ * @returns {Array<{ command: string, stdin: boolean }>} Commands in `verify:static` order; `stdin` ones read the staged paths.
  * @example
- * stagedStatic('nx run-many -t build && nx run-many -t lint typecheck').map((step) => step.command);
- * // ['nx run-many -t build', 'nx affected -t lint typecheck --stdin']
+ * stagedStatic('nx run-many -t build && nx run-many -t lint typecheck', { parallel: 12 }).map((step) => step.command);
+ * // ['nx run-many -t build --parallel=12', 'nx affected -t lint typecheck --stdin --parallel=12']
  */
-export const stagedStatic = (script) =>
+export const stagedStatic = (script, { parallel } = {}) =>
     script.split(' && ').map(
         /**
          * Narrow the whole-workspace lint and typecheck to the affected projects.
@@ -46,18 +64,26 @@ export const stagedStatic = (script) =>
          * @param {string} command - One `verify:static` command.
          * @returns {{ command: string, stdin: boolean }} The command the hook runs.
          */
-        (command) =>
-            command === WHOLE_LINT
-                ? { command: 'nx affected -t lint typecheck --stdin', stdin: true }
-                : { command, stdin: false }
+        (command) => {
+            const step =
+                command === WHOLE_LINT
+                    ? { command: 'nx affected -t lint typecheck --stdin', stdin: true }
+                    : { command, stdin: false };
+            return parallel && step.command.startsWith('nx ') ? { ...step, command: `${step.command} --parallel=${parallel}` } : step;
+        }
     );
 
 /**
- * Run the staged static stage and stop at the first failure.
+ * Run the staged static stage: the first `verify:static` command alone, then every other one at once.
  *
- * @returns {void} Nothing; a failed command throws.
+ * The first command builds every package, and each later command reads what it emitted (the
+ * boundary audits read the declarations; lint and typecheck depend on the builds), so it runs first
+ * and on its own. The later commands only read, so they run concurrently, which bounds the stage by
+ * the slowest of them rather than their sum. `static-affected.test.mjs` pins that the build comes first.
+ *
+ * @returns {Promise<void>} Resolves when every command passed; a failure rejects.
  */
-const main = () => {
+const main = async () => {
     const paths = execFileSync('git', ['diff', '--cached', '--name-only', '--no-renames', '-z'], {
         cwd: root,
         encoding: 'utf8',
@@ -66,19 +92,33 @@ const main = () => {
         .filter(Boolean);
     const script = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')).scripts['verify:static'];
     const env = { ...process.env, PATH: [join(root, 'node_modules/.bin'), process.env.PATH].join(delimiter) };
-    for (const { command, stdin } of stagedStatic(script)) {
-        const result = spawnSync(command, {
-            cwd: root,
-            env,
-            shell: true,
-            stdio: [stdin ? 'pipe' : 'ignore', 'inherit', 'inherit'],
-            input: stdin ? `${paths.join('\n')}\n` : undefined,
-        });
-        if (result.status !== 0 || result.error)
-            throw new Error(
-                `Static verification failed: ${command} (${result.error?.message ?? result.signal ?? result.status}). Fix the reported source; do not bypass the gate.`
-            );
-    }
+    const input = `${paths.join('\n')}\n`;
+    const [first, ...rest] = stagedStatic(script, { parallel: staticParallelism() });
+    const built = spawnSync(first.command, {
+        cwd: root,
+        env,
+        shell: true,
+        stdio: [first.stdin ? 'pipe' : 'ignore', 'inherit', 'inherit'],
+        input: first.stdin ? input : undefined,
+    });
+    if (built.status !== 0 || built.error)
+        throw new Error(
+            `Static verification failed: ${first.command} (${built.error?.message ?? built.signal ?? built.status}). Fix the reported source; do not bypass the gate.`
+        );
+    const failures = await runConcurrently(
+        rest.map(
+            /**
+             * Describe one later command for the concurrent runner.
+             *
+             * @param {{ command: string, stdin: boolean }} step - One staged static command.
+             * @returns {{ label: string, argv: Array<string>, shell: boolean, input?: string }} The job.
+             */
+            (step) => ({ label: step.command, argv: [step.command], shell: true, ...(step.stdin ? { input } : {}) })
+        ),
+        { cwd: root, env }
+    );
+    if (failures.length)
+        throw new Error(`Static verification failed: ${describeFailures(failures)}. Fix the reported source; do not bypass the gate.`);
 };
 
-if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) main();
+if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) await main();

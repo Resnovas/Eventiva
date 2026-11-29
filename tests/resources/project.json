@@ -7,8 +7,15 @@
         "test": { "cache": false, "inputs": ["...", "migrations", "postgresFixture"] },
         "typecheck": {
             "executor": "nx:run-commands",
-            "inputs": ["default", "^default", "{workspaceRoot}/ai-docs/src/18_resources/**/*"],
+            "cache": true,
+            "inputs": [
+                "default",
+                "^default",
+                "{workspaceRoot}/ai-docs/src/18_resources/**/*",
+                { "dependentTasksOutputFiles": "**/*.d.ts", "transitive": true }
+            ],
             "options": { "command": "tsc -p tests/resources/tsconfig.json --noEmit", "cwd": "{workspaceRoot}" },
+            "outputs": [],
             "dependsOn": ["^build"]
         }
     }

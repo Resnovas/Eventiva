@@ -6,6 +6,9 @@
     "targets": {
         "typecheck": {
             "executor": "nx:run-commands",
+            "cache": true,
+            "inputs": ["default", "^default", { "dependentTasksOutputFiles": "**/*.d.ts", "transitive": true }],
+            "outputs": [],
             "options": { "command": "tsc -p ai-docs/tsconfig.json --noEmit", "cwd": "{workspaceRoot}" },
             "dependsOn": ["^build"]
         }

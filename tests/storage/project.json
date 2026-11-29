@@ -44,15 +44,19 @@
         },
         "typecheck": {
             "executor": "nx:run-commands",
+            "cache": true,
             "inputs": [
                 "default",
                 "^default",
                 "{workspaceRoot}/ai-docs/src/13_storage/**/*",
                 "{workspaceRoot}/ai-docs/src/15_identity/**/*",
                 "{workspaceRoot}/ai-docs/src/23_marketplace/02_durable.ts",
-                "{workspaceRoot}/ai-docs/src/24_trust/02_replay.ts"
+                "{workspaceRoot}/ai-docs/src/24_trust/02_replay.ts",
+                { "input": "production", "projects": ["@eventiva/integrations.oidc"] },
+                { "dependentTasksOutputFiles": "**/*.d.ts", "transitive": true }
             ],
             "options": { "command": "tsc -p tests/storage/tsconfig.json --noEmit", "cwd": "{workspaceRoot}" },
+            "outputs": [],
             "dependsOn": ["^build"]
         }
     }
