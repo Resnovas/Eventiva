@@ -40,6 +40,18 @@ const fixture = await Effect.runPromise(
     )
 );
 const run = Effect.runPromise;
+/** Shard and lease settings every launched runner shares; the runner-loss delivery bound reads expiry here, not a copy. */
+const profile = {
+    shards: 24,
+    assignmentRefreshMs: 250,
+    healthCheckMs: 250,
+    lockRefreshMs: 1000,
+    lockExpiryMs: 4000,
+    drainMs: 2000,
+};
+/** The specified runner-loss allowance over lease expiry: the survivor acquires the shard, reroutes and commits the call. */
+const allowanceMs = 3000;
+const usefulDeliveryBoundMs = profile.lockExpiryMs + allowanceMs;
 
 const launch = (port = 0, edition = 'cloud') => {
     const child = fork(
@@ -52,13 +64,8 @@ const launch = (port = 0, edition = 'cloud') => {
                 EVENTIVA_CLUSTER_PROFILE: JSON.stringify({
                     edition,
                     expectedRunners: edition === 'cloud' ? 2 : 1,
-                    shards: 24,
                     port: port || undefined,
-                    assignmentRefreshMs: 250,
-                    healthCheckMs: 250,
-                    lockRefreshMs: 1000,
-                    lockExpiryMs: 4000,
-                    drainMs: 2000,
+                    ...profile,
                 }),
             },
             stdio: ['ignore', 'inherit', 'inherit', 'ipc'],
@@ -635,7 +642,8 @@ try {
         // Attach immediately so a broken connection cannot become an unhandled rejection.
         let rejected;
         const observed = inFlight.then(
-            (value) => ({ value }),
+            /** Stamp the reply's arrival first, so later assertions, logging or polling cannot inflate delivery time. */
+            (value) => ({ value, deliveredAt: performance.now() }),
             (error) => {
                 rejected = error;
                 return { error };
@@ -647,18 +655,41 @@ try {
             (await run(fixture.sql.a`SELECT * FROM operational_record WHERE id = ${input.input.id}`)).length,
             0
         );
-        const start = Date.now();
+        const victimPid = a.pid;
+        const survivorPid = b.pid;
+        assert.notEqual(victimPid, survivorPid);
+        const start = performance.now();
         await stop(a, signal);
         await run(fixture.set('before', false));
         const [state] = await until(
             () => snapshots(b),
             ([s]) => s.status === 'degraded' && s.healthyRunners === 1 && s.ownedShards.length === 24
         );
-        console.log(JSON.stringify({ event: 'takeover', signal, elapsedMs: Date.now() - start, pid: b.pid, state }));
+        console.log(
+            JSON.stringify({ event: 'takeover', signal, elapsedMs: performance.now() - start, pid: b.pid, state })
+        );
         const recovered = await observed;
         assert.ifError(recovered.error);
         assert.equal(recovered.value.replayed, false);
         assert.deepEqual(recovered.value.output, { value: input.input.value, tenant: id(1) });
+        /** Only the recovered successful reply counts; the takeover snapshot above is ownership, not delivery. */
+        const usefulDeliveryMs = recovered.deliveredAt - start;
+        console.log(
+            JSON.stringify({
+                event: 'useful-delivery',
+                signal,
+                usefulDeliveryMs,
+                boundMs: usefulDeliveryBoundMs,
+                lockExpiryMs: profile.lockExpiryMs,
+                allowanceMs,
+                victimPid,
+                survivorPid,
+            })
+        );
+        assert.ok(
+            usefulDeliveryMs <= usefulDeliveryBoundMs,
+            `${signal} useful delivery took ${usefulDeliveryMs} ms, over the ${usefulDeliveryBoundMs} ms runner-loss bound`
+        );
         await verifyCommitted(input);
         a = await launch(ports.get(a));
         await until(() => snapshots(a, b), distributed);
