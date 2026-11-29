@@ -821,6 +821,124 @@ try {
     );
     console.log(JSON.stringify({ event: 'live-security-tenant-audit-and-replay-invariants-passed' }));
 
+    /** EVE-271: SIGKILL one runner while a bounded stream of persisted Execute RPCs is still committing on it. Rows, not log lines, prove each logical operation applied exactly once; a raw executor log shows retries. */
+    {
+        const [victimState] = await until(() => snapshots(a, b), distributed);
+        const victim = a;
+        const survivor = b;
+        const victimPort = ports.get(victim);
+        const routedTo = { victim: [], survivor: [] };
+        while (routedTo.victim.length < 60 || routedTo.survivor.length < 60) {
+            const candidate = invocation(++record);
+            const shard = await request(survivor, {
+                command: 'shard',
+                entityId: JSON.stringify([candidate.caller.tenant, candidate.entityKey]),
+            });
+            const owner = victimState.ownedShards.includes(shard) ? 'victim' : 'survivor';
+            if (routedTo[owner].length < 60) routedTo[owner].push(candidate);
+        }
+        /** Interleave so victim-routed requests are still being dispatched and committed when the kill lands. */
+        const stream = routedTo.victim.flatMap((entry, index) => [entry, routedTo.survivor[index]]);
+        const ids = (requests) => requests.map((entry) => entry.input.id);
+        const countIn = async (sql, table, column, requests) =>
+            Number(
+                (
+                    await run(
+                        sql`SELECT count(*)::int AS n FROM ${sql(table)} WHERE ${sql(column)} IN ${sql.in(ids(requests))}`
+                    )
+                )[0].n
+            );
+        const settled = new Array(stream.length);
+        let next = 0;
+        let done = 0;
+        /** Twelve senders on the survivor keep the stream bounded but in flight; every outcome is captured, none thrown. */
+        const sender = async () => {
+            while (next < stream.length) {
+                const index = next++;
+                try {
+                    settled[index] = { value: await request(survivor, { command: 'execute', request: stream[index] }) };
+                } catch (error) {
+                    settled[index] = { error };
+                }
+                done++;
+            }
+        };
+        /** Each pending request adds its own exit and message listener; twelve exceed Node's default warning limit of ten. */
+        const listenerLimit = survivor.getMaxListeners();
+        survivor.setMaxListeners(listenerLimit + 12);
+        const dispatching = Promise.all(Array.from({ length: 12 }, sender));
+        let observed = 0;
+        while (observed < 10 && done < stream.length) {
+            observed = await countIn(fixture.sql.a, 'operational_record', 'id', routedTo.victim);
+            if (observed < 10) await delay(10);
+        }
+        const killedAt = Date.now();
+        await stop(victim, 'SIGKILL');
+        /** Let PostgreSQL finish any COMMIT the victim sent before dying. The survivor cannot own the victim's shards until their lock lease expires (lockExpiryMs 4000), so these rows are the victim's work alone. */
+        await delay(500);
+        const committedBeforeTakeover = new Set(
+            (
+                await run(
+                    fixture.sql
+                        .a`SELECT id FROM operational_record WHERE id IN ${fixture.sql.a.in(ids(routedTo.victim))}`
+                )
+            ).map((row) => row.id)
+        );
+        const committedAtKill = committedBeforeTakeover.size;
+        assert.ok(
+            committedAtKill >= 10 && committedAtKill < routedTo.victim.length,
+            `Kill must land mid-stream: ${committedAtKill}/${routedTo.victim.length} victim-routed records committed`
+        );
+        await dispatching;
+        const recoveryMs = Date.now() - killedAt;
+        survivor.setMaxListeners(listenerLimit);
+        for (const [index, outcome] of settled.entries()) {
+            assert.ifError(outcome.error);
+            assert.equal(typeof outcome.value.replayed, 'boolean');
+            assert.deepEqual(outcome.value.output, { value: stream[index].input.value, tenant: id(1) });
+        }
+        for (const entry of stream) await verifyCommitted(entry);
+        assert.equal(await countIn(fixture.sql.a, 'operational_record', 'id', stream), stream.length);
+        assert.equal(await countIn(fixture.sql.a, 'transition_history', 'record_id', stream), stream.length);
+        assert.equal(await countIn(fixture.sql.a, 'command_outbox', 'id', stream), stream.length);
+        const raw = await run(
+            fixture.sql
+                .c`SELECT record_id, count(*)::int AS n FROM fixture_action_entry WHERE record_id IN ${fixture.sql.c.in(ids(stream))} GROUP BY record_id`
+        );
+        /** Every logical operation entered its handler at least once; extra entries are retried executions A1 absorbed. */
+        assert.equal(raw.length, stream.length);
+        const rawExecutions = raw.reduce((total, row) => total + Number(row.n), 0);
+        assert.ok(rawExecutions >= stream.length);
+        /** Victim-routed work not committed at the kill can only have been finished by the survivor's own handler. */
+        const interrupted = routedTo.victim.filter((entry) => !committedBeforeTakeover.has(entry.input.id));
+        const finishedBySurvivor = await run(
+            fixture.sql
+                .c`SELECT DISTINCT record_id FROM fixture_action_entry WHERE pid = ${survivor.pid} AND record_id IN ${fixture.sql.c.in(ids(interrupted))}`
+        );
+        assert.equal(finishedBySurvivor.length, interrupted.length);
+        const takenOver = interrupted.length;
+        console.log(
+            JSON.stringify({
+                event: 'persisted-action-stream-kill-passed',
+                signal: 'SIGKILL',
+                total: stream.length,
+                victimRouted: routedTo.victim.length,
+                survivorRouted: routedTo.survivor.length,
+                concurrency: 12,
+                committedAtKill,
+                rawExecutions,
+                duplicateExecutions: rawExecutions - stream.length,
+                replayed: settled.filter((outcome) => outcome.value.replayed).length,
+                takenOver,
+                recoveryMs,
+                victimPid: victim.pid,
+                survivorPid: survivor.pid,
+            })
+        );
+        a = await launch(victimPort);
+        await until(() => snapshots(a, b), distributed);
+    }
+
     // An in-flight checkpoint, not only an already-completed run, survives a full edition restart.
     const restartingAgent = agentInput(++record);
     await gateAgent(restartingAgent);
