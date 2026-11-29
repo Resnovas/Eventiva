@@ -21,17 +21,30 @@ import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { SqlClient } from '@effect/sql';
-import { SqliteClient } from '@effect/sql-sqlite-node';
 import { Caller, CallerIdentity } from '@eventiva/contracts/caller';
+import { HookDeclaration, HookEvent } from '@eventiva/contracts/hook';
 import { canonicalDefinition, contributeFields, declareResource, Resources } from '@eventiva/contracts/resource';
 import { CurrentTenant, Storage } from '@eventiva/contracts/storage';
 import { load, migrate } from '@eventiva/integrations.sql/migrations';
 import { client } from '@eventiva/integrations.sql/postgres';
-import { migrateResources, planResourceMigrations, resourceProvider } from '@eventiva/integrations.sql/resource';
+import { migrateResources, planResourceMigrations, resourceHookProvider } from '@eventiva/integrations.sql/resource';
+import { localFile } from '@eventiva/integrations.sql/sqlite';
 import { Integrity } from '@eventiva/runtime/invocation';
 import { resourceRuntime } from '@eventiva/runtime/resource';
 import { durable } from '@eventiva/runtime/storage';
-import { Cause, ConfigProvider, Context, Deferred, Effect, Exit, FiberSet, Layer, Schema, Scope } from 'effect';
+import {
+    Cause,
+    ConfigProvider,
+    Context,
+    Deferred,
+    Effect,
+    Exit,
+    FiberSet,
+    Layer,
+    Redacted,
+    Schema,
+    Scope,
+} from 'effect';
 
 // The default proof covers record transactions only. The separate migration-proof
 // mode exercises declaration migration process loss, never power/device failure.
@@ -71,6 +84,45 @@ const receipt = {
     durationMs: 1,
 };
 const outbox = { id: 'resource-process-command', command: { record: record.id, revision: record.revision } };
+/** One synthetic committed fact staged by the same owner transaction as the record, outbox and receipt. */
+const hookEvent = Schema.decodeUnknownSync(HookEvent)({
+    format: 1,
+    id: id(5),
+    tenant: caller.tenant,
+    commit: id(6),
+    resource: definition.id,
+    resourceId: record.id,
+    purpose: 'fixture.notify',
+    profile: 'baseline',
+    operation: 'ordinary',
+    sequence: 1,
+    projection: {
+        kind: 'domain.change',
+        identity: { module: 'fixture', version: '1.0.0', generation: 1 },
+        change: 'created',
+        revision: 1,
+    },
+});
+/** The single synthetic post-commit observer that receives the staged fact as one pending delivery. */
+const observer = Schema.decodeUnknownSync(HookDeclaration)({
+    format: 1,
+    pin: {
+        tenant: caller.tenant,
+        owner: { module: 'fixture.notify', version: '1.0.0', generation: 1 },
+        hook: 'fixture.notify',
+        revision: 1,
+    },
+    delivery: 'post-commit',
+    target: 'declarative',
+    capability: { kind: 'observation' },
+    observations: ['domain.change'],
+    profiles: ['baseline'],
+    maxAttempts: 2,
+    retryDelayMs: 10,
+    timeoutMs: 100,
+    concurrency: 1,
+    capacity: 2,
+});
 const commitKey = JSON.stringify([caller.tenant, caller.subject, null, request.action, request.version, request.key]);
 const auth = (effect) =>
     effect.pipe(Effect.provideService(Caller, caller), Effect.provideService(CurrentTenant, { id: caller.tenant }));
@@ -97,12 +149,14 @@ const scope = await Effect.runPromise(Scope.make());
 const run = (effect) => Effect.runPromise(effect.pipe(Scope.extend(scope)));
 const [role, dialect, target] = process.argv.slice(2);
 assert.ok(['sqlite', 'postgres'].includes(dialect));
+/** Open the production client layer: SQLite through `localFile` (foreign keys on), PostgreSQL through the pooled client. */
 const connect = (database) =>
-    Layer.build(dialect === 'sqlite' ? SqliteClient.layer({ filename: database }) : pg(checked(database).href));
+    Layer.build(dialect === 'sqlite' ? localFile(Redacted.make(database)) : pg(checked(database).href));
 const services = (sql, active = definition) =>
     Effect.gen(function* () {
-        const provider = yield* resourceProvider(dialect, caller.tenant, identity, [active]).pipe(
-            Effect.provideService(SqlClient.SqlClient, sql)
+        const provider = yield* resourceHookProvider(dialect, caller.tenant, identity, [active]).pipe(
+            Effect.provideService(SqlClient.SqlClient, sql),
+            Effect.provideService(CurrentTenant, { id: caller.tenant })
         );
         const context = yield* Layer.build(
             Layer.mergeAll(
@@ -131,9 +185,24 @@ const snapshot = (sql) =>
             outbox: yield* sql`SELECT id, command FROM command_outbox ORDER BY id`,
             commits: yield* sql`SELECT key, input_hash, result FROM action_commit ORDER BY key`,
             receipts: yield* sql`SELECT id, receipt FROM action_receipt ORDER BY id`,
+            feedHeads: yield* sql`SELECT tenant, cursor FROM hook_feed_head ORDER BY tenant`,
+            hookEvents: yield* sql`SELECT tenant, cursor, event_id, event FROM hook_event ORDER BY tenant, cursor`,
+            subscriptions: yield* sql`SELECT pin, tenant, declaration FROM hook_subscription ORDER BY pin`,
+            deliveries:
+                yield* sql`SELECT idempotency_key, subscription, event_id, resource, sequence, event, state, attempt FROM hook_delivery ORDER BY idempotency_key`,
         };
     });
-const empty = { records: [], revisions: [], outbox: [], commits: [], receipts: [] };
+const empty = {
+    records: [],
+    revisions: [],
+    outbox: [],
+    commits: [],
+    receipts: [],
+    feedHeads: [],
+    hookEvents: [],
+    subscriptions: [],
+    deliveries: [],
+};
 
 /** Assemble complete additive history without changing the original transaction fixture. */
 const migrationHistory = () =>
@@ -252,6 +321,7 @@ if (role === 'migration-worker') {
             if (phase === 'replay') return yield* Effect.die('Exact-key replay must not execute resource work');
             const created = yield* api.create(definition, record.id, record.value);
             yield* provider.storage.enqueue(outbox.id, outbox.command);
+            yield* provider.outbox.stage(hookEvent, [observer]);
             return { output: created, receipt };
         });
         return auth(
@@ -388,6 +458,7 @@ if (role === 'migration-worker') {
             database = adminUrl.href;
         }
         const sql = Context.get(await run(connect(database)), SqlClient.SqlClient);
+        if (dialect === 'sqlite') assert.equal(Number((await run(sql`PRAGMA foreign_keys`))[0].foreign_keys), 1);
         // Storage infrastructure and v1 finish before either proof. Only the
         // migration-proof mode evolves the resource declaration in crash workers.
         await run(
@@ -577,6 +648,7 @@ if (role === 'migration-worker') {
             assert.equal(tentative.workRuns, 1);
             assert.deepEqual(tentative.observed.record, record);
             assert.deepEqual(tentative.observed.history, [record]);
+            assert.deepEqual(Object.keys(tentative.observed.state), Object.keys(empty));
             for (const rows of Object.values(tentative.observed.state)) assert.equal(rows.length, 1);
             unacknowledged(before, first.id);
             // A second client cannot see the in-flight resource, revision, outbox or evidence.
@@ -615,6 +687,16 @@ if (role === 'migration-worker') {
             assert.deepEqual(JSON.parse(retained.commits[0].result), { output: record, receipt });
             assert.equal(retained.receipts[0].id, commitKey);
             assert.deepEqual(JSON.parse(retained.receipts[0].receipt), receipt);
+            assert.equal(retained.feedHeads[0].tenant, caller.tenant);
+            assert.equal(Number(retained.feedHeads[0].cursor), 1);
+            assert.equal(Number(retained.hookEvents[0].cursor), 1);
+            assert.equal(retained.hookEvents[0].event_id, hookEvent.id);
+            assert.deepEqual(JSON.parse(retained.hookEvents[0].event), hookEvent);
+            assert.deepEqual(JSON.parse(retained.subscriptions[0].declaration), observer);
+            assert.equal(retained.deliveries[0].subscription, retained.subscriptions[0].pin);
+            assert.equal(retained.deliveries[0].event_id, hookEvent.id);
+            assert.equal(retained.deliveries[0].state, 'pending');
+            assert.equal(Number(retained.deliveries[0].attempt), 0);
             const committedExit = await kill(committed);
             assert.match(await lost, /Resource worker exited at IPC barrier: null\/SIGKILL/);
             unacknowledged(committed, second.id);
@@ -653,7 +735,11 @@ if (role === 'migration-worker') {
                     coordinatorPid: process.pid,
                     pids: [before.pid, committed.pid, replay.pid],
                     exits: [beforeExit, committedExit, replayExit],
-                    beforeOuterCommit: { tentativeSets: 5, rolledBack: true, reopenedEmpty: true },
+                    beforeOuterCommit: {
+                        tentativeSets: Object.keys(tentative.observed.state).length,
+                        rolledBack: true,
+                        reopenedEmpty: true,
+                    },
                     afterOuterCommit: {
                         acknowledgementLost: true,
                         replayed: replayed.committed.replayed,
@@ -665,7 +751,13 @@ if (role === 'migration-worker') {
                         outbox: retained.outbox.length,
                         commits: retained.commits.length,
                         receipts: retained.receipts.length,
+                        feedHeads: retained.feedHeads.length,
+                        hookEvents: retained.hookEvents.length,
+                        subscriptions: retained.subscriptions.length,
+                        deliveries: retained.deliveries.length,
                     },
+                    hookStaging: true,
+                    sqliteClient: dialect === 'sqlite' ? 'localFile' : undefined,
                     immutableEvidence: true,
                     migrationCrashProof: false,
                     externalEffects: false,
