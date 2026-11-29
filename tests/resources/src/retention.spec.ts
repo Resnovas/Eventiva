@@ -20,16 +20,16 @@ import { Effect } from 'effect';
 import { migrateResources, resourceProvider } from '@eventiva/integrations.sql/resource';
 import { auth, base, bind, data, dialects, id, identity, policy, rows, tenant, withDatabase } from './fixture.ts';
 
-const tables = ['resource_record', 'resource_revision'];
+const tables = ['resource_record', 'resource_revision', 'resource_schema', 'resource_tenant'];
 
 for (const dialect of dialects)
     describe(
         `${dialect} resource record retention`,
         /** Register the no-delete record retention proof per dialect. */ () => {
             it.effect(
-                'refuses every record delete in the database while writes continue, and exposes no delete operation',
+                'refuses every record delete and PostgreSQL truncate in the database while writes continue, and exposes no delete operation',
                 /**
-                 * Verify the migrated resource schema keeps current records even against direct SQL deletes.
+                 * Verify the migrated resource schema keeps current records, history, schemas and the tenant binding even against direct SQL deletes and truncates.
                  *
                  * @returns The Effect that runs these assertions.
                  */
@@ -38,7 +38,7 @@ for (const dialect of dialects)
                         dialect,
                         auth(
                             Effect.gen(
-                                /** Seed records, including one without history so foreign keys cannot mask a missing trigger, then attempt deletes. */ function* () {
+                                /** Seed records, including one without history so foreign keys cannot mask a missing trigger, then attempt deletes and, on PostgreSQL where row triggers skip TRUNCATE, truncates that would each empty their tables. */ function* () {
                                     const resource = yield* base();
                                     yield* migrateResources(dialect, tenant, [resource], policy);
                                     const api = yield* bind(
@@ -75,6 +75,14 @@ for (const dialect of dialects)
                                             sql`DELETE FROM resource_record`,
                                         ])
                                             expect(yield* Effect.either(remove)).toMatchObject({ _tag: 'Left' });
+                                        if (dialect === 'postgres')
+                                            for (const truncate of [
+                                                sql`TRUNCATE resource_revision`,
+                                                sql`TRUNCATE resource_record, resource_revision`,
+                                                sql`TRUNCATE resource_schema CASCADE`,
+                                                sql`TRUNCATE resource_tenant`,
+                                            ])
+                                                expect(yield* Effect.either(truncate)).toMatchObject({ _tag: 'Left' });
                                         expect(yield* rows(sql, tables)).toEqual(retained);
                                     }
                                     if (dialect === 'sqlite') yield* sql`PRAGMA foreign_keys = ON`;

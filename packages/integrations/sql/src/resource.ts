@@ -246,7 +246,7 @@ export const migrateResources = (
                         yield* sql`CREATE INDEX IF NOT EXISTS resource_record_schema ON resource_record(resource, schema_version)`;
                         yield* sql`CREATE TABLE IF NOT EXISTS resource_revision (resource text NOT NULL, id text NOT NULL, revision integer NOT NULL, schema_version integer NOT NULL, payload text NOT NULL, PRIMARY KEY (resource, id, revision), FOREIGN KEY (resource, id) REFERENCES resource_record(resource, id), FOREIGN KEY (resource, schema_version) REFERENCES resource_schema(resource, version))`;
                         yield* sql`CREATE INDEX IF NOT EXISTS resource_revision_schema ON resource_revision(resource, schema_version)`;
-                        // Both dialects enforce history immutability and record retention even against accidental privileged writes.
+                        // Both dialects enforce history immutability and record retention even against accidental privileged writes; PostgreSQL row triggers skip TRUNCATE, so statement triggers refuse it.
                         if (dialect === 'postgres') {
                             yield* sql.unsafe(
                                 `CREATE OR REPLACE FUNCTION resource_reject_mutation() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN IF TG_TABLE_NAME = 'resource_record' THEN RAISE EXCEPTION 'Resource records are retained'; END IF; IF TG_TABLE_NAME = 'resource_tenant' AND TG_OP = 'UPDATE' THEN IF OLD.tenant = NEW.tenant AND OLD.singleton = NEW.singleton THEN RETURN NEW; END IF; END IF; RAISE EXCEPTION 'Resource history is immutable'; END $$`
@@ -261,6 +261,17 @@ export const migrateResources = (
                                 yield* sql`SELECT 1 FROM pg_trigger WHERE tgname = 'resource_record_retained' AND tgrelid = 'resource_record'::regclass`;
                             if (retained.length === 0)
                                 yield* sql`CREATE TRIGGER resource_record_retained BEFORE DELETE ON resource_record FOR EACH ROW EXECUTE FUNCTION resource_reject_mutation()`;
+                            for (const table of [
+                                'resource_schema',
+                                'resource_revision',
+                                'resource_tenant',
+                                'resource_record',
+                            ]) {
+                                const truncate =
+                                    yield* sql`SELECT 1 FROM pg_trigger WHERE tgname = ${table + '_truncate'} AND tgrelid = ${table}::regclass`;
+                                if (truncate.length === 0)
+                                    yield* sql`CREATE TRIGGER ${sql(`${table}_truncate`)} BEFORE TRUNCATE ON ${sql(table)} FOR EACH STATEMENT EXECUTE FUNCTION resource_reject_mutation()`;
+                            }
                         } else {
                             for (const table of ['resource_schema', 'resource_revision', 'resource_tenant']) {
                                 for (const operation of table === 'resource_tenant' ? ['DELETE'] : ['UPDATE', 'DELETE'])
