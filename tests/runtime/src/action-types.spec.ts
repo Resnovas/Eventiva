@@ -24,12 +24,26 @@ it('preserves schema and service inference and rejects incompatible action imple
     const filename = `${root}tests/runtime/src/action-type-fixture.ts`;
     const positive = `
 import { define, type Input, type Output, type Failure } from '@eventiva/contracts/action';
-import { Authorizer, type CallerIdentity } from '@eventiva/contracts/caller';
+import { Authorizer, Caller, type CallerIdentity } from '@eventiva/contracts/caller';
 import { implement } from '@eventiva/runtime/action';
-import { ActionHost } from '@eventiva/runtime/host';
-import { ExecutionPolicy } from '@eventiva/runtime/invocation';
+import { ActionHost, ActionHostLive, type RegistrationError, type InvocationError } from '@eventiva/runtime/host';
+import type { ModuleManifest } from '@eventiva/schema/manifest';
+import {
+    Approvals,
+    Audit,
+    AuditUnavailable,
+    ExecutionPolicy,
+    IdentityResolver,
+    InputDigest,
+    Integrity,
+    type InvocationResult,
+} from '@eventiva/runtime/invocation';
+import type { ApprovalFailure, ApprovalPreparation, ApprovalRecord } from '@eventiva/contracts/approval';
+import type { Flags } from '@eventiva/contracts/flags';
+import type { ActionInventory } from '@eventiva/contracts/inventory';
+import type { JsonValue } from '@eventiva/contracts/storage';
 import { expectTypeOf } from '@effect/vitest';
-import { Context, Effect, Layer, Schema } from 'effect';
+import { Context, Effect, Layer, Schema, type Scope } from 'effect';
 class Store extends Context.Tag('fixture/Store')<Store, { readonly value: number }>() {}
 class Other extends Context.Tag('fixture/Other')<Other, { readonly text: string }>() {}
 const spec = define('fixture.exact', {
@@ -82,8 +96,33 @@ const swapped = host.register({ manifest, actions: [binding], layer: Layer.succe
 const empty = host.register({ manifest: { ...manifest, actions: [] }, actions: [] });
 const checked = auth.check(caller, spec, input);
 const inspected = policy.inspect(caller, spec, input, {});
+const invoked = host.invoke(spec.name, { value: '2' });
+const executed = host.execute(spec.name, { value: '2' });
+const prepared = host.prepareApproval(spec.name, { value: '2' }, 'key-1');
+expectTypeOf<Effect.Effect.Success<typeof provided>>().toEqualTypeOf<ModuleManifest>();
+expectTypeOf<Effect.Effect.Error<typeof provided>>().toEqualTypeOf<RegistrationError>();
+expectTypeOf<Effect.Effect.Context<typeof provided>>().toEqualTypeOf<Scope.Scope>();
+expectTypeOf<Effect.Effect.Success<typeof invoked>>().toEqualTypeOf<JsonValue>();
+expectTypeOf<Effect.Effect.Error<typeof invoked>>().toEqualTypeOf<InvocationError>();
+expectTypeOf<Effect.Effect.Context<typeof invoked>>().toEqualTypeOf<Caller>();
+expectTypeOf<Effect.Effect.Success<typeof executed>>().toEqualTypeOf<InvocationResult<InvocationError>>();
+expectTypeOf<Effect.Effect.Error<typeof executed>>().toEqualTypeOf<AuditUnavailable>();
+expectTypeOf<Effect.Effect.Context<typeof executed>>().toEqualTypeOf<Caller>();
+expectTypeOf<Effect.Effect.Success<typeof prepared>>().toEqualTypeOf<ApprovalPreparation>();
+expectTypeOf<Effect.Effect.Error<typeof prepared>>().toEqualTypeOf<ApprovalFailure | InvocationError>();
+expectTypeOf<Effect.Effect.Context<typeof prepared>>().toEqualTypeOf<Caller>();
+expectTypeOf<Effect.Effect.Success<ReturnType<typeof host.completeApproval>>>().toEqualTypeOf<ApprovalRecord>();
+expectTypeOf<Effect.Effect.Error<ReturnType<typeof host.completeApproval>>>().toEqualTypeOf<
+    ApprovalFailure | InvocationError
+>();
+expectTypeOf<Effect.Effect.Context<ReturnType<typeof host.completeApproval>>>().toEqualTypeOf<Caller>();
+expectTypeOf<Layer.Layer.Success<typeof ActionHostLive>>().toEqualTypeOf<ActionHost | ActionInventory>();
+expectTypeOf<Layer.Layer.Error<typeof ActionHostLive>>().toEqualTypeOf<never>();
+expectTypeOf<Layer.Layer.Context<typeof ActionHostLive>>().toEqualTypeOf<
+    Flags | Authorizer | IdentityResolver | InputDigest | ExecutionPolicy | Approvals | Audit | Integrity
+>();
 void [provided, swapped, empty, needsStore, output, failure, Other, noError, checked, inspected,
-    retainedSchema, retainedBrand, retainedConstructor];
+    invoked, executed, prepared, retainedSchema, retainedBrand, retainedConstructor];
 `;
     const negatives = [
         `implement(spec, (input: { readonly value: string }) => Effect.succeed({ doubled: input.value }));`,

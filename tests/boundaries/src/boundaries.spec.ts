@@ -152,13 +152,27 @@ describe(
         // Real packages, so the check follows the actual graph: runtime -> schema -> contracts.
         it(
             'F7 refuses any import that points back down the package graph',
-            /** Prove both schema/runtime and contracts/schema reverse edges produce explicit cycle diagnostics. */ async () => {
+            /** Prove direct, transitive and type-only reverse edges produce explicit cycle diagnostics. */ async () => {
                 // Real tagged paths make these checks sensitive to the active graph rather than fixture-only rules.
-                for (const [file, from] of [
-                    ['packages/schema/src/cycle.ts', '@eventiva/runtime/host'],
-                    ['packages/contracts/src/cycle.ts', '@eventiva/schema/compose'],
+                for (const [file, code] of [
+                    [
+                        'packages/schema/src/cycle.ts',
+                        `import { x } from '@eventiva/runtime/host';\nexport const y = x;\n`,
+                    ],
+                    [
+                        'packages/contracts/src/cycle.ts',
+                        `import { x } from '@eventiva/schema/compose';\nexport const y = x;\n`,
+                    ],
+                    [
+                        'packages/contracts/src/cycle-transitive.ts',
+                        `import { x } from '@eventiva/runtime/host';\nexport const y = x;\n`,
+                    ],
+                    [
+                        'packages/schema/src/cycle-type.ts',
+                        `import type { ActionHost } from '@eventiva/runtime/host';\nexport type H = ActionHost;\n`,
+                    ],
                 ] as const) {
-                    const messages = await rulesInText(file, `import { x } from '${from}';\nexport const y = x;\n`);
+                    const messages = await rulesInText(file, code);
                     expect(messages).toEqual([
                         ['@nx/enforce-module-boundaries', expect.stringMatching(/^Circular dependency between/)],
                     ]);

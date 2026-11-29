@@ -1236,3 +1236,195 @@ test('resource graph rejects a driver reached through a path alias from runtime'
         rmSync(root, { recursive: true, force: true });
     }
 });
+
+test(
+    'workspace graph rejects source-only two-package and three-package cycles without manifest edges',
+    /** Create package cycles solely through cross-package source imports across distinct files. */ () => {
+        fixture(
+            {
+                'feature.ts': 'export {}',
+                'packages/a/package.json': JSON.stringify({ name: '@eventiva/a', exports: { './x': './src/x.ts' } }),
+                'packages/a/src/x.ts': `import { b } from '@eventiva/b/y';\nexport const a = b;`,
+                'packages/a/src/x2.ts': 'export const a2 = 1;',
+                'packages/b/package.json': JSON.stringify({ name: '@eventiva/b', exports: { './y': './src/y.ts' } }),
+                'packages/b/src/y.ts': `import { a2 } from '../../a/src/x2.ts';\nexport const b = a2;`,
+            },
+            /**
+             * Expect a two-package cycle even though no two source files form a file-level cycle and no manifest declares a dependency.
+             *
+             * @param {object} _boundary - Unused source boundary result.
+             * @param {object} _graph - Unused resource graph result.
+             * @param {object} workspace - The source workspace graph result.
+             */
+            (_boundary, _graph, workspace) => {
+                assert.ok(workspace.packageCycles.length >= 1, 'expected two-package cycle');
+                assert.ok(
+                    workspace.packageCycles.some(
+                        /**
+                         * Match the two-package cycle containing both @eventiva/a and @eventiva/b.
+                         *
+                         * @param {ReadonlyArray<string>} cycle - Candidate cycle path.
+                         * @returns {boolean} True when both packages appear in the cycle.
+                         */
+                        (cycle) => cycle.includes('@eventiva/a') && cycle.includes('@eventiva/b')
+                    )
+                );
+            }
+        );
+        fixture(
+            {
+                'feature.ts': 'export {}',
+                'packages/a/package.json': JSON.stringify({ name: '@eventiva/a', exports: { './a': './src/a.ts' } }),
+                'packages/a/src/a.ts': `import { b } from '../../b/src/b.ts';\nexport const a = b;`,
+                'packages/b/package.json': JSON.stringify({ name: '@eventiva/b', exports: { './b': './src/b.ts' } }),
+                'packages/b/src/b.ts': `import { c } from '../../c/src/c.ts';\nexport const b = c;`,
+                'packages/c/package.json': JSON.stringify({ name: '@eventiva/c', exports: { './c': './src/c.ts' } }),
+                'packages/c/src/c.ts': `import { a2 } from '../../a/src/a2.ts';\nexport const c = a2;`,
+                'packages/a/src/a2.ts': 'export const a2 = 1;',
+            },
+            /**
+             * Expect a three-package cycle A -> B -> C -> A.
+             *
+             * @param {object} _boundary - Unused source boundary result.
+             * @param {object} _graph - Unused resource graph result.
+             * @param {object} workspace - The source workspace graph result.
+             */
+            (_boundary, _graph, workspace) => {
+                assert.ok(
+                    workspace.packageCycles.some(
+                        /**
+                         * Match the three-package ring across a, b and c.
+                         *
+                         * @param {ReadonlyArray<string>} cycle - Candidate cycle path.
+                         * @returns {boolean} True when all three packages appear in the cycle.
+                         */
+                        (cycle) =>
+                            cycle.includes('@eventiva/a') &&
+                            cycle.includes('@eventiva/b') &&
+                            cycle.includes('@eventiva/c')
+                    )
+                );
+            }
+        );
+    }
+);
+
+test(
+    'workspace graph accepts a three-package shared-contract diamond A -> C <- B',
+    /** Ensure a shared contract package does not trigger a false package cycle. */ () => {
+        fixture(
+            {
+                'feature.ts': 'export {}',
+                'packages/a/package.json': JSON.stringify({ name: '@eventiva/a', exports: { './a': './src/a.ts' } }),
+                'packages/a/src/a.ts': `import { shared } from '../../c/src/c.ts';\nexport const a = shared;`,
+                'packages/b/package.json': JSON.stringify({ name: '@eventiva/b', exports: { './b': './src/b.ts' } }),
+                'packages/b/src/b.ts': `import { shared } from '../../c/src/c.ts';\nexport const b = shared;`,
+                'packages/c/package.json': JSON.stringify({ name: '@eventiva/c', exports: { './c': './src/c.ts' } }),
+                'packages/c/src/c.ts': 'export const shared = 1;',
+            },
+            /**
+             * Expect zero source violations and zero package cycles for the valid diamond.
+             *
+             * @param {object} _boundary - Unused source boundary result.
+             * @param {object} _graph - Unused resource graph result.
+             * @param {object} workspace - The source workspace graph result.
+             */
+            (_boundary, _graph, workspace) => {
+                assert.deepEqual(workspace.findings, []);
+                assert.deepEqual(workspace.packageCycles, []);
+            }
+        );
+    }
+);
+
+test(
+    'emitted declaration graph rejects package-level cycles',
+    /** Emit clean source with cyclic cross-package declarations across distinct files. */ () => {
+        fixture(
+            {
+                'feature.ts': 'export {}',
+                'packages/a/package.json': JSON.stringify({
+                    name: '@eventiva/a',
+                    exports: {
+                        './x': { types: './dist/x.d.ts', default: './dist/x.js' },
+                        './x2': { types: './dist/x2.d.ts', default: './dist/x2.js' },
+                    },
+                }),
+                'packages/a/dist/x.d.ts': `import type { B } from '../../b/dist/y.d.ts';\nexport declare const x: B;`,
+                'packages/a/dist/x2.d.ts': 'export interface A2 { readonly ok: true }',
+                'packages/b/package.json': JSON.stringify({
+                    name: '@eventiva/b',
+                    exports: { './y': { types: './dist/y.d.ts', default: './dist/y.js' } },
+                }),
+                'packages/b/dist/y.d.ts': `import type { A2 } from '../../a/dist/x2.d.ts';\nexport interface B { readonly a: A2 }`,
+            },
+            /**
+             * Expect emitted packageCycles to report the cross-package declaration ring.
+             *
+             * @param {object} _boundary - Unused source boundary result.
+             * @param {object} _graph - Unused resource graph result.
+             * @param {object} _workspace - Unused source workspace graph result.
+             * @param {object} _types - Unused source type audit result.
+             * @param {object} _declarations - Unused declaration type audit result.
+             * @param {object} emitted - The emitted declaration workspace graph result.
+             */
+            (_boundary, _graph, _workspace, _types, _declarations, emitted) => {
+                assert.ok(
+                    emitted.packageCycles.some(
+                        /**
+                         * Match the emitted declaration package cycle between a and b.
+                         *
+                         * @param {ReadonlyArray<string>} cycle - Candidate emitted cycle path.
+                         * @returns {boolean} True when both packages appear in the cycle.
+                         */
+                        (cycle) => cycle.includes('@eventiva/a') && cycle.includes('@eventiva/b')
+                    )
+                );
+            }
+        );
+    }
+);
+
+for (const [label, fromA, fromB] of [
+    [
+        'value import',
+        `import { b } from './b.ts';\nexport const a = b;`,
+        `import { a } from './a.ts';\nexport const b = a;`,
+    ],
+    ['dynamic import()', `export const a = () => import('./b.ts');`, `export const b = () => import('./a.ts');`],
+    ['require()', `export const a = require('./b.ts');`, `export const b = require('./a.ts');`],
+])
+    test(
+        `workspace graph rejects ${label} file cycle`,
+        /** Feed a two-file value, dynamic import or require cycle into the workspace graph. */ () => {
+            fixture(
+                {
+                    'feature.ts': 'export {}',
+                    'packages/a/package.json': JSON.stringify({ name: '@eventiva/a' }),
+                    'packages/a/src/a.ts': fromA,
+                    'packages/a/src/b.ts': fromB,
+                },
+                /**
+                 * Expect a cyclic dependency finding in the workspace graph.
+                 *
+                 * @param {object} _boundary - Unused source boundary result.
+                 * @param {object} _graph - Unused resource graph result.
+                 * @param {object} workspace - The source workspace graph result.
+                 */
+                (_boundary, _graph, workspace) => {
+                    assert.ok(
+                        workspace.findings.some(
+                            /**
+                             * Match the cyclic dependency diagnostic.
+                             *
+                             * @param {{ readonly reason: string }} finding - Workspace graph finding.
+                             * @returns {boolean} True when the finding describes a cycle.
+                             */
+                            (finding) => /Circular|Cycle|cycle/i.test(finding.reason)
+                        ),
+                        `expected cycle finding for ${label}, got ${JSON.stringify(workspace.findings)}`
+                    );
+                }
+            );
+        }
+    );
