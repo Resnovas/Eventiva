@@ -1155,3 +1155,84 @@ for (const [from, to] of [
             (_boundary, graph) => assert.match(graph.findings[0].reason, /Reverse package edge/)
         );
     });
+
+/**
+ * Build a temporary repository holding the three default resource-graph entries, then run the default resource-rooted graph audit.
+ *
+ * @param {string} location - The root-relative file that receives the probed import.
+ * @param {string} syntax - The import statement appended to that file.
+ * @returns {{ scanned: number, edges: string[][], findings: object[] }} The default resource-rooted graph result.
+ */
+const resourceGraph = (location, syntax) => {
+    const root = mkdtempSync(join(tmpdir(), 'resource-sql-graph-'));
+    try {
+        writeFileSync(
+            join(root, 'tsconfig.base.json'),
+            JSON.stringify({ compilerOptions: { module: 'nodenext', moduleResolution: 'nodenext' } })
+        );
+        const sources = {
+            'packages/contracts/src/resource.ts': `import './helper.ts';\nexport type Contract = string;\n`,
+            'packages/contracts/src/helper.ts': 'export type ContractHelper = string;\n',
+            'packages/runtime/src/resource.ts': `import './helper.ts';\nexport type Runtime = string;\n`,
+            'packages/runtime/src/helper.ts': 'export type RuntimeHelper = string;\n',
+            'packages/integrations/sql/src/resource.ts': 'export type Sql = string;\n',
+        };
+        for (const [path, text] of Object.entries(sources)) {
+            mkdirSync(dirname(join(root, path)), { recursive: true });
+            writeFileSync(join(root, path), path === location ? `${text}${syntax};\n` : text);
+        }
+        return checkResourceGraph(root);
+    } finally {
+        rmSync(root, { recursive: true, force: true });
+    }
+};
+
+for (const syntax of [`import { SqlClient } from '@effect/sql'`, `export type Pool = import('pg').Pool`]) {
+    test(`resource graph permits the SQL integration to load ${syntax}`, /** Place the driver import in the SQL integration's resource module, its only permitted home. */ () => {
+        assert.deepEqual(resourceGraph('packages/integrations/sql/src/resource.ts', syntax).findings, []);
+    });
+    for (const location of [
+        'packages/runtime/src/resource.ts',
+        'packages/runtime/src/helper.ts',
+        'packages/contracts/src/resource.ts',
+        'packages/contracts/src/helper.ts',
+    ])
+        test(`resource graph rejects ${syntax} from ${location}`, /** Place the identical driver import in a contracts or runtime file reached from the resource graph. */ () => {
+            const { findings } = resourceGraph(location, syntax);
+            assert.equal(findings.length, 1);
+            assert.equal(findings[0].path, location);
+            assert.equal(findings[0].reason, 'Resource package reaches SQL driver');
+        });
+}
+
+test('resource graph rejects a driver reached through a path alias from runtime', /** Alias a neutral name onto an installed driver so only the resolved vendor path reveals it. */ () => {
+    const root = mkdtempSync(join(tmpdir(), 'resource-sql-alias-'));
+    try {
+        writeFileSync(
+            join(root, 'tsconfig.base.json'),
+            JSON.stringify({
+                compilerOptions: {
+                    module: 'nodenext',
+                    moduleResolution: 'nodenext',
+                    paths: { '@neutral': ['./node_modules/pg/index.d.ts'] },
+                },
+            })
+        );
+        for (const [path, text] of Object.entries({
+            'node_modules/pg/package.json': JSON.stringify({ name: 'pg', types: 'index.d.ts' }),
+            'node_modules/pg/index.d.ts': 'export type Pool = string;\n',
+            'packages/contracts/src/resource.ts': 'export type Contract = string;\n',
+            'packages/runtime/src/resource.ts': `export type Pool = import('@neutral').Pool;\n`,
+            'packages/integrations/sql/src/resource.ts': 'export type Sql = string;\n',
+        })) {
+            mkdirSync(dirname(join(root, path)), { recursive: true });
+            writeFileSync(join(root, path), text);
+        }
+        const { findings } = checkResourceGraph(root);
+        assert.equal(findings.length, 1);
+        assert.equal(findings[0].reason, 'Resource package reaches SQL driver');
+        assert.deepEqual(findings[0].chain, ['packages/runtime/src/resource.ts', 'node_modules/pg/index.d.ts']);
+    } finally {
+        rmSync(root, { recursive: true, force: true });
+    }
+});

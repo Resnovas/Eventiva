@@ -161,6 +161,7 @@ const declarationEntries = (root) =>
  * @param {ts.CompilerOptions} [options.compilerOptions] - Options that replace each file's discovered tsconfig.
  * @param {boolean} [options.declarations] - Audit emitted `.d.ts` files instead of source, ignoring the source condition.
  * @param {Record<string, string[]>} [options.permitted] - For each package, the packages it may depend on.
+ * @param {string[]} [options.sqlFree] - Packages that may never load an SQL, database or network driver, even a vendor one; defaults to contracts and runtime.
  * @returns {{ scanned: number, edges: string[][], findings: object[] }} How many files were visited, the resolved first-party edges and every violation with its import chain.
  * @example
  * const { findings } = checkResourceGraph(process.cwd());
@@ -180,6 +181,7 @@ export const checkResourceGraph = (
             runtime: ['contracts', 'runtime'],
             'integrations/sql': ['contracts', 'integrations/sql'],
         },
+        sqlFree = ['contracts', 'runtime'],
     } = {}
 ) => {
     const findings = [];
@@ -193,6 +195,18 @@ export const checkResourceGraph = (
      * @returns {string | undefined} A key such as `runtime` or `integrations/sql`, or nothing outside `packages`.
      */
     const packageOf = (path) => relative(root, path).match(/^packages\/(integrations\/[^/]+|[^/]+)\//)?.[1];
+    /**
+     * Name the vendor package a resolved file belongs to, the last `node_modules` segment of its path.
+     *
+     * @param {string} path - An absolute resolved file path.
+     * @returns {string | undefined} A bare or scoped package name, or nothing for a first-party file.
+     */
+    const vendorOf = (path) => {
+        const parts = path.split('/node_modules/');
+        if (parts.length < 2) return undefined;
+        const [scope, name] = (parts.at(-1) ?? '').split('/');
+        return scope?.startsWith('@') ? `${scope}/${name}` : scope;
+    };
     /**
      * Walk one file's resolved dependencies depth first, recording edges, cycles and forbidden package edges.
      *
@@ -231,6 +245,15 @@ export const checkResourceGraph = (
                     return;
                 }
                 const name = specifier.text;
+                const owner = packageOf(path);
+                if (sqlFree.includes(owner) && forbidden.test(name)) {
+                    findings.push({
+                        path: relative(root, path),
+                        reason: 'Resource package reaches SQL driver',
+                        chain: [...chain, name],
+                    });
+                    return;
+                }
                 const resolved = ts.resolveModuleName(
                     name,
                     path,
@@ -260,9 +283,17 @@ export const checkResourceGraph = (
                     return;
                 }
                 const target = resolve(resolved.resolvedFileName);
-                const owner = packageOf(path);
                 const destination = packageOf(target);
                 const next = [...chain, relative(root, target)];
+                const vendor = vendorOf(target);
+                if (sqlFree.includes(owner) && vendor && forbidden.test(vendor)) {
+                    findings.push({
+                        path: relative(root, path),
+                        reason: 'Resource package reaches SQL driver',
+                        chain: next,
+                    });
+                    return;
+                }
                 if (relative(root, target).split(/[\\/]/)[0] === 'externals') {
                     findings.push({
                         path: relative(root, path),
