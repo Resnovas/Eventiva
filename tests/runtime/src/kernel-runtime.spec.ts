@@ -14,6 +14,7 @@
  * DELETING THIS NOTICE AUTOMATICALLY VOIDS YOUR LICENSE.
  */
 
+import { inspect } from 'node:util';
 import { describe, expect, expectTypeOf, it } from '@effect/vitest';
 import { Caller, type CallerIdentity } from '@eventiva/contracts/caller';
 import { KernelAuthority, KernelError } from '@eventiva/contracts/module-policy';
@@ -28,7 +29,7 @@ import {
     type KernelProvider,
     type ModuleDefinition,
 } from '@eventiva/runtime/kernel-runtime';
-import { Config, ConfigProvider, Data, Deferred, Effect, Either, Exit, Fiber, Layer, Ref, Schema, Scope } from 'effect';
+import { Cause, Config, ConfigProvider, Data, Deferred, Effect, Either, Exit, Fiber, Layer, Ref, Schema, Scope } from 'effect';
 
 /** Typed fixture failure for rejected negative record keys. */
 class ReadFailure extends Data.TaggedError('ReadFailure')<{ readonly code: 'negative-key' }> {}
@@ -644,7 +645,7 @@ describe('isolated modular kernel', /** Register lifecycle, composition and reso
                     Effect.mapError(/** Replace configuration details with a bounded module validation failure. */ () => new KernelError({ module: 'feature', reason: 'invalid-config' }))
                 );
                 yield* kernel.register({ ...module, validate });
-                const invalid = yield* Effect.either(
+                const invalid = yield* Effect.exit(
                     kernel.validate('feature').pipe(
                         Effect.withConfigProvider(
                             ConfigProvider.fromMap(
@@ -656,8 +657,20 @@ describe('isolated modular kernel', /** Register lifecycle, composition and reso
                         )
                     )
                 );
-                expect(Either.isLeft(invalid)).toBe(true);
+                expect(Exit.isFailure(invalid)).toBe(true);
                 expect(JSON.stringify(invalid)).not.toContain('private');
+                expect(String(invalid)).not.toMatch(/bad-private-value|private-secret/);
+                expect(inspect(invalid, { depth: Infinity })).not.toMatch(/bad-private-value|private-secret/);
+                if (Exit.isFailure(invalid)) {
+                    expect(Cause.pretty(invalid.cause)).not.toMatch(/bad-private-value|private-secret/);
+                    expect(Cause.failureOption(invalid.cause)).toMatchObject({
+                        _tag: 'Some',
+                        value: { _tag: 'KernelError', module: 'feature', reason: 'invalid-config' },
+                    });
+                    const rejected = Cause.squash(invalid.cause);
+                    expect(String(rejected)).not.toMatch(/bad-private-value|private-secret/);
+                    expect(inspect(rejected, { depth: Infinity })).not.toMatch(/bad-private-value|private-secret/);
+                }
                 expect(events).toEqual([]);
                 yield* kernel.validate('feature').pipe(
                     Effect.withConfigProvider(
@@ -881,6 +894,11 @@ describe('isolated modular kernel', /** Register lifecycle, composition and reso
                         ['feature', 'middle', 'base', 'feature'],
                     ],
                     [
+                        [manifest('feature', { dependencies: [{ id: 'feature', version: '1.0.0' }] })],
+                        'cycle',
+                        ['feature', 'feature'],
+                    ],
+                    [
                         [
                             manifest('entry', { dependencies: [{ id: 'feature', version: '1.0.0' }] }),
                             manifest('feature', { dependencies: [{ id: 'base', version: '1.0.0' }] }),
@@ -908,6 +926,85 @@ describe('isolated modular kernel', /** Register lifecycle, composition and reso
                 expect(events).toEqual([]);
             })
         )
+    );
+
+    it.effect(
+        'rejects mutual dependency cycles during incremental register and validate without acquisition',
+        /** Register two mutually dependent modules incrementally and verify validate refuses with a closed witness. */ () =>
+            run(
+                Effect.gen(
+                    /** Confirm both modules stay registered with zero acquisition when validate rejects their mutual cycle. */ function* () {
+                        const kernel = yield* Kernel;
+                        const events: Array<string> = [];
+                        const alpha = manifest('alpha', { dependencies: [{ id: 'beta', version: '1.0.0' }] });
+                        const beta = manifest('beta', { dependencies: [{ id: 'alpha', version: '1.0.0' }] });
+                        yield* kernel.register(definition(alpha, events));
+                        yield* kernel.register(definition(beta, events));
+                        const failed = yield* Effect.either(kernel.validate('alpha'));
+                        expect(failed).toMatchObject({
+                            _tag: 'Left',
+                            left: { module: 'alpha', reason: 'cycle', cycle: ['alpha', 'beta', 'alpha'] },
+                        });
+                        expect(
+                            (yield* kernel.snapshot).map(
+                                /** Retain only module id and lifecycle state to verify no activation occurred. */ ({
+                                    module,
+                                    state,
+                                }) => ({ module, state })
+                            )
+                        ).toEqual([
+                            { module: 'alpha', state: 'registered' },
+                            { module: 'beta', state: 'registered' },
+                        ]);
+                        expect(events).toEqual([]);
+                    }
+                )
+            )
+    );
+
+    it.effect(
+        'refuses a hot update that would introduce a dependency cycle and keeps the serving generation',
+        /** Update a serving base module to depend on its existing consumer. */ () =>
+            run(
+                Effect.gen(
+                    /** Verify hot update reports restart-required while preserving the active ready generation and release counts. */ function* () {
+                        const kernel = yield* Kernel;
+                        const events: Array<string> = [];
+                        const base = manifest('base');
+                        const feature = manifest('feature', { dependencies: [{ id: 'base', version: '1.0.0' }] });
+                        const before = yield* kernel.compose(composition([base, feature]), [
+                            definition(base, events),
+                            definition(feature, events),
+                        ]);
+                        const cyclicCandidate = manifest('base', {
+                            version: '1.0.1',
+                            dependencies: [{ id: 'feature', version: '1.0.0' }],
+                        });
+                        const outcome = yield* kernel.update('base', definition(cyclicCandidate, events));
+                        expect(outcome).toEqual({ status: 'restart-required', reason: 'incompatible' });
+                        expect(yield* kernel.ready).toEqual({ ...before, emitted: false });
+                        expect(
+                            (yield* kernel.snapshot).map(
+                                /** Confirm serving versions and ready states survived the rejected cyclic update. */ ({
+                                    module,
+                                    version,
+                                    state,
+                                }) => ({ module, version, state })
+                            )
+                        ).toEqual([
+                            { module: 'base', version: '1.0.0', state: 'ready' },
+                            { module: 'feature', version: '1.0.0', state: 'ready' },
+                        ]);
+                        expect(
+                            events.filter(
+                                /** Ensure the serving base version was never released during the rejected cyclic candidate check. */ (
+                                    event
+                                ) => event === 'release:base:1.0.0'
+                            )
+                        ).toEqual([]);
+                    }
+                )
+            )
     );
 
     it.effect('accepts shared dependencies without mistaking a diamond for a cycle', /** Compose a diamond with one shared base module. */ () =>

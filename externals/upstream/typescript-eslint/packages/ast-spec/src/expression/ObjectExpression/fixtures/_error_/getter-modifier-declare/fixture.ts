@@ -1,1 +1,0 @@
-({declare get getter(){}})

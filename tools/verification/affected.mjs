@@ -14,11 +14,12 @@
  * DELETING THIS NOTICE AUTOMATICALLY VOIDS YOUR LICENSE.
  */
 
-import { execFileSync, spawnSync } from 'node:child_process';
+import { spawnSync } from 'node:child_process';
 import { globSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { databaseSuites } from './database-suites.mjs';
+import { stagedPaths } from './static-affected.mjs';
 
 const root = resolve(import.meta.dirname, '../..');
 
@@ -55,6 +56,23 @@ export const affectedPlan = (paths, toolingTests) => {
 };
 
 /**
+ * The commands an affected plan runs, in order. Only the Nx part reads the staged paths, from stdin; `node --test`
+ * never reads stdin, so it gets none, because piping a large path list into it fails with EPIPE once it exits.
+ *
+ * @since 0.0.1
+ * @param {{ nx: Array<string> | null, tooling: Array<string> | null }} plan - The plan from `affectedPlan`.
+ * @param {Array<string>} paths - The staged paths.
+ * @param {string | undefined} only - `nx`, `tooling` or undefined for both.
+ * @returns {Array<{ argv: Array<string>, input?: string }>} Node arguments, with stdin for the Nx part.
+ * @example
+ * affectedSteps({ nx: null, tooling: ['--test', 'a.test.mjs'] }, ['package.json'], 'tooling'); // [{ argv: ['--test', 'a.test.mjs'] }]
+ */
+export const affectedSteps = (plan, paths, only) => [
+    ...(only !== 'tooling' && plan.nx ? [{ argv: plan.nx, input: `${paths.join('\n')}\n` }] : []),
+    ...(only !== 'nx' && plan.tooling ? [{ argv: plan.tooling }] : []),
+];
+
+/**
  * Run the affected tests for the staged paths: both parts by default, or one with `--only=nx` or `--only=tooling`.
  *
  * @param {Array<string>} argv - This script's arguments.
@@ -72,12 +90,7 @@ const main = (argv) => {
     )?.slice('--only='.length);
     if (only !== undefined && only !== 'nx' && only !== 'tooling')
         throw new Error(`Unknown --only=${only}; use --only=nx or --only=tooling.`);
-    const paths = execFileSync('git', ['diff', '--cached', '--name-only', '--no-renames', '-z'], {
-        cwd: root,
-        encoding: 'utf8',
-    })
-        .split('\0')
-        .filter(Boolean);
+    const paths = stagedPaths(root);
     if (
         paths.some(
             /**
@@ -95,21 +108,16 @@ const main = (argv) => {
         return;
     }
     const plan = affectedPlan(paths, globSync('tools/**/*.test.mjs', { cwd: root }).sort());
-    const commands = [];
-    if (only !== 'tooling') {
-        console.log(`Affected tests: CI runs the PostgreSQL suites (${databaseSuites.join(', ')}).`);
-        commands.push(plan.nx);
-    }
-    if (only !== 'nx' && plan.tooling) commands.push(plan.tooling);
-    for (const command of commands) {
-        const result = spawnSync(process.execPath, command, {
+    if (only !== 'tooling') console.log(`Affected tests: CI runs the PostgreSQL suites (${databaseSuites.join(', ')}).`);
+    for (const step of affectedSteps(plan, paths, only)) {
+        const result = spawnSync(process.execPath, step.argv, {
             cwd: root,
-            stdio: ['pipe', 'inherit', 'inherit'],
-            input: paths.join('\n') + '\n',
+            stdio: [step.input === undefined ? 'ignore' : 'pipe', 'inherit', 'inherit'],
+            input: step.input,
         });
         if (result.status !== 0 || result.error)
             throw new Error(
-                `Affected tests failed: node ${command.join(' ')} (${result.error?.message ?? result.signal ?? result.status}). Fix the affected test; do not replace it with full verification or bypass it.`
+                `Affected tests failed: node ${step.argv.join(' ')} (${result.error?.message ?? result.signal ?? result.status}). Fix the affected test; do not replace it with full verification or bypass it.`
             );
     }
 };

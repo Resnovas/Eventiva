@@ -15,10 +15,12 @@
  */
 
 import { strict as assert } from 'node:assert';
+import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { test } from 'node:test';
+import { ESLint } from 'eslint';
 import ts from 'typescript';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
@@ -374,3 +376,44 @@ test('checked type audit rejects inferred any bindings and accepts precise infer
         rmSync(directory, { recursive: true, force: true });
     }
 });
+
+test(
+    'every active tracked tsconfig enforces strict type flags and ESLint rejects explicit any',
+    /** Verify strict compiler flags across all active tsconfigs and the computed ESLint no-explicit-any error level. */ async () => {
+        const tracked = execFileSync('git', ['ls-files', '*tsconfig*.json'], { cwd: root, encoding: 'utf8' })
+            .split('\n')
+            .filter(
+                /**
+                 * Exclude archived historical snapshots, vendored trees and test fixture stubs.
+                 *
+                 * @param {string} file - Tracked repository-relative tsconfig path.
+                 * @returns {boolean} True when the tsconfig governs active workspace code.
+                 */
+                (file) =>
+                    file.length > 0 &&
+                    !file.startsWith('examples/') &&
+                    !file.startsWith('externals/') &&
+                    !file.startsWith('tests/boundaries/fixtures/')
+            );
+        assert.ok(tracked.length > 0, 'expected tracked active tsconfig files');
+        for (const file of tracked) {
+            const full = join(root, file);
+            const parsed = ts.readConfigFile(full, ts.sys.readFile);
+            assert.equal(parsed.error, undefined, `${file}: failed to read tsconfig`);
+            const resolved = ts.parseJsonConfigFileContent(parsed.config, ts.sys, dirname(full));
+            for (const flag of ['strict', 'noUncheckedIndexedAccess', 'exactOptionalPropertyTypes']) {
+                assert.equal(resolved.options[flag], true, `${file} must resolve ${flag} to true`);
+            }
+            assert.notEqual(resolved.options.noImplicitAny, false, `${file} must not disable noImplicitAny`);
+            assert.notEqual(resolved.options.strictNullChecks, false, `${file} must not disable strictNullChecks`);
+        }
+        const eslint = new ESLint({ cwd: root });
+        const computed = await eslint.calculateConfigForFile(join(root, 'packages/contracts/src/action.ts'));
+        const rule = computed?.rules?.['@typescript-eslint/no-explicit-any'];
+        const severity = Array.isArray(rule) ? rule[0] : rule;
+        assert.ok(
+            severity === 2 || severity === 'error',
+            `expected @typescript-eslint/no-explicit-any at error, got ${JSON.stringify(rule)}`
+        );
+    }
+);

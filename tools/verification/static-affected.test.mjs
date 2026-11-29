@@ -15,9 +15,13 @@
  */
 
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import test from 'node:test';
-import { stagedStatic, staticParallelism } from './static-affected.mjs';
+import { affectedPlan, affectedSteps } from './affected.mjs';
+import { stagedPaths, stagedStatic, staticParallelism } from './static-affected.mjs';
 
 const manifest = JSON.parse(readFileSync(new URL('../../package.json', import.meta.url), 'utf8'));
 
@@ -59,4 +63,73 @@ test('the commit gate builds first and gives only Nx commands the wider parallel
     assert.deepEqual(stagedStatic(script), stagedStatic(script, {}), 'Without a parallel value the commands are unchanged.');
     assert.equal(staticParallelism(24), 12);
     assert.equal(staticParallelism(3), 2, 'Never below the nx.json default.');
+});
+
+test('the commit gate reads more than 1 MiB of staged path names', /** A commit removing a large tree once overflowed the default buffer. */ () => {
+    const root = mkdtempSync(join(tmpdir(), 'staged-paths-'));
+    try {
+        execFileSync('git', ['init', '--quiet'], { cwd: root });
+        const blob = execFileSync('git', ['hash-object', '-w', '--stdin'], { cwd: root, input: '' }).toString().trim();
+        const names = Array.from(
+            { length: 12_000 },
+            /**
+             * Name one staged file with a long path.
+             *
+             * @param {unknown} _ - Unused.
+             * @param {number} index - The file's position.
+             * @returns {string} The path.
+             */
+            (_, index) => `externals/upstream/${'deep/'.repeat(18)}${String(index).padStart(5, '0')}.ts`
+        );
+        execFileSync('git', ['update-index', '--add', '--index-info'], {
+            cwd: root,
+            input: names.map(
+                /**
+                 * Write one index entry.
+                 *
+                 * @param {string} name - The path.
+                 * @returns {string} The `--index-info` line.
+                 */
+                (name) => `100644 ${blob}\t${name}`
+            ).join('\n'),
+        });
+        assert.ok(names.join('\0').length > 1024 * 1024, 'The fixture exceeds the default buffer.');
+        assert.deepEqual(stagedPaths(root), [...names].sort());
+    } finally {
+        rmSync(root, { recursive: true, force: true });
+    }
+});
+
+test('every verification script reads staged paths through stagedPaths', /** A second reader with the default buffer broke the same commit. */ () => {
+    const directory = new URL('.', import.meta.url);
+    const readers = readdirSync(directory)
+        .filter(
+            /**
+             * Keep the verification scripts, not their tests or the helper itself.
+             *
+             * @param {string} name - A file in tools/verification.
+             * @returns {boolean} Whether it is a script to inspect.
+             */
+            (name) => name.endsWith('.mjs') && !name.endsWith('.test.mjs') && name !== 'static-affected.mjs'
+        )
+        .filter(
+            /**
+             * Find scripts that list staged paths themselves.
+             *
+             * @param {string} name - A verification script.
+             * @returns {boolean} Whether it runs its own `git diff --cached`.
+             */
+            (name) => /'diff',\s*'--cached'/.test(readFileSync(new URL(name, directory), 'utf8'))
+        );
+    assert.deepEqual(readers, [], 'Import stagedPaths from static-affected.mjs instead.');
+});
+
+test('affected tests give the staged paths only to Nx, never to node --test', /** The test runner exits without reading stdin, so a large list failed with EPIPE. */ () => {
+    const paths = ['package.json', 'tools/verification/affected.mjs'];
+    const plan = affectedPlan(paths, ['tools/verification/static-affected.test.mjs']);
+    const [nx, tooling] = affectedSteps(plan, paths, undefined);
+    assert.deepEqual(nx, { argv: plan.nx, input: 'package.json\ntools/verification/affected.mjs\n' });
+    assert.deepEqual(tooling, { argv: plan.tooling });
+    assert.deepEqual(affectedSteps(plan, paths, 'tooling'), [{ argv: plan.tooling }]);
+    assert.deepEqual(affectedSteps(plan, paths, 'nx'), [nx]);
 });

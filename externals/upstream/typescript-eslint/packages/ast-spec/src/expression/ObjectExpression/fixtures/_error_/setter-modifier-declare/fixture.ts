@@ -1,1 +1,0 @@
-({declare set setter(v){}})
