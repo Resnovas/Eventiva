@@ -106,7 +106,11 @@ export const resourceRuntime = (
                             return requested;
                         }
                     );
-                /** Join the provider's storage transaction, sanitizing storage errors while preserving domain failures. */
+                /**
+                 * Join the provider's storage transaction, sanitizing storage errors while preserving domain failures.
+                 * The SQL owner reports a foreign or unowned ambient transaction as the `resource-provider-boundary`
+                 * operation; that refusal is a denial, as on the driver's own read checks, not a storage outage.
+                 */
                 const transaction = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
                     storage
                         .transaction(effect)
@@ -116,7 +120,12 @@ export const resourceRuntime = (
                                     cause
                                 ) =>
                                     cause instanceof StorageFailure
-                                        ? failure('storage', 'Resource transaction failed', cause)
+                                        ? cause.operation === 'resource-provider-boundary'
+                                            ? failure(
+                                                  'denied',
+                                                  'Resource operation cannot inherit an unowned SQL transaction'
+                                              )
+                                            : failure('storage', 'Resource transaction failed', cause)
                                         : cause
                             )
                         );

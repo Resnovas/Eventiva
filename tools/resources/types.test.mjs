@@ -49,6 +49,9 @@ const cases = [
     ['unknown query field', `api.query(resource,{where:{field:'missing',equals:4},limit:2});`, 2322],
     ['uncorrelated query value', `api.query(resource,{where:{field:'seats',equals:'four'},limit:2});`, 2322],
     ['SQL escape hatch', `api.sql;`, 2339],
+    ['no delete operation', `api.delete;`, 2339],
+    ['no drop operation', `api.drop;`, 2339],
+    ['no reset operation', `api.reset;`, 2339],
     [
         'partial decoder is not a full record',
         `Effect.map(decodeResource(resource,{},true),value=>{const required:string=value.name;return required;});`,
