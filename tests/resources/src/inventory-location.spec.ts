@@ -493,7 +493,7 @@ for (const dialect of ['sqlite', 'postgres'] as const)
                         const connection = yield* database(dialect);
                         const key = randomUUID();
                         const create = { id: id(30), kind: 'warehouse', name: canary };
-                        let original: unknown;
+                        let original: ReadonlyArray<{ readonly key: string; readonly result: string }> = [];
                         yield* Effect.scoped(
                             Effect.gen(
                                 /** Exercise exact typed public metadata and retained SQL action commit. */ function* () {
@@ -517,7 +517,10 @@ for (const dialect of ['sqlite', 'postgres'] as const)
                                         revision: 1,
                                         parent: null,
                                     });
-                                    original = yield* f.sql`SELECT key, result FROM action_commit`;
+                                    original = yield* f.sql<{
+                                        readonly key: string;
+                                        readonly result: string;
+                                    }>`SELECT key, result FROM action_commit`;
                                     expect(yield* f.invoke('create', create, key)).toMatchObject({
                                         id: id(30),
                                         revision: 1,
