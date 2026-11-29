@@ -130,17 +130,17 @@ Rescan Bookworm and Alpine routinely with the same current scanner/database and 
 
 Fresh Trivy 0.76.2 scans on 2026-11-18 (DB UpdatedAt `2026-11-18T07:15:21.579242117Z`) give identical counts on independently scanned amd64 and arm64:
 
-| PostgreSQL 17.12 variant | Critical | High | Medium | Low | Unknown | Total |
-| --- | --- | --- | --- | --- | --- | --- |
-| Selected Alpine 3.24.4 | 1 | 25 | 32 | 3 | 1 | 62 |
-| Bookworm / Debian 12.15 | 4 | 139 | 235 | 192 | 16 | 586 |
-| Trixie / Debian 13.7, comparison only | 2 | 148 | 195 | 156 | 19 | 520 |
+| PostgreSQL 17.12 variant              | Critical | High | Medium | Low | Unknown | Total |
+| ------------------------------------- | -------- | ---- | ------ | --- | ------- | ----- |
+| Selected Alpine 3.24.4                | 1        | 25   | 32     | 3   | 1       | 62    |
+| Bookworm / Debian 12.15               | 4        | 139  | 235    | 192 | 16      | 586   |
+| Trixie / Debian 13.7, comparison only | 2        | 148  | 195    | 156 | 19      | 520   |
 
 All Alpine findings are in bundled `usr/local/bin/gosu` Go stdlib v1.24.6, including critical `CVE-2025-68121`. Zero Alpine OS-package findings is not an independent audit of the compiled PostgreSQL server. Scan completion is not a clean security result or a reachability exemption. The unchanged Bookworm fallback pin is `postgres:17.12-bookworm@sha256:40865bc877a289da75963d97d72b59633f639fc5af7a4e856bfa3714cae5b536`; a changed vulnerability database is not an image patch. The [six-scan report and raw evidence bundle](https://ampcode.com/artifacts/postgresql-fixture-renewal-45c5f435-9bc6-4788-801a-779184f57a76) record exact pins and reproduction commands. Bundle SHA-256: `1585bcf321f9d9d85a5cec35fe300e3c64c93e29a69eecdf08c118f65fb05f09`.
 
 Compatibility probes execute on PostgreSQL 17.12, Alpine 3.24.4/musl 1.2.6, UTF8 and database libc locale `en_US.utf8`. Exact Unicode keys/JSON (ASCII, accented, Japanese and supplementary-plane text), explicit C ordering, ASCII case conversion and explicit `en-US-x-icu` accent ordering pass on both variants. Default libc sorting is **not equivalent**: the same six values order as escaped `{E,e,z,\u00e9,\u65e5\u672c,\U0001f642}` on Alpine versus `{\U0001f642,e,E,\u00e9,z,\u65e5\u672c}` on Bookworm; accented case conversion passes on both. ICU versions also differ (153.136 versus 153.120). Full storage/server suites establish compatibility for the current synthetic fixture contracts, not universal locale parity or a production collation migration. Keep language-sensitive ordering explicit and separately tested; do not reuse persisted glibc collation indexes in this fresh tmpfs fixture.
 
-Use only reviewed synthetic fixtures in a disposable job/container: no real data, cloud credentials, XML parsing, extension loading or arbitrary external SQL. Publish only loopback, use a dedicated bridge network, generate per-run test credentials, bound CPU/memory/process/time, and tear down the container and data. Limit container egress where the runner supports it. Never use host networking, privileged mode, the Docker socket inside the container or unrelated host mounts. CI permits this fixture only for main pushes or the reviewed merge queue; PR/dispatch runs still fail closed rather than skipping conformance. Removing the date gate does not authorize untrusted code or additional event coverage.
+Use only reviewed synthetic fixtures in a disposable job/container: no real data, cloud credentials, XML parsing, extension loading or arbitrary external SQL. Publish only loopback, use a dedicated bridge network, generate per-run test credentials, bound CPU/memory/process/time, and tear down the container and data. Limit container egress where the runner supports it. Never use host networking, privileged mode, the Docker socket inside the container or unrelated host mounts. CI starts this fixture through `.github/actions/postgres` only for main pushes and the reviewed merge queue (EVE-42) and for pull requests, each on its own ephemeral runner (EVE-299); dispatch runs still fail closed rather than skipping conformance. Removing the date gate does not authorize untrusted code or additional event coverage.
 
 With a working Docker daemon, run the following in one Bash shell. This creates a non-superuser fixture login with CREATEDB solely to create and remove isolated test databases. That harness privilege and ownership of its synthetic objects are not the runtime least-privilege policy. The bootstrap superuser is not passed to the application suite.
 
@@ -208,6 +208,6 @@ an independently scoped own-role session and checks that both its backend and
 database disappear. Process fixtures retain their existing scenario output,
 parsers and timeouts; this changes only PostgreSQL test cleanup.
 
-The package suite feeds Nx verify and CI verify; the required `application check` continues to aggregate verify and smoke. Root `check` never loads drivers or connects to a database. No provider infrastructure, telemetry ingestion, Nx Cloud, EAS or paid service is enabled.
+The package suite feeds Nx verify and CI's `test (storage)` job; the required `application check` aggregates every CI job. Root `check` never loads drivers or connects to a database. No provider infrastructure, telemetry ingestion, EAS or paid service is enabled; Nx Cloud holds only the task cache.
 
 Common failures: a refused migration checksum means stop and investigate deployed history; do not edit its ledger. A stale/illegal/expired command is a user-visible conflict, not grounds for an unconditional write. Audit failure is fail-closed, not permission to drop evidence. A missing native prebuild is a platform blocker, not permission to relax pnpm policy. A missing local database fails conformance rather than skipping PostgreSQL.

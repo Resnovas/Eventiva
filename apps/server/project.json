@@ -16,12 +16,14 @@
         },
         "test": {
             "cache": false,
-            "dependsOn": ["cluster-conformance", "module-run-conformance"]
+            "dependsOn": ["cluster-conformance", "module-run-conformance"],
+            "inputs": ["...", "migrations", "postgresFixture"]
         },
         "module-run-conformance": {
             "executor": "nx:run-commands",
             "cache": false,
             "dependsOn": ["build", "^build"],
+            "inputs": ["default", "^default", "migrations", "postgresFixture"],
             "options": {
                 "command": "node apps/server/tests/module-run-handover.mjs"
             }
@@ -30,6 +32,7 @@
             "executor": "nx:run-commands",
             "cache": false,
             "dependsOn": ["build", "^build"],
+            "inputs": ["default", "^default", "migrations", "postgresFixture"],
             "options": {
                 "command": "node apps/server/tests/two-runners.mjs"
             }
@@ -37,6 +40,7 @@
         "parity": {
             "executor": "nx:run-commands",
             "dependsOn": ["build", "^build"],
+            "inputs": ["default", "^default", "migrations"],
             "options": {
                 "command": "node apps/server/dist/main.js"
             }
@@ -44,6 +48,7 @@
         "smoke": {
             "executor": "nx:run-commands",
             "dependsOn": ["build", "^build"],
+            "inputs": ["default", "^default", "migrations"],
             "options": {
                 "command": "node apps/server/dist/main.js"
             }

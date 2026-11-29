@@ -7,6 +7,14 @@
     "targets": {
         "typecheck": {
             "executor": "nx:run-commands",
+            "cache": true,
+            "inputs": [
+                "default",
+                "^default",
+                "lintTooling",
+                { "dependentTasksOutputFiles": "**/*.d.ts", "transitive": true }
+            ],
+            "outputs": [],
             "options": { "command": "tsc -p tests/boundaries/tsconfig.json --noEmit", "cwd": "{workspaceRoot}" },
             "dependsOn": ["^build"]
         },
@@ -17,7 +25,27 @@
                 "{workspaceRoot}/nx.json",
                 "{workspaceRoot}/tools/**/*",
                 "{workspaceRoot}/**/project.json",
-                "{workspaceRoot}/*.{js,cjs,mjs,jsx,ts,cts,mts,tsx}"
+                "{workspaceRoot}/*.{js,cjs,mjs,jsx,ts,cts,mts,tsx}",
+                "lintTooling",
+                {
+                    "externalDependencies": [
+                        "eslint",
+                        "@eslint/js",
+                        "typescript-eslint",
+                        "eslint-plugin-jsdoc",
+                        "eslint-plugin-react-hooks",
+                        "eslint-plugin-formatjs",
+                        "eslint-config-prettier",
+                        "@nx/eslint-plugin",
+                        "typescript",
+                        "vite",
+                        "react-native",
+                        "hermes-compiler"
+                    ]
+                },
+                "{workspaceRoot}/apps/**/*",
+                "{workspaceRoot}/packages/**/*",
+                "{workspaceRoot}/tests/boundaries/fixtures/**/*"
             ]
         }
     }

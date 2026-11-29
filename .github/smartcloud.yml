@@ -24,6 +24,9 @@ extends:
 # Do not replace it with a PR-only bypass or require agent-authored PRs.
 # House sync and Graphify bot proposals are not coding-agent delivery.
 # No deployment environments: EVE-244 adds application checks, not deployments.
+# The one environment, nx-cloud-write (EVE-333), holds the read-write Nx Cloud
+# token; smartcloud limits it to the default branch, so only CI pushes to main
+# can write the shared task cache.
 
 # Temporary owner-approved exception (EVE-243, revisit in EVE-248): extend
 # the house base preset, which is house.yml without the two default branch
@@ -52,6 +55,8 @@ sync:
 # Require the real house gate and the application checks (EVE-244,
 # .github/workflows/ci.yml) even when a restricted PR skips aggregation.
 settings:
+  environments:
+    names: [nx-cloud-write]
   ruleset:
     copilotReview: false
     statusChecks:

@@ -159,7 +159,7 @@ node --run verify
 | `verify` | Runs `check`, then the Nx `lint`, `typecheck`, `test`, `build` and `parity` targets, then the `smoke` targets.                                                                                                              |
 | `parity` | Runs the action inventory gate alone. Read [the action host guide](docs/actions.md) for invocation services, approval and receipt guarantees.                                                                               |
 
-The `house check` and `application check` CI jobs run the same gates. `scripts/agent-setup` runs the install, setup and check on a machine with the pinned toolchain. No secrets, services or private repository access are required. There is no development server to start.
+The required `house check` job runs `node --run check`, and `application check` aggregates the parallel jobs in `.github/workflows/ci.yml`, which run only what a pull request affects and everything in the merge queue and on main. `scripts/agent-setup` runs the install, setup and check on a machine with the pinned toolchain. No secrets, services or private repository access are required. There is no development server to start.
 
 <details>
 <summary><strong>Workspace layout, Amp orbs and troubleshooting</strong></summary>

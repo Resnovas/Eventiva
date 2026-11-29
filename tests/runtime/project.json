@@ -14,18 +14,27 @@
                 { "fileset": "{projectRoot}/tsconfig.storybook.json", "dependencies": true },
                 { "json": "{workspaceRoot}/tsconfig.json", "fields": ["compilerOptions"] },
                 { "externalDependencies": ["vitest"] },
+                { "externalDependencies": ["typescript", "@effect/language-service"] },
+                "migrations",
+                "postgresFixture",
+                { "input": "production", "projects": ["@eventiva/server"] },
+                { "input": "production", "projects": ["@eventiva/server"], "dependencies": true },
                 { "env": "CI" },
                 { "dependentTasksOutputFiles": "**/*.js", "transitive": true }
             ]
         },
         "typecheck": {
             "executor": "nx:run-commands",
+            "cache": true,
+            "inputs": ["default", "^default", { "dependentTasksOutputFiles": "**/*.d.ts", "transitive": true }],
+            "outputs": [],
             "options": { "command": "tsc -p tests/runtime/tsconfig.json --noEmit", "cwd": "{workspaceRoot}" },
             "dependsOn": ["^build"]
         },
         "parity": {
             "executor": "nx:run-commands",
             "cache": true,
+            "inputs": ["default", "^default", "migrations", { "externalDependencies": ["vitest"] }],
             "options": {
                 "cwd": "tests/runtime",
                 "command": "pnpm exec vitest run src/parity.spec.ts --coverage.enabled=false"

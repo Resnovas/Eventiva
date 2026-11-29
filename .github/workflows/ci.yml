@@ -1,240 +1,372 @@
-# Full acceptance on main pushes and PRs: verify runs
-# the Nx lint, typecheck, test and build targets, and smoke runs the server
-# start, the i18n catalogue check, the Android Hermes export and the
-# Playwright web smoke. The application check job waits for both and is the
-# one context the ruleset requires (.github/smartcloud.yml), so adding a job
-# never touches the ruleset. Nx runs locally only: no Nx Cloud, no EAS, no
-# deployment and no PostHog ingestion.
+# Application acceptance for pushes to main, the merge queue and pull requests
+# (EVE-244), split into parallel jobs and scoped by change (EVE-333).
+#
+# The scope job classifies the event without installing anything
+# (tools/verification/ci-scope.mjs): pushes, merge groups and manual runs are
+# the full safety net; a pull request runs only the Nx tasks its changes reach,
+# by Nx's task-level affected selection over declared inputs; a docs-only pull
+# request runs only the always-run checks. The merge queue skips the Nx cache,
+# so nothing lands without a complete uncached run.
+#
+# "application check" is the one context the ruleset needs from this workflow
+# (.github/smartcloud.yml). It runs even when a job fails or is cancelled and
+# passes only when every job succeeded, or when the scope job ordered the
+# docs-only skip. The root `node --run check` runs in the required "house
+# check" job (smartcloud.yml), with the same trusted documentation base;
+# pushes also run it in the static job.
+# Nx Cloud holds the remote cache. The read-write token lives only in the
+# nx-cloud-write environment, which smartcloud restricts to main, and only the
+# static and test jobs of a push to main select it. Every other run gets the
+# read-only repository token, or no cloud at all when it has none (forks), so
+# PR code never publishes to a cache a trusted run restores (EVE-299). No EAS,
+# no deployment and no PostHog ingestion.
 name: CI
 
 on:
-  push:
-    branches: [main]
-  pull_request:
-  merge_group:
-  workflow_dispatch:
+    push:
+        branches: [main]
+    pull_request:
+    merge_group:
+    workflow_dispatch:
 
 # Each job asks for the access it needs; the workflow grants none.
 permissions: {}
 
 concurrency:
-  group: ci-${{ github.event_name }}-${{ github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+    group: ci-${{ github.event_name }}-${{ github.ref }}
+    cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
-  NX_NO_CLOUD: 'true'
-  NX_DAEMON: 'false'
+    NX_DAEMON: 'false'
 
 jobs:
-  verify:
-    name: verify
-    runs-on: ubuntu-latest
-    # Full acceptance plus uncached affected proof took 49 minutes locally.
-    timeout-minutes: 90
-    permissions:
-      contents: read
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-          fetch-depth: 0
+    scope:
+        name: scope
+        runs-on: ubuntu-latest
+        timeout-minutes: 5
+        permissions:
+            contents: read
+        outputs:
+            scope: ${{ steps.classify.outputs.scope }}
+            nx-base: ${{ steps.classify.outputs.nx-base }}
+            nx-head: ${{ steps.classify.outputs.nx-head }}
+        steps:
+            - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+              with:
+                  persist-credentials: false
+                  fetch-depth: 2
 
-      - name: Forward-only migration policy against trusted history
+            - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+              with:
+                  node-version-file: .node-version
+                  package-manager-cache: false
+
+            - name: Fetch the trusted base
+              env:
+                  BASE: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before }}
+              run: |
+                  if [ -n "${BASE//0/}" ]; then git fetch --no-tags --depth=1 origin "$BASE"; fi
+
+            - name: Forward-only migration policy against trusted history
+              env:
+                  STORAGE_MIGRATION_BASE: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before || github.sha }}
+              run: node tools/storage/policy.mjs
+
+            # Docs can leak credentials too, so the scan runs on every change.
+            - name: Tracked-file security scan
+              run: node tools/security/scan.mjs --tracked --exclude externals/ --exclude examples/ --postgres storage/migrations/postgres --sqlite storage/migrations/sqlite --baseline tools/security/baseline.json
+
+            - name: Classify the change
+              id: classify
+              run: node tools/verification/ci-scope.mjs
+
+    static:
+        name: static
+        needs: [scope]
+        if: needs.scope.outputs.scope != 'docs'
+        runs-on: ubuntu-latest
+        timeout-minutes: 20
+        environment: ${{ (github.event_name == 'push' && github.ref == 'refs/heads/main') && 'nx-cloud-write' || '' }}
+        permissions:
+            contents: read
         env:
-          STORAGE_MIGRATION_BASE: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before || github.sha }}
-        run: node tools/storage/policy.mjs
+            SCOPE: ${{ needs.scope.outputs.scope }}
+            NX_BASE: ${{ needs.scope.outputs.nx-base }}
+            NX_HEAD: ${{ needs.scope.outputs.nx-head }}
+            NX_SKIP_NX_CACHE: ${{ github.event_name == 'merge_group' }}
+            NX_CLOUD_ACCESS_TOKEN: ${{ secrets.NX_CLOUD_ACCESS_TOKEN }}
+            NX_NO_CLOUD: ${{ secrets.NX_CLOUD_ACCESS_TOKEN == '' }}
+        steps:
+            # A push runs the root check below, whose documentation ratchet needs full history.
+            - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+              with:
+                  persist-credentials: false
+                  fetch-depth: ${{ github.event_name == 'push' && '0' || '2' }}
 
-      - uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
+            - uses: ./.github/actions/setup
 
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        with:
-          node-version-file: .node-version
-          cache: pnpm
+            # house check runs this on every event, but smartcloud cancels an in-progress push
+            # run when main moves again, which would let the next push trust an unchecked base.
+            # CI never cancels a push run, so pushes also run it here.
+            - name: Root checks and documentation against trusted history
+              if: github.event_name == 'push'
+              env:
+                  DOCUMENTATION_BASE: ${{ github.event.before }}
+              run: node --run check
 
-      - run: pnpm install --frozen-lockfile
+            # A CPU-timing ratio: run it before this runner starts parallel Nx work.
+            - name: Qualify matched production and profiling overhead
+              run: node tests/telemetry/benchmark/check.mjs
 
-      - name: Static analysis before documentation
-        run: node --run verify:static
+            - name: Project references are in sync
+              run: pnpm exec nx sync:check
 
-      # Candidate HEAD cannot certify its own new-code documentation debt.
-      # A manual event without earlier trusted history fails rather than resetting the ledger.
-      - name: Root checks and documentation against trusted history
+            # Prettier through Nx on changed files that are new or were clean at the base, so
+            # formatting debt never grows and touching an old file never forces a reformat.
+            # The merge queue and main check against the event's base. Self-healing can
+            # apply `nx format:write` fixes.
+            - name: Formatting of changed files
+              env:
+                  EVENT_BASE: ${{ github.event.merge_group.base_sha || github.event.before }}
+              run: |
+                  base="${NX_BASE:-$EVENT_BASE}"
+                  if [ -z "${base//0/}" ]; then echo "No base commit for this event, so no changed files to check."; exit 0; fi
+                  git cat-file -e "$base^{commit}" 2>/dev/null || git fetch --no-tags --depth=1 origin "$base"
+                  files=$(node tools/verification/format-scope.mjs "$base")
+                  if [ -z "$files" ]; then echo "No changed file is new or was formatted at the base."; exit 0; fi
+                  pnpm exec nx format:check --files="$files"
+
+            # Process conformance and the boundary checks import the emitted packages,
+            # so every declared output is built (or restored from the remote cache).
+            - name: Build declared outputs before resolving the complete graph
+              run: pnpm exec nx run-many -t build --outputStyle=static
+
+            - name: Select lint and typecheck
+              id: select
+              run: node tools/verification/ci-tasks.mjs --targets lint,typecheck
+
+            - name: Lint and typecheck
+              if: steps.select.outputs.projects != ''
+              env:
+                  PROJECTS: ${{ steps.select.outputs.projects }}
+              run: pnpm exec nx run-many -t lint typecheck --projects="$PROJECTS" --outputStyle=static
+
+            - name: Source, type-only and declared package boundaries
+              run: |
+                  node tools/resources/boundaries.mjs
+                  node tools/resources/boundaries.mjs --declarations
+
+            - name: Boundary, type, runner, scoping and telemetry-structure regressions
+              run: node --test tools/resources/boundaries.test.mjs tools/resources/types.test.mjs tools/verification/run.test.mjs tools/verification/hook.test.mjs tools/verification/affected-inputs.test.mjs tools/verification/ci-scope.test.mjs tools/verification/ci-tasks.test.mjs tools/verification/format-scope.test.mjs tools/verification/static-affected.test.mjs tools/verification/processes.test.mjs tools/verification/typecheck-inputs.test.mjs tools/function-telemetry/structure.test.mjs
+
+            - name: Feature registry maps every application source
+              run: node tools/verification/run.mjs --check
+
+    # Each job owns a share of the test, parity and conformance tasks. The
+    # database suites each get a runner and a fixture of their own: they share
+    # timing budgets, so they never run beside each other, and every job keeps the
+    # measured serial order (--parallel=1) inside it.
+    test:
+        name: test (${{ matrix.group }})
+        needs: [scope]
+        if: needs.scope.outputs.scope != 'docs'
+        runs-on: ubuntu-latest
+        timeout-minutes: 30
+        environment: ${{ (github.event_name == 'push' && github.ref == 'refs/heads/main') && 'nx-cloud-write' || '' }}
+        permissions:
+            contents: read
+        strategy:
+            fail-fast: false
+            matrix:
+                include:
+                    - group: storage
+                      projects: '@eventiva/storage-tests'
+                    - group: runtime
+                      projects: '@eventiva/runtime-tests'
+                    - group: contracts
+                      projects: '@eventiva/contracts-tests'
+                    - group: resources
+                      projects: '@eventiva/resource-tests'
+                    - group: server
+                      projects: '@eventiva/server'
+                    - group: other
+                      exclude: '@eventiva/storage-tests,@eventiva/runtime-tests,@eventiva/contracts-tests,@eventiva/resource-tests,@eventiva/server'
         env:
-          DOCUMENTATION_BASE: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before }}
-        run: node --run check
+            SCOPE: ${{ needs.scope.outputs.scope }}
+            NX_BASE: ${{ needs.scope.outputs.nx-base }}
+            NX_HEAD: ${{ needs.scope.outputs.nx-head }}
+            NX_SKIP_NX_CACHE: ${{ github.event_name == 'merge_group' }}
+            NX_CLOUD_ACCESS_TOKEN: ${{ secrets.NX_CLOUD_ACCESS_TOKEN }}
+            NX_NO_CLOUD: ${{ secrets.NX_CLOUD_ACCESS_TOKEN == '' }}
+            GROUP_PROJECTS: ${{ matrix.projects }}
+            GROUP_EXCLUDE: ${{ matrix.exclude }}
+            NEEDS_POSTGRES: ${{ matrix.group != 'other' }}
+        steps:
+            - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+              with:
+                  persist-credentials: false
+                  fetch-depth: 2
 
-      - name: Qualify matched production and profiling overhead
-        run: node tests/telemetry/benchmark/check.mjs
+            - uses: ./.github/actions/setup
 
-      # Nx replays a task only when its input hash matches; a pull request's
-      # entries stay on its own ref, so they never reach main.
-      - name: Restore the Nx cache
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: .nx/cache
-          key: nx-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}-${{ github.sha }}-ci-verify
-          restore-keys: |
-            nx-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}-
+            - name: Select this job's test, parity and conformance work
+              id: select
+              run: node tools/verification/ci-tasks.mjs --targets test,parity --projects="$GROUP_PROJECTS" --exclude="$GROUP_EXCLUDE"
 
-      - name: Project references are in sync
-        run: pnpm nx sync:check
+            - name: Start the PostgreSQL fixture
+              if: steps.select.outputs.projects != '' && env.NEEDS_POSTGRES == 'true'
+              uses: ./.github/actions/postgres
 
-      # Process conformance imports the actual emitted server, not source aliases.
-      - name: Build declared outputs before resolving the complete graph
-        run: pnpm nx run-many -t build --parallel=1 --outputStyle=static
+            - name: Test, build and action parity
+              if: steps.select.outputs.projects != ''
+              env:
+                  PROJECTS: ${{ steps.select.outputs.projects }}
+              run: pnpm exec nx run-many -t test build parity --projects="$PROJECTS" --parallel=1 --outputStyle=static
 
-      - name: Source, type-only and declared package boundaries
-        run: |
-          node tools/resources/boundaries.mjs
-          node --test tools/resources/boundaries.test.mjs tools/resources/types.test.mjs tools/verification/run.test.mjs
-          node tools/verification/run.mjs --check
+            - name: Remove the PostgreSQL fixture
+              if: always() && steps.select.outputs.projects != '' && env.NEEDS_POSTGRES == 'true'
+              uses: ./.github/actions/postgres
+              with:
+                  stop: 'true'
 
-      # Standing owner acceptance (2026-11-18, EVE-42) is synthetic-fixture-only.
-      # Compare Bookworm/Alpine scans routinely; prefer fewer findings after
-      # compatibility checks. The separately approved PR fixture is below.
-      - name: Start bounded disposable PostgreSQL fixture
-        if: github.event_name == 'push' || github.event_name == 'merge_group'
+    smoke:
+        name: smoke
+        needs: [scope]
+        if: needs.scope.outputs.scope != 'docs'
+        runs-on: ubuntu-latest
+        timeout-minutes: 30
+        permissions:
+            contents: read
         env:
-          TRUSTED_FIXTURE: ${{ (github.event_name == 'push' && github.ref == 'refs/heads/main') || github.event_name == 'merge_group' }}
-        run: |
-          test "$TRUSTED_FIXTURE" = true
-          bootstrap=$(openssl rand -hex 32)
-          STORAGE_FIXTURE_PASSWORD=$(openssl rand -hex 32)
-          export STORAGE_FIXTURE_PASSWORD
-          echo "::add-mask::$bootstrap"
-          echo "::add-mask::$STORAGE_FIXTURE_PASSWORD"
-          export POSTGRES_PASSWORD="$bootstrap"
-          docker network create eventiva-storage-test
-          docker run --detach --rm --name eventiva-storage-test \
-            --network eventiva-storage-test --publish 127.0.0.1:5432:5432 \
-            --cpus 2 --memory 1g --pids-limit 256 --security-opt no-new-privileges \
-            --tmpfs /var/lib/postgresql/data:rw,size=256m \
-            --env POSTGRES_DB=eventiva_test --env POSTGRES_PASSWORD \
-            --env 'POSTGRES_INITDB_ARGS=--auth-local=scram-sha-256 --auth-host=scram-sha-256' \
-            docker.io/library/postgres:17.12-alpine3.24@sha256:a77aa70e641402a21411b92b721c58d10f23b50ae5fdd2333efd22d166e1e5f7
-          export PGPASSWORD="$bootstrap"
-          for _ in {1..30}; do
-            if docker exec --env PGPASSWORD eventiva-storage-test \
-              psql -h 127.0.0.1 -U postgres -d eventiva_test -c 'SELECT 1' >/dev/null 2>&1; then break; fi
-            sleep 1
-          done
-          docker exec -i --env PGPASSWORD --env STORAGE_FIXTURE_PASSWORD eventiva-storage-test \
-            psql -h 127.0.0.1 -U postgres -d eventiva_test -v ON_ERROR_STOP=1 <<'SQL'
-          \getenv fixture_password STORAGE_FIXTURE_PASSWORD
-          CREATE ROLE eventiva_fixture LOGIN CREATEDB NOSUPERUSER NOCREATEROLE NOREPLICATION NOBYPASSRLS PASSWORD :'fixture_password';
-          ALTER DATABASE eventiva_test OWNER TO eventiva_fixture;
-          SQL
-          echo "STORAGE_TEST_POSTGRES_URL=postgres://eventiva_fixture:$STORAGE_FIXTURE_PASSWORD@127.0.0.1:5432/eventiva_test" >> "$GITHUB_ENV"
+            SCOPE: ${{ needs.scope.outputs.scope }}
+            NX_BASE: ${{ needs.scope.outputs.nx-base }}
+            NX_HEAD: ${{ needs.scope.outputs.nx-head }}
+            NX_CLOUD_ACCESS_TOKEN: ${{ secrets.NX_CLOUD_ACCESS_TOKEN }}
+            NX_NO_CLOUD: ${{ secrets.NX_CLOUD_ACCESS_TOKEN == '' }}
+        steps:
+            - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+              with:
+                  persist-credentials: false
+                  fetch-depth: 2
 
-      # EVE-299 owner approval, 2026-11-19: PR code gets a separate synthetic
-      # database on this ephemeral read-only-token runner, never shared data or
-      # secrets. No pull_request_target, host mounts, privileged container or
-      # trusted-cache publication. Trusted-event fixture/tests above remain.
-      - name: Start isolated PR PostgreSQL fixture
-        if: github.event_name == 'pull_request'
-        run: |
-          bootstrap=$(openssl rand -hex 32)
-          STORAGE_FIXTURE_PASSWORD=$(openssl rand -hex 32)
-          export STORAGE_FIXTURE_PASSWORD
-          echo "::add-mask::$bootstrap"
-          echo "::add-mask::$STORAGE_FIXTURE_PASSWORD"
-          export POSTGRES_PASSWORD="$bootstrap"
-          docker network create eventiva-storage-test
-          docker run --detach --rm --name eventiva-storage-test \
-            --network eventiva-storage-test --publish 127.0.0.1:5432:5432 \
-            --cpus 2 --memory 1g --pids-limit 256 --security-opt no-new-privileges \
-            --tmpfs /var/lib/postgresql/data:rw,size=256m \
-            --env POSTGRES_DB=eventiva_test --env POSTGRES_PASSWORD \
-            --env 'POSTGRES_INITDB_ARGS=--auth-local=scram-sha-256 --auth-host=scram-sha-256' \
-            docker.io/library/postgres:17.12-alpine3.24@sha256:a77aa70e641402a21411b92b721c58d10f23b50ae5fdd2333efd22d166e1e5f7
-          export PGPASSWORD="$bootstrap"
-          for _ in {1..30}; do
-            if docker exec --env PGPASSWORD eventiva-storage-test \
-              psql -h 127.0.0.1 -U postgres -d eventiva_test -c 'SELECT 1' >/dev/null 2>&1; then break; fi
-            sleep 1
-          done
-          docker exec -i --env PGPASSWORD --env STORAGE_FIXTURE_PASSWORD eventiva-storage-test \
-            psql -h 127.0.0.1 -U postgres -d eventiva_test -v ON_ERROR_STOP=1 <<'SQL'
-          \getenv fixture_password STORAGE_FIXTURE_PASSWORD
-          CREATE ROLE eventiva_fixture LOGIN CREATEDB NOSUPERUSER NOCREATEROLE NOREPLICATION NOBYPASSRLS PASSWORD :'fixture_password';
-          ALTER DATABASE eventiva_test OWNER TO eventiva_fixture;
-          SQL
-          echo "STORAGE_TEST_POSTGRES_URL=postgres://eventiva_fixture:$STORAGE_FIXTURE_PASSWORD@127.0.0.1:5432/eventiva_test" >> "$GITHUB_ENV"
+            - uses: ./.github/actions/setup
 
-      - name: Lint, typecheck, test, build and action parity
-        run: pnpm nx run-many -t lint typecheck test build parity --parallel=1 --outputStyle=static
+            - name: Select smoke work
+              id: select
+              run: node tools/verification/ci-tasks.mjs --targets smoke,security-bundle,export-web,export-android,i18n
 
-      - name: Public declaration type boundaries
-        run: node tools/resources/boundaries.mjs --declarations
+            # Headless Chromium only: the browser smoke sets no channel or headed mode.
+            - name: Install Chromium
+              if: contains(steps.select.outputs.projects, '@eventiva/client-e2e')
+              run: pnpm exec playwright install --with-deps --only-shell chromium
 
-      - name: Install Chromium for affected web evidence
-        run: pnpm exec playwright install --with-deps chromium
+            - name: Smoke
+              if: steps.select.outputs.projects != ''
+              env:
+                  PROJECTS: ${{ steps.select.outputs.projects }}
+              run: pnpm nx run-many -t smoke --projects="$PROJECTS" --parallel=2 --outputStyle=static --skip-nx-cache
 
-      - name: Verify affected feature paths and retain proof
+    # Owner-approved synthetic evidence only, same Actions artifact audience.
+    # The runner selects features from the trusted base, runs them serially and
+    # uncached, and retains failed runs too; neither upload nor logs turn a failed
+    # proof green.
+    features:
+        name: features
+        needs: [scope]
+        if: needs.scope.outputs.scope != 'docs'
+        runs-on: ubuntu-latest
+        timeout-minutes: 90
+        permissions:
+            contents: read
         env:
-          VERIFICATION_BASE: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before }}
-        run: |
-          test -n "$VERIFICATION_BASE"
-          node tools/verification/run.mjs --base "$VERIFICATION_BASE"
+            NX_SKIP_NX_CACHE: ${{ github.event_name == 'merge_group' }}
+            NX_CLOUD_ACCESS_TOKEN: ${{ secrets.NX_CLOUD_ACCESS_TOKEN }}
+            NX_NO_CLOUD: ${{ secrets.NX_CLOUD_ACCESS_TOKEN == '' }}
+            VERIFICATION_BASE: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before }}
+        steps:
+            - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+              with:
+                  persist-credentials: false
+                  fetch-depth: 2
 
-      # Owner-approved synthetic evidence only, same Actions artifact audience.
-      # Retain failed runs too; neither upload nor logs turn a failed proof green.
-      - name: Upload affected-feature evidence
+            # The runner diffs against the trusted base, so only that commit is needed.
+            - name: Fetch the trusted base
+              run: |
+                  test -n "${VERIFICATION_BASE//0/}"
+                  git fetch --no-tags --depth=1 origin "$VERIFICATION_BASE"
+
+            - uses: ./.github/actions/setup
+
+            - uses: ./.github/actions/postgres
+
+            - name: Build declared outputs before resolving the complete graph
+              run: pnpm exec nx run-many -t build --outputStyle=static
+
+            - name: Install Chromium for affected web evidence
+              run: pnpm exec playwright install --with-deps --only-shell chromium
+
+            - name: Verify affected feature paths and retain proof
+              run: |
+                  test -n "$VERIFICATION_BASE"
+                  node tools/verification/run.mjs --base "$VERIFICATION_BASE"
+
+            - name: Upload affected-feature evidence
+              if: always()
+              uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+              with:
+                  name: feature-evidence-${{ github.sha }}-${{ github.run_attempt }}
+                  path: test-output/verification/
+                  retention-days: 7
+                  if-no-files-found: warn
+
+            - name: Remove the PostgreSQL fixture
+              if: always()
+              uses: ./.github/actions/postgres
+              with:
+                  stop: 'true'
+
+    # Nx Cloud self-healing: on a failed pull request, propose fixes for the
+    # failed tasks. It never gates: application check does not wait for it.
+    self-healing:
+        name: self-healing
+        needs: [scope, static, test, smoke]
+        if: failure() && github.event_name == 'pull_request'
+        runs-on: ubuntu-latest
+        timeout-minutes: 15
+        continue-on-error: true
+        permissions:
+            contents: read
+        env:
+            NX_CLOUD_ACCESS_TOKEN: ${{ secrets.NX_CLOUD_ACCESS_TOKEN }}
+            NX_NO_CLOUD: ${{ secrets.NX_CLOUD_ACCESS_TOKEN == '' }}
+        steps:
+            - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+              with:
+                  persist-credentials: false
+                  fetch-depth: 2
+
+            - uses: ./.github/actions/setup
+
+            - name: Propose fixes for failed tasks
+              run: pnpm exec nx fix-ci
+
+    # The required context. It runs even when a job above fails or is cancelled,
+    # and passes only when every job succeeded or skipped exactly as ordered.
+    application-check:
+        name: application check
+        needs: [scope, static, test, smoke, features]
         if: always()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: feature-evidence-${{ github.sha }}-${{ github.run_attempt }}
-          path: test-output/verification/
-          retention-days: 7
-          if-no-files-found: warn
-
-      - name: Remove disposable PostgreSQL fixture
-        if: always()
-        run: |
-          if docker container inspect eventiva-storage-test >/dev/null 2>&1; then docker stop eventiva-storage-test; fi
-          if docker network inspect eventiva-storage-test >/dev/null 2>&1; then docker network rm eventiva-storage-test; fi
-
-  smoke:
-    name: smoke
-    # Static and full verification must pass before smoke; the local hook does not run this job.
-    needs: [verify]
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
-    permissions:
-      contents: read
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-
-      - uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
-
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        with:
-          node-version-file: .node-version
-          cache: pnpm
-
-      - run: pnpm install --frozen-lockfile
-
-      - name: Install Chromium
-        run: pnpm exec playwright install --with-deps chromium
-
-      - name: Smoke
-        run: pnpm nx run-many -t smoke --parallel=1 --outputStyle=static --skip-nx-cache
-
-  # The required context. It runs even when a job above fails or is cancelled,
-  # and passes only when every job succeeded.
-  application-check:
-    name: application check
-    needs: [verify, smoke]
-    if: always()
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    permissions: {}
-    steps:
-      - name: Every job passed
-        env:
-          RESULTS: ${{ toJSON(needs) }}
-        run: |
-          failed=$(jq -r 'to_entries[] | select(.value.result != "success") | "\(.key): \(.value.result)"' <<<"$RESULTS")
-          if [ -n "$failed" ]; then echo "::error::Not every CI job passed:"; echo "$failed"; exit 1; fi
+        runs-on: ubuntu-latest
+        timeout-minutes: 5
+        permissions: {}
+        steps:
+            - name: Every job passed or skipped as ordered
+              env:
+                  RESULTS: ${{ toJSON(needs) }}
+                  SCOPE: ${{ needs.scope.outputs.scope }}
+              run: |
+                  echo "CI scope: ${SCOPE:-unknown}"
+                  failed=$(jq -r --arg scope "$SCOPE" 'to_entries[]
+                    | select(if .key != "scope" and $scope == "docs" then .value.result != "skipped" else .value.result != "success" end)
+                    | "\(.key): \(.value.result)"' <<<"$RESULTS")
+                  if [ -n "$failed" ]; then echo "::error::Not every CI job passed or skipped as ordered:"; echo "$failed"; exit 1; fi

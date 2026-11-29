@@ -5,10 +5,28 @@
     "tags": ["type:test", "layer:backend", "capability:test"],
     "implicitDependencies": ["@eventiva/resource-tests"],
     "targets": {
-        "test": { "cache": false, "dependsOn": ["migration-proof"] },
+        "test": {
+            "cache": false,
+            "dependsOn": ["migration-proof"],
+            "inputs": [
+                "...",
+                "^default",
+                "migrations",
+                "postgresFixture",
+                "{workspaceRoot}/tests/resources/src/**/*",
+                "{workspaceRoot}/tests/runtime/src/run-fencing.spec.ts"
+            ]
+        },
         "migration-proof": {
             "executor": "nx:run-commands",
             "cache": false,
+            "inputs": [
+                "default",
+                "^default",
+                "migrations",
+                "postgresFixture",
+                { "dependentTasksOutputFiles": "**/*.js", "transitive": true }
+            ],
             "options": {
                 "commands": [
                     "node tests/storage/fixtures/resource-process.mjs migration-proof sqlite",
@@ -26,7 +44,19 @@
         },
         "typecheck": {
             "executor": "nx:run-commands",
+            "cache": true,
+            "inputs": [
+                "default",
+                "^default",
+                "{workspaceRoot}/ai-docs/src/13_storage/**/*",
+                "{workspaceRoot}/ai-docs/src/15_identity/**/*",
+                "{workspaceRoot}/ai-docs/src/23_marketplace/02_durable.ts",
+                "{workspaceRoot}/ai-docs/src/24_trust/02_replay.ts",
+                { "input": "production", "projects": ["@eventiva/integrations.oidc"] },
+                { "dependentTasksOutputFiles": "**/*.d.ts", "transitive": true }
+            ],
             "options": { "command": "tsc -p tests/storage/tsconfig.json --noEmit", "cwd": "{workspaceRoot}" },
+            "outputs": [],
             "dependsOn": ["^build"]
         }
     }

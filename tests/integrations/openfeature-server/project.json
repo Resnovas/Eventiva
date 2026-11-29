@@ -7,6 +7,9 @@
     "targets": {
         "typecheck": {
             "executor": "nx:run-commands",
+            "cache": true,
+            "inputs": ["default", "^default", { "dependentTasksOutputFiles": "**/*.d.ts", "transitive": true }],
+            "outputs": [],
             "options": {
                 "command": "tsc -p tests/integrations/openfeature-server/tsconfig.json --noEmit",
                 "cwd": "{workspaceRoot}"

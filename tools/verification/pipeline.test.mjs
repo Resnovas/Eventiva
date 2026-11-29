@@ -15,14 +15,33 @@
  */
 
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
-import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
+import { execFile, execFileSync } from 'node:child_process';
+import { copyFileSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
 import { join, resolve } from 'node:path';
 import test from 'node:test';
+import { promisify } from 'node:util';
+import { databaseSuites } from './database-suites.mjs';
 import { verificationStages } from './pipeline.mjs';
 
 const manifest = JSON.parse(readFileSync(new URL('../../package.json', import.meta.url), 'utf8'));
 const nx = JSON.parse(readFileSync(new URL('../../nx.json', import.meta.url), 'utf8'));
+const securityScan =
+    'node tools/security/scan.mjs --tracked --exclude externals/ --exclude examples/ --postgres storage/migrations/postgres --sqlite storage/migrations/sqlite --baseline tools/security/baseline.json';
+const regressionTests = [
+    'tools/resources/boundaries.test.mjs',
+    'tools/resources/types.test.mjs',
+    'tools/verification/run.test.mjs',
+    'tools/verification/hook.test.mjs',
+    'tools/verification/affected-inputs.test.mjs',
+    'tools/verification/ci-scope.test.mjs',
+    'tools/verification/ci-tasks.test.mjs',
+    'tools/verification/format-scope.test.mjs',
+    'tools/verification/static-affected.test.mjs',
+    'tools/verification/processes.test.mjs',
+    'tools/verification/typecheck-inputs.test.mjs',
+    'tools/function-telemetry/structure.test.mjs',
+];
 
 /**
  * Preserve the static-first funnel while allowing measured independent Nx work.
@@ -35,7 +54,7 @@ test('verification preserves every gate and dependency barrier without serializi
         'nx run-many -t lint typecheck',
         'node tools/resources/boundaries.mjs',
         'node tools/resources/boundaries.mjs --declarations',
-        'node tools/security/scan.mjs --tracked --exclude externals/ --exclude examples/ --postgres storage/migrations/postgres --sqlite storage/migrations/sqlite --baseline tools/security/baseline.json',
+        securityScan,
     ]);
     assert.equal(manifest.scripts.verify, 'node tools/verification/pipeline.mjs');
     assert.equal(manifest.scripts['test:affected'], 'node tools/verification/affected.mjs');
@@ -45,12 +64,7 @@ test('verification preserves every gate and dependency barrier without serializi
             ['--run', 'verify:static'],
             ['--run', 'check'],
             ['tests/telemetry/benchmark/check.mjs'],
-            [
-                '--test',
-                'tools/resources/boundaries.test.mjs',
-                'tools/resources/types.test.mjs',
-                'tools/verification/run.test.mjs',
-            ],
+            ['--test', ...regressionTests],
             ['node_modules/nx/dist/bin/nx.js', 'run-many', '-t', 'test', 'build', 'parity'],
             ['node_modules/nx/dist/bin/nx.js', 'run-many', '-t', 'smoke'],
             ['--run', 'verify:features'],
@@ -63,74 +77,213 @@ test('verification preserves every gate and dependency barrier without serializi
         2,
         'Use the measured two-task Nx budget; benchmark changes against the same complete gate and inspect CPU, memory, PostgreSQL and port contention.'
     );
-    assert.equal(
-        nx.neverConnectToCloud,
-        true,
-        'Verification remains local; this optimization does not authorize Nx Cloud.'
+    assert.equal(nx.neverConnectToCloud, undefined, 'Nx Cloud holds the remote cache (EVE-333); NX_NO_CLOUD=true still opts a machine out.');
+    assert.match(nx.nxCloudId, /^[0-9a-f]{24}$/);
+    assert.match(
+        readFileSync(new URL('./run.mjs', import.meta.url), 'utf8'),
+        /NX_NO_CLOUD: 'true'/,
+        'Feature evidence stays local and uncached; the remote cache never stands in for collected proof.'
     );
     assert.deepEqual(
         nx.targetDefaults['export-android'].dependsOn,
         ['export-web'],
         'Order Expo --clear exports through the real task graph; keep independent smoke work parallel rather than racing the shared Metro cache.'
     );
-    const ci = readFileSync(new URL('../../.github/workflows/ci.yml', import.meta.url), 'utf8');
-    assert.match(ci, /push:\s+branches: \[main\]/);
-    assert.match(ci, /pull_request:/);
-    const commands = [
-        'run: node --run verify:static',
-        'run: node --run check',
-        'run: node tests/telemetry/benchmark/check.mjs',
-        'run: pnpm nx run-many -t lint typecheck test build parity',
-        'node tools/resources/boundaries.mjs --declarations',
-        'node tools/verification/run.mjs --base "$VERIFICATION_BASE"',
-    ];
-    const offsets = commands.map(
-        /**
-         * Locate a CI stage in the workflow text.
-         *
-         * @param {string} command - One required CI command.
-         * @returns {number} Its offset, or -1 when missing.
-         */
-        (command) => ci.indexOf(command)
-    );
-    assert.ok(
-        offsets.every(
-            /**
-             * Require the stage to be present.
-             *
-             * @param {number} offset - One stage's offset.
-             * @returns {boolean} Whether it was found.
-             */
-            (offset) => offset >= 0
-        ),
-        'Retain every full CI verification stage.'
-    );
-    assert.deepEqual(
-        offsets,
-        [...offsets].sort(
-            /**
-             * Sort offsets ascending.
-             *
-             * @param {number} a - One offset.
-             * @param {number} b - Another offset.
-             * @returns {number} Their difference.
-             */
-            (a, b) => a - b
-        ),
-        'CI must remain static-first.'
-    );
-    assert.match(ci, /smoke:\s+name: smoke\s+#[^\n]*\n\s+needs: \[verify\]/);
-    assert.match(ci, /run: pnpm nx run-many -t smoke[^\n]*--skip-nx-cache/);
-    assert.match(ci, /name: Upload affected-feature evidence\s+if: always\(\)/);
-    assert.match(ci, /path: test-output\/verification\/\s+retention-days: 7/);
-    assert.match(ci, /needs: \[verify, smoke\]/);
 });
 
-test('Nx test hashes include every reused spec family and restore exactly without hashing unrelated docs', /** Exercise installed Nx against real configs and source bytes, never a hand-written hash approximation. */ () => {
+/**
+ * Parse one workflow with the YAML parser Nx already installs, so assertions see jobs and steps, not text.
+ *
+ * @param {string} file - A path under `.github/`.
+ * @returns {object} The parsed document.
+ */
+const workflow = (file) => {
+    const { parse } = createRequire(import.meta.resolve('nx/package.json'))('yaml');
+    return parse(readFileSync(new URL(`../../.github/${file}`, import.meta.url), 'utf8'));
+};
+
+/**
+ * Every shell command one job runs, joined, for presence checks.
+ *
+ * @param {object} job - One parsed workflow job.
+ * @returns {string} Its `run:` scripts.
+ */
+const runs = (job) =>
+    job.steps
+        .map(
+            /**
+             * Read one step's script.
+             *
+             * @param {object} step - One parsed step.
+             * @returns {string} Its `run:` text, or nothing.
+             */
+            (step) => step.run ?? ''
+        )
+        .join('\n');
+
+/**
+ * EVE-333 splits CI into parallel jobs scoped by change. Every gate the serial job ran must still run,
+ * in a job the required aggregate waits for, and skip only on the scope job's docs-only order.
+ */
+test('CI runs every verification gate in a job the application check requires', /** Guard the parsed workflow, never a text match a comment could satisfy. */ () => {
+    const ci = workflow('workflows/ci.yml');
+    assert.deepEqual(ci.on.push, { branches: ['main'] });
+    for (const event of ['pull_request', 'merge_group']) assert.ok(event in ci.on, event);
+    const { jobs } = ci;
+    const gates = ['scope', 'static', 'test', 'smoke', 'features'];
+    const aggregate = jobs['application-check'];
+    assert.equal(aggregate.name, 'application check');
+    assert.equal(aggregate.if, 'always()', 'The required context must never be skipped.');
+    assert.deepEqual(aggregate.needs, gates, 'The required context waits for every gate job.');
+    assert.match(runs(aggregate), /\$scope == "docs"/, 'Accept only the docs-only skips the scope job ordered.');
+    for (const name of gates.slice(1)) {
+        assert.deepEqual(jobs[name].needs, ['scope'], name);
+        assert.equal(jobs[name].if, "needs.scope.outputs.scope != 'docs'", `${name} skips only on the docs-only order.`);
+    }
+    assert.equal(jobs.scope.if, undefined, 'The scope job always runs.');
+
+    const scope = runs(jobs.scope);
+    assert.match(scope, /node tools\/storage\/policy\.mjs/);
+    assert.ok(
+        jobs.scope.steps.some(
+            /**
+             * Find the migration policy step and its trusted base.
+             *
+             * @param {object} step - One parsed step.
+             * @returns {boolean} Whether it runs the policy against the event's base.
+             */
+            (step) => step.run === 'node tools/storage/policy.mjs' && /pull_request\.base\.sha/.test(step.env?.STORAGE_MIGRATION_BASE)
+        ),
+        'Keep the forward-only migration policy against trusted history; inside check it defaults to HEAD.'
+    );
+    assert.ok(scope.includes(securityScan), 'Scan every change, docs included, with the verify:static arguments.');
+    assert.match(scope, /node tools\/verification\/ci-scope\.mjs/);
+
+    const statics = runs(jobs.static);
+    for (const command of [
+        'node tests/telemetry/benchmark/check.mjs',
+        'pnpm exec nx sync:check',
+        'node tools/verification/format-scope.mjs "$base"',
+        'pnpm exec nx format:check --files="$files"',
+        'pnpm exec nx run-many -t build',
+        'pnpm exec nx run-many -t lint typecheck',
+        'node tools/resources/boundaries.mjs\n',
+        'node tools/resources/boundaries.mjs --declarations',
+        `node --test ${regressionTests.join(' ')}`,
+        'node tools/verification/run.mjs --check',
+    ])
+        assert.ok(statics.includes(command), `static must run ${command.trim()}`);
+
+    const groups = jobs.test.strategy.matrix.include;
+    const owned = groups.flatMap(
+        /**
+         * Read the projects one test job owns.
+         *
+         * @param {{ projects?: string }} group - One matrix entry.
+         * @returns {Array<string>} Its projects.
+         */
+        (group) => (group.projects ? group.projects.split(',') : [])
+    );
+    const other = groups.filter(
+        /**
+         * Find the catch-all group.
+         *
+         * @param {{ exclude?: string }} group - One matrix entry.
+         * @returns {boolean} Whether it runs every project the others do not.
+         */
+        (group) => group.exclude !== undefined
+    );
+    assert.equal(other.length, 1, 'Exactly one test job runs every project the others do not own.');
+    assert.deepEqual(other[0].exclude.split(',').sort(), [...owned].sort(), 'No project falls between test jobs.');
+    assert.deepEqual(
+        [...owned].sort(),
+        [...databaseSuites].sort(),
+        'Every PostgreSQL suite the pre-commit hook leaves out is a CI test group with its own fixture.'
+    );
+    assert.match(runs(jobs.test), /pnpm exec nx run-many -t test build parity [^\n]*--parallel=1/);
+    for (const name of ['test', 'features']) {
+        const uses = jobs[name].steps.filter(
+            /**
+             * Find the fixture steps.
+             *
+             * @param {object} step - One parsed step.
+             * @returns {boolean} Whether it starts or removes the PostgreSQL fixture.
+             */
+            (step) => step.uses === './.github/actions/postgres'
+        );
+        assert.equal(uses.length, 2, `${name} starts and removes the approved PostgreSQL fixture.`);
+        assert.match(uses[1].if, /always\(\)/, `${name} always removes the fixture.`);
+    }
+
+    assert.match(runs(jobs.smoke), /pnpm nx run-many -t smoke [^\n]*--skip-nx-cache/);
+    const features = runs(jobs.features);
+    assert.match(features, /node tools\/verification\/run\.mjs --base "\$VERIFICATION_BASE"/);
+    const upload = jobs.features.steps.find(
+        /**
+         * Find the evidence upload.
+         *
+         * @param {object} step - One parsed step.
+         * @returns {boolean} Whether it uploads the feature evidence.
+         */
+        (step) => step.name === 'Upload affected-feature evidence'
+    );
+    assert.equal(upload.if, 'always()');
+    assert.equal(upload.with.path, 'test-output/verification/');
+    assert.equal(upload.with['retention-days'], 7);
+
+    for (const name of ['static', 'test', 'features'])
+        assert.equal(jobs[name].env.NX_SKIP_NX_CACHE, "${{ github.event_name == 'merge_group' }}", `${name}: the merge queue proves the change uncached.`);
+    const write = "${{ (github.event_name == 'push' && github.ref == 'refs/heads/main') && 'nx-cloud-write' || '' }}";
+    for (const [name, job] of Object.entries(jobs)) {
+        assert.equal(job.environment, ['static', 'test'].includes(name) ? write : undefined, `${name}: only pushes to main select the write environment.`);
+        if (job.env?.NX_CLOUD_ACCESS_TOKEN === undefined) continue;
+        assert.equal(job.env.NX_CLOUD_ACCESS_TOKEN, '${{ secrets.NX_CLOUD_ACCESS_TOKEN }}', `${name} reads one token name.`);
+        assert.equal(job.env.NX_NO_CLOUD, "${{ secrets.NX_CLOUD_ACCESS_TOKEN == '' }}", `${name} stays local without a token.`);
+    }
+    const settings = workflow('smartcloud.yml').settings;
+    assert.ok(settings.environments.names.includes('nx-cloud-write'), 'smartcloud limits the write environment to main.');
+    for (const file of readdirSync(new URL('../../.github/workflows/', import.meta.url)))
+        assert.doesNotMatch(
+            readFileSync(new URL(`../../.github/workflows/${file}`, import.meta.url), 'utf8'),
+            /NX_CLOUD_ACCESS_TOKEN_MAIN/,
+            `${file}: a repository secret reaches every branch; keep the write token in nx-cloud-write (EVE-299).`
+        );
+    assert.ok(
+        jobs.static.steps.some(
+            /**
+             * Find the push-only root check and its trusted base.
+             *
+             * @param {object} step - One parsed step.
+             * @returns {boolean} Whether a push re-runs `node --run check` against the previous head.
+             */
+            (step) =>
+                step.run === 'node --run check' &&
+                step.if === "github.event_name == 'push'" &&
+                step.env?.DOCUMENTATION_BASE === '${{ github.event.before }}'
+        ),
+        'smartcloud cancels in-progress push runs, so CI re-checks every push to main.'
+    );
+
+    const house = workflow('workflows/smartcloud.yml').jobs['house-check'];
+    assert.equal(house.name, 'house check');
+    assert.ok(
+        house.steps.some(
+            /**
+             * Find the root check with its trusted documentation base.
+             *
+             * @param {object} step - One parsed step.
+             * @returns {boolean} Whether it runs `node --run check` against the event's base.
+             */
+            (step) => step.run === 'node --run check' && /pull_request\.base\.sha/.test(step.env?.DOCUMENTATION_BASE)
+        ),
+        'The required house check runs the root check on every event.'
+    );
+});
+
+test('Nx test hashes include every reused spec family and restore exactly without hashing unrelated docs', /** Exercise installed Nx against real configs and source bytes, never a hand-written hash approximation. */ async () => {
     const root = resolve(import.meta.dirname, '../..');
     const parent = join(root, '.amp/in/orb-backup/test-output/cache-input-regression');
     mkdirSync(parent, { recursive: true });
-    const cwd = mkdtempSync(join(parent, 'run-'));
     const archive = execFileSync(
         'git',
         [
@@ -154,10 +307,25 @@ test('Nx test hashes include every reused spec family and restore exactly withou
         ],
         { cwd: root, maxBuffer: 128 * 1024 * 1024 }
     );
-    execFileSync('tar', ['-xf', '-'], { cwd, input: archive });
-    for (const path of ['tests/contracts/project.json', 'tests/runtime/project.json'])
-        copyFileSync(join(root, path), join(cwd, path));
-    symlinkSync(join(root, 'node_modules'), join(cwd, 'node_modules'), 'dir');
+    const copies = [];
+    /**
+     * Extract a fresh copy of the committed workspace with the candidate Nx configuration on top.
+     *
+     * Each probe gets its own copy, so the mutations run concurrently without sharing a tree. The
+     * candidate nx.json travels with the candidate project files, because a project file may name an
+     * input that only the candidate nx.json defines.
+     *
+     * @returns {string} The copy's directory.
+     */
+    const fixture = () => {
+        const cwd = mkdtempSync(join(parent, 'run-'));
+        copies.push(cwd);
+        execFileSync('tar', ['-xf', '-'], { cwd, input: archive });
+        for (const path of ['nx.json', 'tests/contracts/project.json', 'tests/runtime/project.json'])
+            copyFileSync(join(root, path), join(cwd, path));
+        symlinkSync(join(root, 'node_modules'), join(cwd, 'node_modules'), 'dir');
+        return cwd;
+    };
     const probe = `
 const { createRequire } = require('node:module');
 const { resolve } = require('node:path');
@@ -175,26 +343,31 @@ const { createTaskGraph } = req('./node_modules/nx/dist/src/tasks-runner/create-
     process.stdout.write(JSON.stringify(hashes.map(hash => hash.value)));
 })().catch(error => { console.error(error); process.exitCode = 1; });
 `;
+    const run = promisify(execFile);
     /**
-     * Compute Nx's test-target hashes for the fixture workspace in a child process.
+     * Compute Nx's test-target hashes for one fixture workspace in a child process.
      *
-     * @returns {Array<string>} The hash of each test target.
+     * @param {string} cwd - The fixture copy to hash.
+     * @returns {Promise<Array<string>>} The hash of each test target.
      */
-    const hashes = () =>
+    const hashes = async (cwd) =>
         JSON.parse(
-            execFileSync(process.execPath, ['-e', probe], {
-                cwd,
-                encoding: 'utf8',
-                maxBuffer: 8 * 1024 * 1024,
-                env: {
-                    PATH: process.env.PATH,
-                    HOME: process.env.HOME,
-                    NX_DAEMON: 'false',
-                    NX_CACHE_PROJECT_GRAPH: 'false',
-                },
-            })
+            (
+                await run(process.execPath, ['-e', probe], {
+                    cwd,
+                    encoding: 'utf8',
+                    maxBuffer: 8 * 1024 * 1024,
+                    env: {
+                        PATH: process.env.PATH,
+                        HOME: process.env.HOME,
+                        NX_DAEMON: 'false',
+                        NX_CACHE_PROJECT_GRAPH: 'false',
+                        NX_NO_CLOUD: 'true',
+                    },
+                })
+            ).stdout
         );
-    const before = hashes();
+    const before = await hashes(fixture());
     const paths = [
         'tests/resources/src/inventory-location.spec.ts',
         'tests/telemetry/src/telemetry.spec.ts',
@@ -203,27 +376,39 @@ const { createTaskGraph } = req('./node_modules/nx/dist/src/tasks-runner/create-
         'tests/runtime/src/marketplace.spec.ts',
         'tests/runtime/src/trust.spec.ts',
     ];
-    for (const path of paths) {
+    /**
+     * Mutate one reused spec in its own copy, require both affected hashes to change, then restore it.
+     *
+     * @param {string} path - A spec another project's test target reuses.
+     * @returns {Promise<void>} Settles once the mutation and its restoration are checked.
+     */
+    const mutate = async (path) => {
+        const cwd = fixture();
         const file = join(cwd, path);
         const source = readFileSync(file, 'utf8');
         const changed = source.replace(/\.(toBe|toEqual|toMatchObject)\(/, '.not.$1(');
         assert.notEqual(changed, source, `Select a real public assertion in ${path}.`);
-        try {
-            writeFileSync(file, changed);
-            const after = hashes();
-            assert.notEqual(
-                after[0],
-                before[0],
-                `Hash the reused spec ${path}; use dependency default inputs, not production.`
-            );
-            if (!path.startsWith('tests/ui-modules/'))
-                assert.notEqual(after[1], before[1], `Hash the runtime spec input ${path}.`);
-        } finally {
-            writeFileSync(file, source);
-        }
-        assert.deepEqual(hashes(), before, `Restoring ${path} must restore both hashes.`);
+        writeFileSync(file, changed);
+        const after = await hashes(cwd);
+        assert.notEqual(after[0], before[0], `Hash the reused spec ${path}; use dependency default inputs, not production.`);
+        if (!path.startsWith('tests/ui-modules/')) assert.notEqual(after[1], before[1], `Hash the runtime spec input ${path}.`);
+        writeFileSync(file, source);
+        assert.deepEqual(await hashes(cwd), before, `Restoring ${path} must restore both hashes.`);
+    };
+    /**
+     * Append prose to the README in its own copy; neither hash may change.
+     *
+     * @returns {Promise<void>} Settles once the control is checked.
+     */
+    const unrelated = async () => {
+        const cwd = fixture();
+        const readme = join(cwd, 'README.md');
+        writeFileSync(readme, readFileSync(readme, 'utf8') + '\nUnrelated hash control.\n');
+        assert.deepEqual(await hashes(cwd), before, 'Do not hash files outside these test projects and their dependency closure.');
+    };
+    try {
+        await Promise.all([...paths.map(mutate), unrelated()]);
+    } finally {
+        for (const cwd of copies) rmSync(cwd, { recursive: true, force: true });
     }
-    const unrelated = join(cwd, 'README.md');
-    writeFileSync(unrelated, readFileSync(unrelated, 'utf8') + '\nUnrelated hash control.\n');
-    assert.deepEqual(hashes(), before, 'Do not hash files outside these test projects and their dependency closure.');
 });

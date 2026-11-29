@@ -4,8 +4,19 @@
     "sourceRoot": "tests/telemetry/src",
     "tags": ["type:test", "layer:backend", "capability:test"],
     "targets": {
+        "test": {
+            "inputs": [
+                "...",
+                { "input": "production", "projects": ["@eventiva/server"] },
+                { "input": "production", "projects": ["@eventiva/server"], "dependencies": true },
+                { "externalDependencies": ["typescript", "@effect/language-service"] }
+            ]
+        },
         "typecheck": {
             "executor": "nx:run-commands",
+            "cache": true,
+            "inputs": ["default", "^default", { "dependentTasksOutputFiles": "**/*.d.ts", "transitive": true }],
+            "outputs": [],
             "options": { "command": "tsc -p tests/telemetry/tsconfig.json --noEmit", "cwd": "{workspaceRoot}" },
             "dependsOn": ["^build"]
         }
