@@ -92,6 +92,14 @@ const portableOnly = [
     { sourceTag: 'capability:actions', allowedExternalImports: ['effect', 'effect/*'] },
 ];
 
+/**
+ * Telemetry vendor SDKs that core must never import, matched by bare package name (EVE-289): Sentry (including its
+ * internal and Expo packages), OpenTelemetry, the Effect OpenTelemetry bridge and PostHog. The portable allowlist sees only packages in the Nx graph, so an absent
+ * or transitive SDK would slip past it. Core emits telemetry through Effect alone; exporters live in integrations.
+ */
+const vendorTelemetry =
+    /^(?:@sentry(?:-internal)?\/|sentry-|@opentelemetry\/|@posthog\/|posthog-|@effect\/opentelemetry(?:\/|$))/;
+
 const nodeGlobals = ['process', 'Buffer', 'require', 'module', 'global', '__dirname', '__filename', 'setImmediate'].map(
     /**
      * Direct portable callers to inject the host capability instead.
@@ -234,6 +242,7 @@ const backendSources = projects
         (project) => `${project.root}/src/**/*.{ts,tsx,mts}`
     );
 const runtimeFiles = filesTagged('capability:actions');
+const coreFiles = filesTagged('type:core', 'type:shared', 'type:runtime');
 
 const reactLifecycleMessage =
     'Initialize app-owned services in bootstrap before rendering product content. Derive render state or update its owner from events; use named React imports, never useEffect.';
@@ -444,11 +453,103 @@ const noWallClockWithTestClock = {
     },
 };
 
+const noVendorTelemetry = {
+    meta: {
+        type: 'problem',
+        schema: [],
+        messages: {
+            vendor: "'{{name}}' is a telemetry vendor SDK. Core is vendor-neutral: instrument with Effect logs and spans, and compose exporters from packages/integrations/*.",
+        },
+    },
+    /**
+     * Check every module-specifier form, because no-restricted-imports skips dynamic and type-query imports.
+     *
+     * @param context - ESLint rule context for this source file.
+     * @returns Visitors for static, re-export, dynamic, type-query, import-equals and require specifiers.
+     */
+    create(context) {
+        /**
+         * Report a literal specifier naming a telemetry vendor package; computed specifiers are left to the graph audits.
+         *
+         * @param node - Node to report.
+         * @param source - Specifier expression, if any.
+         */
+        const check = (node, source) => {
+            const name =
+                source?.type === 'Literal' && typeof source.value === 'string'
+                    ? source.value
+                    : source?.type === 'TemplateLiteral' && source.expressions.length === 0
+                      ? source.quasis[0]?.value.cooked
+                      : undefined;
+            if (name !== undefined && vendorTelemetry.test(name)) context.report({ node, messageId: 'vendor', data: { name } });
+        };
+        return {
+            /**
+             * Check `import ... from`.
+             *
+             * @param node - Static import declaration.
+             */
+            ImportDeclaration(node) {
+                check(node, node.source);
+            },
+            /**
+             * Check `export ... from`.
+             *
+             * @param node - Named re-export, whose source may be absent.
+             */
+            ExportNamedDeclaration(node) {
+                check(node, node.source);
+            },
+            /**
+             * Check `export * from`.
+             *
+             * @param node - Namespace re-export.
+             */
+            ExportAllDeclaration(node) {
+                check(node, node.source);
+            },
+            /**
+             * Check `import(...)`.
+             *
+             * @param node - Dynamic import expression.
+             */
+            ImportExpression(node) {
+                check(node, node.source);
+            },
+            /**
+             * Check `typeof import(...)` and `import(...).T` type queries.
+             *
+             * @param node - Type-level import, whose literal sits inside a literal type node.
+             */
+            TSImportType(node) {
+                check(node, node.argument?.type === 'TSLiteralType' ? node.argument.literal : node.argument);
+            },
+            /**
+             * Check `import x = require(...)`.
+             *
+             * @param node - External module reference of an import-equals declaration.
+             */
+            TSExternalModuleReference(node) {
+                check(node, node.expression);
+            },
+            /**
+             * Check a direct `require(...)` call.
+             *
+             * @param node - Call that may be a CommonJS require.
+             */
+            CallExpression(node) {
+                if (node.callee.type === 'Identifier' && node.callee.name === 'require') check(node, node.arguments[0]);
+            },
+        };
+    },
+};
+
 const eventivaPlugin = {
     rules: {
         'no-zero-delay-ui-timer': noZeroDelayUiTimer,
         'no-inline-comments': noInlineCommentsRule,
         'no-wall-clock-with-test-clock': noWallClockWithTestClock,
+        'no-vendor-telemetry': noVendorTelemetry,
     },
 };
 
@@ -805,6 +906,7 @@ export default [
             ],
         },
     },
+    { files: coreFiles, rules: { 'eventiva/no-vendor-telemetry': 'error' } },
     {
         files: ['apps/client/**/*.tsx', 'apps/client/**/*.ts', 'packages/ui-modules/src/**/*.{ts,tsx}'],
         plugins: {

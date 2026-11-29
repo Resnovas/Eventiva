@@ -120,7 +120,7 @@ Other active capabilities, including `app`, `storage`, `telemetry`, `ui` and `te
 
 External imports have additional restrictions:
 
-- `type:core`, `type:shared` and `capability:actions` allow only `effect` and its subpaths externally. Workspace imports still follow all tables above. The action runtime receives drivers, SDKs, Node platform layers and Cluster through services composed by apps/integrations.
+- `type:core`, `type:shared` and `capability:actions` allow only `effect` and its subpaths externally; apps/integrations inject drivers, SDKs, Node layers and Cluster as services. Core also bans telemetry SDKs by name (`eventiva/no-vendor-telemetry`, F15).
 - `layer:shared` and `layer:frontend` ban the exact `serverOnly` list in the ESLint configuration: server Effect packages (including SQL, Cluster, Workflow and OpenTelemetry), server OpenFeature/PostHog SDKs, and the listed database packages. This is an explicit list, not detection of every possible server SDK.
 - Shared/frontend source also rejects Node built-in imports (bare and `node:` names) and the globals `process`, `Buffer`, `require`, `module`, `global`, `__dirname`, `__filename` and `setImmediate`. The action runtime rejects Node built-in imports too; it has no separate Node-global rule.
 - `zod` imports are rejected workspace-wide. Package TypeScript source rejects `export *`; the package hygiene tests additionally require explicit subpaths, no root export and `"sideEffects": false`.
