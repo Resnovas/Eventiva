@@ -109,8 +109,8 @@ describe('Core deployment configuration boundary', /** Qualify the exported load
                         expect(actual).toMatchObject({
                             ...profile,
                             storage: 'sql',
-                            lockRefreshMs: 10000,
-                            lockExpiryMs: 35000,
+                            lockRefreshMs: 3000,
+                            lockExpiryMs: 10000,
                         });
                     }
                 }

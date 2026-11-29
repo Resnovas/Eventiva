@@ -15,7 +15,7 @@
  */
 
 import * as Entity from '@effect/cluster/Entity';
-import { Persisted, ShardGroup } from '@effect/cluster/ClusterSchema';
+import { ShardGroup } from '@effect/cluster/ClusterSchema';
 import * as Rpc from '@effect/rpc/Rpc';
 import * as Activity from '@effect/workflow/Activity';
 import * as Workflow from '@effect/workflow/Workflow';
@@ -33,6 +33,7 @@ import {
 import { canonicalJson, IdentityResolver } from '@eventiva/runtime/invocation';
 import { type Cause, Context, Data, Effect, Either, Exit, Layer, Option, Schema } from 'effect';
 import { ClusterActions, entityId } from './cluster-actions.ts';
+import { actionEntity } from './cluster-entity.ts';
 import { ModuleRunCatalog, runArtifact } from './module-run.ts';
 
 /** Sanitized run failures never carry stored inputs, provider output or transport diagnostics. */
@@ -129,15 +130,12 @@ const Run = Workflow.make({
     () => 'eventiva-actions'
 );
 
-const Control = Entity.make('EventivaAgentRunControl-v1', [
-    Rpc.make('Start', { payload: AgentRunInput, success: Schema.String, error: Failure }).annotate(Persisted, true),
-    Rpc.make('Status', { payload: AgentRunReference, success: Snapshot, error: Failure }).annotate(Persisted, true),
-    Rpc.make('Interrupt', { payload: AgentRunReference, error: Failure }).annotate(Persisted, true),
-]).annotate(
-    ShardGroup,
-    /** Keep per-run control independent of workflow execution while retaining the common shard group. */
-    () => 'eventiva-actions'
-);
+/** Per-run control stays independent of workflow execution; the core helper persists each RPC in the common group. */
+const Control = actionEntity('EventivaAgentRunControl-v1', [
+    Rpc.make('Start', { payload: AgentRunInput, success: Schema.String, error: Failure }),
+    Rpc.make('Status', { payload: AgentRunReference, success: Snapshot, error: Failure }),
+    Rpc.make('Interrupt', { payload: AgentRunReference, error: Failure }),
+]);
 
 /** Canonical JSON distinguishes changed definitions without depending on transport property ordering. */
 const canonical = <A>(value: A) =>

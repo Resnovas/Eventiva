@@ -125,6 +125,8 @@ export const prepare = Effect.gen(function* () {
     // Append every executor entry independently of the tenant business transaction.
     // No unique business key or ON CONFLICT can conceal repeated Activity execution.
     yield* sql`CREATE TABLE fixture_agent_entry (sequence bigserial PRIMARY KEY, tenant text NOT NULL, run_id text NOT NULL, step integer NOT NULL, pid integer NOT NULL, business_key text NOT NULL)`;
+    /** Every fixture.change handler entry, appended outside the business transaction so a rollback or kill keeps it. */
+    yield* sql`CREATE TABLE fixture_action_entry (sequence bigserial PRIMARY KEY, record_id text NOT NULL, pid integer NOT NULL)`;
     yield* sql`CREATE TABLE fixture_run_gate (run_id text PRIMARY KEY, step integer NOT NULL, enabled boolean NOT NULL)`;
     yield* sql`CREATE TABLE fixture_output_gate (run_id text PRIMARY KEY, enabled boolean NOT NULL)`;
     for (const [key, enabled] of [
@@ -304,6 +306,10 @@ export const makeBackend = (profile, preboundSocket) =>
                         actions: [
                             implement(spec, ({ id: recordId, value }) =>
                                 Effect.gen(function* () {
+                                    /** Count raw executions on the coordination database, never on the tenant transaction. */
+                                    yield* sql`INSERT INTO fixture_action_entry (record_id, pid) VALUES (${recordId}, ${process.pid})`.pipe(
+                                        Effect.mapInputContext(Context.omit(SqlClient.TransactionConnection))
+                                    );
                                     yield* store.create({
                                         id: recordId,
                                         state: 'pending',
@@ -382,22 +388,27 @@ export const makeBackend = (profile, preboundSocket) =>
                             }),
                     })
                 );
-                yield* Layer.build(
-                    Recovery.toLayer(({ request }) =>
-                        Activity.make({
-                            name: 'commit-business-action',
-                            success: Schema.Unknown,
-                            execute: Effect.gen(function* () {
-                                const result = yield* actions.execute(request).pipe(Effect.orDie);
-                                if (yield* enabled('after').pipe(Effect.orDie)) {
-                                    process.send?.({ barrier: 'after', pid: process.pid, recordId: request.input.id });
-                                    yield* waitOpen(sql, 'after').pipe(Effect.orDie);
-                                }
-                                return result.output;
-                            }),
-                        })
-                    )
-                );
+                if (process.env.CLUSTER_TEST_REGISTRATION !== 'without-recovery')
+                    yield* Layer.build(
+                        Recovery.toLayer(({ request }) =>
+                            Activity.make({
+                                name: 'commit-business-action',
+                                success: Schema.Unknown,
+                                execute: Effect.gen(function* () {
+                                    const result = yield* actions.execute(request).pipe(Effect.orDie);
+                                    if (yield* enabled('after').pipe(Effect.orDie)) {
+                                        process.send?.({
+                                            barrier: 'after',
+                                            pid: process.pid,
+                                            recordId: request.input.id,
+                                        });
+                                        yield* waitOpen(sql, 'after').pipe(Effect.orDie);
+                                    }
+                                    return result.output;
+                                }),
+                            })
+                        )
+                    );
                 process.send?.({ barrier: 'registration', pid: process.pid });
                 yield* waitOpen(sql, 'registration');
             });
