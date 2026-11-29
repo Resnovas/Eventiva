@@ -103,12 +103,13 @@ export class IdentityResolver extends Context.Tag('@eventiva/runtime/IdentityRes
     }
 >() {}
 
-/** A cryptographic digest, supplied by the platform boundary (SHA-256 or stronger). */
+/** A cryptographic digest, supplied by the platform boundary (SHA-256 or keyed HMAC for secret-bearing actions). */
 export class InputDigest extends Context.Tag('@eventiva/runtime/InputDigest')<
     InputDigest,
     {
         /** Hash canonical input bytes deterministically with the host's cryptographic digest, never a transport-provided hash. */ readonly digest: (
-            canonical: string
+            canonical: string,
+            action?: string
         ) => Effect.Effect<string>;
     }
 >() {}
