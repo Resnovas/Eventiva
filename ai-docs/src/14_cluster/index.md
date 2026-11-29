@@ -26,6 +26,8 @@ ClusterStatus observes registered/live counts, actually acquired local shards, a
 
 Run the uncached server:cluster-conformance target against only the approved disposable loopback eventiva_test fixture. It builds/forks independent processes, checks the registration gate and disjoint 24-shard ownership, and tests SIGTERM/SIGKILL at two barriers: uncommitted A1 writes and committed business output before Activity reply. The survivor must automatically complete persisted work with exactly one domain/history/outbox/dedup/success receipt. Tests also check live replay security, changed input, audit outage and independently routed tenant databases, then restart all runners in community mode and read persisted workflow/business results. No manual resume/resubmit is recovery evidence. The final success marker is sql-cluster-conformance-passed.
 
+Both uncommitted-A1 kill cases also fail unless the recovered successful reply, not ownership convergence, arrives within the harness profile's own lockExpiryMs plus 3000 ms of the stop (event useful-delivery); never loosen that bound or count a takeover snapshot as delivery.
+
 server:test depends on that process target and also runs typed SQL composition plus explicitly volatile unit protocol/policy fixtures. Unit actors are not process proof. Existing CI's bounded PostgreSQL fixture and expiry controls apply unchanged. node --run verify includes the real process suite. main remains only an inventory/parity diagnostic, with no direct local invocation. Local process proof does not certify host partitions, RLS/effective restricted-role DML, autosuspend, Neon pooling, CDC, cross-project isolation or external outbox delivery.
 
 ## AgentRun fixed-definition checkpoint (EVE-34 / EVE-54)
