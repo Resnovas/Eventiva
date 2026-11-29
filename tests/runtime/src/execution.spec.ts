@@ -193,13 +193,13 @@ const setup = (
             /** Present a fixed human while allowing the resolver fixture to refresh live identity. */
             const execute = (
                 action: string,
-                value: unknown = input,
+                value: JsonValue = input,
                 options: InvokeOptions = { idempotencyKey: 'key' }
             ) => host.execute(action, value, options).pipe(Effect.provideService(Caller, human));
             /** Use the output-only projection with the same caller and default mutation key as execute. */
             const invoke = (
                 action: string,
-                value: unknown = input,
+                value: JsonValue = input,
                 options: InvokeOptions = { idempotencyKey: 'key' }
             ) => host.invoke(action, value, options).pipe(Effect.provideService(Caller, human));
             return { h, calls, entered, release, execute, invoke };

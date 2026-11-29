@@ -47,7 +47,7 @@ const decode = <A, I>(schema: Schema.Schema<A, I>, value: NoInfer<I>) =>
     );
 
 /** Derive bounded review data without invoking a handler; the host supplies the live registered binding and refreshed caller. */
-export const prepareApproval = <Wire>(action: ActionBinding, input: Wire, caller: CallerIdentity, writeKey: string) =>
+export const prepareApproval = (action: ActionBinding, input: JsonValue, caller: CallerIdentity, writeKey: string) =>
     Effect.gen(
         /** Authorize decoded targets and derive limits from live server policy, never from transport-supplied hash/bounds. */
         function* () {
