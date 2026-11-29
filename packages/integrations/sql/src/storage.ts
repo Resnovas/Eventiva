@@ -550,7 +550,10 @@ export const storage = (dialect: Dialect) =>
                                     const history =
                                         yield* sql`INSERT INTO transition_history (command_id, record_id, previous_state, next_state, version, occurred_at) VALUES (${command.clientMutationId}, ${command.id}, ${command.expectedState}, ${next}, ${command.expectedVersion + 1}, ${time(now)}) ON CONFLICT (command_id) DO NOTHING RETURNING command_id`;
                                     if (history.length !== 1)
-                                        return yield* new Conflict({ id: command.clientMutationId, reason: 'duplicate' });
+                                        return yield* new Conflict({
+                                            id: command.clientMutationId,
+                                            reason: 'duplicate',
+                                        });
                                     return yield* record(updated);
                                 }
                             )

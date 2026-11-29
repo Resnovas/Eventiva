@@ -318,9 +318,9 @@ for (const dialect of ['postgres', 'sqlite'] as const)
                                 expect(yield* ledger(sql, resource)).toHaveLength(
                                     1 + admitted.length + (available > 0 ? 1 : 0)
                                 );
-                                expect(yield* Effect.either(s.reserve(id(109), resource, 1, now + 60000))).toMatchObject(
-                                    { left: { _tag: 'StorageConflict', reason: 'unavailable' } }
-                                );
+                                expect(
+                                    yield* Effect.either(s.reserve(id(109), resource, 1, now + 60000))
+                                ).toMatchObject({ left: { _tag: 'StorageConflict', reason: 'unavailable' } });
                                 expect(yield* s.available(resource)).toBe(0);
                                 expect(yield* total(sql, resource)).toBe(0);
                             }
