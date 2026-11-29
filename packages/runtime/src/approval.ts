@@ -47,7 +47,7 @@ const decode = <A, I>(schema: Schema.Schema<A, I>, value: NoInfer<I>) =>
     );
 
 /** Derive bounded review data without invoking a handler; the host supplies the live registered binding and refreshed caller. */
-export const prepareApproval = <Wire>(action: ActionBinding, input: Wire, caller: CallerIdentity, writeKey: string) =>
+export const prepareApproval = (action: ActionBinding, input: JsonValue, caller: CallerIdentity, writeKey: string) =>
     Effect.gen(
         /** Authorize decoded targets and derive limits from live server policy, never from transport-supplied hash/bounds. */
         function* () {
@@ -182,7 +182,7 @@ export const lookupApproval = (id: string, action: ActionBinding, input: JsonVal
                 Effect.gen(
                     /** Refresh both actor and consenting human, then compare canonical input and write identity. */
                     function* () {
-                        // Repeating live resolution matters on replay even when the mutation's original receipt is immutable.
+                        // Repeating live resolution matters on replay: each replay records a fresh invocation receipt while the committed action_commit receipt stays immutable.
                         const identity = yield* IdentityResolver;
                         const record = yield* store.get(id);
                         if (!record) return yield* new ApprovalFailure({ reason: 'missing' });

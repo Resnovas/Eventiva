@@ -22,6 +22,7 @@ import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from '@effect/vitest';
 import { createProjectGraphAsync } from '@nx/devkit';
 import { ESLint } from 'eslint';
+import tseslint from 'typescript-eslint';
 import { build } from 'vite';
 import { houseSyncedSources, jsdocAdoptedFiles } from '../../../eslint.config.mjs';
 
@@ -32,6 +33,7 @@ import { houseSyncedSources, jsdocAdoptedFiles } from '../../../eslint.config.mj
 const root = join(dirname(fileURLToPath(import.meta.url)), '../../..');
 const fixtures = 'tests/boundaries/fixtures';
 const eslint = new ESLint({ cwd: root, ignore: false });
+const untypedEslint = new ESLint({ cwd: root, ignore: false, overrideConfig: tseslint.configs.disableTypeChecked });
 
 /**
  * Keep architecture and policy diagnostics, dropping the JSDoc contract's findings on undocumented probe snippets.
@@ -135,7 +137,7 @@ describe(
          */
         const rulesInText = async (file: string, code: string) => {
             // The supplied workspace path determines Nx ownership even though the violating import stays in memory.
-            const [result] = await eslint.lintText(code, { filePath: join(root, file) });
+            const [result] = await untypedEslint.lintText(code, { filePath: join(root, file) });
             return (result?.messages ?? []).filter(isArchitectureDiagnostic).map(
                 /**
                  * Preserve message wording where the assertion must distinguish a cycle from a generic forbidden edge.
@@ -265,10 +267,59 @@ describe(
         );
 
         it(
+            'EVE-321 blocks direct .handler() and prepared.run calls in production source outside execution.ts while allowing unit tests',
+            /** Verify single-path action execution lint enforcement across production files, wrappers and tests. */ async () => {
+                /**
+                 * Lint synthetic code as if it lived at `probe` and return reported rule ids.
+                 *
+                 * @param probe - Repository-relative path to simulate.
+                 * @param code - Source text to lint.
+                 * @returns Reported ESLint rule ids.
+                 */
+                const lintRuleIds = async (probe: string, code: string) => {
+                    const [result] = await untypedEslint.lintText(code, { filePath: join(root, probe) });
+                    return (result?.messages ?? []).map(
+                        /**
+                         * Extract ESLint rule id from a lint message.
+                         *
+                         * @param message - ESLint diagnostic message.
+                         * @returns Rule id string or null.
+                         */
+                        (message) => message.ruleId
+                    );
+                };
+                const directHandler =
+                    'export const run = (impl: { handler: (x: number) => number }) => impl.handler(1);\n';
+                const preparedRun = 'export const run = (prepared: { run: number }) => prepared.run;\n';
+                const directRule = 'eventiva/no-direct-action-execution';
+                for (const probe of [
+                    'apps/server/src/direct-probe.ts',
+                    'packages/runtime/src/direct-probe.ts',
+                    'packages/integrations/sql/src/direct-probe.ts',
+                ]) {
+                    expect(await lintRuleIds(probe, directHandler)).toContain(directRule);
+                    expect(await lintRuleIds(probe, preparedRun)).toContain(directRule);
+                }
+                expect(await lintRuleIds('packages/runtime/src/settings.ts', directHandler)).toContain(directRule);
+                expect(await lintRuleIds('packages/runtime/src/settings.ts', preparedRun)).not.toContain(directRule);
+                expect(await lintRuleIds('packages/runtime/src/execution.ts', preparedRun)).not.toContain(directRule);
+                expect(await lintRuleIds('tests/runtime/src/direct-probe.spec.ts', directHandler)).not.toContain(
+                    directRule
+                );
+                expect(await lintRuleIds('tests/runtime/src/direct-probe.spec.ts', preparedRun)).not.toContain(
+                    directRule
+                );
+                expect(await lintRuleIds('apps/server/tests/direct-probe.spec.ts', preparedRun)).not.toContain(
+                    directRule
+                );
+            }
+        );
+
+        it(
             'F10 refuses hard-coded strings in client JSX',
             /** Keep visible client copy on the localization path. */ async () => {
                 // A client path activates the same JSX policy as production source.
-                const [result] = await eslint.lintText(
+                const [result] = await untypedEslint.lintText(
                     "import { Text } from 'react-native';\n\nexport const Bad = () => <Text>Hello</Text>;\n",
                     { filePath: join(root, 'apps/client/src/Bad.tsx') }
                 );
@@ -290,7 +341,7 @@ describe(
             'F8 refuses export * barrels in package sources',
             /** Keep package APIs explicit rather than allowing wildcard export growth. */ async () => {
                 // Package source paths activate the wildcard-export restriction.
-                const [result] = await eslint.lintText("export * from './action.ts';\n", {
+                const [result] = await untypedEslint.lintText("export * from './action.ts';\n", {
                     filePath: join(root, 'packages/contracts/src/barrel.ts'),
                 });
                 expect(
@@ -484,7 +535,7 @@ describe(
                  * @returns Each diagnostic's rule id and message.
                  */
                 const lint = async (code: string) =>
-                    (await eslint.lintText(code, { filePath }))[0]?.messages.map(
+                    (await untypedEslint.lintText(code, { filePath }))[0]?.messages.map(
                         /**
                          * Keep the rule and its corrective message, not positions.
                          *
@@ -536,6 +587,50 @@ describe(
                             message: 'Record when this export arrived with @since <package version>.',
                         }),
                     ])
+                );
+            }
+        );
+
+        it(
+            'enforces typed ESLint only on production src and keeps the telemetry boundary narrow',
+            /** Verify projectService runs on production src, skips tests and tools, and keeps typed rules active in telemetry.ts. */ async () => {
+                const floatingPromise = 'export const run = (): void => { Promise.resolve(1); };\n';
+                /**
+                 * Lint synthetic code against an existing workspace path with the real production ESLint configuration.
+                 *
+                 * @param file - Existing workspace file path determining ESLint scope and projectService resolution.
+                 * @param code - Source text to evaluate.
+                 * @returns Non-JSDoc rule ids emitted by ESLint.
+                 */
+                const typedRuleIds = async (file: string, code: string) => {
+                    const [result] = await eslint.lintText(code, { filePath: join(root, file) });
+                    return (result?.messages ?? []).filter(isArchitectureDiagnostic).map(
+                        /**
+                         * Retain rule identifiers for assertions without coupling to wording.
+                         *
+                         * @param message - One ESLint diagnostic.
+                         * @returns Its rule id.
+                         */
+                        (message) => message.ruleId
+                    );
+                };
+                expect(await typedRuleIds('packages/contracts/src/action.ts', floatingPromise)).toContain(
+                    '@typescript-eslint/no-floating-promises'
+                );
+                expect(await typedRuleIds('apps/server/src/main.ts', floatingPromise)).toContain(
+                    '@typescript-eslint/no-floating-promises'
+                );
+                expect(await typedRuleIds('packages/runtime/src/telemetry.ts', floatingPromise)).toContain(
+                    '@typescript-eslint/no-floating-promises'
+                );
+                expect(await typedRuleIds('apps/client/src/bootstrap.spec.ts', floatingPromise)).not.toContain(
+                    '@typescript-eslint/no-floating-promises'
+                );
+                expect(await typedRuleIds('tests/runtime/src/execution.spec.ts', floatingPromise)).not.toContain(
+                    '@typescript-eslint/no-floating-promises'
+                );
+                expect(await typedRuleIds('tools/lint/security.mjs', floatingPromise)).not.toContain(
+                    '@typescript-eslint/no-floating-promises'
                 );
             }
         );

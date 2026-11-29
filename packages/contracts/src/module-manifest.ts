@@ -315,8 +315,9 @@ export type ReadyReceipt = typeof ReadyReceipt.Type;
 /**
  * The outcome of a hot module update. `updated` carries the new exact version. `restart-required` means nothing was
  * replaced: `declared` when the manifest sets `restartRequired`, `migration` when a migration is staged or offline,
- * and `incompatible` when a compatibility check fails, such as a changed trust, isolation or major version, a dropped
- * pin or a version that does not increase.
+ * `cycle` (with the closed `cycle` path witness) when the candidate introduces a dependency or provider cycle, and
+ * `incompatible` when another compatibility check fails, such as a changed trust, isolation or major version, a
+ * dropped pin or a version that does not increase.
  *
  * @since 0.0.1
  * @example
@@ -327,6 +328,11 @@ export const UpdateResult = Schema.Union(
     Schema.Struct({
         status: Schema.Literal('restart-required'),
         reason: Schema.Literal('incompatible', 'migration', 'declared'),
+    }),
+    Schema.Struct({
+        status: Schema.Literal('restart-required'),
+        reason: Schema.Literal('cycle'),
+        cycle: Schema.Array(ModuleId).pipe(Schema.minItems(2)),
     })
 ).annotations(strict);
 /**

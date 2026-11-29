@@ -170,7 +170,7 @@ Paths below are relative to `.agents/skills/coding-preferences/`. The generated 
 | `licensing.md`: license and canonical header | D, B | Keep license choice/compatibility authority; existing header checker generates exact text. |
 | `vendoring.md`: subtree, source availability, size/upstream exceptions | D, C | Provenance/update verification; preserve archived gitlink. |
 | `vendoring.md`: pattern files kept current | A, C | Compile real pattern examples; remove dead duplicate walkthroughs. |
-| `ci.md`: Nx/caching/affected/self-healing | C, D | Existing targets, deterministic hashes and failures; Nx Cloud remains locally unapproved. |
+| `ci.md`: Nx/caching/affected/self-healing | C, D | Existing targets, deterministic hashes and failures; Nx Cloud remote cache approved 2026-11-28 (Plane EVE-334, EVE-333), feature evidence stays `NX_NO_CLOUD=true`. |
 | `ci.md`: Trunk/quarantine/test preservation | D, C | Do not introduce a service or quarantine/skip gate without approval. |
 | `ci.md`: smartcloud/release/Nx release | B, C, D | Reuse house policy; Eventiva release activation remains held. |
 | `ci.md`: AI bots advisory | D | Keep one authority statement; deterministic gates do not prove semantic completeness. |

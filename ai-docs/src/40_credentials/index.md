@@ -1,0 +1,9 @@
+## Sealed secrets and credential handles (EVE-269 / EVE-41)
+
+Canonical human documentation: `docs/credentials.md`. The compiling example is `ai-docs/src/40_credentials/01_credentials.ts`.
+
+`@eventiva/contracts/credential` defines opaque `CredentialHandle`, `parseCredentialOrigin`, typed failures (`CredentialRevoked`, `CredentialExpired`, `CredentialDenied`, `CredentialUnavailable`, `CredentialActionFailure`), the `SecretSealer` port (`SecretSealerFailClosed` by default), the `CredentialResolver` port, `credentialResource` and the sensitive online-only actions `credentials.create`, `credentials.revoke` and `credentials.describe` (gated by `credentials.enabled`, safe default `false`).
+
+`@eventiva/runtime/credential` exports `credentialsModule` (pure Resources consumer, no new SQL migration) and `credentialResolverLive`, which rereads the persisted record on every call, checks tenant, binding, owner, origin, revocation and exclusive Clock expiry, and returns `Redacted<string>`. `@eventiva/integrations.http-client/credential` exports `withCredential(client, { handle, header?, scheme? })` so outbound HTTP calls resolve handles at send time and fail before network transmission when revoked, expired or mismatched.
+
+`apps/server/src/credentials-crypto.ts` ships the built-in `node:crypto` AES-256-GCM envelope sealer (`aesGcmSecretSealer` / `aesGcmSecretSealerFromConfig`, reading a 32-byte master KEK from `Config.redacted('EVENTIVA_SECRET_KEK')` with `{ tenant, id }` AAD) and the keyed HMAC `InputDigest` (`keyedInputDigest` / `inputDigestFromConfig`, reading `Config.redacted('EVENTIVA_INPUT_DIGEST_KEY')` so `credentials.create` dedup digests resist offline guessing). The `SecretSealer` port remains open for a cloud KMS adapter; app-scope settings are not added and `telemetry.enabled` is deferred.

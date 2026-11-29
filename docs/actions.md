@@ -71,7 +71,7 @@ The bounded 2026-11-18 EVE-81 compatibility amendment recognizes only the pinned
 
 This is not full common-provider support for private product schemas. The conservative Google profile still refuses patterns and string-length bounds. General/nullable unions (including nullable cursors), root unions and conflicting composed bounds still refuse. Tool inputs must be objects in `validateInventory`; structural scalar/array outputs remain permitted, and a root array input still fails. Do not remove runtime constraints to make discovery pass. An enabled registered action with an incompatible profile makes discovery fail closed; direct authorized invocation remains independently testable. Keep such optional modules off until their discovery contract is resolved. Run the compiling examples and negative controls with `pnpm exec vitest run --config tests/contracts/vitest.config.mts tests/contracts/src/json-schema.spec.ts tests/contracts/src/inventory.spec.ts --coverage.enabled=false`.
 
-Run `node --run parity` to validate the canonical server inventory, scoped discovery and its shared dispatch path. Run `node --run verify` for parity plus lint, typecheck, tests, builds and smoke. CI includes parity in the required `application check`; dependency-free `node --run check` does not load application code. New surfaces must compare their complete advertised ids, versions and permissions using `validateParity` and name every required surface explicitly. The current production surface is the server shell; HTTP, MCP, ACP, UI transport bindings and provider selection are separate work, not simulated adapters in this package.
+Run `node --run parity:all` to validate the canonical server inventory, scoped discovery and its shared dispatch path (`node --run parity` runs only the parity tasks your change affects). Run `node --run verify` for parity plus lint, typecheck, tests, builds and smoke. CI includes parity in the required `application check`; dependency-free `node --run check` does not load application code. New surfaces must compare their complete advertised ids, versions and permissions using `validateParity` and name every required surface explicitly. The current production surface is the server shell; HTTP, MCP, ACP, UI transport bindings and provider selection are separate work, not simulated adapters in this package.
 
 ## Invoke with receipts
 
@@ -82,7 +82,7 @@ Call `host.prepareApproval(action, wireInput, targetWriteKey, expectedActionVers
 The compiling example and negative controls are in `tests/runtime/src/approval-wiring.spec.ts`:
 
 ```ts
-const review = yield* host.prepareApproval('fixture.review', { amount: '17' }, 'target-19', 3);
+const review = yield * host.prepareApproval('fixture.review', { amount: '17' }, 'target-19', 3);
 // Review the returned target binding and bounds; preparation alone is not consent.
 ```
 
@@ -116,8 +116,7 @@ Layer is not rebuilt, and Integrity's transaction-local services remain
 available. Do not merge the entire ambient invocation context over the module
 context or capture Caller at registration. Post-wait and precommit checks still
 reject changes to the admitted identity tuple and refresh live authority.
-Replay skips the handler and returns historical committed output; its new
-receipt uses the freshly admitted Caller, not a rewritten historical payload.
+Replay skips the handler and returns historical committed output while keeping the committed `action_commit` receipt immutable; each replay attempt records a fresh invocation receipt attributed to the freshly admitted Caller, never rewriting the historical committed receipt.
 
 Run `pnpm exec vitest run --config tests/runtime/vitest.config.mts tests/runtime/src/caller-qualification.spec.ts --coverage.enabled=false`
 for the compiling public-host example and regression controls. Distinct
@@ -132,7 +131,7 @@ does not sandbox module code or implement the separate production approval provi
 
 Dynamic action names return the existing `JsonValue` wire contract. Encoded outputs and declared failures must pass strict canonical JSON validation; dates, undefined values, cycles and nonfinite numbers are not coerced into JSON. `ActionFailed.error` uses this same portable schema. `Integrity.commit` accepts generic adapter ingress but must validate it before returning its JSON-valued committed result; the volatile fixture performs the same validation. Schema diagnostics and handler defects return bounded messages rather than raw input, output or underlying causes. `ActivationFailed` exposes `module` and `reason: 'layer-failed'`, not the layer's raw error. This is an intentional non-disclosure change to the previous `cause` payload.
 
-The portable `Receipt` schema is exported from `@eventiva/contracts/receipt`. Each receipt identifies its invocation and resolved caller, canonical action/version, canonical input digest, outcome, start time and duration. It contains no raw input or approval token. The platform supplies a SHA-256-or-stronger `InputDigest`. Canonicalization sorts object keys, preserves array order and rejects non-JSON values. Input schemas reject excess wire properties. Successful mutations return exactly the receipt committed by the integrity adapter; replays receive a new invocation receipt after current authorization is checked.
+The portable `Receipt` schema is exported from `@eventiva/contracts/receipt`. Each receipt identifies its invocation and resolved caller, canonical action/version, canonical input digest, outcome, start time and duration. It contains no raw input or approval token. The platform supplies a SHA-256-or-stronger `InputDigest`. Canonicalization sorts object keys, preserves array order and rejects non-JSON values. Input schemas reject excess wire properties. Successful mutations return exactly the receipt committed in `action_commit` by the integrity adapter (which stays immutable); each replay attempt checks current authorization and records a fresh invocation receipt without altering the committed `action_commit` receipt.
 
 Invocation options are untrusted intent:
 

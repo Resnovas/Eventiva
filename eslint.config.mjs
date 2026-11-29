@@ -23,6 +23,7 @@ import prettier from 'eslint-config-prettier';
 import formatjs from 'eslint-plugin-formatjs';
 import jsdoc from 'eslint-plugin-jsdoc';
 import reactHooks from 'eslint-plugin-react-hooks';
+import tseslint from 'typescript-eslint';
 import { noInlineCommentsRule } from './tools/comments/no-inline-comments.mjs';
 import { isHouseSyncedSource } from './tools/comments/policy.mjs';
 import { security, securityClient, securityDeclarations, securityServer } from './tools/lint/security.mjs';
@@ -481,7 +482,8 @@ const noVendorTelemetry = {
                     : source?.type === 'TemplateLiteral' && source.expressions.length === 0
                       ? source.quasis[0]?.value.cooked
                       : undefined;
-            if (name !== undefined && vendorTelemetry.test(name)) context.report({ node, messageId: 'vendor', data: { name } });
+            if (name !== undefined && vendorTelemetry.test(name))
+                context.report({ node, messageId: 'vendor', data: { name } });
         };
         return {
             /**
@@ -544,12 +546,80 @@ const noVendorTelemetry = {
     },
 };
 
+const noDirectActionExecution = {
+    meta: {
+        type: 'problem',
+        schema: [
+            {
+                type: 'object',
+                properties: {
+                    allowPreparedRun: { type: 'boolean' },
+                },
+                additionalProperties: false,
+            },
+        ],
+        messages: {
+            directHandler:
+                'Do not call action .handler(...) directly in production code. Route every action call through ActionHost.execute or ActionHost.invoke so identity, policy, approval and audit gates cannot be bypassed.',
+            preparedRun:
+                'Do not access prepared.run outside packages/runtime/src/execution.ts (or reviewed ActionBinding wrappers). Route execution through ActionHost.execute or ActionHost.invoke.',
+        },
+    },
+    /**
+     * Block direct .handler(...) invocations and prepared.run reads in production source outside the canonical executor.
+     *
+     * @param context - ESLint rule context for the current source file.
+     * @returns AST visitors checking direct handler calls and prepared.run accesses.
+     */
+    create(context) {
+        const allowPreparedRun = Boolean(context.options[0]?.allowPreparedRun);
+        /**
+         * Match a named property access in both dot and literal-bracket forms.
+         *
+         * @param node - MemberExpression under inspection.
+         * @param name - Target property name.
+         * @returns Whether the member expression addresses `name`.
+         */
+        const isProperty = (node, name) =>
+            (!node.computed && node.property.type === 'Identifier' && node.property.name === name) ||
+            (node.computed && node.property.type === 'Literal' && node.property.value === name);
+        return {
+            /**
+             * Reject direct `.handler(...)` calls in production code.
+             *
+             * @param node - CallExpression node being checked.
+             */
+            CallExpression(node) {
+                if (node.callee.type === 'MemberExpression' && isProperty(node.callee, 'handler')) {
+                    context.report({ node, messageId: 'directHandler' });
+                }
+            },
+            /**
+             * Reject `prepared.run` reads outside execution.ts and reviewed ActionBinding wrappers.
+             *
+             * @param node - MemberExpression node being checked.
+             */
+            MemberExpression(node) {
+                if (
+                    !allowPreparedRun &&
+                    node.object.type === 'Identifier' &&
+                    node.object.name === 'prepared' &&
+                    isProperty(node, 'run')
+                ) {
+                    context.report({ node, messageId: 'preparedRun' });
+                }
+            },
+        };
+    },
+};
+
 const eventivaPlugin = {
     rules: {
         'no-zero-delay-ui-timer': noZeroDelayUiTimer,
         'no-inline-comments': noInlineCommentsRule,
         'no-wall-clock-with-test-clock': noWallClockWithTestClock,
         'no-vendor-telemetry': noVendorTelemetry,
+        'no-direct-action-execution': noDirectActionExecution,
     },
 };
 
@@ -726,6 +796,21 @@ const jsdocContracts = {
     },
 };
 
+const productionTypeCheckedFiles = ['packages/**/src/**/*.{ts,tsx,mts}', 'apps/*/src/**/*.{ts,tsx,mts}'];
+const productionTypeCheckedIgnores = ['**/*.{spec,test}.{ts,tsx,mts}', '**/__tests__/**'];
+const recommendedTypeCheckedRules = Object.assign(
+    {},
+    ...tseslint.configs.recommendedTypeCheckedOnly.map(
+        /**
+         * Collect the type-checked preset rules without re-registering the TypeScript plugin already added by Nx.
+         *
+         * @param config - One flat-config slice from typescript-eslint's type-checked preset.
+         * @returns Its rule map, or an empty object for base plugin-only entries.
+         */
+        (config) => config.rules ?? {}
+    )
+);
+
 /**
  * Apply workspace boundaries before project-specific restrictions and formatting overrides.
  *
@@ -753,6 +838,7 @@ export default [
             '.claude/**',
             '.cursor/**',
             '.opencode/**',
+            '.agents/skills/monitor-ci/**',
             'tests/boundaries/fixtures/**',
             ...houseSyncedSources('tools'),
         ],
@@ -791,6 +877,23 @@ export default [
             ],
             'no-restricted-modules': ['error', { paths: [{ name: 'react', message: reactLifecycleMessage }] }],
             'no-restricted-syntax': ['error', ...baseSyntaxRestrictions],
+        },
+    },
+    {
+        files: productionTypeCheckedFiles,
+        ignores: productionTypeCheckedIgnores,
+        languageOptions: {
+            parserOptions: {
+                projectService: true,
+                tsconfigRootDir: root,
+            },
+        },
+        rules: recommendedTypeCheckedRules,
+    },
+    {
+        files: ['packages/runtime/src/telemetry.ts'],
+        rules: {
+            '@typescript-eslint/no-unsafe-argument': 'off',
         },
     },
     {
@@ -908,6 +1011,29 @@ export default [
     },
     { files: coreFiles, rules: { 'eventiva/no-vendor-telemetry': 'error' } },
     {
+        files: [
+            'packages/*/src/**/*.{ts,tsx,mts}',
+            'packages/*/*/src/**/*.{ts,tsx,mts}',
+            'apps/*/src/**/*.{ts,tsx,mts}',
+        ],
+        ignores: ['packages/runtime/src/execution.ts'],
+        plugins: { eventiva: eventivaPlugin },
+        rules: {
+            'eventiva/no-direct-action-execution': 'error',
+        },
+    },
+    {
+        files: [
+            'packages/runtime/src/host.ts',
+            'packages/runtime/src/settings.ts',
+            'packages/runtime/src/catalogue-import.ts',
+        ],
+        plugins: { eventiva: eventivaPlugin },
+        rules: {
+            'eventiva/no-direct-action-execution': ['error', { allowPreparedRun: true }],
+        },
+    },
+    {
         files: ['apps/client/**/*.tsx', 'apps/client/**/*.ts', 'packages/ui-modules/src/**/*.{ts,tsx}'],
         plugins: {
             formatjs,
@@ -927,7 +1053,10 @@ export default [
     {
         files: ['ai-docs/src/**/*.ts'],
         rules: {
-            'jsdoc/check-tag-names': ['error', { definedTags: ['fails', 'file', 'internal', 'agent-optimization', 'title'] }],
+            'jsdoc/check-tag-names': [
+                'error',
+                { definedTags: ['fails', 'file', 'internal', 'agent-optimization', 'title'] },
+            ],
         },
     },
     { files: ['**/*.{js,mjs,cjs}'], plugins: { jsdoc }, rules: { 'jsdoc/no-types': 'off' } },

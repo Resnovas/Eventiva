@@ -2174,7 +2174,7 @@ for (const dialect of ['postgres', 'sqlite'] as const)
                                                         asOther(secondApi.create(resource, id(2), data))
                                                     )
                                                 )
-                                            ).toMatchObject({ left: { reason: 'storage' } });
+                                            ).toMatchObject({ left: { reason: 'denied' } });
                                             const raw = yield* SqlClient.SqlClient;
                                             expect(
                                                 yield* Effect.either(

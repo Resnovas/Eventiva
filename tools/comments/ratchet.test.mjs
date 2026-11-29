@@ -254,6 +254,9 @@ test('validates ratchet ledger schema and scope boundaries', /** Malformed total
     assert.equal(isInScopeCommentFile('packages/runtime/src/a.ts'), true);
     assert.equal(isInScopeCommentFile('examples/old/a.ts'), false);
     assert.equal(isInScopeCommentFile('.opencode/skills/monitor-ci/scripts/a.mjs'), false);
+    assert.equal(isInScopeCommentFile('.agents/skills/monitor-ci/scripts/a.mjs'), false);
+    assert.equal(isInScopeCommentFile('.agents/skills/monitor-ci-local/scripts/a.mjs'), true);
+    assert.equal(isInScopeCommentFile('.agents/skills/coding-preferences/scripts/a.mjs'), true);
     assert.equal(isInScopeCommentFile('tests/boundaries/fixtures/core-library/a.ts'), false);
     assert.equal(isExemptComment({ type: 'Block', value: '', raw: '/**/' }), false);
     assert.equal(isExemptComment({ type: 'Block', value: '** banner **', raw: '/*** banner ***/' }), false);

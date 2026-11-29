@@ -18,13 +18,11 @@ import { fileURLToPath } from 'node:url';
 import { expect, it } from '@effect/vitest';
 import ts from 'typescript';
 
-it(
-    'preserves schema and service inference and rejects incompatible action implementations without suppressions',
-    /** Compile positive and negative action bindings together so each rejected contract has a real diagnostic. */ () => {
-        // Keep fixture text unchanged: line offsets below attribute one diagnostic to each negative case.
-        const root = fileURLToPath(new URL('../../../', import.meta.url));
-        const filename = `${root}tests/runtime/src/action-type-fixture.ts`;
-        const positive = `
+it('preserves schema and service inference and rejects incompatible action implementations without suppressions', /** Compile positive and negative action bindings together so each rejected contract has a real diagnostic. */ () => {
+    // Keep fixture text unchanged: line offsets below attribute one diagnostic to each negative case.
+    const root = fileURLToPath(new URL('../../../', import.meta.url));
+    const filename = `${root}tests/runtime/src/action-type-fixture.ts`;
+    const positive = `
 import { define, type Input, type Output, type Failure } from '@eventiva/contracts/action';
 import { Authorizer, Caller, type CallerIdentity } from '@eventiva/contracts/caller';
 import { implement } from '@eventiva/runtime/action';
@@ -126,109 +124,107 @@ expectTypeOf<Layer.Layer.Context<typeof ActionHostLive>>().toEqualTypeOf<
 void [provided, swapped, empty, needsStore, output, failure, Other, noError, checked, inspected,
     invoked, executed, prepared, retainedSchema, retainedBrand, retainedConstructor];
 `;
-        const negatives = [
-            `implement(spec, (input: { readonly value: string }) => Effect.succeed({ doubled: input.value }));`,
-            `implement(spec, () => Effect.succeed({ doubled: 'wrong decoded output' }));`,
-            `implement(spec, () => Effect.fail({ _tag: 'Wrong', code: 7 }));`,
-            `implement(noError, () => Effect.fail('undeclared'));`,
-            `host.register({ manifest, actions: [binding] });`,
-            `host.register({ manifest, actions: [binding], layer: Layer.succeed(Other, { text: 'wrong provider' }) });`,
-            `const missing: Effect.Effect<{ readonly doubled: number }, Failure<typeof spec>> = binding.handler(input);`,
-            `auth.check(caller, spec, { value: 'wire is not decoded' });`,
-            `policy.inspect(caller, spec, { value: 'wire is not decoded' }, {});`,
-            `const wrongInput: Input<typeof spec> = { value: 'wrong' };`,
-            `const wrongOutput: Output<typeof spec> = { doubled: 'wrong' };`,
-            `const wrongFailure: Failure<typeof spec> = { _tag: 'Rejected', code: 'wrong' };`,
-            `const impossible: Failure<typeof noError> = 'undeclared';`,
-            `brandedBinding.handler('unbranded');`,
-            `implement(branded, () => Effect.succeed('unbranded'));`,
-            `define('fixture.context-input', { ...portableOptions, input: contextualSchema });`,
-            `define('fixture.context-output', { ...portableOptions, output: contextualSchema });`,
-            `define('fixture.context-error', { ...portableOptions, error: contextualSchema });`,
-            `define('fixture.ast-only', { ...portableOptions, input: astOnly });`,
-        ];
-        const source =
-            positive +
-            negatives
-                .map(
-                    /** Preserve declarations while making rejected expression fixtures valid statements. */ (
-                        expression
-                    ) => (expression.startsWith('const ') ? expression : `void ${expression}`)
-                )
-                .join('\n');
-        const parsed = ts.parseJsonSourceFileConfigFileContent(
-            ts.readJsonConfigFile(`${root}tsconfig.base.json`, ts.sys.readFile),
-            ts.sys,
-            root
-        );
-        const options: ts.CompilerOptions = {
-            ...parsed.options,
-            composite: false,
-            noEmit: true,
-            declaration: false,
-            declarationMap: false,
-            emitDeclarationOnly: false,
-            noUnusedLocals: false,
-            noUnusedParameters: false,
-        };
-        const compiler = ts.createCompilerHost(options);
-        const read = compiler.readFile;
-        const exists = compiler.fileExists;
-        compiler.readFile =
-            /** Overlay only the virtual fixture; dependencies still resolve through the real compiler host. */ (
-                path
-            ) => (path === filename ? source : read(path));
-        compiler.fileExists = /** Advertise the virtual fixture without masking real dependency existence checks. */ (
-            path
-        ) => path === filename || exists(path);
-        const program = ts.createProgram([filename], options, compiler);
-        const diagnostics = ts.getPreEmitDiagnostics(program);
-        const observed = diagnostics.map(
-            /** Retain line attribution, code and readable compiler text for fixture assertions. */ (diagnostic) => ({
-                line: diagnostic.file?.getLineAndCharacterOfPosition(diagnostic.start ?? 0).line,
-                code: diagnostic.code,
-                text: ts.flattenDiagnosticMessageText(diagnostic.messageText, '\n'),
-            })
-        );
-        const firstNegative = positive.split('\n').length - 1;
-        expect(
-            observed.filter(
-                /** Catch configuration errors and regressions in the positive contract examples. */ (diagnostic) =>
-                    diagnostic.line === undefined || diagnostic.line < firstNegative
+    const negatives = [
+        `implement(spec, (input: { readonly value: string }) => Effect.succeed({ doubled: input.value }));`,
+        `implement(spec, () => Effect.succeed({ doubled: 'wrong decoded output' }));`,
+        `implement(spec, () => Effect.fail({ _tag: 'Wrong', code: 7 }));`,
+        `implement(noError, () => Effect.fail('undeclared'));`,
+        `host.register({ manifest, actions: [binding] });`,
+        `host.register({ manifest, actions: [binding], layer: Layer.succeed(Other, { text: 'wrong provider' }) });`,
+        `const missing: Effect.Effect<{ readonly doubled: number }, Failure<typeof spec>> = binding.handler(input);`,
+        `auth.check(caller, spec, { value: 'wire is not decoded' });`,
+        `policy.inspect(caller, spec, { value: 'wire is not decoded' }, {});`,
+        `const wrongInput: Input<typeof spec> = { value: 'wrong' };`,
+        `const wrongOutput: Output<typeof spec> = { doubled: 'wrong' };`,
+        `const wrongFailure: Failure<typeof spec> = { _tag: 'Rejected', code: 'wrong' };`,
+        `const impossible: Failure<typeof noError> = 'undeclared';`,
+        `brandedBinding.handler('unbranded');`,
+        `implement(branded, () => Effect.succeed('unbranded'));`,
+        `define('fixture.context-input', { ...portableOptions, input: contextualSchema });`,
+        `define('fixture.context-output', { ...portableOptions, output: contextualSchema });`,
+        `define('fixture.context-error', { ...portableOptions, error: contextualSchema });`,
+        `define('fixture.ast-only', { ...portableOptions, input: astOnly });`,
+        `host.invoke('fixture.double', new Date());`,
+        `host.execute('fixture.double', new Date());`,
+        `host.prepareApproval('fixture.double', new Date(), 'key-1');`,
+    ];
+    const source =
+        positive +
+        negatives
+            .map(
+                /** Preserve declarations while making rejected expression fixtures valid statements. */ (
+                    expression
+                ) => (expression.startsWith('const ') ? expression : `void ${expression}`)
             )
-        ).toEqual([]);
-        const standard = observed.filter(
-            /** Separate TypeScript diagnostics from the patched Effect compiler's low-numbered checks. */ (
-                diagnostic
-            ) => diagnostic.code >= 1000
-        );
-        expect(
-            standard.map(
-                /** Compare compiler codes in source order without coupling to message wording. */ (diagnostic) =>
-                    diagnostic.code
+            .join('\n');
+    const parsed = ts.parseJsonSourceFileConfigFileContent(
+        ts.readJsonConfigFile(`${root}tsconfig.base.json`, ts.sys.readFile),
+        ts.sys,
+        root
+    );
+    const options: ts.CompilerOptions = {
+        ...parsed.options,
+        composite: false,
+        noEmit: true,
+        declaration: false,
+        declarationMap: false,
+        emitDeclarationOnly: false,
+        noUnusedLocals: false,
+        noUnusedParameters: false,
+    };
+    const compiler = ts.createCompilerHost(options);
+    const read = compiler.readFile;
+    const exists = compiler.fileExists;
+    compiler.readFile =
+        /** Overlay only the virtual fixture; dependencies still resolve through the real compiler host. */ (path) =>
+            path === filename ? source : read(path);
+    compiler.fileExists = /** Advertise the virtual fixture without masking real dependency existence checks. */ (
+        path
+    ) => path === filename || exists(path);
+    const program = ts.createProgram([filename], options, compiler);
+    const diagnostics = ts.getPreEmitDiagnostics(program);
+    const observed = diagnostics.map(
+        /** Retain line attribution, code and readable compiler text for fixture assertions. */ (diagnostic) => ({
+            line: diagnostic.file?.getLineAndCharacterOfPosition(diagnostic.start ?? 0).line,
+            code: diagnostic.code,
+            text: ts.flattenDiagnosticMessageText(diagnostic.messageText, '\n'),
+        })
+    );
+    const firstNegative = positive.split('\n').length - 1;
+    expect(
+        observed.filter(
+            /** Catch configuration errors and regressions in the positive contract examples. */ (diagnostic) =>
+                diagnostic.line === undefined || diagnostic.line < firstNegative
+        )
+    ).toEqual([]);
+    const standard = observed.filter(
+        /** Separate TypeScript diagnostics from the patched Effect compiler's low-numbered checks. */ (diagnostic) =>
+            diagnostic.code >= 1000
+    );
+    expect(
+        standard.map(
+            /** Compare compiler codes in source order without coupling to message wording. */ (diagnostic) =>
+                diagnostic.code
+        )
+    ).toEqual([
+        2345, 2375, 2375, 2375, 2345, 2322, 2375, 2322, 2322, 2322, 2322, 2322, 2322, 2345, 2375, 2322, 2322, 2322,
+        2322, 2345, 2345, 2345,
+    ]);
+    // The patched compiler additionally diagnoses missing Effect errors/environments.
+    expect(
+        observed
+            .filter(
+                /** Select Effect-specific missing error/environment diagnostics. */ (diagnostic) =>
+                    diagnostic.code < 1000
             )
-        ).toEqual([
-            2345, 2375, 2375, 2375, 2345, 2322, 2375, 2322, 2322, 2322, 2322, 2322, 2322, 2345, 2375, 2322, 2322, 2322,
-            2322,
-        ]);
-        // The patched compiler additionally diagnoses missing Effect errors/environments.
-        expect(
-            observed
-                .filter(
-                    /** Select Effect-specific missing error/environment diagnostics. */ (diagnostic) =>
-                        diagnostic.code < 1000
-                )
-                .map(/** Preserve the patched compiler's diagnostic ordering. */ (diagnostic) => diagnostic.code)
-        ).toEqual([1, 1, 1]);
-        for (const [index, expression] of negatives.entries()) {
-            const errors = standard.filter(
-                /** Bind this negative source line to its diagnostic rather than relying only on totals. */ (
-                    diagnostic
-                ) => diagnostic.line === firstNegative + index
-            );
-            expect(errors, expression).toHaveLength(1);
-        }
-        expect(standard).toHaveLength(negatives.length);
-    },
-    30_000
-);
+            .map(/** Preserve the patched compiler's diagnostic ordering. */ (diagnostic) => diagnostic.code)
+    ).toEqual([1, 1, 1]);
+    for (const [index, expression] of negatives.entries()) {
+        const errors = standard.filter(
+            /** Bind this negative source line to its diagnostic rather than relying only on totals. */ (diagnostic) =>
+                diagnostic.line === firstNegative + index
+        );
+        expect(errors, expression).toHaveLength(1);
+    }
+    expect(standard).toHaveLength(negatives.length);
+}, 30_000);

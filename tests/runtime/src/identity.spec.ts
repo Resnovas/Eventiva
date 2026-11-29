@@ -30,7 +30,7 @@ import {
     identityFlag,
 } from '@eventiva/contracts/identity';
 import { SessionId, SubjectId, TenantId } from '@eventiva/contracts/ids';
-import { CurrentTenant, StorageFailure } from '@eventiva/contracts/storage';
+import { CurrentTenant, type JsonValue, StorageFailure } from '@eventiva/contracts/storage';
 import { ActionHost, ActionHostLive } from '@eventiva/runtime/host';
 import {
     authenticateToken,
@@ -242,7 +242,7 @@ it.scoped(
                         yield* host.register(yield* identityModule.pipe(Effect.provide(f.context)));
                         let calls = 0;
                         /** Give each call a fresh idempotency key while optionally presenting the bound approval and caller. */
-                        const execute = (name: string, input: unknown, approved = false, caller = admin) =>
+                        const execute = (name: string, input: JsonValue, approved = false, caller = admin) =>
                             host
                                 .execute(name, input, {
                                     idempotencyKey: `call-${calls++}`,

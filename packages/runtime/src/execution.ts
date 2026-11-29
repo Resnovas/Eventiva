@@ -17,7 +17,7 @@
 import type { ActionSpec, ApprovalPolicy } from '@eventiva/contracts/action';
 import { Authorizer, Caller, type CallerIdentity } from '@eventiva/contracts/caller';
 import { type PlatformError } from '@eventiva/contracts/errors';
-import { CurrentRunFence, Json } from '@eventiva/contracts/storage';
+import { CurrentRunFence, Json, type JsonValue } from '@eventiva/contracts/storage';
 import { Cause, Clock, Effect, Either, Exit, Option, Random, Schema } from 'effect';
 import type { ActionBinding } from './action.ts';
 import {
@@ -177,11 +177,9 @@ export const makeExecutor = Effect.gen(
         const integrity = yield* Integrity;
         const digest = yield* InputDigest;
 
-        return /** Execute untrusted wire input through refreshed authority and durable receipt handling; audit failure stays on the outer channel. */ <
-            Wire,
-        >(
+        return /** Execute untrusted wire input through refreshed authority and durable receipt handling; audit failure stays on the outer channel. */ (
             action: string,
-            input: Wire,
+            input: JsonValue,
             lookup: Effect.Effect<Executable, PlatformError>,
             options: InvokeOptions = {}
         ) =>
@@ -201,7 +199,8 @@ export const makeExecutor = Effect.gen(
                                     canonicalJson(input),
                                     /** Hash a fixed marker for rejected non-JSON wire input rather than coercing arbitrary values. */ () =>
                                         '<non-json>'
-                                )
+                                ),
+                                action
                             );
                             let committed: { readonly receipt: Receipt; readonly replayed: boolean } | undefined;
                             let approvalProtected = false;
@@ -234,7 +233,7 @@ export const makeExecutor = Effect.gen(
                                             const prepared = yield* entry.prepare(input);
                                             yield* prepared.authorize(authorizer, caller);
                                             const canonical = yield* prepared.canonicalInput;
-                                            inputHash = yield* digest.digest(canonical);
+                                            inputHash = yield* digest.digest(canonical, action);
                                             // Intent contains only decoded scalars. Keep it private: each policy
                                             // inspection receives a disposable view, never the values we enforce.
                                             const live = yield* prepared.inspect(policy, caller, { ...intent });
@@ -243,10 +242,17 @@ export const makeExecutor = Effect.gen(
                                                 Effect.orDie,
                                                 Effect.map(
                                                     /** Supply exact registered wire input and the target key, never the consent transport key. */
-                                                    (wire) => ({ action: entry, input: wire, writeKey: intent.idempotencyKey ?? '' })
+                                                    (wire) => ({
+                                                        action: entry,
+                                                        input: wire,
+                                                        writeKey: intent.idempotencyKey ?? '',
+                                                    })
                                                 )
                                             );
-                                            approvalProtected = spec.approval !== 'none' || live.approval !== 'none' || spec.risk !== 'routine';
+                                            approvalProtected =
+                                                spec.approval !== 'none' ||
+                                                live.approval !== 'none' ||
+                                                spec.risk !== 'routine';
                                             let proofRequired = yield* checkExecution(
                                                 caller,
                                                 spec,
@@ -308,9 +314,9 @@ export const makeExecutor = Effect.gen(
                                                 function* () {
                                                     // A failed use remains inside the paired transaction and rolls back domain and success evidence.
                                                     if (proofRequired && intent.approvalId !== undefined)
-                                                        yield* approvals.use(intent.approvalId, yield* approvalTarget).pipe(
-                                                            Effect.provideService(Caller, caller)
-                                                        );
+                                                        yield* approvals
+                                                            .use(intent.approvalId, yield* approvalTarget)
+                                                            .pipe(Effect.provideService(Caller, caller));
                                                 }
                                             );
                                             if (spec.sideEffect === 'read') {
@@ -324,7 +330,10 @@ export const makeExecutor = Effect.gen(
                                                             const output = yield* run;
                                                             yield* revalidate('commit');
                                                             yield* use;
-                                                            const successful = receipt(Exit.succeed(output), yield* Clock.currentTimeMillis);
+                                                            const successful = receipt(
+                                                                Exit.succeed(output),
+                                                                yield* Clock.currentTimeMillis
+                                                            );
                                                             if ((yield* audit.record(successful, false)) !== 'durable')
                                                                 return yield* new AuditUnavailable({ action });
                                                             return { output, receipt: successful, replayed: false };

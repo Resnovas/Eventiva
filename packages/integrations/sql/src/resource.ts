@@ -56,6 +56,22 @@ const fail = (detail: string, reason: ResourceFailure['reason'] = 'storage') => 
  */
 const sqlFailure = (cause: Error) =>
     new ResourceFailure({ reason: 'storage', detail: 'Resource SQL operation failed', cause: Redacted.make(cause) });
+/**
+ * Report a malformed composition input with a fixed detail, keeping the decoder diagnostics redacted.
+ *
+ * @param detail - The fixed, caller-safe name of the rejected input.
+ * @returns A function from the decoder error to an `invalid-definition` ResourceFailure carrying it redacted.
+ */
+const invalidInput =
+    (detail: string) =>
+    /**
+     * Wrap one decoder error as the redacted cause of the fixed-detail failure.
+     *
+     * @param cause - The decoder error to redact.
+     * @returns An `invalid-definition` ResourceFailure with the fixed detail.
+     */
+    (cause: Error) =>
+        new ResourceFailure({ reason: 'invalid-definition', detail, cause: Redacted.make(cause) });
 // Migrations and provider acquisition never inherit an ambient connection, even from a trusted root.
 /**
  * Refuse any ambient SQL transaction before migration or provider acquisition, including a different trusted root.
@@ -137,7 +153,7 @@ const decodeRow = (input: Row) =>
  * @param history - Every resource definition version in order, each history starting at version 1.
  * @param policy - The migration admission policy, decoded with excess properties refused.
  * @returns A ready plan with checked history and per-version evidence, or `restart-required` with its reason.
- * @fails {ResourceFailure} With `unsafe-migration` when a history does not start at version 1, or another reason when a definition or the policy is invalid.
+ * @fails {ResourceFailure} With `unsafe-migration` when a history does not start at version 1, or `invalid-definition` when a definition or the policy is invalid.
  * @since 0.0.1
  * @example
  * const plan = yield* planResourceMigrations(history, { kind: 'additive', retainedGenerations: 0, restartRequired: false });
@@ -150,7 +166,7 @@ export const planResourceMigrations = (
         /** Refuse unsafe online admission before deriving deterministic, version-linked migration evidence. */ function* () {
             const admission = yield* Schema.decodeUnknown(ResourceMigrationPolicy)(policy, {
                 onExcessProperty: 'error',
-            }).pipe(Effect.mapError(sqlFailure));
+            }).pipe(Effect.mapError(invalidInput('Invalid resource migration policy')));
             if (admission.retainedGenerations > 0)
                 return { status: 'restart-required', reason: 'active-generations' } as const;
             if (admission.restartRequired) return { status: 'restart-required', reason: 'declared' } as const;
@@ -195,7 +211,7 @@ export const planResourceMigrations = (
  * @param history - Every resource definition version in order; applied versions must be unchanged.
  * @param policy - The migration admission policy, re-checked here rather than trusting a prior plan.
  * @returns The applied migration evidence, or the `restart-required` plan when online admission is refused.
- * @fails {ResourceFailure} With `denied` inside an ambient transaction or for a database bound to another tenant, `unsafe-migration` when applied history was changed or removed, or `storage` when SQL fails.
+ * @fails {ResourceFailure} With `invalid-definition` for a malformed definition or policy, `denied` inside an ambient transaction or for a database bound to another tenant, `unsafe-migration` when applied history was changed or removed, or `storage` when SQL fails.
  * @since 0.0.1
  * @example
  * const result = yield* migrateResources('postgres', tenant, history, policy);
@@ -230,16 +246,31 @@ export const migrateResources = (
                         yield* sql`CREATE INDEX IF NOT EXISTS resource_record_schema ON resource_record(resource, schema_version)`;
                         yield* sql`CREATE TABLE IF NOT EXISTS resource_revision (resource text NOT NULL, id text NOT NULL, revision integer NOT NULL, schema_version integer NOT NULL, payload text NOT NULL, PRIMARY KEY (resource, id, revision), FOREIGN KEY (resource, id) REFERENCES resource_record(resource, id), FOREIGN KEY (resource, schema_version) REFERENCES resource_schema(resource, version))`;
                         yield* sql`CREATE INDEX IF NOT EXISTS resource_revision_schema ON resource_revision(resource, schema_version)`;
-                        // Both database dialects enforce history immutability even against accidental privileged updates.
+                        // Both dialects enforce history immutability and record retention even against accidental privileged writes; PostgreSQL row triggers skip TRUNCATE, so statement triggers refuse it.
                         if (dialect === 'postgres') {
                             yield* sql.unsafe(
-                                `CREATE OR REPLACE FUNCTION resource_reject_mutation() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN IF TG_TABLE_NAME = 'resource_tenant' AND TG_OP = 'UPDATE' THEN IF OLD.tenant = NEW.tenant AND OLD.singleton = NEW.singleton THEN RETURN NEW; END IF; END IF; RAISE EXCEPTION 'Resource history is immutable'; END $$`
+                                `CREATE OR REPLACE FUNCTION resource_reject_mutation() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN IF TG_TABLE_NAME = 'resource_record' THEN RAISE EXCEPTION 'Resource records are retained'; END IF; IF TG_TABLE_NAME = 'resource_tenant' AND TG_OP = 'UPDATE' THEN IF OLD.tenant = NEW.tenant AND OLD.singleton = NEW.singleton THEN RETURN NEW; END IF; END IF; RAISE EXCEPTION 'Resource history is immutable'; END $$`
                             );
                             for (const table of ['resource_schema', 'resource_revision', 'resource_tenant']) {
                                 const exists =
                                     yield* sql`SELECT 1 FROM pg_trigger WHERE tgname = ${table + '_immutable'} AND tgrelid = ${table}::regclass`;
                                 if (exists.length === 0)
                                     yield* sql`CREATE TRIGGER ${sql(`${table}_immutable`)} BEFORE UPDATE OR DELETE ON ${sql(table)} FOR EACH ROW EXECUTE FUNCTION resource_reject_mutation()`;
+                            }
+                            const retained =
+                                yield* sql`SELECT 1 FROM pg_trigger WHERE tgname = 'resource_record_retained' AND tgrelid = 'resource_record'::regclass`;
+                            if (retained.length === 0)
+                                yield* sql`CREATE TRIGGER resource_record_retained BEFORE DELETE ON resource_record FOR EACH ROW EXECUTE FUNCTION resource_reject_mutation()`;
+                            for (const table of [
+                                'resource_schema',
+                                'resource_revision',
+                                'resource_tenant',
+                                'resource_record',
+                            ]) {
+                                const truncate =
+                                    yield* sql`SELECT 1 FROM pg_trigger WHERE tgname = ${table + '_truncate'} AND tgrelid = ${table}::regclass`;
+                                if (truncate.length === 0)
+                                    yield* sql`CREATE TRIGGER ${sql(`${table}_truncate`)} BEFORE TRUNCATE ON ${sql(table)} FOR EACH STATEMENT EXECUTE FUNCTION resource_reject_mutation()`;
                             }
                         } else {
                             for (const table of ['resource_schema', 'resource_revision', 'resource_tenant']) {
@@ -249,6 +280,7 @@ export const migrateResources = (
                                         : sql`CREATE TRIGGER IF NOT EXISTS ${sql(`${table}_immutable_delete`)} BEFORE DELETE ON ${sql(table)} BEGIN SELECT RAISE(ABORT, 'Resource history is immutable'); END`;
                             }
                             yield* sql`CREATE TRIGGER IF NOT EXISTS resource_tenant_immutable_update BEFORE UPDATE ON resource_tenant WHEN OLD.tenant <> NEW.tenant OR OLD.singleton <> NEW.singleton BEGIN SELECT RAISE(ABORT, 'Resource tenant binding is immutable'); END`;
+                            yield* sql`CREATE TRIGGER IF NOT EXISTS resource_record_retained BEFORE DELETE ON resource_record BEGIN SELECT RAISE(ABORT, 'Resource records are retained'); END`;
                         }
                         const applied = yield* Schema.decodeUnknown(Schema.Array(StoredSchemaRow))(
                             yield* sql`SELECT resource, version, definition, checksum FROM resource_schema ORDER BY resource, version`
@@ -350,7 +382,7 @@ export const migrateResources = (
  * @param definitions - The active resource definitions; each must equal its highest applied version.
  * @param owner - The private transaction scope whose storage the provider exposes.
  * @returns The resource provider with checked definitions, the owner's storage and a SQL driver.
- * @fails {ResourceFailure} With `denied` inside an ambient transaction or for another tenant's database, `schema-mismatch` when a definition is not the applied active version, or `storage` when SQL or decoding fails.
+ * @fails {ResourceFailure} With `invalid-definition` for a malformed identity or definition, `denied` inside an ambient transaction or for another tenant's database, `schema-mismatch` when a definition is not the applied active version, or `storage` when SQL or decoding fails.
  */
 const bindResourceProvider = (
     dialect: Dialect,
@@ -363,7 +395,7 @@ const bindResourceProvider = (
         /** Validate provider identity and applied schema agreement before exposing a captured SQL driver. */ function* () {
             const providerIdentity = yield* Schema.decodeUnknown(ResourceProviderIdentity)(identity, {
                 onExcessProperty: 'error',
-            }).pipe(Effect.mapError(sqlFailure));
+            }).pipe(Effect.mapError(invalidInput('Invalid resource provider identity')));
             yield* checkTransaction();
             const sql = yield* SqlClient.SqlClient;
             const checkOwner = owner.check.pipe(
@@ -590,7 +622,7 @@ const bindResourceProvider = (
  * @param identity - The provider identity, decoded with excess properties refused.
  * @param definitions - The active resource definitions; each must equal its highest applied version.
  * @returns The resource provider bound to a fresh private transaction root.
- * @fails {ResourceFailure} With `denied`, `schema-mismatch` or `storage` when binding fails.
+ * @fails {ResourceFailure} With `invalid-definition`, `denied`, `schema-mismatch` or `storage` when binding fails.
  * @fails {StorageFailure} When the paired storage layer cannot be built.
  * @since 0.0.1
  * @example
@@ -619,7 +651,7 @@ export const resourceProvider = (
  * @param identity - The provider identity, decoded with excess properties refused.
  * @param definitions - The active resource definitions; each must equal its highest applied version.
  * @returns The resource provider plus the hook outbox, change feed and recovery sharing its transaction owner.
- * @fails {ResourceFailure} With `denied` for a tenant mismatch, or `schema-mismatch` or `storage` when binding fails.
+ * @fails {ResourceFailure} With `invalid-definition` for a malformed identity or definition, `denied` for a tenant mismatch, or `schema-mismatch` or `storage` when binding fails.
  * @fails {StorageFailure} When the paired storage layer cannot be built.
  * @fails {HookOutboxFailure} With `transaction-required` when the owner's client is not the ambient SQL client.
  * @since 0.0.1

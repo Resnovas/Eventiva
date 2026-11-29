@@ -73,7 +73,7 @@ if (process.argv[2] === '--install') {
     const before = snapshot();
     const verificationEnv = { ...process.env };
     for (const name of git('rev-parse', '--local-env-vars').split('\n')) delete verificationEnv[name];
-    runVerification({
+    await runVerification({
         env: verificationEnv,
         staged: true,
         /** Refuse to continue when the staged tree changed during verification. */
