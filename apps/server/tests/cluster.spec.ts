@@ -17,6 +17,11 @@
 import { describe, expect, it } from '@effect/vitest';
 import * as TestRunner from '@effect/cluster/TestRunner';
 import { PersistenceError } from '@effect/cluster/ClusterError';
+import * as ClusterWorkflowEngine from '@effect/cluster/ClusterWorkflowEngine';
+import * as Entity from '@effect/cluster/Entity';
+import * as Rpc from '@effect/rpc/Rpc';
+import { SqlError } from '@effect/sql/SqlError';
+import * as Workflow from '@effect/workflow/Workflow';
 import { Runner } from '@effect/cluster/Runner';
 import { RunnerAddress } from '@effect/cluster/RunnerAddress';
 import * as RunnerHealth from '@effect/cluster/RunnerHealth';
@@ -43,7 +48,16 @@ import {
     receive,
 } from '../src/cluster-actions.ts';
 import { DeploymentProfile, deploymentProfile, shardingConfig } from '../src/cluster-profile.ts';
-import { ClusterStatus, clusterRunner, clusterStatus } from '../src/cluster.ts';
+import {
+    ClusterRegistrationMismatch,
+    ClusterRegistrations,
+    ClusterStatus,
+    type RegistrationClaim,
+    clusterRunner,
+    clusterStatus,
+    recordEntityTypes,
+    registrationFingerprint,
+} from '../src/cluster.ts';
 
 const caller = {
     subject: SubjectId.make('0193a4f0-0000-7000-8000-000000000001'),
@@ -388,7 +402,11 @@ describe('health observations, not availability promises', /** Register syntheti
         'reports actual counts, owned shards, degradation, drain and storage outage',
         /** Verify local metrics and group counts across independent health and membership failures. */ () =>
             Effect.gen(
-                /** Vary liveness, ownership, drain and storage state against a controlled membership fixture. */ function* () {
+                /**
+                 * Vary liveness, ownership, drain, storage and registration-claim state against a controlled membership
+                 * fixture. The group-less runner has no claim on purpose: only action-group members can be mismatched, and
+                 * a differing or absent claim alone degrades an otherwise live, owning cluster.
+                 */ function* () {
                     // Keep membership and transport liveness independently controllable to distinguish degraded from unavailable.
                     const context = yield* Layer.build(TestRunner.layer);
                     const real = Context.get(context, Sharding);
@@ -423,6 +441,11 @@ describe('health observations, not availability promises', /** Register syntheti
                     const alive = yield* Ref.make(true);
                     const draining = yield* Ref.make(false);
                     const owns = yield* Ref.make(true);
+                    const claimA: RegistrationClaim = { address: 'a:1', fingerprint: 'current' };
+                    const claimB: RegistrationClaim = { address: 'b:2', fingerprint: 'current' };
+                    const matching = [claimA, claimB];
+                    const claims = yield* Ref.make(matching);
+                    const claimsDown = yield* Ref.make(false);
                     /** Sample the production status layer with the current fixture state and edition capacity target. */
                     const snapshot = (edition: 'cloud' | 'community') =>
                         Effect.gen(
@@ -460,6 +483,18 @@ describe('health observations, not availability promises', /** Register syntheti
                                                 }
                                             ),
                                         })
+                                    ),
+                                    Layer.provide(
+                                        Layer.succeed(ClusterRegistrations, {
+                                            fingerprint: Effect.succeed('current'),
+                                            claims: Effect.gen(
+                                                /** Fail claim reads on demand so a guard-table outage cannot pass as matching. */ function* () {
+                                                    if (yield* Ref.get(claimsDown))
+                                                        return yield* new SqlError({ cause: 'test-outage' });
+                                                    return yield* Ref.get(claims);
+                                                }
+                                            ),
+                                        })
                                     )
                                 );
                                 return yield* ClusterStatus.pipe(
@@ -476,11 +511,32 @@ describe('health observations, not availability promises', /** Register syntheti
                         status: 'healthy',
                         registeredRunners: 2,
                         healthyRunners: 2,
+                        mismatchedRunners: 0,
                         ownedShards: [3],
                         activeEntities: 9,
                         mailboxCapacity: 4096,
                         shardWeight: 1,
                     });
+                    yield* Ref.set(claims, [claimA, { ...claimB, fingerprint: 'older' }]);
+                    expect(yield* snapshot('cloud')).toMatchObject({
+                        status: 'degraded',
+                        healthyRunners: 2,
+                        mismatchedRunners: 1,
+                    });
+                    yield* Ref.set(claims, [claimB]);
+                    expect(yield* snapshot('community')).toMatchObject({ status: 'degraded', mismatchedRunners: 1 });
+                    yield* Ref.set(claims, []);
+                    expect(yield* snapshot('cloud')).toMatchObject({ status: 'degraded', mismatchedRunners: 2 });
+                    yield* Ref.set(claims, matching);
+                    yield* Ref.set(claimsDown, true);
+                    expect(yield* snapshot('cloud')).toMatchObject({
+                        status: 'unavailable',
+                        registeredRunners: 0,
+                        mismatchedRunners: 0,
+                        ownedShards: [3],
+                    });
+                    yield* Ref.set(claimsDown, false);
+                    expect(yield* snapshot('cloud')).toMatchObject({ status: 'healthy', mismatchedRunners: 0 });
                     yield* Ref.set(alive, false);
                     expect(yield* snapshot('cloud')).toMatchObject({ status: 'degraded', healthyRunners: 1 });
                     expect(yield* snapshot('community')).toMatchObject({ status: 'healthy', healthyRunners: 1 });
@@ -499,6 +555,105 @@ describe('health observations, not availability promises', /** Register syntheti
                     expect(yield* snapshot('cloud')).toMatchObject({ status: 'draining', ownedShards: [] });
                     yield* Ref.set(unavailable, true);
                     expect(yield* snapshot('cloud')).toMatchObject({ status: 'unavailable', healthyRunners: 0 });
+                }
+            )
+    );
+});
+
+const servedTypes = ['EventivaAction', 'EventivaAgentRunControl-v1', 'Workflow/-/DurableClock', 'Workflow/Probe'];
+const Probe = Workflow.make({
+    name: 'RegistrationProbe',
+    payload: {},
+    /** The probe is never executed, so one constant key is enough. */
+    idempotencyKey: () => 'probe',
+});
+const ProbeEntity = Entity.make('RegistrationProbeEntity', [Rpc.make('Ping')]);
+
+describe('registration consistency', /** Register pure fingerprint and registration-recording checks; the SQL guard is process-tested. */ () => {
+    it('fingerprints entity types regardless of order or repeats but not of shard count or the type set', /** Pin which changes make two runners incompatible: shard count re-hashes entity ids; any type difference leaves a shard unserved. */ () => {
+        const fingerprint = registrationFingerprint(24, servedTypes);
+        expect(fingerprint).toMatch(/^[0-9a-f]{64}$/);
+        expect(registrationFingerprint(24, [...servedTypes].reverse())).toBe(fingerprint);
+        expect(registrationFingerprint(24, [...servedTypes, 'EventivaAction'])).toBe(fingerprint);
+        expect(registrationFingerprint(24, new Set(servedTypes))).toBe(fingerprint);
+        expect(registrationFingerprint(300, servedTypes)).not.toBe(fingerprint);
+        expect(registrationFingerprint(24, [...servedTypes, 'Workflow/Added'])).not.toBe(fingerprint);
+        expect(registrationFingerprint(24, servedTypes.slice(1))).not.toBe(fingerprint);
+        expect(registrationFingerprint(24, ['Workflow/Probe-v2', ...servedTypes.slice(0, 3)])).not.toBe(fingerprint);
+    });
+
+    it('summarizes a refusal from counts and entity type names only', /** Keep refusal diagnostics free of peer addresses and fingerprints. */ () => {
+        const refusal = new ClusterRegistrationMismatch({
+            reason: 'registration-differs',
+            differentRunners: 2,
+            unrecordedRunners: 0,
+            entityTypes: servedTypes.slice(0, 3),
+            missingEntityTypes: ['Workflow/Probe'],
+            extraEntityTypes: [],
+        });
+        expect(refusal._tag).toBe('ClusterRegistrationMismatch');
+        expect(refusal.message).toBe(
+            '2 live runner(s) record a different registration and 0 recorded none; missing [Workflow/Probe], extra []'
+        );
+        expect(
+            new ClusterRegistrationMismatch({
+                reason: 'unsupported-dialect',
+                differentRunners: 0,
+                unrecordedRunners: 0,
+                entityTypes: [],
+                missingEntityTypes: [],
+                extraEntityTypes: [],
+            }).message
+        ).toBe('Cluster registration guard requires PostgreSQL coordination storage');
+    });
+
+    it.scoped(
+        'records workflow engine, workflow and entity registrations made through the decorated Sharding',
+        /** Prove the recorded set includes the Workflow/<name> entities the engine registers on the runner's behalf. */ () =>
+            Effect.gen(
+                /**
+                 * Build the real workflow engine over a recording Sharding on the volatile TestRunner, which proves
+                 * recording only, then register a workflow, an entity and a late workflow whose type must change the
+                 * fingerprint computed from what was recorded.
+                 */ function* () {
+                    const context = yield* Layer.build(TestRunner.layer);
+                    const entityTypes = new Set<string>();
+                    const shared = Context.add(
+                        context,
+                        Sharding,
+                        recordEntityTypes(Context.get(context, Sharding), entityTypes)
+                    );
+                    const engine = yield* Layer.build(
+                        ClusterWorkflowEngine.layer.pipe(Layer.provide(Layer.succeedContext(shared)))
+                    );
+                    expect([...entityTypes]).toEqual(['Workflow/-/DurableClock']);
+                    yield* Layer.build(
+                        Layer.mergeAll(
+                            Probe.toLayer(/** The probe never runs; only its registration is observed. */ () => Effect.void),
+                            ProbeEntity.toLayer({
+                                /** The probe entity never receives a request. */
+                                Ping: () => Effect.void,
+                            })
+                        ).pipe(Layer.provide(Layer.succeedContext(Context.merge(shared, engine))))
+                    );
+                    expect([...entityTypes].sort()).toEqual([
+                        'RegistrationProbeEntity',
+                        'Workflow/-/DurableClock',
+                        'Workflow/RegistrationProbe',
+                    ]);
+                    const before = registrationFingerprint(24, entityTypes);
+                    yield* Layer.build(
+                        Workflow.make({
+                            name: 'LateProbe',
+                            payload: {},
+                            /** The late probe is never executed either. */
+                            idempotencyKey: () => 'late',
+                        })
+                            .toLayer(/** The late probe never runs either. */ () => Effect.void)
+                            .pipe(Layer.provide(Layer.succeedContext(engine)))
+                    );
+                    expect(entityTypes.has('Workflow/LateProbe')).toBe(true);
+                    expect(registrationFingerprint(24, entityTypes)).not.toBe(before);
                 }
             )
     );

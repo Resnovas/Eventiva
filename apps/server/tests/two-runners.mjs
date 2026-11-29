@@ -41,7 +41,7 @@ const fixture = await Effect.runPromise(
 );
 const run = Effect.runPromise;
 
-const launch = (port = 0, edition = 'cloud') => {
+const launch = (port = 0, edition = 'cloud', env = {}) => {
     const child = fork(
         fileURLToPath(new URL('./runner-process.mjs', import.meta.url)),
         [resolve(bootstrap), String(port)],
@@ -49,6 +49,7 @@ const launch = (port = 0, edition = 'cloud') => {
             env: {
                 ...process.env,
                 ...fixture.env,
+                ...env,
                 EVENTIVA_CLUSTER_PROFILE: JSON.stringify({
                     edition,
                     expectedRunners: edition === 'cloud' ? 2 : 1,
@@ -190,6 +191,42 @@ try {
     const distribution = await until(() => snapshots(a, b), distributed);
     console.log(JSON.stringify({ event: 'distribution', pids: [a.pid, b.pid], states: distribution }));
     console.log(JSON.stringify({ event: 'registration-barrier-passed' }));
+    const refusal = await launch(0, 'cloud', { CLUSTER_TEST_REGISTRATION: 'without-recovery' }).then(
+        (child) => assert.fail(`Partially registered runner ${child.pid} became ready`),
+        (error) => error.message
+    );
+    assert.match(refusal, /^Runner exited before ready: /);
+    const refused = events.filter((event) => event.barrier === 'registration' && ![a.pid, b.pid].includes(event.pid));
+    assert.equal(refused.length, 1);
+    const pair = [ports.get(a), ports.get(b)].sort((x, y) => x - y);
+    const portOf = (address) => Number(address.split(':').at(-1));
+    const members = await run(fixture.sql.c`SELECT address FROM cluster_runners`);
+    assert.deepEqual(
+        members.map(({ address }) => portOf(address)).sort((x, y) => x - y),
+        pair
+    );
+    const locks = await run(fixture.sql.c`SELECT shard_id, address FROM cluster_locks`);
+    assert.ok(locks.length > 0 && locks.every(({ address }) => pair.includes(portOf(address))));
+    const claims = await run(fixture.sql.c`SELECT address, fingerprint FROM eventiva_cluster_registrations`);
+    assert.deepEqual(
+        claims.map(({ address }) => portOf(address)).sort((x, y) => x - y),
+        pair
+    );
+    assert.equal(new Set(claims.map(({ fingerprint }) => fingerprint)).size, 1);
+    const retained = await until(
+        () => snapshots(a, b),
+        (states) => distributed(states) && states.every((state) => state.mismatchedRunners === 0)
+    );
+    console.log(
+        JSON.stringify({
+            event: 'registration-mismatch-refused',
+            pid: refused[0].pid,
+            exit: refusal,
+            runners: pair,
+            locks: locks.length,
+            mismatchedRunners: retained.map((state) => state.mismatchedRunners),
+        })
+    );
     let record = 100;
     let lastWorkflow;
     let lastAgent;

@@ -382,22 +382,27 @@ export const makeBackend = (profile, preboundSocket) =>
                             }),
                     })
                 );
-                yield* Layer.build(
-                    Recovery.toLayer(({ request }) =>
-                        Activity.make({
-                            name: 'commit-business-action',
-                            success: Schema.Unknown,
-                            execute: Effect.gen(function* () {
-                                const result = yield* actions.execute(request).pipe(Effect.orDie);
-                                if (yield* enabled('after').pipe(Effect.orDie)) {
-                                    process.send?.({ barrier: 'after', pid: process.pid, recordId: request.input.id });
-                                    yield* waitOpen(sql, 'after').pipe(Effect.orDie);
-                                }
-                                return result.output;
-                            }),
-                        })
-                    )
-                );
+                if (process.env.CLUSTER_TEST_REGISTRATION !== 'without-recovery')
+                    yield* Layer.build(
+                        Recovery.toLayer(({ request }) =>
+                            Activity.make({
+                                name: 'commit-business-action',
+                                success: Schema.Unknown,
+                                execute: Effect.gen(function* () {
+                                    const result = yield* actions.execute(request).pipe(Effect.orDie);
+                                    if (yield* enabled('after').pipe(Effect.orDie)) {
+                                        process.send?.({
+                                            barrier: 'after',
+                                            pid: process.pid,
+                                            recordId: request.input.id,
+                                        });
+                                        yield* waitOpen(sql, 'after').pipe(Effect.orDie);
+                                    }
+                                    return result.output;
+                                }),
+                            })
+                        )
+                    );
                 process.send?.({ barrier: 'registration', pid: process.pid });
                 yield* waitOpen(sql, 'registration');
             });
