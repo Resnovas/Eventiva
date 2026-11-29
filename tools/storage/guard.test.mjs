@@ -282,6 +282,161 @@ for (const command of [
     test(`prohibits schema push: ${JSON.stringify(command)}`, schemaPush);
 }
 
+for (const [name, target, label] of [
+    [
+        'options.command',
+        { executor: 'nx:run-commands', options: { command: 'pnpm exec drizzle-kit push' } },
+        'targets.deploy.options.command',
+    ],
+    [
+        'options.commands strings',
+        { executor: 'nx:run-commands', options: { commands: ['drizzle-kit generate', 'drizzle-kit push:pg'] } },
+        'targets.deploy.options.commands\\[1\\]',
+    ],
+    [
+        'options.commands objects',
+        { executor: 'nx:run-commands', options: { commands: [{ command: 'npx prisma db push' }] } },
+        'targets.deploy.options.commands\\[0\\]',
+    ],
+    [
+        'a configuration override',
+        {
+            executor: 'nx:run-commands',
+            options: { command: 'drizzle-kit migrate' },
+            configurations: { ci: { command: 'drizzle-kit --config=db/config.ts push' } },
+        },
+        'targets.deploy.configurations.ci.command',
+    ],
+    ['the command shorthand', { command: 'drizzle push' }, 'targets.deploy.command'],
+]) {
+    /**
+     * Reject schema push declared in an Nx project target, then accept the same target without it.
+     *
+     * @param t - Owns the synthetic project manifest.
+     */
+    function projectPush(t) {
+        const f = fixture(t);
+        f.put('apps/api/project.json', JSON.stringify({ targets: { deploy: target } }));
+        fails(f.run(), new RegExp(`apps/api/project.json#${label}: schema push is prohibited`));
+        f.put(
+            'apps/api/project.json',
+            JSON.stringify({
+                targets: { deploy: { executor: 'nx:run-commands', options: { command: 'drizzle-kit migrate' } } },
+            })
+        );
+        passes(f.run());
+    }
+    test(`prohibits schema push in project.json ${name}`, projectPush);
+}
+
+/**
+ * Count project manifests and accept forward-only target commands, including in ignored-directory decoys.
+ *
+ * @param t - Owns the synthetic workspace with several project manifests.
+ */
+function projectDiscovery(t) {
+    const f = fixture(t);
+    f.put(
+        'libs/db/project.json',
+        JSON.stringify({
+            targets: {
+                migrate: { executor: 'nx:run-commands', options: { commands: ['drizzle-kit migrate', 'git push'] } },
+                test: { executor: '@nx/vite:test' },
+            },
+        })
+    );
+    f.put('libs/empty/project.json', '{}');
+    f.put('examples/old/project.json', '{not even valid JSON');
+    const result = f.run();
+    passes(result);
+    assert.match(result.stdout, /1 package manifests, 2 project manifests, 0 workflows, 2 commands/);
+}
+test('scans active project.json targets and reports their count', projectDiscovery);
+
+for (const manifest of [
+    { targets: [] },
+    { targets: { deploy: null } },
+    { targets: { deploy: { options: { command: ['drizzle-kit push'] } } } },
+    { targets: { deploy: { options: { commands: 'drizzle-kit push' } } } },
+    { targets: { deploy: { options: { commands: [{ run: 'drizzle-kit push' }] } } } },
+    { targets: { deploy: { configurations: { ci: 'drizzle-kit push' } } } },
+]) {
+    /**
+     * Fail closed on project target shapes that could hide a command from inspection.
+     *
+     * @param t - Owns the malformed project manifest.
+     */
+    function malformedProject(t) {
+        const f = fixture(t);
+        f.put('apps/api/project.json', JSON.stringify(manifest));
+        fails(f.run(), /Migration policy failed: Invalid/);
+    }
+    test(`rejects malformed project manifest ${JSON.stringify(manifest)}`, malformedProject);
+}
+
+for (const [name, workflow, line] of [
+    ['an inline step', 'jobs:\n  deploy:\n    steps:\n      - run: pnpm exec drizzle-kit push\n', 4],
+    [
+        'a quoted inline step',
+        'jobs:\n  deploy:\n    steps:\n      - name: Push\n        run: "npx prisma db push"\n',
+        5,
+    ],
+    [
+        'a literal block',
+        'jobs:\n  deploy:\n    steps:\n      - name: Push\n        run: |\n          pnpm install\n          pnpm exec drizzle-kit push:sqlite\n',
+        7,
+    ],
+    [
+        'a continued literal line',
+        'jobs:\n  deploy:\n    steps:\n      - run: |-\n          pnpm exec drizzle-kit \\\n            --config=db/config.ts push\n',
+        5,
+    ],
+    [
+        'a folded block',
+        'jobs:\n  deploy:\n    steps:\n      - run: >\n          pnpm exec drizzle-kit\n          push\n',
+        5,
+    ],
+]) {
+    /**
+     * Reject schema push in a workflow run step and attribute it to the line where the command starts.
+     *
+     * @param t - Owns the synthetic workflow directory.
+     */
+    function workflowPush(t) {
+        const f = fixture(t);
+        f.put('.github/workflows/deploy.yml', workflow);
+        fails(f.run(), new RegExp(`\\.github/workflows/deploy\\.yml:${line}#run: schema push is prohibited`));
+        f.put(
+            '.github/workflows/deploy.yml',
+            'jobs:\n  deploy:\n    steps:\n      - run: pnpm exec drizzle-kit migrate\n'
+        );
+        passes(f.run());
+    }
+    test(`prohibits schema push in workflow ${name}`, workflowPush);
+}
+
+/**
+ * Separate literal lines into separate commands, read both YAML extensions, and leave other directories unread.
+ *
+ * @param t - Owns the workflow files and decoys.
+ */
+function workflowDiscovery(t) {
+    const f = fixture(t);
+    f.put(
+        '.github/workflows/ci.yml',
+        'jobs:\n  check:\n    steps:\n      - run: |\n          pnpm exec prisma generate\n          git push\n      - name: Heredoc\n        run: |\n          psql <<SQL\n          SELECT 1;\n          SQL\n'
+    );
+    f.put('.github/workflows/release.yaml', 'jobs:\n  release:\n    steps:\n      - run: drizzle-kit migrate\n');
+    f.put('.github/workflows/notes.md', 'run: drizzle-kit push\n');
+    f.put('.github/actions/setup/action.yml', 'runs:\n  steps:\n    - run: drizzle-kit push\n');
+    const result = f.run();
+    passes(result);
+    assert.match(result.stdout, /2 workflows, 6 commands/);
+    f.put('.github/workflows/release.yaml', 'jobs:\n  release:\n    steps:\n      - run: drizzle-kit push\n');
+    fails(f.run(), /\.github\/workflows\/release\.yaml:4#run: schema push is prohibited/);
+}
+test('reads only root workflow YAML and splits literal run lines', workflowDiscovery);
+
 /**
  * Seed ignored directories with unreadable manifests and an active directory with a prohibited command.
  *
@@ -379,5 +534,9 @@ function offlineHelp(t) {
     assert.match(result.stdout, /trusted JSON object/);
     assert.match(result.stdout, /No tenant-predicate checks/);
     assert.match(result.stdout, /need no down step/);
+    assert.match(result.stdout, /project\.json target command\/commands/);
+    assert.match(result.stdout, /\.github\/workflows\/\*\.yml\|yaml run steps/);
+    assert.match(result.stdout, /tools\/storage\/policy\.mjs/);
+    assert.doesNotMatch(result.stdout, /separate integration/);
 }
 test('help documents the standalone integration contract without requiring input files', offlineHelp);
