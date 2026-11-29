@@ -105,6 +105,9 @@ void [provided, swapped, empty, needsStore, output, failure, Other, noError, che
         `define('fixture.context-output', { ...portableOptions, output: contextualSchema });`,
         `define('fixture.context-error', { ...portableOptions, error: contextualSchema });`,
         `define('fixture.ast-only', { ...portableOptions, input: astOnly });`,
+        `host.invoke('fixture.double', new Date());`,
+        `host.execute('fixture.double', new Date());`,
+        `host.prepareApproval('fixture.double', new Date(), 'key-1');`,
     ];
     const source =
         positive +
@@ -166,7 +169,7 @@ void [provided, swapped, empty, needsStore, output, failure, Other, noError, che
         )
     ).toEqual([
         2345, 2375, 2375, 2375, 2345, 2322, 2375, 2322, 2322, 2322, 2322, 2322, 2322, 2345, 2375, 2322, 2322, 2322,
-        2322,
+        2322, 2345, 2345, 2345,
     ]);
     // The patched compiler additionally diagnoses missing Effect errors/environments.
     expect(
