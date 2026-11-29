@@ -15,7 +15,6 @@
  */
 
 import * as Entity from '@effect/cluster/Entity';
-import { Persisted, ShardGroup } from '@effect/cluster/ClusterSchema';
 import * as Rpc from '@effect/rpc/Rpc';
 import { Caller, CallerIdentity } from '@eventiva/contracts/caller';
 import { Receipt } from '@eventiva/contracts/receipt';
@@ -23,6 +22,7 @@ import { CurrentRunFence, JsonValue, RunFence, Storage, TenantRouter } from '@ev
 import type { ActionHost } from '@eventiva/runtime/host';
 import { IdentityResolver } from '@eventiva/runtime/invocation';
 import { Context, Data, Effect, Layer, Option, Schema } from 'effect';
+import { actionEntity } from './cluster-entity.ts';
 
 const Intent = Schema.Struct({
     idempotencyKey: Schema.NonEmptyString,
@@ -59,7 +59,8 @@ export class ClusterActionExecutor extends Context.Tag('@eventiva/server/Cluster
 /** This identity namespaces compute ordering only. It is never a database selector. */
 export const entityId = (caller: CallerIdentity, key: string): string => JSON.stringify([caller.tenant ?? null, key]);
 
-const ActionEntity = Entity.make('EventivaAction', [
+/** Persisted by default through the core helper: a routed invocation survives the loss of its owning runner. */
+const ActionEntity = actionEntity('EventivaAction', [
     Rpc.make('Execute', {
         payload: ClusterInvocation,
         success: Schema.Struct({
@@ -69,11 +70,8 @@ const ActionEntity = Entity.make('EventivaAction', [
             audit: Schema.Literal('durable', 'spooled'),
         }),
         error: Denied,
-    }).annotate(Persisted, true),
-]).annotate(
-    ShardGroup,
-    /** Keep action entities in the runner's explicitly configured shard group. */ () => 'eventiva-actions'
-);
+    }),
+]);
 
 /** Re-resolve identity on the receiving runner before entering the SAME authorized ActionHost. */
 export const receive = (address: string, request: ClusterInvocation) =>
