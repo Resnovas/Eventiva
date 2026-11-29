@@ -115,3 +115,5 @@ externals/**
 # Preserve authorized historical Linear source prose and deterministic mirror bytes.
 docs/planning/issues/**
 tools/documentation/linear-snapshot.json
+# The Amp CLI owns the layout of its workspace settings (`amp mcp add --workspace`).
+.amp/settings.json

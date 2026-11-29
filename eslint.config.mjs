@@ -822,6 +822,7 @@ export default [
             '.claude/**',
             '.cursor/**',
             '.opencode/**',
+            '.agents/skills/monitor-ci/**',
             'tests/boundaries/fixtures/**',
             ...houseSyncedSources('tools'),
         ],

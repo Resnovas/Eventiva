@@ -137,7 +137,7 @@ For example, a frontend extension may import `@eventiva/schema/compose` and `@ev
 
 The Nx rule detects project cycles in addition to tag checks; equal-type permissions alone do not prevent them. The separate source/manifest and emitted-declaration audits described under "Coordinated module validation" check resolved dependency graphs. Neither a tag table nor a single clean fixture is proof that all graphs are cycle-free.
 
-The rule also reports these regardless of tags. A project cycle is reported in place of the tag diagnostic. Imports of an application or e2e project, a relative or absolute path into another project, a project importing itself through its own package name, and a static import of a library that another file loads lazily are all errors. A project whose tags match no constraint cannot import any library. The `allow` option lets every project import the root `eslint.config.mjs` and `vitest.shared.ts`. Banned external packages are checked on direct imports only. The rule runs on `.ts`, `.tsx`, `.mts`, `.js` and `.mjs` files, except build output, `examples`, `externals`, `graphify-out`, `.claude`, `.cursor`, `.opencode` and the violation fixtures under `tests/boundaries/fixtures`. Portable restrictions follow tags, so test projects tagged `layer:shared` or `layer:frontend` get them too.
+The rule also reports these regardless of tags. A project cycle is reported in place of the tag diagnostic. Imports of an application or e2e project, a relative or absolute path into another project, a project importing itself through its own package name, and a static import of a library that another file loads lazily are all errors. A project whose tags match no constraint cannot import any library. The `allow` option lets every project import the root `eslint.config.mjs` and `vitest.shared.ts`. Banned external packages are checked on direct imports only. The rule runs on `.ts`, `.tsx`, `.mts`, `.js` and `.mjs` files, except build output, `examples`, `externals`, `graphify-out`, `.claude`, `.cursor`, `.opencode`, the vendored Nx scripts in `.agents/skills/monitor-ci` and the violation fixtures under `tests/boundaries/fixtures`. Portable restrictions follow tags, so test projects tagged `layer:shared` or `layer:frontend` get them too.
 
 Run `pnpm nx test @eventiva/boundaries-tests` from the root so Nx supplies the cached project graph used by the ESLint rule. Running Vitest directly before that graph exists skips Nx enforcement with a warning and makes the negative fixtures fail; that is not boundary proof. The suite checks imports against fixture projects and real packages, bundles all contracts/schema subpaths for the browser with only Effect's dependency closure and no Node import, checks unused subpaths are dropped, and compiles the portable bundle with React Native's Hermes compiler. It does not execute a native device.
 
@@ -159,7 +159,7 @@ Run `pnpm nx test @eventiva/boundaries-tests` from the root so Nx supplies the c
     node --run verify
     ```
 
-Nx Cloud holds the remote task cache (EVE-333). Only CI pushes to main write it, with the read-write token in the `nx-cloud-write` environment that smartcloud limits to the default branch; other CI runs read with the read-only repository token, and runs without a token stay local. Set `NX_NO_CLOUD=true` to keep a machine local. Nothing in the workspace deploys, builds through EAS or sends data to PostHog.
+Nx Cloud holds the remote task cache (EVE-333). Only CI writes it (Jonathan, 2026-11-29): the static and test jobs of a push to main, with the read-write token in the `nx-cloud-write` environment that smartcloud limits to the default branch. Machines set up by the [Nx Cloud guide](nx-cloud.md) and pull-request runs read with read-only credentials, the merge queue skips the cache, and runs without a token stay local. Set `NX_NO_CLOUD=true` to keep a machine local. Nothing in the workspace deploys, builds through EAS or sends data to PostHog.
 
 ## Example: add an action
 
@@ -220,8 +220,10 @@ Register it with `host.register(demoModule)` inside a scope. EVE-40 adds mandato
 | `pnpm nx run-many -t lint typecheck test build` | ESLint with the boundary rules, TypeScript project references, Vitest with 90% coverage thresholds, package builds.                                                                 |
 | `pnpm nx run-many -t smoke`                     | Starts the server once, checks the i18n catalogue (`client:i18n`), exports Android and checks for Hermes bytecode, exports the web build and runs the Playwright smoke in Chromium. |
 | `node --run verify`                             | All of the above.                                                                                                                                                                   |
-| `node --run parity`                             | Canonical action inventory, registered server dispatch and negative parity checks; also included in `verify` and CI's required `application check`.                                 |
+| `node --run parity:all`                         | Canonical action inventory, registered server dispatch and negative parity checks; also included in `verify` and CI's required `application check`.                                 |
 | `node --run toolchain`                          | Prints the pinned and active Node and pnpm versions.                                                                                                                                |
+
+The everyday root scripts `lint`, `typecheck`, `test`, `build`, `smoke`, `parity`, `format` and `format:check` cover only what changed since `origin/main` (`defaultBase` in `nx.json`; run `git fetch` first): `nx affected` for tasks, `nx format` for files. Each has a `:all` variant that runs every project or file. The gates above stay complete.
 
 ## Settings
 
