@@ -7,7 +7,8 @@
 //
 //   node tools/dev/surfaces.mjs sync      write the agent commands and MCP configs
 //   node tools/dev/surfaces.mjs check     exit 1 if either is out of date
-//   node tools/dev/surfaces.mjs install   register actions and prompts in Orca and OpenChamber
+//   node tools/dev/surfaces.mjs install   register actions and prompts in Orca and OpenChamber,
+//                                         and fetch externals/ submodules (tools/dev/externals.mjs)
 //   node tools/dev/surfaces.mjs install --dry-run
 //
 // `.agents/surfaces.jsonc` (JSON with comments) lists the actions: the synced
@@ -37,6 +38,7 @@ import { dirname, join, resolve } from 'node:path'
 import { randomUUID } from 'node:crypto'
 import { fileURLToPath } from 'node:url'
 import { installPreCommit } from './pre-commit.mjs'
+import { checkExternals, syncExternals } from './externals.mjs'
 
 
 
@@ -625,7 +627,11 @@ if (command === 'sync' || command === 'check') {
   ]
   const missingHook = command === 'check' ? missingCommitHook() : []
   const missingSurfaces = command === 'check' ? missingProjectSurfaces() : []
-  if (command === 'check' && (stale.length > 0 || missingHook.length > 0 || missingSurfaces.length > 0)) {
+  // Reference source is part of the workspace: setup fetches it, and check
+  // fails while it is missing or stale, except on CI, which leaves it out.
+  const externals = command === 'check' ? checkExternals(root, { ci: process.env['CI'] !== undefined }) : { problems: [], notes: [] }
+  for (const note of externals.notes) console.log(note)
+  if (command === 'check' && (stale.length > 0 || missingHook.length > 0 || missingSurfaces.length > 0 || externals.problems.length > 0)) {
     if (stale.length > 0)
       console.error(
         `Agent commands, skills or MCP configs are out of date with .agents (run node tools/dev/surfaces.mjs sync):\n  ${stale.join('\n  ')}`,
@@ -635,6 +641,7 @@ if (command === 'sync' || command === 'check') {
       console.error(
         `The project setup files every project ships are missing (house standard project-dev-surfaces):\n  ${missingSurfaces.join('\n  ')}`,
       )
+    if (externals.problems.length > 0) console.error(`Reference source under externals/ is not ready:\n  ${externals.problems.join('\n  ')}`)
     process.exit(1)
   }
   console.log(
@@ -653,6 +660,7 @@ if (command === 'sync' || command === 'check') {
   }
   const prompts = readPrompts()
   console.log(installCommitHook())
+  for (const line of syncExternals(root, { dryRun })) console.log(`Externals: ${line}`)
   // A sync cannot invent a repository's staged affected-test selection or move CI work into commits.
   const packagePath = join(root, 'package.json')
   const scripts = existsSync(packagePath) ? JSON.parse(readFileSync(packagePath, 'utf8')).scripts : {}

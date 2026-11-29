@@ -190,36 +190,52 @@ export const checkAuthorSignature = ({ author, signature }) => {
  *
  * Pure policy only, not called by the pre-signature hook. A trusted CI adapter
  * must supply complete author classifications from trusted account policy,
- * configured human accounts, and complete authenticated GitHub review data.
+ * the PR author's repository permission from GitHub's collaborator permission
+ * API, configured maintainer accounts, and complete authenticated review data.
  * No CI adapter is activated by this function.
  *
  * @param {object} evidence - Trusted normalized PR evidence, never PR-supplied JSON.
  * @param {string} evidence.headSha - Immutable PR head being certified.
  * @param {boolean} evidence.commitsComplete - Whether all PR commits were classified.
  * @param {string[]} evidence.commitKinds - agent, human or trusted-bot; unknown fails closed.
- * @param {string[]} [evidence.humanLogins] - Human certifiers from trusted policy, not the PR body.
+ * @param {string} [evidence.authorLogin] - PR author login from the GitHub PR object.
+ * @param {string} [evidence.authorPermission] - The author's `permission` from GET /repos/{owner}/{repo}/collaborators/{login}/permission.
+ * @param {string[]} [evidence.humanLogins] - Maintainer certifiers from trusted policy, not the PR body.
  * @param {string} [evidence.accountableHuman] - Existing AI-21 accountable-human field.
  * @param {string} [evidence.humanReview] - Existing AI-21 human-review field.
  * @param {boolean} [evidence.reviewsComplete] - Whether every review page was read successfully.
  * @param {object[]} [evidence.reviews] - GitHub review objects, including id, state, commit_id, body and user.
  * @returns {string[]} Unsatisfied certification requirements; empty does not grant merge authority.
  */
-export const checkPullRequestCertification = ({ headSha, commitsComplete, commitKinds, humanLogins, accountableHuman, humanReview, reviewsComplete, reviews }) => {
+export const checkPullRequestCertification = ({ headSha, commitsComplete, commitKinds, authorLogin, authorPermission, humanLogins, accountableHuman, humanReview, reviewsComplete, reviews }) => {
   if (commitsComplete !== true || !Array.isArray(commitKinds) || commitKinds.length === 0 || commitKinds.some((kind) => !['agent', 'human', 'trusted-bot'].includes(kind))) {
     return ['Classify every PR author using trusted account policy before deciding whether human PR certification is required.']
   }
   // Ordinary human sign-off and existing AI-21 gates remain independent.
   // GitHub forbids self-approval, so human-authored PRs do not use this path.
   if (!commitKinds.includes('agent')) return []
-  const failure = ['Obtain an exact-head human DCO approval from the named accountable human. Agent sign-offs and PR description fields alone never certify the DCO.']
   const login = accountableHuman?.replace(/^@/, '').toLowerCase()
+  const author = authorLogin?.toLowerCase()
+  // AI-03 maintainer path (Jonathan, 2026-11-28): a maintainer's own PR is
+  // certified by naming the author as accountable human. GitHub forbids
+  // self-approval, so requiring a review here would block every agent PR the
+  // maintainer's account opens. Maintainer status comes only from the
+  // authenticated repository permission, never from a description field.
+  if (author && ['admin', 'maintain'].includes(authorPermission)) {
+    return login === author ? [] : ['Name the PR author in `Accountable human`: on a maintainer\'s own PR that field is the AI-03 certification.']
+  }
+  const failure = ['Fill `Accountable human` and `Human review`, then obtain an exact-head DCO approval from a maintainer other than the author. Agent sign-offs and PR description fields alone never certify an outside contribution.']
   if (!/^[a-f0-9]{40}$/.test(headSha ?? '') || !login || !humanReview?.trim() || reviewsComplete !== true || !Array.isArray(reviews)) return failure
-  if (!humanLogins?.some((human) => human.toLowerCase() === login)) return failure
-  const ownReviews = reviews.filter((review) => review.user?.login?.toLowerCase() === login)
-  if (ownReviews.length === 0 || ownReviews.some((review) => !Number.isSafeInteger(review.id) || review.id <= 0)) return failure
-  const latest = ownReviews.reduce((newest, review) => review.id > newest.id ? review : newest)
+  const maintainers = new Set((humanLogins ?? []).map((human) => human.toLowerCase()))
+  maintainers.delete(author)
   const certificate = 'DCO certification: I certify the Developer Certificate of Origin for all changes in this pull request.'
-  return latest.user.type === 'User' && latest.state === 'APPROVED' && latest.commit_id === headSha && latest.body?.trim() === certificate ? [] : failure
+  for (const maintainer of maintainers) {
+    const own = reviews.filter((review) => review.user?.login?.toLowerCase() === maintainer)
+    if (own.length === 0 || own.some((review) => !Number.isSafeInteger(review.id) || review.id <= 0)) continue
+    const latest = own.reduce((newest, review) => review.id > newest.id ? review : newest)
+    if (latest.user.type === 'User' && latest.state === 'APPROVED' && latest.commit_id === headSha && latest.body?.trim() === certificate) return []
+  }
+  return failure
 }
 
 /**

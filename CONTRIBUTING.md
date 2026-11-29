@@ -46,7 +46,7 @@ feat(billing): add proration preview
 Signed-off-by: Jane Doe <jane@example.com>
 ```
 
-- Every ordinary commit needs an author-matched sign-off, however small. An agent identity's trailer is provenance, not certification. The human certifies agent-authored contributions through the exact-head approved-review path in [AI-03](AI_POLICY.md#ai-03) and reviews/merges the PR. A later push needs a fresh certification. Human-authored PRs retain ordinary sign-off and AI-21 fields without self-approval.
+- Every ordinary commit needs an author-matched sign-off, however small. An agent identity's trailer is provenance, not certification. The human certifies agent-authored contributions through [AI-03](AI_POLICY.md#ai-03): a maintainer's own PR needs only `Accountable human`; an outside PR also needs `Human review` and an exact-head maintainer approval, renewed after every push. Human-authored PRs retain ordinary sign-off and AI-21 fields without self-approval.
 - The address in the sign-off **must** match the commit author's address, or the check fails.
 - A human certification covers the AI-produced parts as well as the human's own.
 An agent's own sign-off never supplies that human certification.
@@ -136,8 +136,12 @@ A single commit that mixes unrelated changes is rejected outright.
 
 ### <a id="Description"></a>Describing your change
 
-The pull request template has four parts: what changed and why, the evidence, context (only if needed), and the AI disclosure.
+The pull request template is built for a one-second review. The visible part is, in order: a two-or-three-line summary, before and after screenshots or GIFs for UI changes, a high-level Mermaid diagram of changed code paths, risks, one line of links (`Closes: <PREFIX-n> · Closes #n`, or `Refs` for partial delivery), and what you need from the maintainer, only if blocked.
+Decisions, security context, evidence, the change list and the AI disclosure go in its collapsed sections.
+Link to policy rather than arguing it in the description.
 
+- Name the work item the pull request closes with a closing reference, such as `Closes: EVE-<number>` or `Closes #<number>`.
+The `closing-reference` check fails without one; only the trusted bots are exempt.
 - Describe the code in the pull request, and nothing else.
 No conversation history, prompts, or background the code does not need.
 - Keep the description shorter than the diff, and do not restate the diff line by line.

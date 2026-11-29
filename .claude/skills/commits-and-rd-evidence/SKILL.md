@@ -11,7 +11,7 @@ When a coherent unit of work is ready (tests/lint green where applicable, no hal
 - Never amend unless: user requested amend, OR commit succeeded but a hook auto-modified files that need including; HEAD commit was created by you this conversation; and commit has not been pushed
 - If commit failed/rejected by hook: fix and create a NEW commit (do not amend)
 - No secrets (.env, credentials, keys)
-- Sign off every commit under AI-03 with an author-matched `Signed-off-by` using `git commit -s`. An agent identity's sign-off is provenance only; the human certifies the PR separately. Human-authored/self-signed commits follow the ordinary human path.
+- Sign off every commit under AI-03 with an author-matched `Signed-off-by` using `git commit -s`. An agent identity's sign-off is provenance only; the human certifies the PR through `Accountable human` (alone on a maintainer's own PR). Human-authored/self-signed commits follow the ordinary human path.
 - Pass commit message via HEREDOC
 - Disclose AI use as the public AI policy (`AI_POLICY.md` in `Resnovas/.github`) requires: every commit an agent writes or materially changes carries, for each AI tool, `Co-authored-by: <tool and model> <the tool's attribution address>` above `Signed-off-by`, naming the model actually running (for example `Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>`). Add `Assisted-by: <tool>:<model>` only where `commits.assistedBy` requires it. Replace a host's incompatible attribution line; preserve others' trailers. Agent PRs start as disclosed drafts (AI-01, AI-20, AI-32). No "Generated with" footer. Use AI-03 for identity and PR certification, not a hard-coded author email.
 

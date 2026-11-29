@@ -46,7 +46,7 @@ Load only the one you need.
 | `references/vercel.md` | Deploying or choosing platform services. Vercel as the default deployment target, the Vercel agent plugin, Connect, eve, Sandbox, BotID, Workflow and Chat SDK. |
 | `references/ai.md` | Adding AI. AI SDK alongside Effect AI, PostHog-controlled prompts and agents, which Vercel tool covers which job. |
 | `references/telemetry.md` | Instrumenting anything. PostHog as mandatory, which features to deploy, feature flags on every app and Odoo module, and the opt-out. |
-| `references/vendoring.md` | Bringing in external source. Git subtree over submodules, why vendored source beats `node_modules` for agents, and pattern files. |
+| `references/vendoring.md` | Bringing in external source. Pinned, sparse submodules under `externals/` that setup fetches, why vendored source beats `node_modules` for agents, and pattern files. |
 | `references/integrations.md` | Wiring third-party services. Core vs integration modules, one core per vendor, feature hooks, and secrets in config. |
 | `references/ci.md` | CI and quality gates. Nx affected pipelines, Trunk merge queue and flaky tests, smartcloud remote CI, and AI advisory review on PRs. |
 | `references/accounting.md` | Money and ledger roles. Local-first Blnk-style ledger vs online payment rails (Airwallex and peers), and when each applies. |
