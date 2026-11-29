@@ -15,7 +15,7 @@
  */
 
 import { strict as assert } from 'node:assert';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { test } from 'node:test';
@@ -223,13 +223,33 @@ const preciseTypes = (path, text) => {
     assert.deepEqual(findings, []);
 };
 
-test('owned resource TypeScript and emitted contract declarations contain no erasure or unsafe assertions', /** Audit the resource sources and the declaration the contracts module actually emits. */ () => {
+test('owned resource TypeScript and emitted contract declarations contain no erasure or unsafe assertions', /** Audit the resource sources, every resource test source and the declaration the contracts module actually emits. */ () => {
+    const tests = readdirSync(join(root, 'tests/resources/src'))
+        .filter(
+            /**
+             * Keep TypeScript sources, so a new spec or helper is audited without being listed here.
+             *
+             * @param {string} name - One entry of the resource test source directory.
+             * @returns {boolean} Whether it is a TypeScript source.
+             */
+            (name) => name.endsWith('.ts')
+        )
+        .map(
+            /**
+             * Address the test source from the repository root.
+             *
+             * @param {string} name - One TypeScript source name.
+             * @returns {string} Its root-relative path.
+             */
+            (name) => `tests/resources/src/${name}`
+        );
+    assert.ok(tests.includes('tests/resources/src/resource.spec.ts'));
+    assert.ok(tests.includes('tests/resources/src/crm-organisation.spec.ts'));
     for (const path of [
         'packages/contracts/src/resource.ts',
         'packages/runtime/src/resource.ts',
         'packages/integrations/sql/src/resource.ts',
-        'tests/resources/src/resource.spec.ts',
-        'tests/resources/src/types.ts',
+        ...tests,
     ])
         preciseTypes(path, readFileSync(join(root, path), 'utf8'));
     const path = join(root, 'packages/contracts/src/resource.ts');
