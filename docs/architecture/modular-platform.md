@@ -185,7 +185,7 @@ Every operation checks CurrentTenant, Caller and injected authorization, includi
 
 Resource transactions delegate existing Storage.transaction, preserving the same SqlClient/Integrity fiber and atomic domain mutation, idempotency, immutable revisions, transition history, outbox and audit evidence. A nested independently opened client or swallowed failure breaks A1 and is forbidden. One operational database per tenant remains authoritative; shared control-plane metadata does not authorize tenant reads.
 
-Reject foreign or unowned ambient transactions before any captured resource or operational Storage operation, including Integrity's internal transaction. The resource lane's two-provider regression found pinned Effect SQL's shared TransactionConnection could otherwise route provider-B reads through provider-A's active client; its local adapter guard reportedly fixes both PostgreSQL and SQLite cases without changing EVE-42 source. Same-provider owned nesting remains supported. This is an explicit tenant/client-safety contract, not cross-provider distributed atomicity; inspect the checkpoint's before/after evidence before integration.
+Reject foreign or unowned ambient transactions before any captured resource or operational Storage operation, including Integrity's internal transaction. The resource lane's two-provider regression found pinned Effect SQL's shared TransactionConnection could otherwise route provider-B reads through provider-A's active client. The adapter guard rejects it on PostgreSQL and SQLite: `tests/resources/src/resource.spec.ts` covers the two-provider swap and every foreign Storage method, and `tests/resources/src/failure-typing.spec.ts` requires all six resource operations nested in a foreign root or raw SQL transaction to fail `denied`. Same-provider owned nesting remains supported. This is an explicit tenant/client-safety contract, not cross-provider distributed atomicity.
 
 Records and immutable record/schema revisions live in dedicated tenant tables. Privileged migrate validates additive declaration versions, immutable history and field ownership before applying changes; incompatible evolution returns typed failure/restart plan. No ordinary feature or hook can call privileged migration. No down/delete/reset. Cross-module optional fields preserve previous values/history and cannot lower security floors or change existing types/meaning.
 
@@ -309,7 +309,7 @@ Active exclusive lane paths are confirmed; future paths below are reservations t
 | Specification                             | this document and its artifact, Linear packets/links only; no implementation ownership                                                                                                                                                                                                                                                                                      |
 | Coordinator / EVE-261                     | shared package/export manifests, package/workspace/lock/Nx/tsconfigs/eslint/root check wiring, `packages/runtime/src/host.ts`, existing schema manifest/resource adapters, app entrypoints/bootstrap/compositions, existing shared tests, `LLMS.md`, `graphify-out/`                                                                                                        |
 
-Only the coordinator adds export maps after all active lanes checkpoint, focused tests/typechecks and EVE-263 audit pass, and the owner authorizes the shared integration window. Use each package's existing source/types/default convention, explicit same-named files and no root barrel:
+These export maps are installed, using each package's existing source/types/default convention, explicit same-named files and no root barrel:
 
 - `@eventiva/contracts/module-manifest` -> `packages/contracts/src/module-manifest.ts`
 - `@eventiva/contracts/module-policy` -> `packages/contracts/src/module-policy.ts`
@@ -320,9 +320,9 @@ Only the coordinator adds export maps after all active lanes checkpoint, focused
 - `@eventiva/contracts/hook` -> `packages/contracts/src/hook.ts`
 - `@eventiva/runtime/hook` -> `packages/runtime/src/hook.ts`
 
-There is no new schema resource subpath. Test-local resolver aliases may support isolated verification during the hold; they are not production exports. App composition passes resourceProvider into resourceRuntime(provider,authorize); no integration->runtime exception. Pure resource preflight returns restart-required before SQL acquisition for retained generations, declared restarts, staged changes or incompatible history.
+There is no new schema resource subpath, and the resource tests resolve the installed exports without test-local aliases. App composition passes resourceProvider into resourceRuntime(provider,authorize); no integration->runtime exception. Pure resource preflight returns restart-required before SQL acquisition for retained generations, declared restarts, staged changes or incompatible history.
 
-The doc generator reads `ai-docs/src/<section>/index.md`; a README alone is not ingested. The resource checkpoint supplies index.md and compiling 01_resource.ts rather than the earlier README reservation. Coordinator must regenerate LLMS once in the authorized window; the isolated resource root check currently fails on that held drift. Graphify refresh is a coordinated code-integration obligation, not a reason for the docs lane to overwrite shared graph files.
+The doc generator reads `ai-docs/src/<section>/index.md`; a README alone is not ingested. The resource checkpoint supplies index.md and compiling 01_resource.ts rather than the earlier README reservation. `node --run ai-docs` regenerates `LLMS.md` from it, and `node --run check` covers the resource section. Graphify refresh is a coordinated code-integration obligation, not a reason for the docs lane to overwrite shared graph files.
 
 ## 13. Linear implementation breakdown and dependency order
 

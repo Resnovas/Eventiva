@@ -24,7 +24,7 @@ Meanwhile, genuine architectural decisions were buried inside inline comments ac
    - Required `// effect-boundary: <reason>` markers (enforced by `tools/dev/commit-check.mjs`).
    - `// @ts-expect-error` assertions in test files (`*.spec.*`, `*.test.*`, `*.conformance.*`, `tests/**`) only.
    - House-synced files carrying `Synced from Resnovas/.github`, which are maintained upstream in `Resnovas/.github`.
-   - Historical/vendored/generated directories already outside repository lint scope (`examples/**`, `externals/**`, `graphify-out/**`, `.opencode/**`, `.claude/**`, `.cursor/**`, `tests/boundaries/fixtures/**`, build and test output directories).
+   - Historical/vendored/generated directories already outside repository lint scope (`examples/**`, `externals/**`, `graphify-out/**`, `.opencode/**`, `.claude/**`, `.cursor/**`, the vendored Nx `.agents/skills/monitor-ci/**` scripts (Plane EVE-334), `tests/boundaries/fixtures/**`, build and test output directories).
 3. **Use a monotonic per-file ratchet** (`tools/comments/ratchet.json`):
    - Files may never exceed their recorded budget or add newly budgeted entries.
    - Removing comments requires tightening `tools/comments/ratchet.json` (`node tools/comments/ratchet.mjs --update`).

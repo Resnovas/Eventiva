@@ -26,7 +26,7 @@ import { SessionId, SubjectId, TenantId } from '@eventiva/contracts/ids';
 import { DefineKit, GetKit, Kit } from '@eventiva/contracts/inventory-kit';
 import { ArchiveProduct, CreateProduct, GetProduct, productActions } from '@eventiva/contracts/inventory-product';
 import { ResourceFailure, Resources, type ResourceProvider } from '@eventiva/contracts/resource';
-import { CurrentTenant, Storage } from '@eventiva/contracts/storage';
+import { CurrentTenant, type JsonValue, Storage } from '@eventiva/contracts/storage';
 import { client } from '@eventiva/integrations.sql/postgres';
 import { localFile } from '@eventiva/integrations.sql/sqlite';
 import { load, migrate, type Dialect } from '@eventiva/integrations.sql/migrations';
@@ -337,7 +337,7 @@ const setup = (dialect: Dialect) =>
             const first = yield* hostFor(db.sql);
             let key = 100000;
             /** Every ordinary attempt has a new key; replay tests explicitly retain their original key and content. */
-            const invoke = (action: string, input: unknown, host = first.host, who = caller, replay = id(key++)) =>
+            const invoke = (action: string, input: JsonValue, host = first.host, who = caller, replay = id(key++)) =>
                 host.invoke(action, input, { idempotencyKey: replay }).pipe(Effect.provideService(Caller, who));
             /** Fixture creation uses the public Product action rather than allowing kit code to become a product writer. */
             const product = (n: number, unit = 'each', host = first.host, who = caller) =>

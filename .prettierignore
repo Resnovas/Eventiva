@@ -52,6 +52,7 @@ tools/release/
 docs/house-funnel.md
 docs/graphify.md
 tools/dev/pre-commit.mjs
+tools/dev/externals.mjs
 tools/lint/funnel.mjs
 tools/lint/react.mjs
 tools/lint/security.mjs
@@ -115,3 +116,5 @@ externals/**
 # Preserve authorized historical Linear source prose and deterministic mirror bytes.
 docs/planning/issues/**
 tools/documentation/linear-snapshot.json
+# The Amp CLI owns the layout of its workspace settings (`amp mcp add --workspace`).
+.amp/settings.json

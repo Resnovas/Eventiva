@@ -41,7 +41,7 @@ import { resourceRuntime } from '@eventiva/runtime/resource';
 import { durable } from '@eventiva/runtime/storage';
 import { IdentityResolver, InputDigest } from '@eventiva/runtime/invocation';
 import { ResourceFailure, Resources, type ResourceProvider } from '@eventiva/contracts/resource';
-import { CurrentTenant, Storage } from '@eventiva/contracts/storage';
+import { CurrentTenant, type JsonValue, Storage } from '@eventiva/contracts/storage';
 import { client } from '@eventiva/integrations.sql/postgres';
 import { localFile } from '@eventiva/integrations.sql/sqlite';
 import { load, migrate, type Dialect } from '@eventiva/integrations.sql/migrations';
@@ -458,7 +458,7 @@ for (const dialect of ['sqlite', 'postgres'] as const) {
                     const second = yield* hostFor(db.sql, caller, true);
                     let key = 100;
                     /** Mutations use unique idempotency keys so application conflicts cannot be concealed by receipt replay. */
-                    const invoke = (host: typeof ActionHost.Service, action: string, input: unknown, who = caller) =>
+                    const invoke = (host: typeof ActionHost.Service, action: string, input: JsonValue, who = caller) =>
                         host
                             .invoke(action, input, { idempotencyKey: id(key++) })
                             .pipe(Effect.provideService(Caller, who));

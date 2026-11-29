@@ -1,7 +1,7 @@
 {
     "$schema": "./node_modules/nx/schemas/nx-schema.json",
-    "neverConnectToCloud": true,
     "parallel": 2,
+    "defaultBase": "origin/main",
     "namedInputs": {
         "default": ["{projectRoot}/**/*", "sharedGlobals"],
         "production": ["default", "!{projectRoot}/eslint.config.mjs", "!{projectRoot}/**/?(*.)+(spec|test).[jt]s?(x)"],
@@ -11,6 +11,13 @@
             "{workspaceRoot}/vitest.shared.ts",
             "{workspaceRoot}/.node-version",
             { "runtime": "node --version" }
+        ],
+        "migrations": ["{workspaceRoot}/storage/migrations/**/*"],
+        "postgresFixture": ["{workspaceRoot}/.github/actions/postgres/action.yml"],
+        "lintTooling": [
+            "{workspaceRoot}/eslint.config.mjs",
+            "{workspaceRoot}/tools/lint/**/*",
+            "{workspaceRoot}/tools/comments/**/*"
         ]
     },
     "plugins": [
@@ -37,7 +44,26 @@
     ],
     "targetDefaults": {
         "smoke": { "cache": false },
-        "export-android": { "dependsOn": ["export-web"] }
+        "export-android": { "dependsOn": ["export-web"] },
+        "lint": {
+            "inputs": [
+                "default",
+                "^default",
+                "lintTooling",
+                {
+                    "externalDependencies": [
+                        "eslint",
+                        "@eslint/js",
+                        "typescript-eslint",
+                        "eslint-plugin-jsdoc",
+                        "eslint-plugin-react-hooks",
+                        "eslint-plugin-formatjs",
+                        "eslint-config-prettier",
+                        "@nx/eslint-plugin"
+                    ]
+                }
+            ]
+        }
     },
     "nxCloudId": "6b0b555e63e0c9c562b7cc69"
 }

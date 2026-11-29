@@ -2,32 +2,53 @@
 
 ---
 
-## Git subtree instead of submodules
+## Reference source as pinned, sparse submodules
 
-**Preference:** Use `git subtree` to vendor external source code.
+**Preference:** Mount each external repository under `externals/<name>` as a Git submodule of the upstream's own repository, pinned to the exact commit of the version you depend on, with only the paths agents read checked out. Every checkout runs `node --run setup`, which fetches them.
 
-**Rationale:** Submodules require initialization, introduce indirection, require `.gitmodules` tracking, and add checkout setup requirements. Subtrees behave like regular directories.
+**Rationale:** The source stays in the repository that owns it, so the host repository carries one commit pointer per upstream instead of a copy of its files. Its clone stays small, and CI checkouts and scanners, which leave submodules out, never extract or analyse code that is not ours. A copied subtree made every clone heavier and let GitHub's managed Code Quality scan, which has no path filter, extract the whole upstream on every pull request. Agents lose nothing: setup puts the real upstream at the pinned commit on disk, and `check` fails while it is missing.
 
-Two flags matter when adding one: `--prefix` sets the directory the repo lives in, and `--squash` collapses the entire upstream history into a single commit, which avoids importing thousands of commits. Each later update then shows up as one commit, which is easy to review.
+### How to add one
+
+1. Add the submodule entry to `.gitmodules` with `update = none` and one `sparse` line per path agents need:
+
+   ```ini
+   [submodule "typescript"]
+   	path = externals/typescript
+   	url = https://github.com/microsoft/TypeScript
+   	update = none
+   	sparse = /src/
+   ```
+
+2. Record the pin as a gitlink: `git update-index --add --cacheinfo 160000,<commit>,externals/typescript`. Use the peeled release tag or the npm `gitHead` of the version in the lockfile, never a branch.
+3. Run `node --run setup`, then `node --run check`.
+
+`update = none` is required: it stops `git clone --recurse-submodules` and `git submodule update` from pulling the whole upstream. `node tools/dev/externals.mjs sync`, which setup runs, fetches only the pinned commit, without history (depth 1) and without file contents outside the `sparse` paths, so a large monorepo costs only the directories listed. Leave `sparse` out to check out the whole repository.
+
+### How to update one
+
+Move the gitlink to the new commit (step 2) and adjust `sparse` if the layout changed. Review the upstream diff between the two commits in the upstream repository; the host repository's diff is the pointer and `.gitmodules`.
+
+### CI and scanners
+
+Checkouts in CI leave submodules out by default; keep it that way. `check` notes that `externals/` is not checked out on CI and passes. A job that does read reference source runs `node tools/dev/externals.mjs sync` itself. Bots and scanners still skip `externals/`, so a job that fetched it does not analyse it.
 
 ### When this applies
 
-- Adding external repositories
-- Updating vendored dependencies
-- Configuring editors to ignore vendored code
-- Setting up agent configuration for vendored repos
+- Adding external source for agents to read
+- Updating the version agents read
+- Configuring editors and bots to ignore reference source
 
 ### When it does not apply
 
-- You need true submodule behaviour, such as tracking multiple repos independently
-- The repo has its own build system that conflicts with subtree
-- You need to contribute changes back to the vendored repo
+- The upstream has no stable public Git URL: record the exception next to the dependency instead of copying a package archive
+- You need to change the upstream's code: contribute through its own repository or a fork, and pin the fork
 
 ---
 
 ## Source code available
 
-**Preference:** Vendor external repositories into the project using Git subtree under `externals/`.
+**Preference:** Make the source of the dependencies a project leans on available under `externals/`, as pinned sparse submodules.
 
 **Rationale:** Coding agents are better at reading code than documentation. Having the source available locally lets an agent explore the actual implementation rather than isolated snippets.
 
@@ -46,8 +67,7 @@ Two flags matter when adding one: `--prefix` sets the directory the repo lives i
 
 ### When it does not apply
 
-- The external repo is too large to vendor
-- You need to contribute changes back to the vendored repo
+- The paths agents need are still too large after `sparse`
 - The repo does not have a stable public URL
 
 ---

@@ -4,10 +4,18 @@
     "sourceRoot": "tests/resources/src",
     "tags": ["type:test", "layer:backend", "capability:test"],
     "targets": {
-        "test": { "cache": false },
+        "test": { "cache": false, "inputs": ["...", "migrations", "postgresFixture"] },
         "typecheck": {
             "executor": "nx:run-commands",
+            "cache": true,
+            "inputs": [
+                "default",
+                "^default",
+                "{workspaceRoot}/ai-docs/src/18_resources/**/*",
+                { "dependentTasksOutputFiles": "**/*.d.ts", "transitive": true }
+            ],
             "options": { "command": "tsc -p tests/resources/tsconfig.json --noEmit", "cwd": "{workspaceRoot}" },
+            "outputs": [],
             "dependsOn": ["^build"]
         }
     }

@@ -22,6 +22,7 @@ import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from '@effect/vitest';
 import { createProjectGraphAsync } from '@nx/devkit';
 import { ESLint } from 'eslint';
+import tseslint from 'typescript-eslint';
 import { build } from 'vite';
 import { houseSyncedSources, jsdocAdoptedFiles } from '../../../eslint.config.mjs';
 
@@ -32,6 +33,7 @@ import { houseSyncedSources, jsdocAdoptedFiles } from '../../../eslint.config.mj
 const root = join(dirname(fileURLToPath(import.meta.url)), '../../..');
 const fixtures = 'tests/boundaries/fixtures';
 const eslint = new ESLint({ cwd: root, ignore: false });
+const untypedEslint = new ESLint({ cwd: root, ignore: false, overrideConfig: tseslint.configs.disableTypeChecked });
 
 /**
  * Keep architecture and policy diagnostics, dropping the JSDoc contract's findings on undocumented probe snippets.
@@ -67,41 +69,64 @@ describe(
     'module boundaries',
     { timeout: 60_000 },
     /** Exercise permitted edges as controls alongside forbidden imports so rules cannot simply reject everything. */ () => {
-        it('F1 lets frontend code import portable contracts and schema', /** Positive control for frontend consumption of portable modules. */ async () => {
-            expect(await rulesIn('frontend-extension/src/portable.ts')).toEqual([]);
-        });
+        it(
+            'F1 lets frontend code import portable contracts and schema',
+            /** Positive control for frontend consumption of portable modules. */ async () => {
+                expect(await rulesIn('frontend-extension/src/portable.ts')).toEqual([]);
+            }
+        );
 
-        it('F2 stops frontend code importing the backend runtime', /** Require the architecture rule, not an unrelated lint failure, on a backend edge. */ async () => {
-            expect(await rulesIn('frontend-extension/src/runtime.ts')).toEqual(['@nx/enforce-module-boundaries']);
-        });
+        it(
+            'F2 stops frontend code importing the backend runtime',
+            /** Require the architecture rule, not an unrelated lint failure, on a backend edge. */ async () => {
+                expect(await rulesIn('frontend-extension/src/runtime.ts')).toEqual(['@nx/enforce-module-boundaries']);
+            }
+        );
 
         // Nx never sees Node built-ins as external packages, so the core rules carry this case.
-        it('F3 stops portable code using Node built-ins and globals', /** Verify both import and global restrictions where Nx does not classify built-ins as packages. */ async () => {
-            expect((await rulesIn('shared-library/src/node.ts')).sort()).toEqual([
-                'no-restricted-globals',
-                'no-restricted-imports',
-                'no-restricted-imports',
-            ]);
-        });
+        it(
+            'F3 stops portable code using Node built-ins and globals',
+            /** Verify both import and global restrictions where Nx does not classify built-ins as packages. */ async () => {
+                expect((await rulesIn('shared-library/src/node.ts')).sort()).toEqual([
+                    'no-restricted-globals',
+                    'no-restricted-imports',
+                    'no-restricted-imports',
+                ]);
+            }
+        );
 
-        it('F4 bans server SDKs and Node platform layers in frontend code', /** Assert both server-only dependencies are rejected by project boundaries. */ async () => {
-            expect(await rulesIn('frontend-extension/src/server-sdk.ts')).toEqual([
-                '@nx/enforce-module-boundaries',
-                '@nx/enforce-module-boundaries',
-            ]);
-        });
+        it(
+            'F4 bans server SDKs and Node platform layers in frontend code',
+            /** Assert both server-only dependencies are rejected by project boundaries. */ async () => {
+                expect(await rulesIn('frontend-extension/src/server-sdk.ts')).toEqual([
+                    '@nx/enforce-module-boundaries',
+                    '@nx/enforce-module-boundaries',
+                ]);
+            }
+        );
 
-        it('F5 stops an extension importing an integration', /** Keep vendor integration wiring outside extension modules. */ async () => {
-            expect(await rulesIn('frontend-extension/src/integration.ts')).toEqual(['@nx/enforce-module-boundaries']);
-        });
+        it(
+            'F5 stops an extension importing an integration',
+            /** Keep vendor integration wiring outside extension modules. */ async () => {
+                expect(await rulesIn('frontend-extension/src/integration.ts')).toEqual([
+                    '@nx/enforce-module-boundaries',
+                ]);
+            }
+        );
 
-        it('F6 keeps contracts at the bottom of the graph', /** Reject a reverse dependency from core contracts into schema composition. */ async () => {
-            expect(await rulesIn('core-library/src/schema.ts')).toEqual(['@nx/enforce-module-boundaries']);
-        });
+        it(
+            'F6 keeps contracts at the bottom of the graph',
+            /** Reject a reverse dependency from core contracts into schema composition. */ async () => {
+                expect(await rulesIn('core-library/src/schema.ts')).toEqual(['@nx/enforce-module-boundaries']);
+            }
+        );
 
-        it('F9 lets portable code import effect and nothing else', /** Detect an unapproved dependency edge from the portable library fixture. */ async () => {
-            expect(await rulesIn('shared-library/src/cluster.ts')).toEqual(['@nx/enforce-module-boundaries']);
-        });
+        it(
+            'F9 lets portable code import effect and nothing else',
+            /** Detect an unapproved dependency edge from the portable library fixture. */ async () => {
+                expect(await rulesIn('shared-library/src/cluster.ts')).toEqual(['@nx/enforce-module-boundaries']);
+            }
+        );
 
         /**
          * Lint synthetic source as a real project path so Nx uses the repository's actual dependency graph.
@@ -112,7 +137,7 @@ describe(
          */
         const rulesInText = async (file: string, code: string) => {
             // The supplied workspace path determines Nx ownership even though the violating import stays in memory.
-            const [result] = await eslint.lintText(code, { filePath: join(root, file) });
+            const [result] = await untypedEslint.lintText(code, { filePath: join(root, file) });
             return (result?.messages ?? []).filter(isArchitectureDiagnostic).map(
                 /**
                  * Preserve message wording where the assertion must distinguish a cycle from a generic forbidden edge.
@@ -125,353 +150,476 @@ describe(
         };
 
         // Real packages, so the check follows the actual graph: runtime -> schema -> contracts.
-        it('F7 refuses any import that points back down the package graph', /** Prove both schema/runtime and contracts/schema reverse edges produce explicit cycle diagnostics. */ async () => {
-            // Real tagged paths make these checks sensitive to the active graph rather than fixture-only rules.
-            for (const [file, from] of [
-                ['packages/schema/src/cycle.ts', '@eventiva/runtime/host'],
-                ['packages/contracts/src/cycle.ts', '@eventiva/schema/compose'],
-            ] as const) {
-                const messages = await rulesInText(file, `import { x } from '${from}';\nexport const y = x;\n`);
-                expect(messages).toEqual([
-                    ['@nx/enforce-module-boundaries', expect.stringMatching(/^Circular dependency between/)],
-                ]);
-            }
-        });
-
-        it('F11 keeps Node built-ins, drivers and platform layers out of the action runtime', /** Require portable runtime restrictions for both built-ins and Node platform integration. */ async () => {
-            // Assert rule identities independently of reporting order so both enforcement layers remain necessary.
-            const messages = await rulesInText(
-                'packages/runtime/src/platform.ts',
-                "import { readFileSync } from 'node:fs';\nimport { NodeRuntime } from '@effect/platform-node';\nexport const x = [readFileSync, NodeRuntime];\n"
-            );
-            expect(
-                messages
-                    .map(
-                        /**
-                         * Compare enforcement identities rather than vendor diagnostic prose.
-                         *
-                         * @param diagnostic - One rule id and message pair.
-                         * @returns The rule id.
-                         */
-                        (diagnostic) => diagnostic[0]
-                    )
-                    .sort()
-            ).toEqual(['@nx/enforce-module-boundaries', 'no-restricted-imports']);
-        });
-
-        it('F15 keeps telemetry vendor SDKs and their adapters out of core, which still imports effect', /** Pin the name-based vendor rule for every import form, the graph allowlist for installed SDKs, and the integration-owned control (EVE-289). */ async () => {
-            const vendor = 'eventiva/no-vendor-telemetry';
-            /**
-             * Lint one probe at a real project path and keep only the rule identities, sorted.
-             *
-             * @param file - Workspace path the probe is linted as.
-             * @param code - Probe source text.
-             * @returns The sorted rule ids, independent of diagnostic wording and report order.
-             */
-            const ruleIds = async (file: string, code: string) =>
-                (await rulesInText(file, code))
-                    .map(
-                        /**
-                         * Compare enforcement identities rather than diagnostic prose.
-                         *
-                         * @param diagnostic - One rule id and message pair.
-                         * @returns The rule id.
-                         */
-                        (diagnostic) => diagnostic[0]
-                    )
-                    .sort();
-            /**
-             * Build a static named import probe.
-             *
-             * @param from - Module specifier the probe imports.
-             * @returns Probe source text.
-             */
-            const named = (from: string) => `import { x } from '${from}';\nexport const y = x;\n`;
-            for (const core of ['packages/contracts', 'packages/schema', 'packages/runtime']) {
-                const probe = `${core}/src/vendor-probe.ts`;
-                for (const code of [
-                    named('@sentry/node'),
-                    named('@sentry/opentelemetry'),
-                    named('@sentry-internal/browser-utils'),
-                    named('sentry-expo'),
-                    "export { x } from '@sentry/node';\n",
-                    "export const y = () => import('@sentry/node');\n",
-                    "export type Y = typeof import('@sentry/node');\n",
-                ])
-                    expect(await ruleIds(probe, code), code).toEqual([vendor]);
-                for (const from of ['@effect/opentelemetry', '@posthog/core', 'posthog-node', '@opentelemetry/api'])
-                    expect(await ruleIds(probe, named(from))).toContain(vendor);
-                for (const from of ['posthog-node', '@opentelemetry/api'])
-                    expect(await ruleIds(probe, named(from))).toContain('@nx/enforce-module-boundaries');
-                for (const from of [
-                    '@eventiva/integrations.telemetry.server/otlp',
-                    '@eventiva/integrations.posthog.server/telemetry',
-                ])
-                    expect(await ruleIds(probe, named(from))).toContain('@nx/enforce-module-boundaries');
-                for (const from of ['effect', 'effect/Tracer']) expect(await ruleIds(probe, named(from))).toEqual([]);
-                expect(await ruleIds(probe, named('./posthog-adapter'))).not.toContain(vendor);
-            }
-            for (const from of ['@opentelemetry/api', 'posthog-node', '@posthog/core'])
-                expect(
-                    await ruleIds('packages/integrations/telemetry.server/src/vendor-probe.ts', named(from))
-                ).toEqual([]);
-        });
-
-        it('F10 refuses hard-coded strings in client JSX', /** Keep visible client copy on the localization path. */ async () => {
-            // A client path activates the same JSX policy as production source.
-            const [result] = await eslint.lintText(
-                "import { Text } from 'react-native';\n\nexport const Bad = () => <Text>Hello</Text>;\n",
-                { filePath: join(root, 'apps/client/src/Bad.tsx') }
-            );
-            expect(
-                result?.messages.filter(isArchitectureDiagnostic).map(
-                    /**
-                     * Isolate the localization rule from message wording.
-                     *
-                     * @param message - One ESLint diagnostic.
-                     * @returns Its rule id.
-                     */
-                    (message) => message.ruleId
-                )
-            ).toEqual(['formatjs/no-literal-string-in-jsx']);
-        });
-
-        it('F8 refuses export * barrels in package sources', /** Keep package APIs explicit rather than allowing wildcard export growth. */ async () => {
-            // Package source paths activate the wildcard-export restriction.
-            const [result] = await eslint.lintText("export * from './action.ts';\n", {
-                filePath: join(root, 'packages/contracts/src/barrel.ts'),
-            });
-            expect(
-                result?.messages.map(
-                    /**
-                     * Identify the wildcard restriction without binding to diagnostic text.
-                     *
-                     * @param message - One ESLint diagnostic.
-                     * @returns Its rule id.
-                     */
-                    (message) => message.ruleId
-                )
-            ).toEqual(['no-restricted-syntax']);
-        });
-
-        it('routes React lifecycle work to bootstrap or event owners in every active scope', /** Exercise import policy through ESLint, including aliases and alternate loading forms. */ async () => {
-            // An unrelated architecture diagnostic must not substitute for the corrective lifecycle restriction.
-            const correction =
-                'Initialize app-owned services in bootstrap before rendering product content. Derive render state or update its owner from events; use named React imports, never useEffect.';
-            for (const file of [
-                'apps/client/src/probe.ts',
-                'apps/server/src/probe.ts',
-                'packages/runtime/src/probe.ts',
-                'packages/ui-modules/src/probe.ts',
-                'tests/boundaries/src/probe.ts',
-            ]) {
-                for (const code of [
-                    "export { useEffect } from 'react';",
-                    "import { useEffect as lifecycle } from 'react'; export { lifecycle };",
-                    "import * as React from 'react'; export const lifecycle = React.useEffect;",
-                    "import React from 'react'; export const lifecycle = React.useEffect;",
-                ]) {
-                    const diagnostics = await rulesInText(file, code);
-                    expect(
-                        diagnostics.some(
-                            /**
-                             * Require the corrective import rule even where other architecture rules also reject React.
-                             *
-                             * @param diagnostic - One rule id and message pair.
-                             * @returns Whether it is the import restriction with the lifecycle correction.
-                             */
-                            (diagnostic) =>
-                                diagnostic[0] === 'no-restricted-imports' && diagnostic[1].endsWith(correction)
-                        )
-                    ).toBe(true);
-                }
-                for (const [code, expected] of [
-                    ["export const react = import('react');", 'no-restricted-syntax'],
-                    ["export const react = require('react');", 'no-restricted-modules'],
-                ]) {
-                    const diagnostics = await rulesInText(file, code ?? '');
-                    expect(
-                        diagnostics.some(
-                            /**
-                             * Alternate loading cannot recover the forbidden hook through a namespace.
-                             *
-                             * @param diagnostic - One rule id and message pair.
-                             * @returns Whether it is the expected rule with the lifecycle correction.
-                             */
-                            (diagnostic) => diagnostic[0] === expected && diagnostic[1].endsWith(correction)
-                        )
-                    ).toBe(true);
-                }
-            }
-            expect(
-                await rulesInText(
-                    'apps/client/src/probe.ts',
-                    "export { useState, useSyncExternalStore, createElement } from 'react';"
-                )
-            ).toEqual([]);
-        });
-
-        it('rejects zero-delay UI timers with a correction while preserving real delays and local methods', /** Exercise actual frontend policies, lexical shadows and existing package restrictions together. */ async () => {
-            // Each input isolates the timer rule; an unrelated parse or empty-body error is not proof.
-            for (const file of ['apps/client/src/timer-probe.ts', 'packages/ui-modules/src/timer-probe.ts']) {
-                for (const call of [
-                    'setTimeout(done, 0)',
-                    'setTimeout(done)',
-                    'globalThis.setTimeout(done, 0)',
-                    'window["setTimeout"](done, 0)',
-                    'self.setTimeout(done, -0)',
-                    'globalThis.setTimeout?.(done, +0)',
-                ]) {
-                    expect(await rulesInText(file, `export const defer = (done: () => void) => ${call};`)).toEqual([
-                        [
-                            'eventiva/no-zero-delay-ui-timer',
-                            'Do not defer UI state with a zero-delay timer. Keep state in one owner and update it from the event; use scoped Effect scheduling for genuine timed work.',
-                        ],
-                    ]);
-                }
-                for (const code of [
-                    'export const defer = (done: () => void) => setTimeout(done, 20);',
-                    'export const defer = (args: [() => void, number]) => setTimeout(...args);',
-                    'export const update = (done: () => void) => done();',
-                    'export const local = (setTimeout: (value: number, delay: number) => number) => setTimeout(1, 0);',
-                    'export const local = (window: { setTimeout: (value: number, delay: number) => number }) => window.setTimeout(1, 0);',
-                ]) {
-                    expect(await rulesInText(file, code)).toEqual([]);
-                }
-            }
-            expect(
-                await rulesInText('packages/ui-modules/src/barrel-probe.ts', "export * from './registry.ts';")
-            ).toEqual([['no-restricted-syntax', 'No barrels: export each name explicitly.']]);
-            expect(
-                await rulesInText(
-                    'apps/server/src/timer-probe.ts',
-                    'export const defer = (done: () => void) => setTimeout(done, 0);'
-                )
-            ).toEqual([]);
-        });
-
-        it('rejects wall-clock reads in TestClock files while keeping the Effect Clock, explicit instants and other files', /** Exercise the real configuration on test paths, pairing each rejected read with a nearby legitimate time read. */ async () => {
-            /**
-             * Spell the exact corrective diagnostic for one wall-clock read form.
-             *
-             * @param read - The wall-clock expression the rule names.
-             * @returns The full message the rule must report.
-             */
-            const correction = (read: string) =>
-                `This file drives time with TestClock, but ${read} reads the wall clock, which keeps moving while TestClock.adjust moves only test time. Read the time from the clock the code under test reads (yield* Clock.currentTimeMillis for the Effect Clock) so fixture deadlines and the code under test share one timeline.`;
-            for (const file of ['tests/storage/src/clock-probe.spec.ts', 'apps/server/tests/clock-probe.spec.ts']) {
-                for (const [code, read] of [
-                    [
-                        "import { Effect, TestClock } from 'effect';\nexport const deadline = Effect.as(TestClock.adjust('2 seconds'), Date.now() + 1000);\n",
-                        'Date.now()',
-                    ],
-                    [
-                        "import { Effect, TestClock } from 'effect';\nexport const deadline = Effect.as(TestClock.adjust('2 seconds'), new Date().getTime() + 1000);\n",
-                        'new Date()',
-                    ],
-                    [
-                        "import { Effect, TestClock as Fake } from 'effect';\nexport const deadline = Effect.as(Fake.adjust(1), Date['now']() + 1000);\n",
-                        'Date.now()',
-                    ],
+        it(
+            'F7 refuses any import that points back down the package graph',
+            /** Prove both schema/runtime and contracts/schema reverse edges produce explicit cycle diagnostics. */ async () => {
+                // Real tagged paths make these checks sensitive to the active graph rather than fixture-only rules.
+                for (const [file, from] of [
+                    ['packages/schema/src/cycle.ts', '@eventiva/runtime/host'],
+                    ['packages/contracts/src/cycle.ts', '@eventiva/schema/compose'],
                 ] as const) {
-                    expect(await rulesInText(file, code)).toEqual([
-                        ['eventiva/no-wall-clock-with-test-clock', correction(read)],
+                    const messages = await rulesInText(file, `import { x } from '${from}';\nexport const y = x;\n`);
+                    expect(messages).toEqual([
+                        ['@nx/enforce-module-boundaries', expect.stringMatching(/^Circular dependency between/)],
                     ]);
                 }
-                for (const code of [
-                    "import { Clock, Effect, TestClock } from 'effect';\nexport const deadline = Effect.zipRight(TestClock.adjust('2 seconds'), Effect.map(Clock.currentTimeMillis, (now) => now + 1000));\n",
-                    "import { Effect } from 'effect';\nexport const deadline = Effect.sync(() => Date.now() + 1000);\n",
-                    "import { Effect, TestClock } from 'effect';\nexport const start = Effect.zipRight(TestClock.setTime(new Date(0)), TestClock.adjust(1));\n",
-                    "import type { TestClock } from 'effect';\nexport type Probe = TestClock.TestClock;\nexport const deadline = () => Date.now() + 1000;\n",
-                    "import { TestClock } from 'effect';\nexport const local = (Date: { now: () => number }) => TestClock.adjust(Date.now());\n",
+            }
+        );
+
+        it(
+            'F11 keeps Node built-ins, drivers and platform layers out of the action runtime',
+            /** Require portable runtime restrictions for both built-ins and Node platform integration. */ async () => {
+                // Assert rule identities independently of reporting order so both enforcement layers remain necessary.
+                const messages = await rulesInText(
+                    'packages/runtime/src/platform.ts',
+                    "import { readFileSync } from 'node:fs';\nimport { NodeRuntime } from '@effect/platform-node';\nexport const x = [readFileSync, NodeRuntime];\n"
+                );
+                expect(
+                    messages
+                        .map(
+                            /**
+                             * Compare enforcement identities rather than vendor diagnostic prose.
+                             *
+                             * @param diagnostic - One rule id and message pair.
+                             * @returns The rule id.
+                             */
+                            (diagnostic) => diagnostic[0]
+                        )
+                        .sort()
+                ).toEqual(['@nx/enforce-module-boundaries', 'no-restricted-imports']);
+            }
+        );
+
+        it(
+            'F15 keeps telemetry vendor SDKs and their adapters out of core, which still imports effect',
+            /** Pin the name-based vendor rule for every import form, the graph allowlist for installed SDKs, and the integration-owned control (EVE-289). */ async () => {
+                const vendor = 'eventiva/no-vendor-telemetry';
+                /**
+                 * Lint one probe at a real project path and keep only the rule identities, sorted.
+                 *
+                 * @param file - Workspace path the probe is linted as.
+                 * @param code - Probe source text.
+                 * @returns The sorted rule ids, independent of diagnostic wording and report order.
+                 */
+                const ruleIds = async (file: string, code: string) =>
+                    (await rulesInText(file, code))
+                        .map(
+                            /**
+                             * Compare enforcement identities rather than diagnostic prose.
+                             *
+                             * @param diagnostic - One rule id and message pair.
+                             * @returns The rule id.
+                             */
+                            (diagnostic) => diagnostic[0]
+                        )
+                        .sort();
+                /**
+                 * Build a static named import probe.
+                 *
+                 * @param from - Module specifier the probe imports.
+                 * @returns Probe source text.
+                 */
+                const named = (from: string) => `import { x } from '${from}';\nexport const y = x;\n`;
+                for (const core of ['packages/contracts', 'packages/schema', 'packages/runtime']) {
+                    const probe = `${core}/src/vendor-probe.ts`;
+                    for (const code of [
+                        named('@sentry/node'),
+                        named('@sentry/opentelemetry'),
+                        named('@sentry-internal/browser-utils'),
+                        named('sentry-expo'),
+                        "export { x } from '@sentry/node';\n",
+                        "export const y = () => import('@sentry/node');\n",
+                        "export type Y = typeof import('@sentry/node');\n",
+                    ])
+                        expect(await ruleIds(probe, code), code).toEqual([vendor]);
+                    for (const from of ['@effect/opentelemetry', '@posthog/core', 'posthog-node', '@opentelemetry/api'])
+                        expect(await ruleIds(probe, named(from))).toContain(vendor);
+                    for (const from of ['posthog-node', '@opentelemetry/api'])
+                        expect(await ruleIds(probe, named(from))).toContain('@nx/enforce-module-boundaries');
+                    for (const from of [
+                        '@eventiva/integrations.telemetry.server/otlp',
+                        '@eventiva/integrations.posthog.server/telemetry',
+                    ])
+                        expect(await ruleIds(probe, named(from))).toContain('@nx/enforce-module-boundaries');
+                    for (const from of ['effect', 'effect/Tracer'])
+                        expect(await ruleIds(probe, named(from))).toEqual([]);
+                    expect(await ruleIds(probe, named('./posthog-adapter'))).not.toContain(vendor);
+                }
+                for (const from of ['@opentelemetry/api', 'posthog-node', '@posthog/core'])
+                    expect(
+                        await ruleIds('packages/integrations/telemetry.server/src/vendor-probe.ts', named(from))
+                    ).toEqual([]);
+            }
+        );
+
+        it(
+            'EVE-321 blocks direct .handler() and prepared.run calls in production source outside execution.ts while allowing unit tests',
+            /** Verify single-path action execution lint enforcement across production files, wrappers and tests. */ async () => {
+                /**
+                 * Lint synthetic code as if it lived at `probe` and return reported rule ids.
+                 *
+                 * @param probe - Repository-relative path to simulate.
+                 * @param code - Source text to lint.
+                 * @returns Reported ESLint rule ids.
+                 */
+                const lintRuleIds = async (probe: string, code: string) => {
+                    const [result] = await untypedEslint.lintText(code, { filePath: join(root, probe) });
+                    return (result?.messages ?? []).map(
+                        /**
+                         * Extract ESLint rule id from a lint message.
+                         *
+                         * @param message - ESLint diagnostic message.
+                         * @returns Rule id string or null.
+                         */
+                        (message) => message.ruleId
+                    );
+                };
+                const directHandler =
+                    'export const run = (impl: { handler: (x: number) => number }) => impl.handler(1);\n';
+                const preparedRun = 'export const run = (prepared: { run: number }) => prepared.run;\n';
+                const directRule = 'eventiva/no-direct-action-execution';
+                for (const probe of [
+                    'apps/server/src/direct-probe.ts',
+                    'packages/runtime/src/direct-probe.ts',
+                    'packages/integrations/sql/src/direct-probe.ts',
                 ]) {
-                    expect(await rulesInText(file, code)).toEqual([]);
+                    expect(await lintRuleIds(probe, directHandler)).toContain(directRule);
+                    expect(await lintRuleIds(probe, preparedRun)).toContain(directRule);
+                }
+                expect(await lintRuleIds('packages/runtime/src/settings.ts', directHandler)).toContain(directRule);
+                expect(await lintRuleIds('packages/runtime/src/settings.ts', preparedRun)).not.toContain(directRule);
+                expect(await lintRuleIds('packages/runtime/src/execution.ts', preparedRun)).not.toContain(directRule);
+                expect(await lintRuleIds('tests/runtime/src/direct-probe.spec.ts', directHandler)).not.toContain(
+                    directRule
+                );
+                expect(await lintRuleIds('tests/runtime/src/direct-probe.spec.ts', preparedRun)).not.toContain(
+                    directRule
+                );
+                expect(await lintRuleIds('apps/server/tests/direct-probe.spec.ts', preparedRun)).not.toContain(
+                    directRule
+                );
+            }
+        );
+
+        it(
+            'F10 refuses hard-coded strings in client JSX',
+            /** Keep visible client copy on the localization path. */ async () => {
+                // A client path activates the same JSX policy as production source.
+                const [result] = await untypedEslint.lintText(
+                    "import { Text } from 'react-native';\n\nexport const Bad = () => <Text>Hello</Text>;\n",
+                    { filePath: join(root, 'apps/client/src/Bad.tsx') }
+                );
+                expect(
+                    result?.messages.filter(isArchitectureDiagnostic).map(
+                        /**
+                         * Isolate the localization rule from message wording.
+                         *
+                         * @param message - One ESLint diagnostic.
+                         * @returns Its rule id.
+                         */
+                        (message) => message.ruleId
+                    )
+                ).toEqual(['formatjs/no-literal-string-in-jsx']);
+            }
+        );
+
+        it(
+            'F8 refuses export * barrels in package sources',
+            /** Keep package APIs explicit rather than allowing wildcard export growth. */ async () => {
+                // Package source paths activate the wildcard-export restriction.
+                const [result] = await untypedEslint.lintText("export * from './action.ts';\n", {
+                    filePath: join(root, 'packages/contracts/src/barrel.ts'),
+                });
+                expect(
+                    result?.messages.map(
+                        /**
+                         * Identify the wildcard restriction without binding to diagnostic text.
+                         *
+                         * @param message - One ESLint diagnostic.
+                         * @returns Its rule id.
+                         */
+                        (message) => message.ruleId
+                    )
+                ).toEqual(['no-restricted-syntax']);
+            }
+        );
+
+        it(
+            'routes React lifecycle work to bootstrap or event owners in every active scope',
+            /** Exercise import policy through ESLint, including aliases and alternate loading forms. */ async () => {
+                // An unrelated architecture diagnostic must not substitute for the corrective lifecycle restriction.
+                const correction =
+                    'Initialize app-owned services in bootstrap before rendering product content. Derive render state or update its owner from events; use named React imports, never useEffect.';
+                for (const file of [
+                    'apps/client/src/probe.ts',
+                    'apps/server/src/probe.ts',
+                    'packages/runtime/src/probe.ts',
+                    'packages/ui-modules/src/probe.ts',
+                    'tests/boundaries/src/probe.ts',
+                ]) {
+                    for (const code of [
+                        "export { useEffect } from 'react';",
+                        "import { useEffect as lifecycle } from 'react'; export { lifecycle };",
+                        "import * as React from 'react'; export const lifecycle = React.useEffect;",
+                        "import React from 'react'; export const lifecycle = React.useEffect;",
+                    ]) {
+                        const diagnostics = await rulesInText(file, code);
+                        expect(
+                            diagnostics.some(
+                                /**
+                                 * Require the corrective import rule even where other architecture rules also reject React.
+                                 *
+                                 * @param diagnostic - One rule id and message pair.
+                                 * @returns Whether it is the import restriction with the lifecycle correction.
+                                 */
+                                (diagnostic) =>
+                                    diagnostic[0] === 'no-restricted-imports' && diagnostic[1].endsWith(correction)
+                            )
+                        ).toBe(true);
+                    }
+                    for (const [code, expected] of [
+                        ["export const react = import('react');", 'no-restricted-syntax'],
+                        ["export const react = require('react');", 'no-restricted-modules'],
+                    ]) {
+                        const diagnostics = await rulesInText(file, code ?? '');
+                        expect(
+                            diagnostics.some(
+                                /**
+                                 * Alternate loading cannot recover the forbidden hook through a namespace.
+                                 *
+                                 * @param diagnostic - One rule id and message pair.
+                                 * @returns Whether it is the expected rule with the lifecycle correction.
+                                 */
+                                (diagnostic) => diagnostic[0] === expected && diagnostic[1].endsWith(correction)
+                            )
+                        ).toBe(true);
+                    }
+                }
+                expect(
+                    await rulesInText(
+                        'apps/client/src/probe.ts',
+                        "export { useState, useSyncExternalStore, createElement } from 'react';"
+                    )
+                ).toEqual([]);
+            }
+        );
+
+        it(
+            'rejects zero-delay UI timers with a correction while preserving real delays and local methods',
+            /** Exercise actual frontend policies, lexical shadows and existing package restrictions together. */ async () => {
+                // Each input isolates the timer rule; an unrelated parse or empty-body error is not proof.
+                for (const file of ['apps/client/src/timer-probe.ts', 'packages/ui-modules/src/timer-probe.ts']) {
+                    for (const call of [
+                        'setTimeout(done, 0)',
+                        'setTimeout(done)',
+                        'globalThis.setTimeout(done, 0)',
+                        'window["setTimeout"](done, 0)',
+                        'self.setTimeout(done, -0)',
+                        'globalThis.setTimeout?.(done, +0)',
+                    ]) {
+                        expect(await rulesInText(file, `export const defer = (done: () => void) => ${call};`)).toEqual([
+                            [
+                                'eventiva/no-zero-delay-ui-timer',
+                                'Do not defer UI state with a zero-delay timer. Keep state in one owner and update it from the event; use scoped Effect scheduling for genuine timed work.',
+                            ],
+                        ]);
+                    }
+                    for (const code of [
+                        'export const defer = (done: () => void) => setTimeout(done, 20);',
+                        'export const defer = (args: [() => void, number]) => setTimeout(...args);',
+                        'export const update = (done: () => void) => done();',
+                        'export const local = (setTimeout: (value: number, delay: number) => number) => setTimeout(1, 0);',
+                        'export const local = (window: { setTimeout: (value: number, delay: number) => number }) => window.setTimeout(1, 0);',
+                    ]) {
+                        expect(await rulesInText(file, code)).toEqual([]);
+                    }
+                }
+                expect(
+                    await rulesInText('packages/ui-modules/src/barrel-probe.ts', "export * from './registry.ts';")
+                ).toEqual([['no-restricted-syntax', 'No barrels: export each name explicitly.']]);
+                expect(
+                    await rulesInText(
+                        'apps/server/src/timer-probe.ts',
+                        'export const defer = (done: () => void) => setTimeout(done, 0);'
+                    )
+                ).toEqual([]);
+            }
+        );
+
+        it(
+            'rejects wall-clock reads in TestClock files while keeping the Effect Clock, explicit instants and other files',
+            /** Exercise the real configuration on test paths, pairing each rejected read with a nearby legitimate time read. */ async () => {
+                /**
+                 * Spell the exact corrective diagnostic for one wall-clock read form.
+                 *
+                 * @param read - The wall-clock expression the rule names.
+                 * @returns The full message the rule must report.
+                 */
+                const correction = (read: string) =>
+                    `This file drives time with TestClock, but ${read} reads the wall clock, which keeps moving while TestClock.adjust moves only test time. Read the time from the clock the code under test reads (yield* Clock.currentTimeMillis for the Effect Clock) so fixture deadlines and the code under test share one timeline.`;
+                for (const file of ['tests/storage/src/clock-probe.spec.ts', 'apps/server/tests/clock-probe.spec.ts']) {
+                    for (const [code, read] of [
+                        [
+                            "import { Effect, TestClock } from 'effect';\nexport const deadline = Effect.as(TestClock.adjust('2 seconds'), Date.now() + 1000);\n",
+                            'Date.now()',
+                        ],
+                        [
+                            "import { Effect, TestClock } from 'effect';\nexport const deadline = Effect.as(TestClock.adjust('2 seconds'), new Date().getTime() + 1000);\n",
+                            'new Date()',
+                        ],
+                        [
+                            "import { Effect, TestClock as Fake } from 'effect';\nexport const deadline = Effect.as(Fake.adjust(1), Date['now']() + 1000);\n",
+                            'Date.now()',
+                        ],
+                    ] as const) {
+                        expect(await rulesInText(file, code)).toEqual([
+                            ['eventiva/no-wall-clock-with-test-clock', correction(read)],
+                        ]);
+                    }
+                    for (const code of [
+                        "import { Clock, Effect, TestClock } from 'effect';\nexport const deadline = Effect.zipRight(TestClock.adjust('2 seconds'), Effect.map(Clock.currentTimeMillis, (now) => now + 1000));\n",
+                        "import { Effect } from 'effect';\nexport const deadline = Effect.sync(() => Date.now() + 1000);\n",
+                        "import { Effect, TestClock } from 'effect';\nexport const start = Effect.zipRight(TestClock.setTime(new Date(0)), TestClock.adjust(1));\n",
+                        "import type { TestClock } from 'effect';\nexport type Probe = TestClock.TestClock;\nexport const deadline = () => Date.now() + 1000;\n",
+                        "import { TestClock } from 'effect';\nexport const local = (Date: { now: () => number }) => TestClock.adjust(Date.now());\n",
+                    ]) {
+                        expect(await rulesInText(file, code)).toEqual([]);
+                    }
                 }
             }
-        });
+        );
 
-        it('holds adopted packages to the JSDoc contract and refuses banned tags', /** Exercise the jsdoc rule set through ESLint on an adopted package path, with a passing control. */ async () => {
-            const filePath = join(root, 'packages/integrations/formatjs/src/jsdoc-probe.ts');
-            /**
-             * Build a fully documented export carrying the given extra tag lines.
-             *
-             * @param tags - Extra JSDoc tag lines to insert.
-             * @returns The probe source text.
-             */
-            const documented = (tags: string) =>
-                [
-                    '/**',
-                    ' * Read one catalogue entry for the caller.',
-                    ' *',
-                    ' * @since 0.0.1',
-                    tags,
-                    ' * @param key - The catalogue key to read.',
-                    ' * @returns The entry text, or the key itself when the entry is missing.',
-                    ' * @example',
-                    " * entry('shell.title');",
-                    ' */',
-                    'export const entry = (key: string): string => key;',
-                    '',
-                ].join('\n');
-            /**
-             * Lint source as an adopted formatjs file and keep each rule with its message.
-             *
-             * @param code - The probe source text.
-             * @returns Each diagnostic's rule id and message.
-             */
-            const lint = async (code: string) =>
-                (await eslint.lintText(code, { filePath }))[0]?.messages.map(
-                    /**
-                     * Keep the rule and its corrective message, not positions.
-                     *
-                     * @param message - One ESLint diagnostic.
-                     * @returns Its rule id and message.
-                     */
-                    (message) => ({
-                        rule: message.ruleId,
-                        message: message.message,
-                    })
-                ) ?? [];
-            expect(
-                await lint(
-                    documented(
-                        ' * @access inventory.catalogue.read\n * @fails {CatalogueMissing} When the catalogue is not loaded.'
-                    )
-                )
-            ).toEqual([]);
-            for (const [tag, correction] of [
-                [' * @throws {Error} Never.', /@fails/],
-                [' * @exception {Error} Never.', /@fails/],
-                [' * @author Someone', /Git records/],
-                [' * @license MIT', /file header/],
-                [' * @version 1.0.0', /@since/],
-                [' * @access admin', /resource or action permission/],
-                [' * @access public', /resource or action permission/],
-            ] as const) {
-                const messages = await lint(documented(tag));
-                expect(
-                    messages.some(
+        it(
+            'holds adopted packages to the JSDoc contract and refuses banned tags',
+            /** Exercise the jsdoc rule set through ESLint on an adopted package path, with a passing control. */ async () => {
+                const filePath = join(root, 'packages/integrations/formatjs/src/jsdoc-probe.ts');
+                /**
+                 * Build a fully documented export carrying the given extra tag lines.
+                 *
+                 * @param tags - Extra JSDoc tag lines to insert.
+                 * @returns The probe source text.
+                 */
+                const documented = (tags: string) =>
+                    [
+                        '/**',
+                        ' * Read one catalogue entry for the caller.',
+                        ' *',
+                        ' * @since 0.0.1',
+                        tags,
+                        ' * @param key - The catalogue key to read.',
+                        ' * @returns The entry text, or the key itself when the entry is missing.',
+                        ' * @example',
+                        " * entry('shell.title');",
+                        ' */',
+                        'export const entry = (key: string): string => key;',
+                        '',
+                    ].join('\n');
+                /**
+                 * Lint source as an adopted formatjs file and keep each rule with its message.
+                 *
+                 * @param code - The probe source text.
+                 * @returns Each diagnostic's rule id and message.
+                 */
+                const lint = async (code: string) =>
+                    (await untypedEslint.lintText(code, { filePath }))[0]?.messages.map(
                         /**
-                         * Require the corrective diagnostic from the tag ban, not just any failure.
+                         * Keep the rule and its corrective message, not positions.
                          *
-                         * @param entry - One rule id and message pair.
-                         * @returns Whether it is the tag ban with the expected correction.
+                         * @param message - One ESLint diagnostic.
+                         * @returns Its rule id and message.
                          */
-                        (entry) => entry.rule === 'jsdoc/no-restricted-syntax' && correction.test(entry.message)
+                        (message) => ({
+                            rule: message.ruleId,
+                            message: message.message,
+                        })
+                    ) ?? [];
+                expect(
+                    await lint(
+                        documented(
+                            ' * @access inventory.catalogue.read\n * @fails {CatalogueMissing} When the catalogue is not loaded.'
+                        )
                     )
-                ).toBe(true);
+                ).toEqual([]);
+                for (const [tag, correction] of [
+                    [' * @throws {Error} Never.', /@fails/],
+                    [' * @exception {Error} Never.', /@fails/],
+                    [' * @author Someone', /Git records/],
+                    [' * @license MIT', /file header/],
+                    [' * @version 1.0.0', /@since/],
+                    [' * @access admin', /resource or action permission/],
+                    [' * @access public', /resource or action permission/],
+                ] as const) {
+                    const messages = await lint(documented(tag));
+                    expect(
+                        messages.some(
+                            /**
+                             * Require the corrective diagnostic from the tag ban, not just any failure.
+                             *
+                             * @param entry - One rule id and message pair.
+                             * @returns Whether it is the tag ban with the expected correction.
+                             */
+                            (entry) => entry.rule === 'jsdoc/no-restricted-syntax' && correction.test(entry.message)
+                        )
+                    ).toBe(true);
+                }
+                expect(
+                    await lint('/** Read one entry. */\nexport const entry = (key: string): string => key;\n')
+                ).toEqual(
+                    expect.arrayContaining([
+                        expect.objectContaining({ rule: 'jsdoc/require-param' }),
+                        expect.objectContaining({ rule: 'jsdoc/require-returns' }),
+                        expect.objectContaining({ rule: 'jsdoc/require-example' }),
+                        expect.objectContaining({
+                            message: 'Record when this export arrived with @since <package version>.',
+                        }),
+                    ])
+                );
             }
-            expect(await lint('/** Read one entry. */\nexport const entry = (key: string): string => key;\n')).toEqual(
-                expect.arrayContaining([
-                    expect.objectContaining({ rule: 'jsdoc/require-param' }),
-                    expect.objectContaining({ rule: 'jsdoc/require-returns' }),
-                    expect.objectContaining({ rule: 'jsdoc/require-example' }),
-                    expect.objectContaining({
-                        message: 'Record when this export arrived with @since <package version>.',
-                    }),
-                ])
-            );
-        });
+        );
+
+        it(
+            'enforces typed ESLint only on production src and keeps the telemetry boundary narrow',
+            /** Verify projectService runs on production src, skips tests and tools, and keeps typed rules active in telemetry.ts. */ async () => {
+                const floatingPromise = 'export const run = (): void => { Promise.resolve(1); };\n';
+                /**
+                 * Lint synthetic code against an existing workspace path with the real production ESLint configuration.
+                 *
+                 * @param file - Existing workspace file path determining ESLint scope and projectService resolution.
+                 * @param code - Source text to evaluate.
+                 * @returns Non-JSDoc rule ids emitted by ESLint.
+                 */
+                const typedRuleIds = async (file: string, code: string) => {
+                    const [result] = await eslint.lintText(code, { filePath: join(root, file) });
+                    return (result?.messages ?? []).filter(isArchitectureDiagnostic).map(
+                        /**
+                         * Retain rule identifiers for assertions without coupling to wording.
+                         *
+                         * @param message - One ESLint diagnostic.
+                         * @returns Its rule id.
+                         */
+                        (message) => message.ruleId
+                    );
+                };
+                expect(await typedRuleIds('packages/contracts/src/action.ts', floatingPromise)).toContain(
+                    '@typescript-eslint/no-floating-promises'
+                );
+                expect(await typedRuleIds('apps/server/src/main.ts', floatingPromise)).toContain(
+                    '@typescript-eslint/no-floating-promises'
+                );
+                expect(await typedRuleIds('packages/runtime/src/telemetry.ts', floatingPromise)).toContain(
+                    '@typescript-eslint/no-floating-promises'
+                );
+                expect(await typedRuleIds('apps/client/src/bootstrap.spec.ts', floatingPromise)).not.toContain(
+                    '@typescript-eslint/no-floating-promises'
+                );
+                expect(await typedRuleIds('tests/runtime/src/execution.spec.ts', floatingPromise)).not.toContain(
+                    '@typescript-eslint/no-floating-promises'
+                );
+                expect(await typedRuleIds('tools/lint/security.mjs', floatingPromise)).not.toContain(
+                    '@typescript-eslint/no-floating-promises'
+                );
+            }
+        );
     }
 );
 
@@ -632,138 +780,150 @@ describe(
     /** Prove the real config's files reach exactly one Nx lint target, so `nx run-many -t lint` enforces what the config adopts. */ () => {
         const discovered = new ESLint({ cwd: root });
 
-        it('lints every first-party source from exactly the lint target of the project that owns it', /** The root project's target covers root tooling without re-linting files other projects own. */ async () => {
-            const { lintable, misrouted, lintedBy } = await lintCoverage();
-            expect(misrouted).toEqual([]);
-            for (const file of ['eslint.config.mjs', 'vitest.shared.ts', 'tools/comments/policy.mjs'])
-                expect(lintedBy.get(file)).toEqual(['@eventiva/eventiva']);
-            expect(lintable.has('tests/boundaries/src/boundaries.spec.ts')).toBe(true);
-            expect(lintedBy.get('tests/boundaries/src/boundaries.spec.ts')).toEqual(['@eventiva/boundaries-tests']);
-        });
+        it(
+            'lints every first-party source from exactly the lint target of the project that owns it',
+            /** The root project's target covers root tooling without re-linting files other projects own. */ async () => {
+                const { lintable, misrouted, lintedBy } = await lintCoverage();
+                expect(misrouted).toEqual([]);
+                for (const file of ['eslint.config.mjs', 'vitest.shared.ts', 'tools/comments/policy.mjs'])
+                    expect(lintedBy.get(file)).toEqual(['@eventiva/eventiva']);
+                expect(lintable.has('tests/boundaries/src/boundaries.spec.ts')).toBe(true);
+                expect(lintedBy.get('tests/boundaries/src/boundaries.spec.ts')).toEqual(['@eventiva/boundaries-tests']);
+            }
+        );
 
-        it('adopts the JSDoc contract only where a lint target runs it', /** A glob that reaches no linted file, or a file ignored for any reason but the house sync, adopts nothing. */ async () => {
-            const { tracked, lintable, lintedBy } = await lintCoverage();
-            const synced = new Set(houseSyncedSources('tools'));
-            for (const glob of jsdocAdoptedFiles) {
-                const matches = tracked.filter(
-                    /**
-                     * Expand the adopted glob over the git index, as ESLint matches it against workspace paths.
-                     *
-                     * @param file - One tracked source.
-                     * @returns Whether the glob selects it.
-                     */
-                    (file) => matchesGlob(file, glob)
-                );
-                const adopted = matches.filter(
-                    /**
-                     * Keep the files the config actually checks.
-                     *
-                     * @param file - One selected source.
-                     * @returns Whether the root config lints it.
-                     */
-                    (file) => lintable.has(file)
-                );
-                expect(adopted.length, `${glob} must select at least one linted file`).toBeGreaterThan(0);
-                expect(
-                    matches.filter(
+        it(
+            'adopts the JSDoc contract only where a lint target runs it',
+            /** A glob that reaches no linted file, or a file ignored for any reason but the house sync, adopts nothing. */ async () => {
+                const { tracked, lintable, lintedBy } = await lintCoverage();
+                const synced = new Set(houseSyncedSources('tools'));
+                for (const glob of jsdocAdoptedFiles) {
+                    const matches = tracked.filter(
                         /**
-                         * Find selected files the config skips for a reason other than house ownership.
+                         * Expand the adopted glob over the git index, as ESLint matches it against workspace paths.
+                         *
+                         * @param file - One tracked source.
+                         * @returns Whether the glob selects it.
+                         */
+                        (file) => matchesGlob(file, glob)
+                    );
+                    const adopted = matches.filter(
+                        /**
+                         * Keep the files the config actually checks.
                          *
                          * @param file - One selected source.
-                         * @returns Whether it is ignored without being house-synced.
+                         * @returns Whether the root config lints it.
                          */
-                        (file) => !lintable.has(file) && !synced.has(file)
-                    ),
-                    `${glob} selects ignored files`
-                ).toEqual([]);
-                expect(
-                    adopted.filter(
-                        /**
-                         * Find adopted files that no single lint target checks.
-                         *
-                         * @param file - One adopted source.
-                         * @returns Whether its target count differs from one.
-                         */
-                        (file) => lintedBy.get(file)?.length !== 1
-                    ),
-                    `${glob} adopts files no lint target checks`
-                ).toEqual([]);
+                        (file) => lintable.has(file)
+                    );
+                    expect(adopted.length, `${glob} must select at least one linted file`).toBeGreaterThan(0);
+                    expect(
+                        matches.filter(
+                            /**
+                             * Find selected files the config skips for a reason other than house ownership.
+                             *
+                             * @param file - One selected source.
+                             * @returns Whether it is ignored without being house-synced.
+                             */
+                            (file) => !lintable.has(file) && !synced.has(file)
+                        ),
+                        `${glob} selects ignored files`
+                    ).toEqual([]);
+                    expect(
+                        adopted.filter(
+                            /**
+                             * Find adopted files that no single lint target checks.
+                             *
+                             * @param file - One adopted source.
+                             * @returns Whether its target count differs from one.
+                             */
+                            (file) => lintedBy.get(file)?.length !== 1
+                        ),
+                        `${glob} adopts files no lint target checks`
+                    ).toEqual([]);
+                }
             }
-        });
+        );
 
-        it('reports a missing contract on an Eventiva-owned root tool', /** The root target's files get the same contract as package sources, with a passing control. */ async () => {
-            const filePath = join(root, 'tools/verification/contract-probe.mjs');
-            expect(await discovered.isPathIgnored(filePath)).toBe(false);
-            /**
-             * Lint source as a root tool and keep each rule with its message.
-             *
-             * @param code - The probe source text.
-             * @returns Each diagnostic's rule id and message.
-             */
-            const lint = async (code: string) =>
-                (await discovered.lintText(code, { filePath }))[0]?.messages.map(
-                    /**
-                     * Keep the rule and its corrective message, not positions.
-                     *
-                     * @param message - One ESLint diagnostic.
-                     * @returns Its rule id and message.
-                     */
-                    (message) => ({ rule: message.ruleId, message: message.message })
-                ) ?? [];
-            const contract = [
-                '/**',
-                ' * Name one verification stage for its report line.',
-                ' *',
-                ' * @since 0.0.1',
-                ' * @param {string} name - The command the stage runs.',
-                ' * @returns {string} The same command, unchanged.',
-                ' * @example',
-                " * stage('verify:static');",
-                ' */',
-                'export const stage = (name) => name;',
-                '',
-            ].join('\n');
-            expect(await lint(contract)).toEqual([]);
-            expect(await lint('export const stage = (name) => name;\n')).toEqual(
-                expect.arrayContaining([expect.objectContaining({ rule: 'jsdoc/require-jsdoc' })])
-            );
-            expect(await lint(contract.replace(' * @since 0.0.1\n', ''))).toEqual([
-                {
-                    rule: 'jsdoc/no-restricted-syntax',
-                    message: 'Record when this export arrived with @since <package version>.',
-                },
-            ]);
-        });
+        it(
+            'reports a missing contract on an Eventiva-owned root tool',
+            /** The root target's files get the same contract as package sources, with a passing control. */ async () => {
+                const filePath = join(root, 'tools/verification/contract-probe.mjs');
+                expect(await discovered.isPathIgnored(filePath)).toBe(false);
+                /**
+                 * Lint source as a root tool and keep each rule with its message.
+                 *
+                 * @param code - The probe source text.
+                 * @returns Each diagnostic's rule id and message.
+                 */
+                const lint = async (code: string) =>
+                    (await discovered.lintText(code, { filePath }))[0]?.messages.map(
+                        /**
+                         * Keep the rule and its corrective message, not positions.
+                         *
+                         * @param message - One ESLint diagnostic.
+                         * @returns Its rule id and message.
+                         */
+                        (message) => ({ rule: message.ruleId, message: message.message })
+                    ) ?? [];
+                const contract = [
+                    '/**',
+                    ' * Name one verification stage for its report line.',
+                    ' *',
+                    ' * @since 0.0.1',
+                    ' * @param {string} name - The command the stage runs.',
+                    ' * @returns {string} The same command, unchanged.',
+                    ' * @example',
+                    " * stage('verify:static');",
+                    ' */',
+                    'export const stage = (name) => name;',
+                    '',
+                ].join('\n');
+                expect(await lint(contract)).toEqual([]);
+                expect(await lint('export const stage = (name) => name;\n')).toEqual(
+                    expect.arrayContaining([expect.objectContaining({ rule: 'jsdoc/require-jsdoc' })])
+                );
+                expect(await lint(contract.replace(' * @since 0.0.1\n', ''))).toEqual([
+                    {
+                        rule: 'jsdoc/no-restricted-syntax',
+                        message: 'Record when this export arrived with @since <package version>.',
+                    },
+                ]);
+            }
+        );
 
-        it('leaves only files whose opening lines carry the house sync marker to Resnovas/.github', /** The marker in a header excludes a file; the same text later in an Eventiva file does not. */ async () => {
-            const dir = 'tests/boundaries/test-output/house-synced';
-            rmSync(join(root, dir), { recursive: true, force: true });
-            mkdirSync(join(root, dir, 'nested'), { recursive: true });
-            writeFileSync(
-                join(root, dir, 'nested/header.mjs'),
-                `// ${syncedMarker} templates/tools/header.mjs. Edit it there.\nexport const header = 1;\n`
-            );
-            writeFileSync(
-                join(root, dir, 'line-12.ts'),
-                `${'export {};\n'.repeat(11)}export const marker = '${syncedMarker}';\n`
-            );
-            writeFileSync(
-                join(root, dir, 'line-13.mjs'),
-                `${'export {};\n'.repeat(12)}export const marker = '${syncedMarker}';\n`
-            );
-            writeFileSync(join(root, dir, 'notes.md'), `${syncedMarker}\n`);
-            expect(houseSyncedSources(dir)).toEqual([`${dir}/line-12.ts`, `${dir}/nested/header.mjs`]);
+        it(
+            'leaves only files whose opening lines carry the house sync marker to Resnovas/.github',
+            /** The marker in a header excludes a file; the same text later in an Eventiva file does not. */ async () => {
+                const dir = 'tests/boundaries/test-output/house-synced';
+                rmSync(join(root, dir), { recursive: true, force: true });
+                mkdirSync(join(root, dir, 'nested'), { recursive: true });
+                writeFileSync(
+                    join(root, dir, 'nested/header.mjs'),
+                    `// ${syncedMarker} templates/tools/header.mjs. Edit it there.\nexport const header = 1;\n`
+                );
+                writeFileSync(
+                    join(root, dir, 'line-12.ts'),
+                    `${'export {};\n'.repeat(11)}export const marker = '${syncedMarker}';\n`
+                );
+                writeFileSync(
+                    join(root, dir, 'line-13.mjs'),
+                    `${'export {};\n'.repeat(12)}export const marker = '${syncedMarker}';\n`
+                );
+                writeFileSync(join(root, dir, 'notes.md'), `${syncedMarker}\n`);
+                expect(houseSyncedSources(dir)).toEqual([`${dir}/line-12.ts`, `${dir}/nested/header.mjs`]);
 
-            const synced = 'tools/test-process/process.mjs';
-            expect(readFileSync(join(root, synced), 'utf8').split('\n', 1)[0]).toContain(syncedMarker);
-            expect(await discovered.isPathIgnored(join(root, synced))).toBe(true);
-            const owned = 'tools/comments/policy.mjs';
-            const text = readFileSync(join(root, owned), 'utf8');
-            expect(text.indexOf(syncedMarker)).toBeGreaterThan(text.split('\n', 12).join('\n').length);
-            expect(await discovered.isPathIgnored(join(root, owned))).toBe(false);
-            expect(houseSyncedSources('tools')).toEqual(expect.arrayContaining([synced]));
-            expect(houseSyncedSources('tools')).not.toContain(owned);
-        });
+                const synced = 'tools/test-process/process.mjs';
+                expect(readFileSync(join(root, synced), 'utf8').split('\n', 1)[0]).toContain(syncedMarker);
+                expect(await discovered.isPathIgnored(join(root, synced))).toBe(true);
+                const owned = 'tools/comments/policy.mjs';
+                const text = readFileSync(join(root, owned), 'utf8');
+                expect(text.indexOf(syncedMarker)).toBeGreaterThan(text.split('\n', 12).join('\n').length);
+                expect(await discovered.isPathIgnored(join(root, owned))).toBe(false);
+                expect(houseSyncedSources('tools')).toEqual(expect.arrayContaining([synced]));
+                expect(houseSyncedSources('tools')).not.toContain(owned);
+            }
+        );
     }
 );
 
@@ -789,130 +949,142 @@ const filesUnder = (dir: string): ReadonlyArray<string> =>
         }
     );
 
-describe('package hygiene', /** Verify portable package exports and historical-source isolation without importing the archive. */ () => {
-    // Per-manifest checks are vacuous if discovery misses a package, so pin the discovered package set too.
-    const manifests = filesUnder(join(root, 'packages')).filter(
-        /**
-         * Select owned package manifests, not arbitrary source JSON.
-         *
-         * @param file - One owned file path.
-         * @returns Whether it is a package manifest.
-         */
-        (file) => file.endsWith('/package.json')
-    );
-
-    it('finds every library package', /** Pin enumeration coverage so a missing package cannot silently escape the per-manifest assertions. */ () => {
-        expect(
-            manifests
-                .map(
-                    /**
-                     * Normalize manifest directories for stable repository-relative expectations.
-                     *
-                     * @param file - One manifest path.
-                     * @returns Its package directory relative to the repository root.
-                     */
-                    (file) => relative(root, dirname(file))
-                )
-                .sort()
-        ).toEqual([
-            'packages/contracts',
-            'packages/integrations/formatjs',
-            'packages/integrations/http-client',
-            'packages/integrations/oidc',
-            'packages/integrations/openfeature-client',
-            'packages/integrations/openfeature-server',
-            'packages/integrations/posthog-client',
-            'packages/integrations/posthog-server',
-            'packages/integrations/sql',
-            'packages/integrations/telemetry.server',
-            'packages/integrations/trust.server',
-            'packages/runtime',
-            'packages/schema',
-            'packages/ui-modules',
-        ]);
-    });
-
-    it.each(
-        manifests.map(
+describe(
+    'package hygiene',
+    /** Verify portable package exports and historical-source isolation without importing the archive. */ () => {
+        // Per-manifest checks are vacuous if discovery misses a package, so pin the discovered package set too.
+        const manifests = filesUnder(join(root, 'packages')).filter(
             /**
-             * Name each hygiene case with its owning package while retaining its absolute read path.
+             * Select owned package manifests, not arbitrary source JSON.
              *
-             * @param file - One manifest path.
-             * @returns The case name and the manifest path.
+             * @param file - One owned file path.
+             * @returns Whether it is a package manifest.
              */
-            (file) => [relative(root, dirname(file)), file]
-        )
-    )(
-        '%s is an ESM package of explicit subpaths with no side effects',
-        /**
-         * Require ESM explicit source subpaths and peer-only Effect ownership for every discovered package.
-         *
-         * @param _name - The case name; unused.
-         * @param file - The manifest path.
-         */
-        (_name, file) => {
-            const manifest = JSON.parse(readFileSync(file, 'utf8'));
-            expect(manifest.type).toBe('module');
-            expect(manifest.sideEffects).toBe(false);
-            expect(manifest.main).toBeUndefined();
-            expect(Object.keys(manifest.exports)).not.toContain('.');
-            for (const [subpath, target] of Object.entries(manifest.exports)) {
-                if (subpath === './package.json') continue;
-                expect(target).toMatchObject({ '@eventiva/source': expect.stringMatching(/^\.\/src\/.+\.tsx?$/) });
+            (file) => file.endsWith('/package.json')
+        );
+
+        it(
+            'finds every library package',
+            /** Pin enumeration coverage so a missing package cannot silently escape the per-manifest assertions. */ () => {
+                expect(
+                    manifests
+                        .map(
+                            /**
+                             * Normalize manifest directories for stable repository-relative expectations.
+                             *
+                             * @param file - One manifest path.
+                             * @returns Its package directory relative to the repository root.
+                             */
+                            (file) => relative(root, dirname(file))
+                        )
+                        .sort()
+                ).toEqual([
+                    'packages/contracts',
+                    'packages/integrations/formatjs',
+                    'packages/integrations/http-client',
+                    'packages/integrations/oidc',
+                    'packages/integrations/openfeature-client',
+                    'packages/integrations/openfeature-server',
+                    'packages/integrations/posthog-client',
+                    'packages/integrations/posthog-server',
+                    'packages/integrations/sql',
+                    'packages/integrations/telemetry.server',
+                    'packages/integrations/trust.server',
+                    'packages/runtime',
+                    'packages/schema',
+                    'packages/ui-modules',
+                ]);
             }
-            // One shared copy of effect: a peer wherever the sources use it, never a direct dependency.
-            const usesEffect = filesUnder(join(dirname(file), 'src')).some(
-                /**
-                 * Infer whether this package needs the shared Effect peer from its authored imports.
-                 *
-                 * @param source - One source file of the package.
-                 * @returns Whether it imports `effect`.
-                 */
-                (source) => /from 'effect'/.test(readFileSync(source, 'utf8'))
-            );
-            expect(manifest.peerDependencies?.effect).toEqual(usesEffect ? 'catalog:' : undefined);
-            expect(manifest.dependencies?.effect).toBeUndefined();
-        }
-    );
+        );
 
-    it('uses exactly the lowercase top-level archive path on case-sensitive and case-insensitive filesystems', /** Check stored directory spelling rather than filesystem-dependent lookup behavior. */ () => {
-        // Directory entries expose the stored spelling even when path lookup ignores case.
-        expect(
-            readdirSync(root).filter(
+        it.each(
+            manifests.map(
                 /**
-                 * Select archive-name case variants without changing the stored spelling.
+                 * Name each hygiene case with its owning package while retaining its absolute read path.
                  *
-                 * @param name - One top-level entry name.
-                 * @returns Whether it spells `examples` in any case.
+                 * @param file - One manifest path.
+                 * @returns The case name and the manifest path.
                  */
-                (name) => name.toLowerCase() === 'examples'
+                (file) => [relative(root, dirname(file)), file]
             )
-        ).toEqual(['examples']);
-    });
+        )(
+            '%s is an ESM package of explicit subpaths with no side effects',
+            /**
+             * Require ESM explicit source subpaths and peer-only Effect ownership for every discovered package.
+             *
+             * @param _name - The case name; unused.
+             * @param file - The manifest path.
+             */
+            (_name, file) => {
+                const manifest = JSON.parse(readFileSync(file, 'utf8'));
+                expect(manifest.type).toBe('module');
+                expect(manifest.sideEffects).toBe(false);
+                expect(manifest.main).toBeUndefined();
+                expect(Object.keys(manifest.exports)).not.toContain('.');
+                for (const [subpath, target] of Object.entries(manifest.exports)) {
+                    if (subpath === './package.json') continue;
+                    expect(target).toMatchObject({ '@eventiva/source': expect.stringMatching(/^\.\/src\/.+\.tsx?$/) });
+                }
+                // One shared copy of effect: a peer wherever the sources use it, never a direct dependency.
+                const usesEffect = filesUnder(join(dirname(file), 'src')).some(
+                    /**
+                     * Infer whether this package needs the shared Effect peer from its authored imports.
+                     *
+                     * @param source - One source file of the package.
+                     * @returns Whether it imports `effect`.
+                     */
+                    (source) => /from 'effect'/.test(readFileSync(source, 'utf8'))
+                );
+                expect(manifest.peerDependencies?.effect).toEqual(usesEffect ? 'catalog:' : undefined);
+                expect(manifest.dependencies?.effect).toBeUndefined();
+            }
+        );
 
-    it('keeps the historical snapshots out of every production import', /** Reject archive references throughout active application and package source. */ () => {
-        // Archived source may legitimately retain historical imports; only active roots define this boundary.
-        const sources = ['apps', 'packages'].flatMap(
-            /**
-             * Enumerate active source roots only; historical fixtures are not production.
-             *
-             * @param top - One active top-level directory.
-             * @returns Every owned file below it.
-             */
-            (top) => filesUnder(join(root, top))
+        it(
+            'uses exactly the lowercase top-level archive path on case-sensitive and case-insensitive filesystems',
+            /** Check stored directory spelling rather than filesystem-dependent lookup behavior. */ () => {
+                // Directory entries expose the stored spelling even when path lookup ignores case.
+                expect(
+                    readdirSync(root).filter(
+                        /**
+                         * Select archive-name case variants without changing the stored spelling.
+                         *
+                         * @param name - One top-level entry name.
+                         * @returns Whether it spells `examples` in any case.
+                         */
+                        (name) => name.toLowerCase() === 'examples'
+                    )
+                ).toEqual(['examples']);
+            }
         );
-        const offenders = sources.filter(
-            /**
-             * Scan import-bearing text case-insensitively so either archive spelling remains forbidden.
-             *
-             * @param file - One active source file.
-             * @returns Whether it is source that references the archive.
-             */
-            (file) => /\.(ts|tsx|js|mjs|json)$/.test(file) && /examples\//i.test(readFileSync(file, 'utf8'))
+
+        it(
+            'keeps the historical snapshots out of every production import',
+            /** Reject archive references throughout active application and package source. */ () => {
+                // Archived source may legitimately retain historical imports; only active roots define this boundary.
+                const sources = ['apps', 'packages'].flatMap(
+                    /**
+                     * Enumerate active source roots only; historical fixtures are not production.
+                     *
+                     * @param top - One active top-level directory.
+                     * @returns Every owned file below it.
+                     */
+                    (top) => filesUnder(join(root, top))
+                );
+                const offenders = sources.filter(
+                    /**
+                     * Scan import-bearing text case-insensitively so either archive spelling remains forbidden.
+                     *
+                     * @param file - One active source file.
+                     * @returns Whether it is source that references the archive.
+                     */
+                    (file) => /\.(ts|tsx|js|mjs|json)$/.test(file) && /examples\//i.test(readFileSync(file, 'utf8'))
+                );
+                expect(offenders).toEqual([]);
+            }
         );
-        expect(offenders).toEqual([]);
-    });
-});
+    }
+);
 
 // Portability beyond lint: bundle every portable subpath for the browser, as
 // Metro and the web export do, and compile the bundle with React Native's own
@@ -1037,130 +1209,139 @@ describe(
             return { modules: [...modules], requested: [...requested], code: chunk?.code ?? '', file };
         };
 
-        it('F12 contains only the portable packages and effect, with no Node import', /** Bound the real browser bundle to portable source, Effect's dependency closure and compiler helpers. */ async () => {
-            const { modules, requested, code } = await bundle('portable', portable);
-            expect(portable).toEqual(
-                expect.arrayContaining(['@eventiva/contracts/caller', '@eventiva/schema/compose'])
-            );
-            // effect and everything it depends on; nothing else from node_modules.
-            const closure = new Set<string>();
-            /**
-             * Resolve transitive runtime dependencies from their owning manifest and deduplicate cycles.
-             *
-             * @param name - The package to resolve.
-             * @param from - The manifest that depends on it.
-             */
-            const visit = (name: string, from: string) => {
-                if (closure.has(name)) return;
-                closure.add(name);
-                // Node's lookup, by hand: some packages do not export their package.json.
-                let dir = dirname(realpathSync(from));
-                while (!existsSync(join(dir, 'node_modules', name, 'package.json'))) {
-                    if (dirname(dir) === dir) throw new Error(`cannot find ${name} from ${from}`);
-                    dir = dirname(dir);
-                }
-                const manifest = realpathSync(join(dir, 'node_modules', name, 'package.json'));
-                const { dependencies = {} } = JSON.parse(readFileSync(manifest, 'utf8'));
-                for (const dependency of Object.keys(dependencies)) visit(dependency, manifest);
-            };
-            visit('effect', join(root, 'packages/contracts/package.json'));
-            expect([...closure]).toEqual(expect.arrayContaining(['effect', 'fast-check']));
-            /**
-             * Accept only portable source, generated entry/helpers and packages reachable from Effect.
-             *
-             * @param id - One included module path.
-             * @returns Whether the bundle may contain it.
-             */
-            const allowed = (id: string) =>
-                /^packages\/(contracts|schema)\/src\//.test(id) ||
-                id.startsWith('tests/boundaries/test-output/bundle/') ||
-                // Transpilation helpers the bundler itself injects for class fields.
-                id.includes('@oxc-project+runtime@') ||
-                [...closure].some(
-                    /**
-                     * Match pnpm's encoded package directory without admitting arbitrary installed modules.
-                     *
-                     * @param name - One package in Effect's closure.
-                     * @returns Whether the module lives in that package's pnpm directory.
-                     */
-                    (name) => id.startsWith(`node_modules/.pnpm/${name.replace('/', '+')}@`)
+        it(
+            'F12 contains only the portable packages and effect, with no Node import',
+            /** Bound the real browser bundle to portable source, Effect's dependency closure and compiler helpers. */ async () => {
+                const { modules, requested, code } = await bundle('portable', portable);
+                expect(portable).toEqual(
+                    expect.arrayContaining(['@eventiva/contracts/caller', '@eventiva/schema/compose'])
                 );
-            expect(
-                modules.filter(
-                    /**
-                     * Identify included modules outside the permitted closure.
-                     *
-                     * @param id - One included module path.
-                     * @returns Whether it is not allowed.
-                     */
-                    (id) => !allowed(id)
-                )
-            ).toEqual([]);
-            const node = new Set(
-                builtinModules.flatMap(
-                    /**
-                     * Cover both spellings of each Node built-in.
-                     *
-                     * @param name - One Node built-in module name.
-                     * @returns The bare and `node:` spellings.
-                     */
-                    (name) => [name, `node:${name}`]
-                )
-            );
-            expect(
-                requested.filter(
-                    /**
-                     * Detect even attempted Node imports that bundling might otherwise externalize.
-                     *
-                     * @param source - One requested import.
-                     * @returns Whether it is a Node built-in.
-                     */
-                    (source) => node.has(source)
-                )
-            ).toEqual([]);
-            // Control for F13: the full bundle does carry these service keys.
-            expect(code).toContain('@eventiva/contracts/Authorizer');
-            expect(code).toContain('@eventiva/contracts/Flags');
-        });
+                // effect and everything it depends on; nothing else from node_modules.
+                const closure = new Set<string>();
+                /**
+                 * Resolve transitive runtime dependencies from their owning manifest and deduplicate cycles.
+                 *
+                 * @param name - The package to resolve.
+                 * @param from - The manifest that depends on it.
+                 */
+                const visit = (name: string, from: string) => {
+                    if (closure.has(name)) return;
+                    closure.add(name);
+                    // Node's lookup, by hand: some packages do not export their package.json.
+                    let dir = dirname(realpathSync(from));
+                    while (!existsSync(join(dir, 'node_modules', name, 'package.json'))) {
+                        if (dirname(dir) === dir) throw new Error(`cannot find ${name} from ${from}`);
+                        dir = dirname(dir);
+                    }
+                    const manifest = realpathSync(join(dir, 'node_modules', name, 'package.json'));
+                    const { dependencies = {} } = JSON.parse(readFileSync(manifest, 'utf8'));
+                    for (const dependency of Object.keys(dependencies)) visit(dependency, manifest);
+                };
+                visit('effect', join(root, 'packages/contracts/package.json'));
+                expect([...closure]).toEqual(expect.arrayContaining(['effect', 'fast-check']));
+                /**
+                 * Accept only portable source, generated entry/helpers and packages reachable from Effect.
+                 *
+                 * @param id - One included module path.
+                 * @returns Whether the bundle may contain it.
+                 */
+                const allowed = (id: string) =>
+                    /^packages\/(contracts|schema)\/src\//.test(id) ||
+                    id.startsWith('tests/boundaries/test-output/bundle/') ||
+                    // Transpilation helpers the bundler itself injects for class fields.
+                    id.includes('@oxc-project+runtime@') ||
+                    [...closure].some(
+                        /**
+                         * Match pnpm's encoded package directory without admitting arbitrary installed modules.
+                         *
+                         * @param name - One package in Effect's closure.
+                         * @returns Whether the module lives in that package's pnpm directory.
+                         */
+                        (name) => id.startsWith(`node_modules/.pnpm/${name.replace('/', '+')}@`)
+                    );
+                expect(
+                    modules.filter(
+                        /**
+                         * Identify included modules outside the permitted closure.
+                         *
+                         * @param id - One included module path.
+                         * @returns Whether it is not allowed.
+                         */
+                        (id) => !allowed(id)
+                    )
+                ).toEqual([]);
+                const node = new Set(
+                    builtinModules.flatMap(
+                        /**
+                         * Cover both spellings of each Node built-in.
+                         *
+                         * @param name - One Node built-in module name.
+                         * @returns The bare and `node:` spellings.
+                         */
+                        (name) => [name, `node:${name}`]
+                    )
+                );
+                expect(
+                    requested.filter(
+                        /**
+                         * Detect even attempted Node imports that bundling might otherwise externalize.
+                         *
+                         * @param source - One requested import.
+                         * @returns Whether it is a Node built-in.
+                         */
+                        (source) => node.has(source)
+                    )
+                ).toEqual([]);
+                // Control for F13: the full bundle does carry these service keys.
+                expect(code).toContain('@eventiva/contracts/Authorizer');
+                expect(code).toContain('@eventiva/contracts/Flags');
+            }
+        );
 
-        it('F13 drops every subpath an importer does not use', /** Contrast the full-bundle control with an ids-only import to prove subpath isolation. */ async () => {
-            // Service-key absence supplements module inclusion checks with observable emitted-code evidence.
-            const { modules, code } = await bundle('ids-only', ['@eventiva/contracts/ids']);
-            expect(
-                modules.filter(
-                    /**
-                     * Restrict this assertion to authored workspace modules, not transitive dependencies.
-                     *
-                     * @param id - One included module path.
-                     * @returns Whether it is workspace package source.
-                     */
-                    (id) => id.startsWith('packages/')
-                )
-            ).toEqual(['packages/contracts/src/ids.ts']);
-            expect(code).not.toContain('@eventiva/contracts/Authorizer');
-            expect(code).not.toContain('@eventiva/contracts/Flags');
-        });
+        it(
+            'F13 drops every subpath an importer does not use',
+            /** Contrast the full-bundle control with an ids-only import to prove subpath isolation. */ async () => {
+                // Service-key absence supplements module inclusion checks with observable emitted-code evidence.
+                const { modules, code } = await bundle('ids-only', ['@eventiva/contracts/ids']);
+                expect(
+                    modules.filter(
+                        /**
+                         * Restrict this assertion to authored workspace modules, not transitive dependencies.
+                         *
+                         * @param id - One included module path.
+                         * @returns Whether it is workspace package source.
+                         */
+                        (id) => id.startsWith('packages/')
+                    )
+                ).toEqual(['packages/contracts/src/ids.ts']);
+                expect(code).not.toContain('@eventiva/contracts/Authorizer');
+                expect(code).not.toContain('@eventiva/contracts/Flags');
+            }
+        );
 
-        it('F14 compiles to Hermes bytecode with the compiler React Native ships', /** Validate portable output with the installed native compiler, not merely a browser transpiler. */ async () => {
-            const { file } = await bundle('hermes', portable);
-            const fromClient = createRequire(join(root, 'apps/client/package.json'));
-            const fromNative = createRequire(fromClient.resolve('react-native/package.json'));
-            const compiler = dirname(fromNative.resolve('hermes-compiler/package.json'));
-            const platform = { linux: 'linux64-bin', darwin: 'osx-bin', win32: 'win64-bin' }[
-                process.platform as string
-            ];
-            expect(platform).toBeDefined();
-            const hermesc = join(
-                compiler,
-                'hermesc',
-                platform ?? '',
-                process.platform === 'win32' ? 'hermesc.exe' : 'hermesc'
-            );
-            const bytecode = file.replace(/\.js$/, '.hbc');
-            execFileSync(hermesc, ['-emit-binary', '-out', bytecode, file], { stdio: 'pipe' });
-            expect(existsSync(bytecode)).toBe(true);
-            // Hermes bytecode files start with this magic number.
-            expect(readFileSync(bytecode).readBigUInt64LE(0)).toBe(0x1f1903c103bc1fc6n);
-        });
+        it(
+            'F14 compiles to Hermes bytecode with the compiler React Native ships',
+            /** Validate portable output with the installed native compiler, not merely a browser transpiler. */ async () => {
+                const { file } = await bundle('hermes', portable);
+                const fromClient = createRequire(join(root, 'apps/client/package.json'));
+                const fromNative = createRequire(fromClient.resolve('react-native/package.json'));
+                const compiler = dirname(fromNative.resolve('hermes-compiler/package.json'));
+                const platform = { linux: 'linux64-bin', darwin: 'osx-bin', win32: 'win64-bin' }[
+                    process.platform as string
+                ];
+                expect(platform).toBeDefined();
+                const hermesc = join(
+                    compiler,
+                    'hermesc',
+                    platform ?? '',
+                    process.platform === 'win32' ? 'hermesc.exe' : 'hermesc'
+                );
+                const bytecode = file.replace(/\.js$/, '.hbc');
+                execFileSync(hermesc, ['-emit-binary', '-out', bytecode, file], { stdio: 'pipe' });
+                expect(existsSync(bytecode)).toBe(true);
+                // Hermes bytecode files start with this magic number.
+                expect(readFileSync(bytecode).readBigUInt64LE(0)).toBe(0x1f1903c103bc1fc6n);
+            }
+        );
     }
 );

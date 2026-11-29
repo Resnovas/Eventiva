@@ -6,3 +6,10 @@ The agent instructions for this repository live in [`AGENTS.md`](AGENTS.md), sha
 @AGENTS.md
 <!-- house:managed:end -->
 <!-- house:local - add instructions only Claude Code needs below this line; everything shared belongs in AGENTS.md. -->
+
+<!-- nx configuration start-->
+<!-- Leave the start & end comments to automatically receive updates. -->
+
+@AGENTS.md
+
+<!-- nx configuration end-->

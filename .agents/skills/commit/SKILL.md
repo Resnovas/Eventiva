@@ -46,9 +46,10 @@ duration method live in the bundled files below; do not grow this file.
    naming the model actually running, plus `Assisted-by: <tool>:<model>`
    only where the repository sets `commits.assistedBy`. Write them
    yourself and replace a host's own attribution line, which uses another
-   format. Follow AI-03: an agent identity's sign-off records provenance,
-   with separate human PR certification; human-authored/self-signed commits
-   follow the ordinary human path. Human co-authors stay. No "Generated with"
+   format. Follow AI-03: an agent identity's sign-off records provenance;
+   the human certifies the PR through `Accountable human` (on a
+   maintainer's own PR, that field alone); human-authored/self-signed
+   commits follow the ordinary human path. Human co-authors stay. No "Generated with"
    footer, robot emoji or session line.
 5. `git status` afterwards to confirm.
 6. If a hook fails, fix it and create a **new** commit. Do not amend a

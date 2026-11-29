@@ -82,7 +82,7 @@ export interface PreparedAction<R = never> {
 export interface ActionBinding<R = never> {
     readonly spec: ActionSpec;
     /** Decode wire input and capture typed operations without executing the handler or granting invocation authority. */
-    readonly prepare: <Wire>(input: Wire) => Effect.Effect<PreparedAction<R>, InvalidInput>;
+    readonly prepare: (input: JsonValue) => Effect.Effect<PreparedAction<R>, InvalidInput>;
 }
 
 /** Preserve the executed Exit and its persisted invocation receipt, distinguishing durable mutation replay from a new execution. */
@@ -103,12 +103,13 @@ export class IdentityResolver extends Context.Tag('@eventiva/runtime/IdentityRes
     }
 >() {}
 
-/** A cryptographic digest, supplied by the platform boundary (SHA-256 or stronger). */
+/** A cryptographic digest, supplied by the platform boundary (SHA-256 or keyed HMAC for secret-bearing actions). */
 export class InputDigest extends Context.Tag('@eventiva/runtime/InputDigest')<
     InputDigest,
     {
         /** Hash canonical input bytes deterministically with the host's cryptographic digest, never a transport-provided hash. */ readonly digest: (
-            canonical: string
+            canonical: string,
+            action?: string
         ) => Effect.Effect<string>;
     }
 >() {}

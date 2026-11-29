@@ -858,7 +858,8 @@ for (const dialect of ['sqlite', 'postgres'] as const)
                                 expect(yield* f.scoped(f.api.get(f.definitions.party, id(1)))).toBeUndefined();
                                 yield* Ref.set(f.enabled, true);
                                 yield* f.invoke('create', input);
-                                const contactCanaries = ['Contact.Canary+731@example.test', '+447700900731'];
+                                const contactCanary = 'Contact.Canary+731@example.test';
+                                const contactCanaries = [contactCanary, '+447700900731'];
                                 for (const [index, value] of contactCanaries.entries()) {
                                     const cp = {
                                         organisationId: id(1),
@@ -896,12 +897,12 @@ for (const dialect of ['sqlite', 'postgres'] as const)
                                             id: id(42),
                                             kind: 'email',
                                             label: 'work',
-                                            value: contactCanaries[0]!,
+                                            value: contactCanary,
                                             ...extra,
                                         })
                                     );
                                     expect(error).toMatchObject({ left: { _tag: 'InvalidInput' } });
-                                    expect(inspect(error)).not.toContain(contactCanaries[0]);
+                                    expect(inspect(error)).not.toContain(contactCanary);
                                 }
                                 // A fixed safe positive control proves the logger capture is connected without logging contact payloads.
                                 yield* Effect.logInfo('crm.fixture');
@@ -1490,7 +1491,8 @@ for (const dialect of ['sqlite', 'postgres'] as const)
                                 (cp) => cp.primary && cp.kind === 'phone'
                             )
                         ).toMatchObject([{ id: id(1200), revision: 2 }]);
-                        const selected = primaries[0]!;
+                        const [selected] = primaries;
+                        if (selected === undefined) return expect.unreachable('One primary email remains after the race');
                         yield* f.contact('remove', {
                             organisationId: id(1),
                             id: selected.id,
