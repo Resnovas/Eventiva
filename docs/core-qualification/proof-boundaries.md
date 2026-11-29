@@ -1,5 +1,16 @@
 # Approval proof and audit boundary qualification
 
+## Current action-integrity reconciliation - 2026-11-29
+
+Refs: Plane EVE-321, Linear [EVE-275](https://linear.app/resnovas/issue/EVE-275), [GitHub #1063](https://github.com/Resnovas/Eventiva/issues/1063).
+
+This dated reconciliation supersedes the historical 2026-11-19 "no accepting production `Approvals` provider" finding below without altering the historical record:
+
+- **Delivered production approval and session slices:** `@eventiva/contracts/approval`, `@eventiva/runtime/approval`, `@eventiva/integrations.sql/approval`, `apps/server/src/approval-consent.ts`, `apps/server/src/identity-session-policy.ts`, `apps/server/src/session-renewal.ts` and exact-resource `approvals.cancel` permissions are published on `main` (see [approval-wiring.md](approval-wiring.md), [session-policy.md](session-policy.md), [session-renewal.md](session-renewal.md) and [resource-cancellation.md](resource-cancellation.md)).
+- **Single public action execution path:** HTTP (`http-actions.ts`, `http-action-batch.ts`), Cluster (`cluster-actions.ts`, `backend.ts`), agent tool steps (`agent-run.ts`), hooks and catalogue import all delegate through `ActionHost.execute` / `ActionHost.invoke`; `packages/runtime/src/execution.ts` has no package export.
+- **Additive SQLite and PostgreSQL post-handler evidence on `ab6249745`:** `tests/runtime/src/execution-approval-commit.spec.ts` now stages `command_outbox` commands via `Storage.enqueue` and adds an in-transaction SQL role-grant revocation case on both SQLite and PostgreSQL. Focused execution (`pnpm exec vitest run --config tests/runtime/vitest.config.mts tests/runtime/src/execution-approval-commit.spec.ts --coverage.enabled=false` against disposable loopback PostgreSQL on Node 24.22.3) passed **14/14 tests** across both dialects, proving rollback of domain/guard history, `command_outbox`, `action_commit`, successful receipts and the in-transaction role edit, followed by same-key recovery and replay stability.
+- **Resolved 2026-11-29 owner decisions (landed in `#1190`):** storage migration `0014.sql` restricts `command_outbox` mutations to delivery-state columns (`status`, `lease`, `lease_until`) and rejects deletes at the database level; `eventiva/no-direct-action-execution` in `eslint.config.mjs` blocks direct `.handler(...)` and `prepared.run` calls in production source outside `execution.ts` and reviewed `ActionBinding` wrappers; and replay receipt wording is aligned across docs and runtime (fresh invocation receipt per replay while keeping the committed `action_commit` receipt immutable).
+
 ## START - 2026-11-19
 
 Refs: EVE-275. Refs: Resnovas/Eventiva#1063.
