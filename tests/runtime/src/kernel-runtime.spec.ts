@@ -14,6 +14,7 @@
  * DELETING THIS NOTICE AUTOMATICALLY VOIDS YOUR LICENSE.
  */
 
+import { inspect } from 'node:util';
 import { describe, expect, expectTypeOf, it } from '@effect/vitest';
 import { Caller, type CallerIdentity } from '@eventiva/contracts/caller';
 import { KernelAuthority, KernelError } from '@eventiva/contracts/module-policy';
@@ -28,7 +29,7 @@ import {
     type KernelProvider,
     type ModuleDefinition,
 } from '@eventiva/runtime/kernel-runtime';
-import { Config, ConfigProvider, Data, Deferred, Effect, Either, Exit, Fiber, Layer, Ref, Schema, Scope } from 'effect';
+import { Cause, Config, ConfigProvider, Data, Deferred, Effect, Either, Exit, Fiber, Layer, Ref, Schema, Scope } from 'effect';
 
 /** Typed fixture failure for rejected negative record keys. */
 class ReadFailure extends Data.TaggedError('ReadFailure')<{ readonly code: 'negative-key' }> {}
@@ -644,7 +645,7 @@ describe('isolated modular kernel', /** Register lifecycle, composition and reso
                     Effect.mapError(/** Replace configuration details with a bounded module validation failure. */ () => new KernelError({ module: 'feature', reason: 'invalid-config' }))
                 );
                 yield* kernel.register({ ...module, validate });
-                const invalid = yield* Effect.either(
+                const invalid = yield* Effect.exit(
                     kernel.validate('feature').pipe(
                         Effect.withConfigProvider(
                             ConfigProvider.fromMap(
@@ -656,8 +657,20 @@ describe('isolated modular kernel', /** Register lifecycle, composition and reso
                         )
                     )
                 );
-                expect(Either.isLeft(invalid)).toBe(true);
+                expect(Exit.isFailure(invalid)).toBe(true);
                 expect(JSON.stringify(invalid)).not.toContain('private');
+                expect(String(invalid)).not.toMatch(/bad-private-value|private-secret/);
+                expect(inspect(invalid, { depth: Infinity })).not.toMatch(/bad-private-value|private-secret/);
+                if (Exit.isFailure(invalid)) {
+                    expect(Cause.pretty(invalid.cause)).not.toMatch(/bad-private-value|private-secret/);
+                    expect(Cause.failureOption(invalid.cause)).toMatchObject({
+                        _tag: 'Some',
+                        value: { _tag: 'KernelError', module: 'feature', reason: 'invalid-config' },
+                    });
+                    const rejected = Cause.squash(invalid.cause);
+                    expect(String(rejected)).not.toMatch(/bad-private-value|private-secret/);
+                    expect(inspect(rejected, { depth: Infinity })).not.toMatch(/bad-private-value|private-secret/);
+                }
                 expect(events).toEqual([]);
                 yield* kernel.validate('feature').pipe(
                     Effect.withConfigProvider(
