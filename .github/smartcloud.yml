@@ -45,6 +45,9 @@ sync:
     HOUSE_PRESET: house-base.yml
     # EVE-266: activates only after accepted canonical checker synchronization.
     TASK_LINEAR_PREFIX: EVE
+    # EVE-288: Eventiva's packages are @eventiva/integrations.<vendor>, so the
+    # rendered module-boundary rules name the real scope.
+    PACKAGE_SCOPE: '@eventiva'
 
 # Require the real house gate and the application checks (EVE-244,
 # .github/workflows/ci.yml) even when a restricted PR skips aggregation.
