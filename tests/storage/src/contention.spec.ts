@@ -69,7 +69,16 @@ const pg = (url: string, size?: number) => {
     if (size !== undefined) entries.push(['DATABASE_POOL_SIZE', String(size)]);
     return client.pipe(Layer.provide(Layer.setConfigProvider(ConfigProvider.fromMap(new Map(entries)))));
 };
-/** Supply fresh migrated storage and SQL services on an isolated database, releasing them with the test scope. */
+/**
+ * Supply fresh migrated storage and SQL services on an isolated database, releasing them with the test scope.
+ *
+ * @template A - Scenario result type.
+ * @template E - Scenario failure type.
+ * @template R - Scenario requirements other than the supplied Storage and SqlClient.
+ * @param dialect - SQL dialect whose migrations and client back the scenario.
+ * @param effect - Scenario run against the fresh store.
+ * @returns The scoped scenario with storage, SQL and the pinned test clock provided.
+ */
 const withStore = <A, E, R>(dialect: Dialect, effect: Effect.Effect<A, E, R | Storage | SqlClient.SqlClient>) =>
     Effect.scoped(
         Effect.gen(
@@ -107,6 +116,7 @@ const withStore = <A, E, R>(dialect: Dialect, effect: Effect.Effect<A, E, R | St
 /**
  * Hold a row lock inside an open storage transaction until the returned effect releases and commits it.
  *
+ * @template E - Failure type of the locking statement.
  * @param lock - Statement that locks the contended row without changing it.
  * @returns An effect yielding the release effect, which commits the holder and awaits its completion.
  */
@@ -215,7 +225,12 @@ for (const dialect of ['postgres', 'sqlite'] as const)
         /** Register identical contention and evidence scenarios for both SQL dialects. */ () => {
             it.effect(
                 'blocked asymmetric reservations admit a maximal set and keep the ledger equal to stock',
-                /** Verify contended reservations cannot oversell, reject only unavailable demand and conserve ledger evidence. */ () =>
+                /**
+                 * Verify contended reservations cannot oversell, reject only unavailable demand and conserve ledger evidence.
+                 *
+                 * The wake order may never ask for exactly the remainder, so the scenario then reserves the exact
+                 * remainder and one more unit: an admission check that refuses exact fits cannot pass either way.
+                 */ () =>
                     withStore(
                         dialect,
                         Effect.gen(
@@ -297,6 +312,17 @@ for (const dialect of ['postgres', 'sqlite'] as const)
                                 }>`SELECT COUNT(*) AS count, SUM(quantity) AS held FROM reservation WHERE resource = ${resource} AND state = 'pending'`;
                                 expect(Number(pending?.count)).toBe(admitted.length);
                                 expect(Number(pending?.held)).toBe(consumed);
+                                if (available > 0) yield* s.reserve(id(108), resource, available, now + 60000);
+                                expect(yield* s.available(resource)).toBe(0);
+                                expect(yield* total(sql, resource)).toBe(0);
+                                expect(yield* ledger(sql, resource)).toHaveLength(
+                                    1 + admitted.length + (available > 0 ? 1 : 0)
+                                );
+                                expect(yield* Effect.either(s.reserve(id(109), resource, 1, now + 60000))).toMatchObject(
+                                    { left: { _tag: 'StorageConflict', reason: 'unavailable' } }
+                                );
+                                expect(yield* s.available(resource)).toBe(0);
+                                expect(yield* total(sql, resource)).toBe(0);
                             }
                         )
                     ),

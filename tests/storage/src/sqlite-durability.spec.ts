@@ -51,7 +51,14 @@ const open = (filename: string) =>
 
 it.scoped(
     'localFile opens and reopens a file database with WAL, FULL synchronous commits and enforced foreign keys',
-    /** Verify the durability configuration on a new file and again after the file already uses WAL. */ () =>
+    /**
+     * Verify the durability configuration on a new file and again after the file already uses WAL.
+     *
+     * The synchronous check is the one that discriminates localFile's own pragma: without it the reopen reads NORMAL.
+     * The WAL and foreign-key checks guard the observable configuration only, because the SQLite client already opens
+     * in WAL mode and this better-sqlite3 build enables foreign keys by default; localFile keeps its explicit
+     * `foreign_keys = ON` as defence in depth.
+     */ () =>
         Effect.gen(
             /** Reopening matters: the bundled driver defaults an existing WAL database to NORMAL synchronous. */ function* () {
                 const directory = yield* Effect.acquireRelease(
