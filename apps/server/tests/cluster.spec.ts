@@ -107,6 +107,7 @@ describe('deployment profiles', /** Register topology validation tests without a
             { edition: 'community', weight: 0 },
             { edition: 'community', disableCluster: true },
             { edition: 'community', lockRefreshMs: 10000, lockExpiryMs: 30000 },
+            { edition: 'community', lockRefreshMs: 10000 },
             { edition: 'cloud', expectedRunners: 3, shards: 2 },
         ])
             expect(Either.isLeft(Schema.decodeUnknownEither(DeploymentProfile)(invalid))).toBe(true);

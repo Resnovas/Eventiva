@@ -59,14 +59,16 @@ Use a distinct port, for example 34432, for the second process. Across hosts, se
 | `shards`              | 300                                      | Integer 1 to 10000, at least expected runner count |
 | `weight`              | 1                                        | Positive integer relative shard allocation weight  |
 | `mailboxCapacity`     | 4096                                     | Positive bounded entity mailbox capacity           |
-| `lockRefreshMs`       | 10000                                    | Positive lease refresh interval                    |
-| `lockExpiryMs`        | 35000                                    | Must exceed three refresh intervals                |
+| `lockRefreshMs`       | 3000                                     | Positive lease refresh interval                    |
+| `lockExpiryMs`        | 10000                                    | Must exceed three refresh intervals                |
 | `assignmentRefreshMs` | 3000                                     | Positive membership/assignment refresh interval    |
 | `healthCheckMs`       | 5000                                     | Positive upstream health-check interval            |
 | `drainMs`             | 15000                                    | Positive entity termination timeout                |
 | `messagePollMs`       | 1000                                     | Positive persisted-message polling interval        |
 | `replyPollMs`         | 200                                      | Positive persisted-reply polling interval          |
 | `storage`             | `sql`                                    | Only accepted storage mode                         |
+
+With the default 10000 ms lease, a runner lost without a graceful drain hands its shards to a survivor in about `lockExpiryMs` plus 3 s, roughly 13 s. The upstream-equal defaults used before were 10000 ms refresh and 35000 ms expiry, about 38 s. A shorter lease also means a coordination-database stall longer than about the expiry window moves shards sooner. Correctness across such a move still comes from A1 business deduplication and the module-run epoch fence, not from the lease. A profile that sets only `lockRefreshMs` above 3333 now fails validation; raise `lockExpiryMs` with it.
 
 The composition uses the full validated ShardingConfig, not upstream environment overrides. Upstream remaining defaults include 100ms send retries and one-minute entity idle/registration timeouts. `RunnerHealth.layerPing` can take multiple timed attempts; `healthCheckMs` is not a hard failover SLA. Relative shard weight and bounded mailboxes provide basic placement/backpressure, not load-based autoscaling or measured free capacity.
 
