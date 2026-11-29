@@ -474,7 +474,10 @@ test('folds multi-line run values by paragraph and stops at sibling keys', workf
 for (const [name, manifest, label] of [
     [
         'root package.json nx.targets',
-        { scripts: {}, nx: { targets: { deploy: { executor: 'nx:run-commands', options: { command: 'drizzle-kit push' } } } } },
+        {
+            scripts: {},
+            nx: { targets: { deploy: { executor: 'nx:run-commands', options: { command: 'drizzle-kit push' } } } },
+        },
         'package.json#nx.targets.deploy.options.command',
     ],
     [
@@ -505,7 +508,9 @@ for (const [name, manifest, label] of [
         f.put(
             'package.json',
             JSON.stringify({
-                nx: { targets: { deploy: { executor: 'nx:run-commands', options: { command: 'drizzle-kit migrate' } } } },
+                nx: {
+                    targets: { deploy: { executor: 'nx:run-commands', options: { command: 'drizzle-kit migrate' } } },
+                },
             })
         );
         const result = f.run();
@@ -583,6 +588,24 @@ for (const [file, value] of [
     }
     test(`rejects malformed ${file} ${JSON.stringify(value)}`, malformedTargets);
 }
+
+/**
+ * Refuse an nx.json that is a symlink or a directory, so targetDefaults are only read from the file the check inspected.
+ *
+ * @param t - Owns the workspace whose nx.json is replaced.
+ */
+function workspaceConfigFile(t) {
+    const f = fixture(t);
+    f.put('linked-nx.json', JSON.stringify({ targetDefaults: { deploy: { command: 'drizzle-kit push' } } }));
+    symlinkSync(join(f.root, 'linked-nx.json'), join(f.root, 'nx.json'));
+    fails(f.run(), /nx\.json must be a regular file/);
+    rmSync(join(f.root, 'nx.json'));
+    mkdirSync(join(f.root, 'nx.json'));
+    fails(f.run(), /nx\.json must be a regular file/);
+    rmSync(join(f.root, 'nx.json'), { recursive: true });
+    passes(f.run());
+}
+test('reads nx.json only as a regular file, never through a symlink or directory', workspaceConfigFile);
 
 /**
  * Seed ignored directories with unreadable manifests and an active directory with a prohibited command.

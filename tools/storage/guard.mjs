@@ -15,7 +15,7 @@
  */
 
 import { createHash } from 'node:crypto';
-import { existsSync, lstatSync, readdirSync, readFileSync } from 'node:fs';
+import { closeSync, constants, existsSync, fstatSync, lstatSync, openSync, readdirSync, readFileSync } from 'node:fs';
 import { join, relative, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 
@@ -224,6 +224,32 @@ function workflowRuns(text) {
         if (pending) runs.push(pending);
     }
     return runs;
+}
+
+/**
+ * Read the root nx.json through one descriptor, so the regular-file check and the read cannot see different files.
+ *
+ * The descriptor is opened without following a final symlink and checked with fstat; a separate existence or lstat
+ * check followed by a read by path would let the file change between the two calls.
+ *
+ * @param root - Repository root being scanned.
+ * @returns The nx.json text, or undefined when the repository has no nx.json.
+ */
+function workspaceConfig(root) {
+    let descriptor;
+    try {
+        descriptor = openSync(join(root, 'nx.json'), constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0));
+    } catch (error) {
+        if (error?.code === 'ENOENT') return undefined;
+        if (error?.code === 'ELOOP') throw new Error('nx.json must be a regular file', { cause: error });
+        throw error;
+    }
+    try {
+        if (!fstatSync(descriptor).isFile()) throw new Error('nx.json must be a regular file');
+        return readFileSync(descriptor, 'utf8');
+    } finally {
+        closeSync(descriptor);
+    }
 }
 
 /**
@@ -468,10 +494,9 @@ function main() {
         }
         packages++;
     }
-    const workspace = join(root, 'nx.json');
-    if (existsSync(workspace)) {
-        if (!lstatSync(workspace).isFile()) throw new Error('nx.json must be a regular file');
-        const nx = JSON.parse(readFileSync(workspace, 'utf8'));
+    const workspace = workspaceConfig(root);
+    if (workspace !== undefined) {
+        const nx = JSON.parse(workspace);
         if (!nx || typeof nx !== 'object' || Array.isArray(nx)) throw new Error('Invalid nx.json');
         for (const [name, target] of entries(nx.targetDefaults, 'targetDefaults in nx.json'))
             commands.push(...targetCommands(target, `nx.json#targetDefaults.${name}`));
