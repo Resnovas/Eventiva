@@ -322,7 +322,7 @@ These export maps are installed, using each package's existing source/types/defa
 
 There is no new schema resource subpath, and the resource tests resolve the installed exports without test-local aliases. App composition passes resourceProvider into resourceRuntime(provider,authorize); no integration->runtime exception. Pure resource preflight returns restart-required before SQL acquisition for retained generations, declared restarts, staged changes or incompatible history.
 
-The doc generator reads `ai-docs/src/<section>/index.md`; a README alone is not ingested. The resource checkpoint supplies index.md and compiling 01_resource.ts rather than the earlier README reservation. `node --run ai-docs` regenerates `LLMS.md` from it, and `node --run check` passes with the resource section. Graphify refresh is a coordinated code-integration obligation, not a reason for the docs lane to overwrite shared graph files.
+The doc generator reads `ai-docs/src/<section>/index.md`; a README alone is not ingested. The resource checkpoint supplies index.md and compiling 01_resource.ts rather than the earlier README reservation. `node --run ai-docs` regenerates `LLMS.md` from it, and `node --run check` covers the resource section. Graphify refresh is a coordinated code-integration obligation, not a reason for the docs lane to overwrite shared graph files.
 
 ## 13. Linear implementation breakdown and dependency order
 

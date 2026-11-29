@@ -651,7 +651,7 @@ export const resourceProvider = (
  * @param identity - The provider identity, decoded with excess properties refused.
  * @param definitions - The active resource definitions; each must equal its highest applied version.
  * @returns The resource provider plus the hook outbox, change feed and recovery sharing its transaction owner.
- * @fails {ResourceFailure} With `denied` for a tenant mismatch, or `schema-mismatch` or `storage` when binding fails.
+ * @fails {ResourceFailure} With `invalid-definition` for a malformed identity or definition, `denied` for a tenant mismatch, or `schema-mismatch` or `storage` when binding fails.
  * @fails {StorageFailure} When the paired storage layer cannot be built.
  * @fails {HookOutboxFailure} With `transaction-required` when the owner's client is not the ambient SQL client.
  * @since 0.0.1
