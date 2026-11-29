@@ -25,9 +25,10 @@ const help = `Usage: node tools/storage/guard.mjs [--root DIR]
 Dependency-free EVE-42 forward-only migration policy check. Never executes SQL
 or commands, connects to a database, or writes a checksum ledger.
 
---root DIR        Repository to scan (default: cwd): package.json scripts,
-                  project.json target command/commands (including
-                  configurations) and .github/workflows/*.yml|yaml run steps.
+--root DIR        Repository to scan (default: cwd): package.json scripts and
+                  nx.targets, project.json targets and root nx.json
+                  targetDefaults (target command/commands, including
+                  configurations), and .github/workflows/*.yml|yaml run steps.
                   Skips hidden, archived examples, vendored and build directories;
                   only the root .github/workflows directory is read.
 --migrations DIR  Recursively check every .sql file, relative to --root.
@@ -46,10 +47,11 @@ Examples:
   node --test tools/storage/guard.test.mjs
 
 Schema push via Drizzle/Prisma commands in scripts, Nx targets, workflow run
-steps or --command is forbidden. Workflow run: keys are read lexically (inline,
-literal and folded values); literal blocks are checked line by line after
-joining backslash continuations. Flow-style mappings, composite actions and
-files outside .github/workflows are not read.
+steps or --command is forbidden. Workflow run: keys, bare or quoted, are read
+lexically: inline, plain or quoted multi-line, literal and folded values;
+literal blocks are checked line by line after joining backslash continuations.
+Flow-style mappings, composite actions, files outside .github/workflows and
+targets inferred by Nx plugins are not read.
 Every applied migration must still exist with its original checksum. New forward
 migrations need no down step. No tenant-predicate checks are performed.
 
@@ -179,8 +181,10 @@ function targetCommands(target, label) {
 /**
  * Extract the shell lines of `run:` steps from workflow YAML without a parser dependency.
  *
- * Inline values are one command. Literal blocks yield one command per line after joining backslash continuations;
- * folded and plain multi-line values yield one command per paragraph, matching how YAML folds them.
+ * Bare, single-quoted and double-quoted `run` keys are read. Literal blocks yield one command per line after joining
+ * backslash continuations. Folded blocks and plain or quoted values, together with their continuation lines indented
+ * deeper than the key, yield one command per paragraph, matching how YAML folds them; quote characters are left for
+ * the command check to strip.
  *
  * @param text - Workflow file contents.
  * @returns One-based line numbers paired with the command text starting there.
@@ -189,16 +193,13 @@ function workflowRuns(text) {
     const lines = text.split(/\r?\n/);
     const runs = [];
     for (let index = 0; index < lines.length; index++) {
-        const match = /^(\s*)(-\s+)?run:(?:\s+(.*?))?\s*$/.exec(lines[index]);
+        const match = /^(\s*)(-\s+)?(["']?)run\3:(?:\s+(.*?))?\s*$/.exec(lines[index]);
         if (!match) continue;
         const column = match[1].length + (match[2]?.length ?? 0);
-        const value = match[3] ?? '';
+        const value = match[4] ?? '';
         const block = /^[|>](?:[1-9][+-]?|[+-][1-9]?)?(?:\s+#.*)?$/.test(value);
-        if (value && !block) {
-            runs.push([index + 1, value]);
-            continue;
-        }
-        const body = [];
+        const literal = block && value.startsWith('|');
+        const body = value && !block ? [[index + 1, value]] : [];
         let next = index + 1;
         for (; next < lines.length; next++) {
             const line = lines[next];
@@ -208,7 +209,6 @@ function workflowRuns(text) {
         index = next - 1;
         let pending;
         for (const [line, content] of body) {
-            const literal = value.startsWith('|');
             if (!content) {
                 if (pending) runs.push(pending);
                 pending = undefined;
@@ -461,7 +461,20 @@ function main() {
             if (typeof command !== 'string') throw new Error(`Invalid script ${name} in ${source}`);
             commands.push([`${source}#scripts.${name}`, command]);
         }
+        if (manifest.nx !== undefined) {
+            entries(manifest.nx, `nx in ${source}`);
+            for (const [name, target] of entries(manifest.nx.targets, `nx.targets in ${source}`))
+                commands.push(...targetCommands(target, `${source}#nx.targets.${name}`));
+        }
         packages++;
+    }
+    const workspace = join(root, 'nx.json');
+    if (existsSync(workspace)) {
+        if (!lstatSync(workspace).isFile()) throw new Error('nx.json must be a regular file');
+        const nx = JSON.parse(readFileSync(workspace, 'utf8'));
+        if (!nx || typeof nx !== 'object' || Array.isArray(nx)) throw new Error('Invalid nx.json');
+        for (const [name, target] of entries(nx.targetDefaults, 'targetDefaults in nx.json'))
+            commands.push(...targetCommands(target, `nx.json#targetDefaults.${name}`));
     }
     const workflows = workflowFiles(root);
     for (const path of workflows)
