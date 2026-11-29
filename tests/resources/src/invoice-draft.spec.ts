@@ -519,13 +519,12 @@ const fixture = <E>(dialect: Dialect, connection: Layer.Layer<SqlClient.SqlClien
             /**
              * All requests cross the real public host and durable replay boundary.
              *
-             * @template Wire - The caller's wire input type, decoded by the action itself.
              * @param operation - Invoice action suffix to invoke.
              * @param input - Action input as submitted by the caller.
              * @param key - Idempotency key; defaults to a fresh random key.
              * @returns The host invocation effect scoped to the fixture caller.
              */
-            const invoke = <Wire>(operation: string, input: Wire, key = randomUUID()) =>
+            const invoke = (operation: string, input: JsonValue, key = randomUUID()) =>
                 scoped(host.invoke(`accounting.invoice.${operation}`, input, { idempotencyKey: key }), who);
             /** Create synthetic paired organisations through their public actions, never feature-local fabrication. */
             const parents = Effect.gen(

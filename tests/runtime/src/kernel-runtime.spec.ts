@@ -17,7 +17,7 @@
 import { describe, expect, expectTypeOf, it } from '@effect/vitest';
 import { Caller, type CallerIdentity } from '@eventiva/contracts/caller';
 import { KernelAuthority, KernelError } from '@eventiva/contracts/module-policy';
-import { type KernelManifest, type PlatformComposition } from '@eventiva/contracts/module-manifest';
+import { UpdateResult, type KernelManifest, type PlatformComposition } from '@eventiva/contracts/module-manifest';
 import { SessionId, SubjectId } from '@eventiva/contracts/ids';
 import {
     Kernel,
@@ -1764,5 +1764,79 @@ describe('isolated modular kernel', /** Register lifecycle, composition and reso
                 expect((yield* kernel.ready).emitted).toBe(true);
             })
         )
+    );
+
+    it.effect(
+        'returns an explicit cycle-path witness on UpdateResult when a hot update introduces a dependency cycle',
+        /** Attempt a compatible-version hot update of a provider that adds a dependency back onto its bound consumer. */ () =>
+            run(
+                Effect.gen(
+                    /** Verify UpdateResult carries reason cycle with a closed path witness and leaves live state unchanged. */ function* () {
+                        const kernel = yield* Kernel;
+                        const events: Array<string> = [];
+                        const base = manifest('base', {
+                            version: '1.0.0',
+                            provides: [{ name: 'primary', capability: 'storage', version: '1.0.0' }],
+                        });
+                        const consumer = manifest('consumer', {
+                            version: '1.0.0',
+                            requires: [{ name: 'records', capability: 'storage', version: '1.0.0' }],
+                        });
+                        yield* kernel.compose(
+                            composition(
+                                [base, consumer],
+                                [
+                                    {
+                                        consumer: 'consumer',
+                                        requirement: 'records',
+                                        provider: 'base',
+                                        instance: 'primary',
+                                    },
+                                ]
+                            ),
+                            [definition(base, events), definition(consumer, events)]
+                        );
+                        const result = yield* kernel.update('base', {
+                            ...definition(
+                                manifest('base', {
+                                    version: '1.1.0',
+                                    provides: [{ name: 'primary', capability: 'storage', version: '1.0.0' }],
+                                    dependencies: [{ id: 'consumer', version: '1.0.0' }],
+                                }),
+                                events
+                            ),
+                            compatibleWith: '1.0.0',
+                        });
+                        expect(Schema.decodeUnknownSync(UpdateResult)(result)).toEqual(result);
+                        expect(result).toMatchObject({ status: 'restart-required', reason: 'cycle' });
+                        if (result.status === 'restart-required' && result.reason === 'cycle') {
+                            expect(result.cycle.length).toBeGreaterThanOrEqual(3);
+                            expect(result.cycle[0]).toBe(result.cycle.at(-1));
+                            expect(result.cycle).toContain('base');
+                            expect(result.cycle).toContain('consumer');
+                        }
+                        const selfResult = yield* kernel.update('base', {
+                            ...definition(
+                                manifest('base', {
+                                    version: '1.1.0',
+                                    provides: [{ name: 'primary', capability: 'storage', version: '1.0.0' }],
+                                    dependencies: [{ id: 'base', version: '1.1.0' }],
+                                }),
+                                events
+                            ),
+                            compatibleWith: '1.0.0',
+                        });
+                        expect(Schema.decodeUnknownSync(UpdateResult)(selfResult)).toEqual({
+                            status: 'restart-required',
+                            reason: 'cycle',
+                            cycle: ['base', 'base'],
+                        });
+                        expect(yield* kernel.snapshot).toEqual([
+                            { module: 'base', version: '1.0.0', state: 'ready' },
+                            { module: 'consumer', version: '1.0.0', state: 'ready' },
+                        ]);
+                    }
+                )
+            )
     );
 });

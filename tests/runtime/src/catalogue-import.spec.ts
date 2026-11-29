@@ -609,7 +609,12 @@ for (const dialect of ['sqlite', 'postgres'] as const) {
                         );
                     let key = 200;
                     /** Ordinary mutations use fresh keys, while row confirmation always retains its allocated row identity. */
-                    const invoke = (host: typeof ActionHost.Service, action: string, input: unknown, presented = who) =>
+                    const invoke = (
+                        host: typeof ActionHost.Service,
+                        action: string,
+                        input: JsonValue,
+                        presented = who
+                    ) =>
                         host
                             .invoke(action, input, {
                                 idempotencyKey:
@@ -927,18 +932,24 @@ for (const dialect of ['sqlite', 'postgres'] as const) {
                     });
                     yield* Ref.set(rights, current);
 
-                    for (const invalid of [
-                        { ...stage, id: id(500), reviews: [stage.reviews[0]] },
-                        { ...stage, id: id(500), references: [] },
-                        { ...stage, id: id(500), reviews: [stage.reviews[0], stage.reviews[0]] },
-                        { ...stage, id: id(500), reviews: [{ ...stage.reviews[0], id: id(500) }, stage.reviews[1]] },
-                        {
-                            ...stage,
-                            id: id(500),
-                            reviews: [{ ...stage.reviews[0], product: id(101) }, stage.reviews[1]],
-                        },
-                    ])
-                        expect((yield* Effect.either(invoke(retry.host, StageImport.name, invalid)))._tag).toBe('Left');
+                    const [firstReview, secondReview] = stage.reviews;
+                    expect(firstReview).toBeDefined();
+                    expect(secondReview).toBeDefined();
+                    if (firstReview !== undefined && secondReview !== undefined)
+                        for (const invalid of [
+                            { ...stage, id: id(500), reviews: [firstReview] },
+                            { ...stage, id: id(500), references: [] },
+                            { ...stage, id: id(500), reviews: [firstReview, firstReview] },
+                            { ...stage, id: id(500), reviews: [{ ...firstReview, id: id(500) }, secondReview] },
+                            {
+                                ...stage,
+                                id: id(500),
+                                reviews: [{ ...firstReview, product: id(101) }, secondReview],
+                            },
+                        ])
+                            expect((yield* Effect.either(invoke(retry.host, StageImport.name, invalid)))._tag).toBe(
+                                'Left'
+                            );
 
                     const manySource = {
                         ...current,

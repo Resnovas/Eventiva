@@ -17,7 +17,7 @@
 import type { ActionSpec, ApprovalPolicy } from '@eventiva/contracts/action';
 import { Authorizer, Caller, type CallerIdentity } from '@eventiva/contracts/caller';
 import { type PlatformError } from '@eventiva/contracts/errors';
-import { CurrentRunFence, Json } from '@eventiva/contracts/storage';
+import { CurrentRunFence, Json, type JsonValue } from '@eventiva/contracts/storage';
 import { Cause, Clock, Effect, Either, Exit, Option, Random, Schema } from 'effect';
 import type { ActionBinding } from './action.ts';
 import {
@@ -177,11 +177,9 @@ export const makeExecutor = Effect.gen(
         const integrity = yield* Integrity;
         const digest = yield* InputDigest;
 
-        return /** Execute untrusted wire input through refreshed authority and durable receipt handling; audit failure stays on the outer channel. */ <
-            Wire,
-        >(
+        return /** Execute untrusted wire input through refreshed authority and durable receipt handling; audit failure stays on the outer channel. */ (
             action: string,
-            input: Wire,
+            input: JsonValue,
             lookup: Effect.Effect<Executable, PlatformError>,
             options: InvokeOptions = {}
         ) =>
