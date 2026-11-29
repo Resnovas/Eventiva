@@ -23,6 +23,7 @@ import prettier from 'eslint-config-prettier';
 import formatjs from 'eslint-plugin-formatjs';
 import jsdoc from 'eslint-plugin-jsdoc';
 import reactHooks from 'eslint-plugin-react-hooks';
+import tseslint from 'typescript-eslint';
 import { noInlineCommentsRule } from './tools/comments/no-inline-comments.mjs';
 import { isHouseSyncedSource } from './tools/comments/policy.mjs';
 import { security, securityClient, securityDeclarations, securityServer } from './tools/lint/security.mjs';
@@ -726,6 +727,21 @@ const jsdocContracts = {
     },
 };
 
+const productionTypeCheckedFiles = ['packages/**/src/**/*.{ts,tsx,mts}', 'apps/*/src/**/*.{ts,tsx,mts}'];
+const productionTypeCheckedIgnores = ['**/*.{spec,test}.{ts,tsx,mts}', '**/__tests__/**'];
+const recommendedTypeCheckedRules = Object.assign(
+    {},
+    ...tseslint.configs.recommendedTypeCheckedOnly.map(
+        /**
+         * Collect the type-checked preset rules without re-registering the TypeScript plugin already added by Nx.
+         *
+         * @param config - One flat-config slice from typescript-eslint's type-checked preset.
+         * @returns Its rule map, or an empty object for base plugin-only entries.
+         */
+        (config) => config.rules ?? {}
+    )
+);
+
 /**
  * Apply workspace boundaries before project-specific restrictions and formatting overrides.
  *
@@ -791,6 +807,23 @@ export default [
             ],
             'no-restricted-modules': ['error', { paths: [{ name: 'react', message: reactLifecycleMessage }] }],
             'no-restricted-syntax': ['error', ...baseSyntaxRestrictions],
+        },
+    },
+    {
+        files: productionTypeCheckedFiles,
+        ignores: productionTypeCheckedIgnores,
+        languageOptions: {
+            parserOptions: {
+                projectService: true,
+                tsconfigRootDir: root,
+            },
+        },
+        rules: recommendedTypeCheckedRules,
+    },
+    {
+        files: ['packages/runtime/src/telemetry.ts'],
+        rules: {
+            '@typescript-eslint/no-unsafe-argument': 'off',
         },
     },
     {

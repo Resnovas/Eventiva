@@ -389,7 +389,7 @@ const prepareOperation = /* @__PURE__ */ Effect.fn('telemetry.function.prepare',
             Duration.nanos,
             Tuple.make<[Duration.Duration]>,
             Tuple.appendElement([]),
-            Function.tupled(duration.unsafeUpdate)
+            Function.tupled(duration.unsafeUpdate.bind(duration))
         );
         /** Subtract the execution-local start from the finalizer's clock reading. */
         type Elapsed = (end: bigint) => bigint;

@@ -243,7 +243,7 @@ const mismatch = (
 const snapshotOption = <A>(option: Option.Option<A>): Option.Option<A> => {
     // A constructor round-trip reuses None; copy instance properties and retain only the library prototype instead.
     const snapshot = { ...option };
-    Object.setPrototypeOf(snapshot, Object.getPrototypeOf(option));
+    Object.setPrototypeOf(snapshot, Reflect.getPrototypeOf(option));
     return snapshot;
 };
 
@@ -319,7 +319,8 @@ const plan = <R>(
     for (const implementation of parts.actions) {
         const { spec } = implementation;
         const { name, description, flag } = spec;
-        if (!Schema.is(ActionName)(name)) return invalid(module, `${name} is not a canonical action name`);
+        if (Either.isLeft(Schema.decodeUnknownEither(ActionName)(name)))
+            return invalid(module, `${name} is not a canonical action name`);
         if (description.trim() === '') return invalid(module, `${name} has no description`);
         if (seen.has(name)) return Either.left(new DuplicateAction({ action: name, module, registeredBy: module }));
         const existing = HashMap.get(state.actions, name);

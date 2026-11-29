@@ -7,6 +7,6 @@
         "emitDeclarationOnly": false,
         "types": []
     },
-    "include": ["src/**/*.ts"],
+    "include": ["src/**/*.ts", "../../contracts/types/whatwg-url.d.ts"],
     "references": [{ "path": "../../contracts/tsconfig.build.json" }]
 }
