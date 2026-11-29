@@ -4015,3 +4015,66 @@ export const openInvoices = (invoices: ReadonlyArray<{ readonly status: string }
  */
 export const layer = (options: I18nOptions): Layer.Layer<I18n> => Layer.effect(I18n, make(options));
 ```
+
+---
+
+## Sealed secrets and credential handles (EVE-269 / EVE-41)
+
+Canonical human documentation: `docs/credentials.md`. The compiling example is `ai-docs/src/40_credentials/01_credentials.ts`.
+
+`@eventiva/contracts/credential` defines opaque `CredentialHandle`, `parseCredentialOrigin`, typed failures (`CredentialRevoked`, `CredentialExpired`, `CredentialDenied`, `CredentialUnavailable`, `CredentialActionFailure`), the `SecretSealer` port (`SecretSealerFailClosed` by default), the `CredentialResolver` port, `credentialResource` and the sensitive online-only actions `credentials.create`, `credentials.revoke` and `credentials.describe` (gated by `credentials.enabled`, safe default `false`).
+
+`@eventiva/runtime/credential` exports `credentialsModule` (pure Resources consumer, no new SQL migration) and `credentialResolverLive`, which rereads the persisted record on every call, checks tenant, binding, owner, origin, revocation and exclusive Clock expiry, and returns `Redacted<string>`. `@eventiva/integrations.http-client/credential` exports `withCredential(client, { handle, header?, scheme? })` so outbound HTTP calls resolve handles at send time and fail before network transmission when revoked, expired or mismatched.
+
+Production encryption (KMS vs Config KEK), keyed secret input digests, app-scope settings and UI remain explicit owner decisions outside this core slice.
+
+### credentials
+
+```ts
+import { Effect } from 'effect';
+import {
+    type CredentialHandle,
+    credentialResource,
+    credentialsCreate,
+    credentialsDescribe,
+    credentialsRevoke,
+} from '@eventiva/contracts/credential';
+import { withCredential } from '@eventiva/integrations.http-client/credential';
+import { credentialsModule } from '@eventiva/runtime/credential';
+import { ActionHost } from '@eventiva/runtime/host';
+
+/**
+ * Prepare the credential resource, registration effect and outbound handle wrapper without activating production
+ * encryption or sending network traffic.
+ *
+ * @since 0.0.0
+ * @example
+ * const resource = example.pipe(Effect.map((prepared) => prepared.resource));
+ */
+export const example = Effect.gen(
+    /** Return resource, registration and outbound HttpClient composition helpers. */ function* () {
+        const resource = yield* credentialResource;
+        const register = Effect.gen(
+            /** Register credentialsModule once Resources and an approved SecretSealer are composed. */ function* () {
+                const host = yield* ActionHost;
+                yield* host.register(yield* credentialsModule);
+            }
+        );
+        /**
+         * Wrap an HttpClient with an opaque handle so agents never see plaintext credentials.
+         *
+         * @param client - Underlying outbound HTTP client.
+         * @param handle - Opaque credential handle bound to an endpoint origin.
+         * @returns Credential-resolving HTTP client.
+         */
+        const wrapClient = (client: Parameters<typeof withCredential>[0], handle: CredentialHandle) =>
+            withCredential(client, { handle });
+        return {
+            resource,
+            register,
+            wrapClient,
+            actions: [credentialsCreate.name, credentialsRevoke.name, credentialsDescribe.name] as const,
+        };
+    }
+);
+```
