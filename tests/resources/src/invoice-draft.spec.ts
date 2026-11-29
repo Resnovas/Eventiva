@@ -35,7 +35,7 @@ import {
 } from '@eventiva/contracts/invoice';
 import { TelemetrySink, type TelemetryRecord } from '@eventiva/contracts/observability';
 import { ResourceFailure, Resources } from '@eventiva/contracts/resource';
-import { CurrentTenant, Storage } from '@eventiva/contracts/storage';
+import { CurrentTenant, Storage, type JsonValue } from '@eventiva/contracts/storage';
 import { identityStore } from '@eventiva/integrations.sql/identity';
 import { client } from '@eventiva/integrations.sql/postgres';
 import { localFile } from '@eventiva/integrations.sql/sqlite';
@@ -524,7 +524,7 @@ const fixture = <E>(dialect: Dialect, connection: Layer.Layer<SqlClient.SqlClien
              * @param key - Idempotency key; defaults to a fresh random key.
              * @returns The host invocation effect scoped to the fixture caller.
              */
-            const invoke = (operation: string, input: unknown, key = randomUUID()) =>
+            const invoke = (operation: string, input: JsonValue, key = randomUUID()) =>
                 scoped(host.invoke(`accounting.invoice.${operation}`, input, { idempotencyKey: key }), who);
             /** Create synthetic paired organisations through their public actions, never feature-local fabrication. */
             const parents = Effect.gen(
@@ -743,8 +743,8 @@ for (const dialect of ['sqlite', 'postgres'] as const)
                         // The connection Layer is built in separate scopes, so process-local feature state cannot satisfy reads.
                         const db = yield* database(dialect);
                         const key = randomUUID();
-                        let original: unknown;
-                        let storedReceipt: unknown;
+                        let original: JsonValue = null;
+                        let storedReceipt: ReadonlyArray<{ readonly result: string }> = [];
                         yield* Effect.scoped(
                             Effect.gen(
                                 /** Deliberately insert unsorted IDs and revise only one draft. */ function* () {
@@ -760,11 +760,10 @@ for (const dialect of ['sqlite', 'postgres'] as const)
                                         owner: caller.subject,
                                         snapshot: snapshot(),
                                     });
-                                    storedReceipt =
-                                        (yield* f.sql`SELECT result FROM action_commit WHERE key LIKE ${'%' + key + '%'}`)[0]?.[
-                                            'result'
-                                        ];
-                                    expect(storedReceipt).toBeDefined();
+                                    storedReceipt = yield* f.sql<{
+                                        readonly result: string;
+                                    }>`SELECT result FROM action_commit WHERE key LIKE ${'%' + key + '%'}`;
+                                    expect(storedReceipt).toHaveLength(1);
                                     expect(yield* f.invoke('draft', { snapshot: snapshot() }, key)).toEqual(original);
                                     expect(
                                         (yield* Effect.either(
@@ -829,9 +828,7 @@ for (const dialect of ['sqlite', 'postgres'] as const)
                                     });
                                     expect(yield* f.invoke('draft', { snapshot: snapshot() }, key)).toEqual(original);
                                     expect(
-                                        (yield* f.sql`SELECT result FROM action_commit WHERE key LIKE ${'%' + key + '%'}`)[0]?.[
-                                            'result'
-                                        ]
+                                        yield* f.sql`SELECT result FROM action_commit WHERE key LIKE ${'%' + key + '%'}`
                                     ).toEqual(storedReceipt);
                                     expect(yield* scoped(f.api.history(f.drafts, id(10)))).toHaveLength(2);
                                     expect(yield* f.sql`SELECT * FROM command_outbox`).toHaveLength(0);

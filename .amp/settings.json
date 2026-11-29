@@ -1,0 +1,11 @@
+{
+  "amp.mcpServers": {
+    "nx-mcp": {
+      "command": "npx",
+      "args": [
+        "nx",
+        "mcp"
+      ]
+    }
+  }
+}

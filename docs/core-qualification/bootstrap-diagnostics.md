@@ -23,7 +23,7 @@ This dated capsule supersedes the stale "Publication is held" line in the histor
 ### Open boundaries
 
 - `apps/server/src/cluster-profile.ts` stays unchanged (`DeploymentProfile`, `DeploymentProfileFailure`, `deploymentProfile`, `shardingConfig`) so cluster settings work in EVE-272 keeps a stable config API.
-- Production secret encryption (KMS vs Config KEK), app-scope settings, keyed input digests for secret inputs and the `telemetry.enabled` Config switch classification remain explicit owner decisions outside this qualification slice.
+- Jonathan's 2026-11-29 EVE-269 decisions landed in `#1189` (`apps/server/src/credentials-crypto.ts`): built-in AES-256-GCM envelope `SecretSealer` from `Config.redacted` (leaving the port open for a future cloud KMS adapter), keyed HMAC-SHA256 `InputDigest` for `credentials.create`, no app-scope settings, and `telemetry.enabled` deferred.
 
 ## Current published state - Packet H, 2026-11-20
 

@@ -23,6 +23,12 @@
   <img alt="Built with Effect" src="https://img.shields.io/badge/built%20with-Effect-866af8?style=flat-square&labelColor=141936">
   <img alt="Nx and pnpm monorepo" src="https://img.shields.io/badge/monorepo-Nx%20%2B%20pnpm-57cdf7?style=flat-square&labelColor=141936">
   <img alt="Expo and React Native client" src="https://img.shields.io/badge/client-Expo%20%2B%20React%20Native-fa4669?style=flat-square&labelColor=141936">
+  <br>
+  <a href="https://nx.dev/nx-cloud"><img alt="Hours saved" src="https://img.shields.io/endpoint?url=https%3A%2F%2Fcloud.nx.app%2Fnx-cloud%2Fbadge%2F6b0b555e63e0c9c562b7cc69%2Fhours-saved.json&style=flat-square&labelColor=141936"></a>
+  <a href="https://nx.dev/nx-cloud"><img alt="Cache hit rate" src="https://img.shields.io/endpoint?url=https%3A%2F%2Fcloud.nx.app%2Fnx-cloud%2Fbadge%2F6b0b555e63e0c9c562b7cc69%2Fcache-hit-rate.json&style=flat-square&labelColor=141936"></a>
+  <a href="https://nx.dev/nx-cloud"><img alt="Remote caching" src="https://img.shields.io/endpoint?url=https%3A%2F%2Fcloud.nx.app%2Fnx-cloud%2Fbadge%2F6b0b555e63e0c9c562b7cc69%2Fremote-cache.json&style=flat-square&labelColor=141936"></a>
+  <a href="https://nx.dev/nx-cloud"><img alt="Self-healing CI" src="https://img.shields.io/endpoint?url=https%3A%2F%2Fcloud.nx.app%2Fnx-cloud%2Fbadge%2F6b0b555e63e0c9c562b7cc69%2Fself-healing.json&style=flat-square&labelColor=141936"></a>
+  <a href="https://nx.dev/nx-cloud"><img alt="Flaky task retries" src="https://img.shields.io/endpoint?url=https%3A%2F%2Fcloud.nx.app%2Fnx-cloud%2Fbadge%2F6b0b555e63e0c9c562b7cc69%2Fflaky-detection.json&style=flat-square&labelColor=141936"></a>
 </p>
 
 > [!IMPORTANT]
@@ -159,7 +165,7 @@ node --run verify
 | `verify` | Runs `check`, then the Nx `lint`, `typecheck`, `test`, `build` and `parity` targets, then the `smoke` targets.                                                                                                              |
 | `parity` | Runs the action inventory gate alone. Read [the action host guide](docs/actions.md) for invocation services, approval and receipt guarantees.                                                                               |
 
-The `house check` and `application check` CI jobs run the same gates. `scripts/agent-setup` runs the install, setup and check on a machine with the pinned toolchain. No secrets, services or private repository access are required. There is no development server to start.
+The required `house check` job runs `node --run check`, and `application check` aggregates the parallel jobs in `.github/workflows/ci.yml`, which run only what a pull request affects and everything in the merge queue and on main. `scripts/agent-setup` runs the install, setup and check on a machine with the pinned toolchain. No secrets, services or private repository access are required. There is no development server to start.
 
 <details>
 <summary><strong>Workspace layout, Amp orbs and troubleshooting</strong></summary>
@@ -169,6 +175,8 @@ The `house check` and `application check` CI jobs run the same gates. `scripts/a
 `pnpm-workspace.yaml` selects `apps/*`, `packages/*`, `packages/integrations/*`, `tests/*` and `tests/integrations/*`, and explicitly excludes `examples/**` and `externals/**` so recursive commands never discover archived or upstream reference manifests.
 
 Amp orbs use [`.agents/setup`](.agents/setup) to provision the pinned toolchain, dependencies and Chromium, and [`.agents/resume`](.agents/resume) for a fast readiness check. Old `pnpm dev`, `platform:*`, cluster and declaration-doc commands from the archive do not exist here.
+
+Nx Cloud lets every machine reuse the task results CI stores on `main`: run `pnpm nx login` once per machine and give Amp orbs a read-only token. See [the Nx Cloud guide](docs/nx-cloud.md).
 
 If `check` reports stale generated files, run `node tools/dev/surfaces.mjs sync` and `node tools/ai-docs/docgen.mjs`, then repeat the check. To open the graph viewer, first generate it with `sh tools/graphify/graphify update`.
 

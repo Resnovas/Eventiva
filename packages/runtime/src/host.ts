@@ -151,21 +151,21 @@ export class ActionHost extends Context.Tag('@eventiva/runtime/ActionHost')<
          * gates, permission, decode, policy check, handler, encode, all inside
          * the span `action.<name>`. The output and any declared error are encoded.
          */
-        readonly invoke: <Wire>(
+        readonly invoke: (
             action: string,
-            input: Wire,
+            input: JsonValue,
             options?: InvokeOptions
         ) => Effect.Effect<JsonValue, InvocationError, Caller>;
         /** Every outcome carries a durable receipt; persistence failure is never disguised as success. */
-        readonly execute: <Wire>(
+        readonly execute: (
             action: string,
-            input: Wire,
+            input: JsonValue,
             options?: InvokeOptions
         ) => Effect.Effect<InvocationResult<InvocationError>, AuditUnavailable, Caller>;
         /** Derive review data from the live execution registry and refreshed caller; this never runs a handler or issues consent. */
-        readonly prepareApproval: <Wire>(
+        readonly prepareApproval: (
             action: string,
-            input: Wire,
+            input: JsonValue,
             writeKey: string,
             expectedActionVersion?: number
         ) => Effect.Effect<ApprovalPreparation, ApprovalFailure | InvocationError, Caller>;
@@ -209,8 +209,12 @@ type Planned<R> = ReadonlyArray<readonly [string, Omit<Entry, 'prepare'>, Action
 const emptyState: State = { modules: HashMap.empty(), actions: HashMap.empty() };
 
 /** Recover only a string module id for decode-failure diagnostics, using a fixed marker when it is unavailable. */
-const idOf = <Manifest>(manifest: Manifest): string =>
-    typeof manifest === 'object' && manifest !== null && 'id' in manifest && typeof manifest.id === 'string'
+const idOf = (manifest: JsonValue): string =>
+    typeof manifest === 'object' &&
+    manifest !== null &&
+    !Array.isArray(manifest) &&
+    'id' in manifest &&
+    typeof manifest.id === 'string'
         ? manifest.id
         : '<unknown>';
 
@@ -243,7 +247,7 @@ const mismatch = (
 const snapshotOption = <A>(option: Option.Option<A>): Option.Option<A> => {
     // A constructor round-trip reuses None; copy instance properties and retain only the library prototype instead.
     const snapshot = { ...option };
-    Object.setPrototypeOf(snapshot, Object.getPrototypeOf(option));
+    Object.setPrototypeOf(snapshot, Reflect.getPrototypeOf(option));
     return snapshot;
 };
 
@@ -319,7 +323,8 @@ const plan = <R>(
     for (const implementation of parts.actions) {
         const { spec } = implementation;
         const { name, description, flag } = spec;
-        if (!Schema.is(ActionName)(name)) return invalid(module, `${name} is not a canonical action name`);
+        if (Either.isLeft(Schema.decodeUnknownEither(ActionName)(name)))
+            return invalid(module, `${name} is not a canonical action name`);
         if (description.trim() === '') return invalid(module, `${name} has no description`);
         if (seen.has(name)) return Either.left(new DuplicateAction({ action: name, module, registeredBy: module }));
         const existing = HashMap.get(state.actions, name);
@@ -694,7 +699,7 @@ export const ActionHostLive: Layer.Layer<
                 );
 
             /** Execute against one captured registration, retaining durable invocation evidence and payload-free span outcomes. */
-            const execute = <Wire>(action: string, input: Wire, options?: InvokeOptions) =>
+            const execute = (action: string, input: JsonValue, options?: InvokeOptions) =>
                 executor(action, input, lookup(action, options), options).pipe(
                     Effect.onExit(
                         /** Annotate both outer audit failure and captured execution failure through the same bounded outcome vocabulary. */ (
@@ -709,7 +714,7 @@ export const ActionHostLive: Layer.Layer<
                 );
 
             /** Return the action's encoded result through the same audited engine, omitting receipt metadata only from the projection. */
-            const invoke = <Wire>(action: string, input: Wire, options?: InvokeOptions) =>
+            const invoke = (action: string, input: JsonValue, options?: InvokeOptions) =>
                 execute(action, input, options).pipe(
                     Effect.flatMap(
                         /** Restore the captured execution Exit to the result channel after receipt persistence. */ ({

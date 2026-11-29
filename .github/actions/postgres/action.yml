@@ -1,0 +1,72 @@
+# The disposable PostgreSQL fixture for one CI job (EVE-333 factored it out of
+# ci.yml unchanged, so every database job uses identical controls).
+#
+# Standing owner acceptance (2026-11-18, EVE-42) is synthetic-fixture-only and
+# covers pushes to main and the merge queue. EVE-299 owner approval
+# (2026-11-19) lets pull request code use its own separate synthetic database
+# on its ephemeral read-only-token runner: never shared data or secrets, no
+# pull_request_target, host mounts, privileged container or trusted-cache
+# publication. Any other event fails closed. Compare Bookworm/Alpine scans
+# routinely; prefer fewer findings after compatibility checks.
+#
+# The pinned image is an Nx input of the database-backed test targets
+# (nx.json namedInputs.postgresFixture), so changing it re-runs them.
+name: PostgreSQL fixture
+description: Start, or with stop, remove the bounded disposable PostgreSQL 17 fixture.
+
+inputs:
+    stop:
+        description: Remove the fixture instead of starting it.
+        required: false
+        default: 'false'
+
+runs:
+    using: composite
+    steps:
+        - name: Start the disposable PostgreSQL fixture
+          if: inputs.stop != 'true'
+          shell: bash
+          env:
+              EVENT: ${{ github.event_name }}
+              REF: ${{ github.ref }}
+          # The only GITHUB_ENV write is a URL this step generates; only ci.yml calls it, on pull_request, merge_group and push to main.
+          run: | # zizmor: ignore[github-env]
+              case "$EVENT" in
+                pull_request | merge_group) ;;
+                push) test "$REF" = refs/heads/main ;;
+                *) echo "::error::The PostgreSQL fixture is approved only for pull requests, the merge queue and pushes to main, not $EVENT."; exit 1 ;;
+              esac
+              bootstrap=$(openssl rand -hex 32)
+              STORAGE_FIXTURE_PASSWORD=$(openssl rand -hex 32)
+              export STORAGE_FIXTURE_PASSWORD
+              echo "::add-mask::$bootstrap"
+              echo "::add-mask::$STORAGE_FIXTURE_PASSWORD"
+              export POSTGRES_PASSWORD="$bootstrap"
+              docker network create eventiva-storage-test
+              docker run --detach --rm --name eventiva-storage-test \
+                --network eventiva-storage-test --publish 127.0.0.1:5432:5432 \
+                --cpus 2 --memory 1g --pids-limit 256 --security-opt no-new-privileges \
+                --tmpfs /var/lib/postgresql/data:rw,size=256m \
+                --env POSTGRES_DB=eventiva_test --env POSTGRES_PASSWORD \
+                --env 'POSTGRES_INITDB_ARGS=--auth-local=scram-sha-256 --auth-host=scram-sha-256' \
+                docker.io/library/postgres:17.12-alpine3.24@sha256:a77aa70e641402a21411b92b721c58d10f23b50ae5fdd2333efd22d166e1e5f7
+              export PGPASSWORD="$bootstrap"
+              for _ in {1..30}; do
+                if docker exec --env PGPASSWORD eventiva-storage-test \
+                  psql -h 127.0.0.1 -U postgres -d eventiva_test -c 'SELECT 1' >/dev/null 2>&1; then break; fi
+                sleep 1
+              done
+              docker exec -i --env PGPASSWORD --env STORAGE_FIXTURE_PASSWORD eventiva-storage-test \
+                psql -h 127.0.0.1 -U postgres -d eventiva_test -v ON_ERROR_STOP=1 <<'SQL'
+              \getenv fixture_password STORAGE_FIXTURE_PASSWORD
+              CREATE ROLE eventiva_fixture LOGIN CREATEDB NOSUPERUSER NOCREATEROLE NOREPLICATION NOBYPASSRLS PASSWORD :'fixture_password';
+              ALTER DATABASE eventiva_test OWNER TO eventiva_fixture;
+              SQL
+              echo "STORAGE_TEST_POSTGRES_URL=postgres://eventiva_fixture:$STORAGE_FIXTURE_PASSWORD@127.0.0.1:5432/eventiva_test" >> "$GITHUB_ENV"
+
+        - name: Remove the disposable PostgreSQL fixture
+          if: inputs.stop == 'true'
+          shell: bash
+          run: |
+              if docker container inspect eventiva-storage-test >/dev/null 2>&1; then docker stop eventiva-storage-test; fi
+              if docker network inspect eventiva-storage-test >/dev/null 2>&1; then docker network rm eventiva-storage-test; fi

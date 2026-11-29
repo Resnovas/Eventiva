@@ -1,49 +1,103 @@
 <!-- house:managed:begin - synced from Resnovas/.github templates/.github/PULL_REQUEST_TEMPLATE.md. Edits inside this block are overwritten. -->
 <!--
-Describe the code in this pull request and nothing else: no conversation
-history, prompts or background it does not need. Keep it shorter than the diff.
-No emoji, no checklists. Delete the guidance comments as you fill it in.
+Write for a one-second review: the visible part lets the maintainer decide
+"merge" or "look deeper" at a glance. Detail goes in the collapsed sections.
+Delete every guidance comment, and every optional section you do not use.
+No emoji, no checklists, no conversation history.
 
-Contributing: https://github.com/Resnovas/Eventiva/blob/HEAD/CONTRIBUTING.md
+Policy lives in the linked documents. Link to it (AI-03, AI-21, merge
+authorisation, rulings); never re-argue it here.
+Contributing: https://github.com/Resnovas/Eventiva/blob/HEAD/CONTRIBUTING.md#Description
 AI policy:    https://github.com/Resnovas/Eventiva/blob/HEAD/AI_POLICY.md
-
-Using an AI tool? Open this as a draft, and mark it ready only once you have
-read every changed line and run it yourself.
 -->
 
-## What changed and why
+## Summary
 
-<!-- The behaviour change first, then why. Reference the verified task issues with non-closing "Refs" for partial delivery; use closing keywords only when whole-issue acceptance is verified. -->
+<!-- Two or three lines at most: exactly what changed, in plain words. Blockers never go here. -->
 
-## Evidence
+## Visuals
 
 <!--
-The exact commands you ran and their output, or links to the CI runs.
-Recordings for UI changes, benchmarks for performance changes.
-"Tests pass" or "it works" is not evidence.
+UI work only; otherwise delete this section.
+A change in how the UI looks: before and after screenshots.
+A change in how the UI behaves: before and after GIFs (small, no click needed; not video).
+| Before | After |
+| --- | --- |
+| ![before](url) | ![after](url) |
 -->
 
-## Context
+## Flow
 
-<!-- Only if the code cannot be understood without it. Otherwise delete this section. -->
+<!--
+Only when a code path changed; otherwise delete this section.
+A high-level Mermaid diagram of the changed paths, such as "A now goes via B". Not line-level.
+```mermaid
+flowchart LR
+  A[Caller] --> B[New step] --> C[Existing handler]
+```
+-->
 
-## AI disclosure
+## Risks
+
+<!-- Short: the likely risks, ongoing effects, and anything that could get worse. -->
+
+## Links
+
+<!--
+One line. The task-manager item with its project's own prefix and the GitHub issue,
+each with "Closes", or "Refs" for partial delivery; then related PRs in other repositories.
+-->
+
+Closes: <task-manager-ref> · Closes #<issue> · Related: <owner/repo#number>
+
+## Needs from maintainer
+
+<!-- Only when genuinely blocked on a maintainer decision or action; otherwise delete this section. -->
+
+<details>
+<summary>Decisions and reasoning</summary>
+
+<!-- Why this approach, the alternatives and why not, and what this sets up next. -->
+
+</details>
+
+<details>
+<summary>Security</summary>
+
+<!-- The trust boundaries, inputs, permissions and secrets this touches, or why it touches none. -->
+
+</details>
+
+<details>
+<summary>Evidence</summary>
+
+<!-- The exact commands and their output, and CI run links. Full dumps are fine here. "Tests pass" is not evidence. -->
+
+</details>
+
+<details>
+<summary>Changes and how to test</summary>
+
+<!-- The change list by file or area, then how to run and test it locally. -->
+
+</details>
+
+<details>
+<summary>AI disclosure</summary>
 
 <!--
 AI level: unassisted, autocomplete, chat, agent or autonomous. If unsure, pick the higher.
 AI tools: every tool and model, e.g. Claude Code (claude-opus-5-5), or none.
-Accountable human: your GitHub handle, filled in when you mark this ready.
-Human review: what you personally read, ran and checked, filled in when you mark this ready.
-Every commit an AI tool materially changed needs a Co-authored-by trailer
-naming the tool and model, and an author-matched Signed-off-by (git commit -s).
-Agent sign-offs are provenance only. Follow AI-03 for the human's
-exact-head PR certification; later pushes require renewed approval.
-Human-authored PRs retain ordinary sign-off and AI-21 fields, not self-approval.
+Accountable human: the GitHub handle accountable for this PR.
+Human review: what that person read, ran and checked; required for outside contributions.
+Certification and commit trailers: AI_POLICY.md AI-02 and AI-03.
 -->
 
 AI level:
 AI tools:
 Accountable human:
 Human review:
+
+</details>
 <!-- house:managed:end -->
 <!-- house:local - add this repository's own sections below this line. -->

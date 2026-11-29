@@ -20,7 +20,7 @@ import ts from 'typescript';
 
 const CODE_FILE = /\.(?:[cm]?[jt]s|[jt]sx)$/;
 const EXCLUDED_PREFIX =
-    /^(?:Examples|examples|externals|graphify-out|\.amp|\.claude|\.cursor|\.opencode|tests\/boundaries\/fixtures)\//;
+    /^(?:Examples|examples|externals|graphify-out|\.amp|\.agents\/skills\/monitor-ci|\.claude|\.cursor|\.opencode|tests\/boundaries\/fixtures)\//;
 const EXCLUDED_SEGMENT =
     /(?:^|\/)(?:node_modules|dist|out-tsc|coverage|test-output|test-results|playwright-report|\.nx|\.expo)(?:\/|$)/;
 const TEST_FILE = /(?:^|\/)(?:tests?|__tests__)\/|(?:\.(?:test|spec|conformance)\.[cm]?[jt]sx?)$/;

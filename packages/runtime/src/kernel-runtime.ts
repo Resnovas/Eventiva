@@ -1151,8 +1151,15 @@ export const KernelLive = (runtimeId: string): Layer.Layer<Kernel, KernelError, 
                             )
                                 return { status: 'restart-required', reason: 'incompatible' } satisfies UpdateResult;
                             const compatible = yield* Effect.either(plan(candidate));
-                            if (compatible._tag === 'Left')
+                            if (compatible._tag === 'Left') {
+                                if (compatible.left.reason === 'cycle' && compatible.left.cycle !== undefined)
+                                    return {
+                                        status: 'restart-required',
+                                        reason: 'cycle',
+                                        cycle: compatible.left.cycle,
+                                    } satisfies UpdateResult;
                                 return { status: 'restart-required', reason: 'incompatible' } satisfies UpdateResult;
+                            }
                             const checked = yield* Effect.either(preflight(candidate));
                             if (checked._tag === 'Left') {
                                 if (checked.left.reason === 'migration-required')

@@ -16,7 +16,7 @@ The additions include the canonical `.github/smartcloud.yml`, ten house workflow
 
 The only `LICENSE` change is `Copyright 2024 Eventiva` to `Copyright 2026 Jonathan Stevens trading as Resnovas`; the FCL-1.0-MIT terms are unchanged. Nine original governance files missing from EVE-242's archive are preserved byte-for-byte from the manual baseline `ae54174aa209be4c21f00226eebae8a01ed04df6`: conduct, governance, DCO, security, support and cooperation AsciiDoc files, CODEOWNERS, FUNDING.yml and LICENSE. No existing archive file is overwritten. The obsolete root AsciiDoc compatibility links have since been removed; canonical Markdown policies and archived originals remain, without revoking earlier commitments. The obsolete root CODEOWNERS with non-GitHub role names and duplicate root FUNDING.yml are removed in favor of their canonical `.github/` files.
 
-The licence-header checker preserves the existing third-party Nx `monitor-ci` scripts in `.cursor/skills/` and `.opencode/skills/` instead of relabelling them as Resnovas-authored source. Those exact imported paths and `examples/` are listed in `tools/license/ignore`; current house and repository tooling remains checked.
+The licence-header checker preserves the third-party Nx `monitor-ci` scripts in `.agents/skills/` (mirrored to `.claude/skills/`, with their MIT `LICENSE` and `NOTICE.md`), `.cursor/skills/` and `.opencode/skills/` instead of relabelling them as Resnovas-authored source. Those exact imported paths and `examples/` are listed in `tools/license/ignore`; current house and repository tooling remains checked.
 
 ## Coding-agent delivery
 

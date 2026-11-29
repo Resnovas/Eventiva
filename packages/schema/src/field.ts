@@ -99,7 +99,7 @@ const field = <S extends Schema.Schema<S['Type'], S['Encoded']>>(
      * @returns The source schema with the annotations applied, without field metadata.
      */
     annotations: (annotations) => schema.annotations(annotations),
-    pipe: Pipeable.Prototype.pipe,
+    ...Pipeable.Prototype,
     _tag: 'Field',
     logical,
     schema,

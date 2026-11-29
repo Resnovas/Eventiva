@@ -1,3 +1,14 @@
+[mcp_servers."nx-mcp"]
+command = "npx"
+args = ["nx", "mcp"]
+
+[features]
+multi_agent = true
+
+[agents.ci-monitor-subagent]
+description = "CI helper for /monitor-ci. Fetches CI status, retrieves fix details, or updates self-healing fixes. Executes one MCP tool call and returns the result."
+config_file = "agents/ci-monitor-subagent.toml"
+
 # house:mcp:begin - Generated from .agents/mcp.jsonc by tools/dev/surfaces.mjs sync. Edit that file, not this one.
 
 [mcp_servers.mem0-gateway]

@@ -11,6 +11,11 @@
             "types": "./dist/action.d.ts",
             "default": "./dist/action.js"
         },
+        "./credential": {
+            "@eventiva/source": "./src/credential.ts",
+            "types": "./dist/credential.d.ts",
+            "default": "./dist/credential.js"
+        },
         "./package.json": "./package.json"
     },
     "dependencies": {
