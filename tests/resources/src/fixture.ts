@@ -28,7 +28,7 @@ import {
     type ResourceProvider,
     type ResourceScope,
 } from '@eventiva/contracts/resource';
-import { CurrentTenant } from '@eventiva/contracts/storage';
+import { CurrentTenant, type CommitRequest, type CommitResult } from '@eventiva/contracts/storage';
 import { load, migrate, type Dialect } from '@eventiva/integrations.sql/migrations';
 import { client } from '@eventiva/integrations.sql/postgres';
 import { memory } from '@eventiva/integrations.sql/sqlite';
@@ -304,6 +304,28 @@ export const withDatabase = <A, E, R>(dialect: Dialect, effect: Effect.Effect<A,
     );
 
 /**
+ * The client methods that start a raw statement or a transaction without the tagged-template call.
+ */
+const starting = ['unsafe', 'withTransaction'] as const;
+
+/**
+ * Recognize a property read that names a statement-starting client method.
+ *
+ * @param key - The property being read from the client.
+ * @returns Whether the key names one of the counted methods.
+ */
+const startsStatement = (key: string | symbol): key is (typeof starting)[number] =>
+    starting.some(
+        /**
+         * Compare one counted method name with the read property.
+         *
+         * @param method - One counted method name.
+         * @returns Whether it is the read property.
+         */
+        (method) => method === key
+    );
+
+/**
  * Wrap a SQL client so every statement, raw statement and transaction it starts is counted.
  *
  * Supply the wrapped client when constructing a provider or migration, so its driver and paired storage capture it.
@@ -316,31 +338,29 @@ export const withDatabase = <A, E, R>(dialect: Dialect, effect: Effect.Effect<A,
  */
 export const counting = (sql: SqlClient.SqlClient) => {
     const counter = { statements: 0 };
-    const methods = new Set(['unsafe', 'withTransaction', 'reserve']);
     const counted = new Proxy(sql, {
         /**
          * Count a tagged-template statement or identifier call before delegating it.
          *
          * @param target - The real client function.
-         * @param receiver - The call receiver.
+         * @param receiver - The call receiver, typed as the receiver the client's call signature declares.
          * @param args - The template strings and interpolated values, or identifier parts.
          * @returns The real client's statement or fragment.
          */
-        apply: (target, receiver, args) => {
+        apply: (target, receiver: ThisParameterType<typeof target>, args) => {
             counter.statements++;
             return Reflect.apply(target, receiver, args);
         },
         /**
-         * Count raw statements, reservations and transactions that bypass the tagged-template call.
+         * Count raw statements and transactions that bypass the tagged-template call.
          *
          * @param target - The real client function.
          * @param key - The property being read.
          * @returns The real property, wrapped with a counter for statement-starting methods.
          */
         get: (target, key) => {
-            const value = Reflect.get(target, key);
-            if (typeof key !== 'string' || !methods.has(key) || typeof value !== 'function') return value;
-            return new Proxy(value, {
+            if (!startsStatement(key)) return Reflect.get(target, key);
+            return new Proxy(target[key], {
                 /**
                  * Count the method call before delegating it with the real client as receiver.
                  *
@@ -349,7 +369,7 @@ export const counting = (sql: SqlClient.SqlClient) => {
                  * @param args - The method arguments, passed unchanged.
                  * @returns The real method's result.
                  */
-                apply: (method, _receiver, args) => {
+                apply: (method, _receiver: ThisParameterType<typeof method>, args) => {
                     counter.statements++;
                     return Reflect.apply(method, target, args);
                 },
@@ -360,7 +380,7 @@ export const counting = (sql: SqlClient.SqlClient) => {
 };
 
 /**
- * Wrap a provider so every driver call and every storage transaction or commit it starts is counted.
+ * Wrap a provider so every driver call, storage transaction and storage commit it starts is counted.
  *
  * Counting happens when the runtime calls the port, before the returned effect runs, so constructing a driver effect early is also visible.
  *
@@ -371,7 +391,7 @@ export const counting = (sql: SqlClient.SqlClient) => {
  * const { provider: watched, calls } = observed(provider);
  */
 export const observed = (provider: ResourceProvider) => {
-    const calls = { driver: 0, transactions: 0 };
+    const calls = { driver: 0, transactions: 0, commits: 0 };
     const { driver, storage } = provider;
     const counted: ResourceDriver = {
         /**
@@ -441,6 +461,19 @@ export const observed = (provider: ResourceProvider) => {
                     calls.transactions++;
                     return storage.transaction(effect);
                 },
+                /**
+                 * Count an idempotent storage commit before delegating it.
+                 *
+                 * @template E - The commit body's error type.
+                 * @template R - The commit body's requirements.
+                 * @param request - The idempotent commit request.
+                 * @param execute - The commit body.
+                 * @returns The real storage commit.
+                 */
+                commit: <E, R>(request: CommitRequest, execute: Effect.Effect<CommitResult, E, R>) => {
+                    calls.commits++;
+                    return storage.commit(request, execute);
+                },
             },
         } satisfies ResourceProvider,
     };
@@ -491,11 +524,13 @@ export const rows = (sql: SqlClient.SqlClient, tables: ReadonlyArray<string>) =>
                                             /**
                                              * Render bigint columns as text because JSON has no bigint form.
                                              *
+                                             * @template V - The property value's type.
                                              * @param _key - The property name.
                                              * @param value - The property value.
                                              * @returns The value, with bigints converted to text.
                                              */
-                                            (_key, value) => (typeof value === 'bigint' ? value.toString() : value)
+                                            <V>(_key: string, value: V) =>
+                                                typeof value === 'bigint' ? value.toString() : value
                                         )
                                 )
                                 .sort(),

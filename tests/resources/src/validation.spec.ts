@@ -215,9 +215,9 @@ for (const dialect of dialects)
             );
 
             it.effect(
-                'pages five unsorted records to exhaustion by id and combines an equality filter with the cursor',
+                'pages five unsorted records to exhaustion by id and combines an equality filter with the cursor while unordered scans run against id order',
                 /**
-                 * Verify keyset pages are id-ordered, disjoint and complete, with and without a filter.
+                 * Verify keyset pages are id-ordered, disjoint and complete, with and without a filter, when the engine's natural scan order is not id order.
                  *
                  * @returns The Effect that runs these assertions.
                  */
@@ -226,12 +226,11 @@ for (const dialect of dialects)
                         dialect,
                         auth(
                             Effect.gen(
-                                /** Insert ids out of order, walk every two-record page, then walk the filtered subset one record at a time. */ function* () {
+                                /** Insert ids out of order and invert the unordered scan order, since both engines otherwise scan the (resource, id) key in id order and would hide a missing ORDER BY; then walk every two-record page and the filtered subset. */ function* () {
                                     const resource = yield* base();
                                     yield* migrateResources(dialect, tenant, [resource], policy);
-                                    const api = yield* bind(
-                                        yield* resourceProvider(dialect, tenant, identity, [resource])
-                                    );
+                                    const provider = yield* resourceProvider(dialect, tenant, identity, [resource]);
+                                    const api = yield* bind(provider);
                                     for (const n of [5, 2, 4, 1, 3])
                                         yield* api.create(resource, id(n), {
                                             ...data,
@@ -239,42 +238,61 @@ for (const dialect of dialects)
                                             seats: 10 - n,
                                             active: n !== 2 && n !== 5,
                                         });
-                                    const pages: Array<ReadonlyArray<string>> = [];
-                                    let after: string | undefined;
-                                    for (let step = 0; step < 4; step++) {
-                                        const page = ids(
-                                            yield* api.query(resource, {
-                                                limit: 2,
-                                                ...(after === undefined ? {} : { after }),
-                                            })
-                                        );
-                                        pages.push(page);
-                                        after = page.at(-1) ?? after;
-                                    }
-                                    expect(pages).toEqual([[id(1), id(2)], [id(3), id(4)], [id(5)], []]);
-                                    const filtered: Array<ReadonlyArray<string>> = [];
-                                    let cursor: string | undefined;
-                                    for (let step = 0; step < 4; step++) {
-                                        const page = ids(
-                                            yield* api.query(resource, {
-                                                where: { field: 'active', equals: true },
-                                                limit: 1,
-                                                ...(cursor === undefined ? {} : { after: cursor }),
-                                            })
-                                        );
-                                        filtered.push(page);
-                                        cursor = page.at(-1) ?? cursor;
-                                    }
-                                    expect(filtered).toEqual([[id(1)], [id(3)], [id(4)], []]);
-                                    expect(
-                                        ids(
-                                            yield* api.query(resource, {
-                                                where: { field: 'active', equals: false },
-                                                after: id(2),
-                                                limit: 100,
-                                            })
+                                    const sql = yield* SqlClient.SqlClient;
+                                    if (dialect === 'sqlite') yield* sql`PRAGMA reverse_unordered_selects = ON`;
+                                    yield* provider.storage.transaction(
+                                        Effect.gen(
+                                            /** Force heap or reversed scans for this owned transaction, prove the inversion took effect, then page. */ function* () {
+                                                if (dialect === 'postgres')
+                                                    for (const setting of [
+                                                        'enable_indexscan',
+                                                        'enable_bitmapscan',
+                                                        'enable_indexonlyscan',
+                                                    ])
+                                                        yield* sql`SELECT set_config(${setting}, 'off', true)`;
+                                                const unordered = yield* sql<{
+                                                    readonly id: string;
+                                                }>`SELECT id FROM resource_record WHERE resource = ${resource.id} AND id > ${''} LIMIT 2`;
+                                                expect(ids(unordered)).not.toEqual([id(1), id(2)]);
+                                                const pages: Array<ReadonlyArray<string>> = [];
+                                                let after: string | undefined;
+                                                for (let step = 0; step < 4; step++) {
+                                                    const page = ids(
+                                                        yield* api.query(resource, {
+                                                            limit: 2,
+                                                            ...(after === undefined ? {} : { after }),
+                                                        })
+                                                    );
+                                                    pages.push(page);
+                                                    after = page.at(-1) ?? after;
+                                                }
+                                                expect(pages).toEqual([[id(1), id(2)], [id(3), id(4)], [id(5)], []]);
+                                                const filtered: Array<ReadonlyArray<string>> = [];
+                                                let cursor: string | undefined;
+                                                for (let step = 0; step < 4; step++) {
+                                                    const page = ids(
+                                                        yield* api.query(resource, {
+                                                            where: { field: 'active', equals: true },
+                                                            limit: 1,
+                                                            ...(cursor === undefined ? {} : { after: cursor }),
+                                                        })
+                                                    );
+                                                    filtered.push(page);
+                                                    cursor = page.at(-1) ?? cursor;
+                                                }
+                                                expect(filtered).toEqual([[id(1)], [id(3)], [id(4)], []]);
+                                                expect(
+                                                    ids(
+                                                        yield* api.query(resource, {
+                                                            where: { field: 'active', equals: false },
+                                                            after: id(2),
+                                                            limit: 100,
+                                                        })
+                                                    )
+                                                ).toEqual([id(5)]);
+                                            }
                                         )
-                                    ).toEqual([id(5)]);
+                                    );
                                 }
                             )
                         )

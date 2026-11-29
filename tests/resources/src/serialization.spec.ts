@@ -17,7 +17,7 @@
 import { inspect } from 'node:util';
 import { SqlClient } from '@effect/sql';
 import { describe, expect, it } from '@effect/vitest';
-import { Cause, Effect, Exit, Layer, Logger, Option, Redacted, Ref } from 'effect';
+import { Cause, Effect, Exit, Layer, Logger, LogLevel, Option, Redacted, Ref } from 'effect';
 import { TelemetrySink, type TelemetryRecord } from '@eventiva/contracts/observability';
 import { ResourceFailure, type ResourceScope } from '@eventiva/contracts/resource';
 import { migrateResources, resourceProvider } from '@eventiva/integrations.sql/resource';
@@ -205,9 +205,27 @@ for (const dialect of dialects)
                                             }
                                             yield* (yield* TelemetryControl).flush;
                                         }
-                                    ).pipe(Effect.provide(Layer.merge(telemetry, Logger.add(capture))));
+                                    ).pipe(
+                                        Effect.provide(
+                                            Layer.mergeAll(
+                                                telemetry,
+                                                Logger.replace(Logger.defaultLogger, capture),
+                                                Logger.minimumLogLevel(LogLevel.All)
+                                            )
+                                        )
+                                    );
                                     const emitted = yield* Ref.get(records);
-                                    expect(logs).toHaveLength(cases.length);
+                                    expect(
+                                        logs.filter(
+                                            /**
+                                             * Keep the entries the fixture logged for each induced failure; product logs at any level are inspected too but have no fixed count.
+                                             *
+                                             * @param entry - One rendered log event.
+                                             * @returns Whether it is a fixture failure entry.
+                                             */
+                                            (entry) => entry.includes('resource.fixture')
+                                        )
+                                    ).toHaveLength(cases.length);
                                     expect(logs.join('\n')).toContain('resource.fixture');
                                     expect(logs.join('\n')).toContain('ResourceFailure');
                                     expect(logs.join('\n')).not.toContain(canary);

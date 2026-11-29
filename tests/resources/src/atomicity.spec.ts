@@ -130,7 +130,7 @@ for (const dialect of dialects)
         `${dialect} same-owner resource, outbox, receipt and hook atomicity`,
         /** Register the shared-owner participant rollback and replay proof per dialect. */ () => {
             it.effect(
-                'rolls back every participant when any one insert fails, then commits, replays and arbitrates exactly once',
+                `rolls back every participant when any one insert fails, then commits, replays and ${dialect === 'postgres' ? 'arbitrates two racing identical commits exactly once' : 'replays a second identical commit that its single connection serializes'}`,
                 /**
                  * Verify one Integrity commit spanning a resource create, an outbox command and a staged hook fact is all-or-nothing.
                  *
@@ -141,7 +141,7 @@ for (const dialect of dialects)
                         dialect,
                         auth(
                             Effect.gen(
-                                /** Fail each participant's insert in turn, require every table empty, then prove success and replay counts. */ function* () {
+                                /** Fail each participant's insert in turn, require every table empty, then prove success and replay counts; SQLite's one client connection serializes the duplicate pair, so only PostgreSQL makes the database arbitrate a real race. */ function* () {
                                     const resource = yield* base();
                                     yield* migrateResources(dialect, tenant, [resource], policy);
                                     const provider = yield* resourceHookProvider(dialect, tenant, identity, [resource]);

@@ -223,6 +223,51 @@ const preciseTypes = (path, text) => {
     assert.deepEqual(findings, []);
 };
 
+const testConfig = ts.readConfigFile(join(root, 'tests/resources/tsconfig.json'), ts.sys.readFile).config;
+const testOptions = ts.parseJsonConfigFileContent(testConfig, ts.sys, join(root, 'tests/resources')).options;
+
+/**
+ * List every variable, parameter, property or binding declaration whose checked type is `any`, written or inferred.
+ *
+ * The syntactic audit only sees written escapes; this pass also catches an unannotated binding that inherits `any`
+ * from an untyped value or a library signature.
+ *
+ * @param {ReadonlyArray<string>} files - Absolute TypeScript paths to check with the resource test compiler options.
+ * @returns {Array<string>} One `path:line: declaration` finding per `any`-typed declaration.
+ */
+const anyDeclarations = (files) => {
+    const program = ts.createProgram(files, testOptions);
+    const checker = program.getTypeChecker();
+    const findings = [];
+    for (const file of files) {
+        const ast = program.getSourceFile(file);
+        assert.ok(ast, file);
+        /**
+         * Record each declaration below a node whose name the checker types as `any`.
+         *
+         * @param {ts.Node} node - The subtree to audit.
+         */
+        const visit = (node) => {
+            if (
+                (ts.isVariableDeclaration(node) ||
+                    ts.isParameter(node) ||
+                    ts.isPropertyDeclaration(node) ||
+                    ts.isPropertySignature(node) ||
+                    ts.isPropertyAssignment(node) ||
+                    ts.isShorthandPropertyAssignment(node) ||
+                    ts.isBindingElement(node)) &&
+                (checker.getTypeAtLocation(node.name).flags & ts.TypeFlags.Any) !== 0
+            )
+                findings.push(
+                    `${file}:${ast.getLineAndCharacterOfPosition(node.getStart()).line + 1}: ${node.name.getText(ast)}`
+                );
+            ts.forEachChild(node, visit);
+        };
+        visit(ast);
+    }
+    return findings;
+};
+
 test('owned resource TypeScript and emitted contract declarations contain no erasure or unsafe assertions', /** Audit the resource sources, every resource test source and the declaration the contracts module actually emits. */ () => {
     const tests = readdirSync(join(root, 'tests/resources/src'))
         .filter(
@@ -252,6 +297,20 @@ test('owned resource TypeScript and emitted contract declarations contain no era
         ...tests,
     ])
         preciseTypes(path, readFileSync(join(root, path), 'utf8'));
+    assert.deepEqual(
+        anyDeclarations(
+            tests.map(
+                /**
+                 * Address the test source absolutely for the checker program.
+                 *
+                 * @param {string} source - One root-relative resource test source.
+                 * @returns {string} Its absolute path.
+                 */
+                (source) => join(root, source)
+            )
+        ),
+        []
+    );
     const path = join(root, 'packages/contracts/src/resource.ts');
     const program = ts.createProgram([path], {
         ...options,
@@ -297,4 +356,21 @@ test('strict type audit rejects erasure, casts, non-null, placeholders and suppr
             }
         );
     preciseTypes('positive.ts', 'type T = {readonly value:string}; const x = {value:"one"} as const');
+});
+
+test('checked type audit rejects inferred any bindings and accepts precise inference', /** Prove the checker pass fails an evolving and inherited `any` that the syntactic audit passes. */ () => {
+    mkdirSync(join(root, '.amp/in'), { recursive: true });
+    const directory = mkdtempSync(join(root, '.amp/in/resource-any-'));
+    try {
+        const negative = join(directory, 'negative.ts');
+        const positive = join(directory, 'positive.ts');
+        const leak = "let probe;\nprobe = JSON.parse('1');\nexport const leaked = probe;\n";
+        writeFileSync(negative, leak);
+        writeFileSync(positive, "const value: number = JSON.parse('1');\nexport const kept = value + 1;\n");
+        preciseTypes(negative, leak);
+        assert.deepEqual(anyDeclarations([negative]), [`${negative}:1: probe`, `${negative}:3: leaked`]);
+        assert.deepEqual(anyDeclarations([positive]), []);
+    } finally {
+        rmSync(directory, { recursive: true, force: true });
+    }
 });

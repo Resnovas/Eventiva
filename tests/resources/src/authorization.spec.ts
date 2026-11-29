@@ -104,7 +104,7 @@ for (const dialect of dialects)
                 it.effect(
                     `${operation} denies every missing, revoked, switched, foreign or narrowed scope before any persistence work`,
                     /**
-                     * Verify each denial returns `denied` with no driver call, SQL statement, storage transaction, row change or value disclosure.
+                     * Verify each denial returns `denied` with no driver call, SQL statement, storage transaction or commit, row change or value disclosure.
                      *
                      * @returns The Effect that runs these assertions.
                      */
@@ -145,11 +145,12 @@ for (const dialect of dialects)
                                     /**
                                      * Capture every counter so a later call's side effects are measured as a difference.
                                      *
-                                     * @returns The current driver, transaction and statement counts.
+                                     * @returns The current driver, transaction, commit and statement counts.
                                      */
                                     const counts = () => ({
                                         driver: watched.calls.driver,
                                         transactions: watched.calls.transactions,
+                                        commits: watched.calls.commits,
                                         statements: statements.counter.statements,
                                     });
                                     const control = counts();
