@@ -72,7 +72,7 @@ The composition uses the full validated ShardingConfig, not upstream environment
 
 ## Observe health
 
-`ClusterStatus.snapshot` reports expected, registered and live-responding runner counts, this process's actually acquired shard ids, active entity count, mailbox capacity and shard weight. It ignores registered processes without the action shard group. `healthy` requires the expected live count and at least one locally owned shard; `degraded` means this requirement is not achieved; `draining` reports shutdown; storage observation failure reports `unavailable`, not an empty healthy cluster. These are point-in-time observations, not quorum or availability guarantees. Collect a snapshot from every process to establish distribution and check disjoint ownership.
+`ClusterStatus.snapshot` reports expected, registered, live-responding and registration-mismatched runner counts, this process's actually acquired shard ids, active entity count, mailbox capacity and shard weight. It ignores registered processes without the action shard group. `healthy` requires the expected live count, at least one locally owned shard and `mismatchedRunners` of 0; `degraded` means this requirement is not achieved; `draining` reports shutdown; storage observation failure reports `unavailable`, not an empty healthy cluster. These are point-in-time observations, not quorum or availability guarantees. Collect a snapshot from every process to establish distribution and check disjoint ownership.
 
 Spans are `cluster.action.send`, `cluster.action.receive`, `cluster.status` plus existing ActionHost spans. Do not log inputs, sessions, credentials or approval tokens. No ingestion provider or paid telemetry resource is created here.
 
@@ -85,6 +85,12 @@ Spans are `cluster.action.send`, `cluster.action.receive`, `cluster.status` plus
 5. Build the layer inside an Effect scope. Use `ClusterActions.execute` for ingress and collect `ClusterStatus.snapshot` on every runner. Keep the scope alive with the application's server lifetime; scope closure drains the runner. `backend` does not export ActionHost or ClusterActionExecutor to consumers.
 
 Use `apps/server/tests/backend.spec.ts` as a compiling, typed composition example. The complete two-tenant SQL/bootstrap example is `apps/server/tests/sql-fixture.mjs`; its identities and policy switches are synthetic fixtures, not production security adapters. No environment variable can replace those required security services or turn Cluster off.
+
+### Registration consistency
+
+Every runner sharing a coordination database must register identical entity and workflow types and the same shard count. A runner that owns a shard for a type it never registered would wait the upstream one-minute registration timeout and then persist a defect reply for that message. Before readiness opens, each runner fingerprints its registration (shard group, shard count and the sorted entity types, including `Workflow/<name>`) and records it in `eventiva_cluster_registrations` inside one PostgreSQL transaction serialized by `pg_advisory_xact_lock`. Startup fails with `ClusterRegistrationMismatch` while any live runner (a registered action-group member, or a claim younger than `lockExpiryMs`) records a different fingerprint or no claim at all, so the refused runner never registers membership or acquires shard locks. The error names only counts and entity types. Other dialects fail closed.
+
+To change registrations, including the first rollout of this guard, drain every old runner before starting the new build: mixed rolling registration is refused, not tolerated. `ClusterStatus` reports `mismatchedRunners` for members whose claim is missing or differs, including a type registered after readiness, and is then `degraded`. The table is created at acquisition like the upstream cluster tables, under the same open bootstrap and least-privilege gate below.
 
 ### SQL boundaries and remaining production gates
 
@@ -176,5 +182,6 @@ This is the fixed-definition prerequisite portion of [EVE-34](https://linear.app
 - A cloud snapshot with one live runner is degraded even on a single host. Start the missing independent process; do not lower the cloud minimum to hide failure.
 - No local shards while peers respond can indicate assignment convergence or unsafe topology mismatch. Inspect every runner's profile and acquired shards.
 - Startup DDL permission failure is a bootstrap/runtime-role gate, not a reason to grant administrator privileges to a runner.
+- `ClusterRegistrationMismatch` at startup means a live runner registers different entity or workflow types or shard count. Drain the old runners, then start the new build; do not delete claim rows to force admission.
 - A process exiting before ready or a convergence deadline fails the harness. Inspect sanitized child logs and the isolated SQL database; do not count it as recovery evidence.
 - `AgentRunDenied: unavailable` at registration means a required execution port is absent; inject reviewed adapters rather than adding a permissive fallback. A conflict means the run id is already bound; retry identical input or allocate a fresh id for intentional new work. A denied Status/Interrupt requires fresh authorization, not a raw Workflow.poll bypass.
