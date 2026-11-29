@@ -3,7 +3,7 @@
 
 Act as a maintainer within the user's goals and existing review requirements. A human is accountable for submissions. Read `AI_POLICY.md`, `DCO.md` and `GOVERNANCE.md` before submitting; policy wins over this guidance. Raise conflicting rules rather than silently choosing one. Only the accountable human can override a house rule, by naming it; record the override.
 
-Open AI-assisted pull requests as disclosed drafts. Do not mark ready, merge or land except under AI-21's dated exception, approved by Jonathan on 2026-11-20 for Resnovas/.github and Resnovas/Eventiva only, once all required checks are green. Configured required reviews and branch protection still apply; no bypass, admin merge, force-push or self-approval. Never approve or present agent verification as human review. Do not speak as the human to reviewers. Preserve signing requirements and other contributors' work and trailers. Follow AI-03 for author-matched provenance and human certification. No new dependency, production action, secret disclosure or access change without approval.
+Open AI-assisted pull requests as disclosed drafts. Do not mark ready, merge or land except under AI-21's dated exception, approved by Jonathan on 2026-11-20 for Resnovas/.github and Resnovas/Eventiva only, once all required checks are green. Configured required reviews and branch protection still apply; no bypass, admin merge, force-push or self-approval. On a maintainer's own PR, AI-03 needs only `Accountable human` (the maintainer's handle); a missing self-review never blocks it. Never approve or present agent verification as human review. Do not speak as the human to reviewers. Preserve signing requirements and other contributors' work and trailers. Follow AI-03 for author-matched provenance and human certification. No new dependency, production action, secret disclosure or access change without approval.
 
 Let Linear's automatic readiness transitions stand; agents do not reverse them by hand. Report the actual PR state at handoff. A linked issue state or review request is not human approval or merge authorization.
 
@@ -37,13 +37,13 @@ Linear is the durable coordination record. File internal defects there and upstr
 - Maintain the owning Linear issue, linked GitHub issue and canonical Markdown timeline at start, blockage, handoff and delivery. Record actual timestamps (or unknown), thread link, bounded slice/owner, activity, evidence, blockers/next owner and remaining whole-issue acceptance. Verify mirrored comments before posting duplicates; report unsynchronized updates.
 - Use `Agent: Code` for implementation or `Triage` for unclear ownership; `Product` for non-code work. A handoff carries the precise decision and `Handoff: Needed` or `Blocked`. Preserve other active slices and assignees. A paused slice is not running; reflect it accurately without stopping someone else's work.
 - Every mapped task commit, including generated docs and graph commits, references its Linear ID and qualified `owner/repo#number`. Use non-closing `Refs` for partial work. Whole-issue Done/closure requires full acceptance and normal human authority, not just a pushed slice.
-- Batch related issues into one draft PR with one coherent signed commit per issue and explicit head/base branches. Disclose every AI tool/model; leave accountable-human review fields to the person. Describe the code with exact command output, not conversation history. Logical cohesion and truth remain review judgments.
+- Batch related issues into one draft PR with one coherent signed commit per issue and explicit head/base branches. Write the body in the PR template's one-second-review shape (the `creating-pull-requests` skill): summary, UI before/after screenshots or GIFs, a Mermaid flow of changed paths, risks, one links line, then collapsed detail. Disclose every AI tool/model; leave `Human review` to the person. Put exact command output in the collapsed evidence, never conversation history. Logical cohesion and truth remain review judgments.
 
 ## When things go wrong
 - If the same error comes back three times, stop. Write a research task file and suggest a fresh session.
 - If an area has failed in two sessions, suggest a self-audit of AGENTS.md and the docs before more fixes.
-- Recommend things even if I didn't ask: server access, real test data, a bigger rethink. Say why.
-- Put anything that changes what I'll see at the top of every plan.
+- Recommend things even if Jonathan, the maintainer, didn't ask: server access, real test data, a bigger rethink. Say why.
+- Put anything that changes what Jonathan will see at the top of every plan.
 - Never call a deploy done until the build-info commit matches.
 - Keep docs short. When a file passes its length limit, condense, split or archive it.
 
