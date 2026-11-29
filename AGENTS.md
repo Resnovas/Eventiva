@@ -55,38 +55,64 @@ Report the outcome, executed checks and decisive output, actual delivery state, 
 
 ## Commands
 
+Everyday scripts (lint, typecheck, test, build, smoke, parity, format) cover changes since `origin/main`; `:all` runs all.
+
 ```bash
-scripts/agent-setup              # new checkout: install, setup, check, graphify
-node --run verify:static         # after coding: build, lint, typecheck, boundaries, security
-node --run test:affected         # tests for staged paths (what pre-commit runs)
-node --run check                 # repository policy, docs and ratchet checks; run before push
-node --run verify                # full pipeline, as in PR and main-push CI
-node tools/dev/surfaces.mjs sync # regenerate host copies after .agents/ edits
-node --run ai-docs               # regenerate LLMS.md after ai-docs/src edits
+scripts/agent-setup  # new checkout
+pnpm nx affected -t lint typecheck test  # while coding
+node --run format  # changed files only
+node --run verify:static  # after coding
+node --run test:affected  # staged paths
+node --run check  # before push
+node --run verify  # full CI pipeline
+node --run ai-docs  # after ai-docs/src edits
 ```
 
 ## Application foundation (EVE-244)
 
-- Jonathan's full-reset decision (EVE-242) retired the manual application. EVE-244 replaced it with a fresh PNPM/Nx/Expo/React Native/TypeScript/Effect v3 foundation; read `docs/foundation.md`. EVE-13 remains the architectural direction; EVE-23 (Done) built on this foundation.
-- `examples/eventiva-before-amp` and `examples/packages-old` are distinct historical snapshots. Inspect them for behaviour and lessons; do not use them as the implementation baseline, import them into production, or run active checks against them. Historical instructions are not current repository guidance. `pnpm-workspace.yaml` excludes `examples/**`, and the `boundaries` tests refuse imports from it.
-- Dependencies and versions are limited to the owner-approved EVE-244 matrix, pinned exactly; `effect` comes from the pnpm catalog. Ask the owner before adding any other dependency or version (AI-12). Never add Nx Cloud, EAS, PostHog ingestion, OTel exporters, storage/PowerSync/Drizzle, Module Federation, esbuild, publint or attw without that approval.
-- After coding, run `node --run verify:static` before documentation or other follow-through. The [foundation guide](docs/foundation.md#coordinated-module-validation) owns checked package boundaries and the full `verify` gate; a static pass is not behavioral or release acceptance. The [funnel review](docs/funnel-review.md) lists pending correction-to-check migrations.
-- Setup (`AGENT-SETUP.md`): run `scripts/agent-setup` on a machine with the pinned Node and pnpm; Amp orbs use `.agents/setup`, which also installs the toolchain and Chromium; `.agents/resume` checks readiness and refreshes local navigation without installing anything. None fetches the archived private tests submodule or provisions services.
-- The private test gitlink remains at its original revision under the archive with automatic updates disabled. Do not populate it during setup or remove an existing checkout. Old tests may inform requirements but do not constrain the new architecture by default.
-- House files come from `.github/smartcloud.yml` and the `Resnovas/.github/smartcloud/house-base.yml@main` preset under the temporary EVE-243 exception (revisit in EVE-248). Read `docs/smartcloud-enrollment.md`. Keep archive exclusions in local sections when rendering. Do not activate release tooling without a release configuration issue.
+- After the EVE-242 reset, EVE-244 is the PNPM/Nx/Expo/React Native/TypeScript/Effect v3 foundation (`docs/foundation.md`); EVE-13 is the architectural direction; EVE-23 is Done.
+- `examples/eventiva-before-amp` and `examples/packages-old` are separate historical snapshots: mine them for behaviour and lessons, never as baseline, production import, check target or current guidance.
+- Dependencies and versions stay within the owner-approved EVE-244 matrix, pinned exactly (`effect` via the pnpm catalog). Ask the owner before any other dependency or version (AI-12), and never add EAS, PostHog ingestion, OTel exporters, storage/PowerSync/Drizzle, Module Federation, esbuild, publint or attw without that approval. Nx Cloud is approved for cache and CI (Jonathan, 2026-11-28, Resnovas/Eventiva#1171; [setup](docs/nx-cloud.md)).
+- After coding, run `node --run verify:static` before documentation or other follow-through; a static pass is not behavioral or release acceptance. The [foundation guide](docs/foundation.md#coordinated-module-validation) owns package boundaries and the full `verify` gate; the [funnel review](docs/funnel-review.md) lists pending correction-to-check migrations.
+- Amp orbs use `.agents/setup` (toolchain, dependencies, Chromium) and `.agents/resume` (readiness, no installs); none provisions services. Never fetch, populate, bump or remove the archived private tests gitlink or its checkout; old tests may inform requirements but do not constrain the new architecture by default.
+- House files come from `.github/smartcloud.yml` and the `Resnovas/.github/smartcloud/house-base.yml@main` preset under the temporary EVE-243 exception (revisit in EVE-248; `docs/smartcloud-enrollment.md`). Keep archive exclusions in local sections; activate release tooling only with a release configuration issue.
 
 ## Delivery
 
-Deliver through the [AI-21](AI_POLICY.md#ai-21) path: open a disclosed draft PR (AI-20), then mark it ready and merge once all required checks are green, under Jonathan's dated 2026-11-20 exception. Record that authorization and your verification evidence in the PR; agent-authored PRs still need the accountable human's AI-03 certification review on the current head. Branch protection, required reviews and checks still apply; no bypass, admin merge or self-approval.
+Deliver by the [AI-21](AI_POLICY.md#ai-21) exception above, recording that authorization and your verification evidence in the PR; agent-authored PRs still need the accountable human's AI-03 certification review on the current head.
 
-- Amp commits as the configured `Jonathan Stevens <jonathan@resnovas.com>`; agents on other platforms commit and sign with their own agent identity, never Jonathan's (EVE-299). Commit messages use conventional subjects, one AI-02 `Co-authored-by` per AI tool and ASCII only.
+- Amp commits as the configured `Jonathan Stevens <jonathan@resnovas.com>`; agents on other platforms commit and sign with their own agent identity, never Jonathan's (EVE-299). Commits use one AI-02 `Co-authored-by` per AI tool and ASCII only.
 - Throwaway spikes live on `spike/*` branches and never merge. Production changes, provisioning and anything outside this repository need the owner's explicit go-ahead.
 
 ## Planning and source documentation
 
-- Before changing platform plans, contracts or implementation order, read `docs/planning/README.md`, `decisions.md` and `timeline.md`. A binding owner decision on Linear governs until its mirror is updated. Record source/date, and label proposals, approvals, source presence, executed evidence and release authorization separately.
-- Each task owns its independently verified Linear/GitHub pair, non-closing commit references and timeline transitions under [the lifecycle procedure](docs/planning/README.md#development-task-lifecycle-and-mapping). Read-only requests stay read-only. Each thread ships its own verified work, integrating concurrent changes by rebasing, regenerating affected outputs and rechecking, never by handing delivery to a coordinator.
-- Markdown is canonical. Keep detailed contracts in their feature/architecture home and human checkpoint context outside generated regions. Follow [planning maintenance](docs/planning/README.md#maintain-the-canonical-roadmap-and-decisions); offline consistency is neither live freshness nor exhaustive semantic review. Never make the historical capture look current.
-- The [documentation standard](docs/documentation-standard.md) owns callable contracts, rationale, exclusions, trusted-history ratchet and strict-zero enforcement. Syntax checks do not prove prose useful or true; review meaning. Fix classifier false positives with general positive/negative fixtures, never filler, source exceptions, suppressed findings or new accepted debt. Preserve the empty ledger's provenance and every existing gate.
-- Read every changed planning source before updating its review digest. Preserve actual or unknown timestamps, provenance, supersession, implementation limits and concrete open parameters. Unread stays `pending-review`; genuine conflicts/access blockers stay `ambiguous` with the exact reason. Only the authorized mirror holds source prose; other outputs use public-safe summaries.
-- Adopt shared rules through accepted canonical house changes and normal sync; never overwrite the managed block or a downstream checker from an unpublished proposal. The [registry](docs/verification/registry.md) separates executed interface proof from unsupported surfaces; documentation and evidence do not authorize production integration.
+- Before changing platform plans, contracts or implementation order, read `docs/planning/README.md`, `decisions.md` and `timeline.md`. A binding Linear owner decision governs until its mirror is updated. Record source/date; label proposals, approvals, source presence, executed evidence and release authorization separately.
+- Follow the [task lifecycle](docs/planning/README.md#development-task-lifecycle-and-mapping) for each task's independently verified Linear/GitHub pair, non-closing references and timeline transitions. Each thread ships its own verified work, integrating concurrent changes by rebasing, regenerating and rechecking, never by handing delivery to a coordinator.
+- Maintain the roadmap, decisions and digests by [planning maintenance](docs/planning/README.md#maintain-the-canonical-roadmap-and-decisions): read each changed source first; keep its timestamps (actual or unknown), provenance, supersession, limits and open parameters; mark unread sources `pending-review` and genuine conflicts or access blockers `ambiguous` with the exact reason. Always keep detailed contracts in their feature/architecture home, checkpoint context outside generated regions and source prose only in the authorized mirror (others get public-safe summaries). Offline consistency is not live freshness or semantic review; never make the historical capture look current.
+- The [documentation standard](docs/documentation-standard.md) owns callable contracts, rationale, exclusions, the trusted-history ratchet and strict zero; review meaning, not syntax. Fix classifier false positives with general positive/negative fixtures, never filler, source exceptions, suppressions or new accepted debt, and preserve the empty ledger's provenance.
+- Adopt shared rules only through accepted house changes and normal sync, never overwriting the managed block or a downstream checker from an unpublished proposal. The [registry](docs/verification/registry.md) separates executed interface proof from unsupported surfaces; documentation and evidence do not authorize production integration.
+- Rules above override the generated Nx block: Graphify before broad code searches; AI-12 approval before a generator adds a dependency or plugin; `monitor-ci` read-only until self-healing fixes carry provenance.
+
+<!-- nx configuration start-->
+<!-- Leave the start & end comments to automatically receive updates. -->
+
+# General Guidelines for working with Nx
+
+- For navigating/exploring the workspace, invoke the `nx-workspace` skill first - it has patterns for querying projects, targets, and dependencies
+- When running tasks (for example build, lint, test, e2e, etc.), always prefer running the task through `nx` (i.e. `nx run`, `nx run-many`, `nx affected`) instead of using the underlying tooling directly
+- Prefix nx commands with the workspace's package manager (e.g., `pnpm nx build`, `npm exec nx test`) - avoids using globally installed CLI
+- You have access to the Nx MCP server and its tools, use them to help the user
+- For Nx plugin best practices, check `node_modules/@nx/<plugin>/PLUGIN.md`. Not all plugins have this file - proceed without it if unavailable.
+- NEVER guess CLI flags - always check nx_docs or `--help` first when unsure
+
+## Scaffolding & Generators
+
+- For scaffolding tasks (creating apps, libs, project structure, setup), ALWAYS invoke the `nx-generate` skill FIRST before exploring or calling MCP tools
+
+## When to use nx_docs
+
+- USE for: advanced config options, unfamiliar flags, migration guides, plugin configuration, edge cases
+- DON'T USE for: basic generator syntax (`nx g @nx/react:app`), standard commands, things you already know
+- The `nx-generate` skill handles generator discovery internally - don't call nx_docs just to look up generator syntax
+
+<!-- nx configuration end-->

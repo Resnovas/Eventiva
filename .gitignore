@@ -303,6 +303,10 @@ vitest.config.*.timestamp*
 # Amp-generated portal metadata and review artifacts
 .amp/portals/
 .amp/in/
+# Amp's per-machine write bookkeeping beside the committed .amp/settings.json
+.amp/*.amp-write-meta
+# Nx Cloud reads NX_CLOUD_ACCESS_TOKEN from this file; tokens never enter Git (Plane EVE-334)
+nx-cloud.env
 
 # EVE-244 foundation: test and smoke output
 test-output
