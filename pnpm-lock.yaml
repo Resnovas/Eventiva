@@ -187,8 +187,8 @@ importers:
         specifier: 10.0.1
         version: 10.0.1(eslint@10.15.0(supports-color@8.1.1))
       '@formatjs/cli':
-        specifier: 6.20.0
-        version: 6.20.0
+        specifier: 6.21.0
+        version: 6.21.0
       '@nx/devkit':
         specifier: 24.0.6
         version: 24.0.6(nx@24.0.6)
@@ -232,8 +232,8 @@ importers:
         specifier: 8.1.4
         version: 8.1.4(eslint@10.15.0(supports-color@8.1.1))
       eslint-plugin-jsdoc:
-        specifier: 65.5.0
-        version: 65.5.0(eslint@10.15.0(supports-color@8.1.1))(supports-color@8.1.1)(typescript@6.0.3)
+        specifier: 65.5.2
+        version: 65.5.2(eslint@10.15.0(supports-color@8.1.1))(supports-color@8.1.1)(typescript@6.0.3)
       eslint-plugin-react-hooks:
         specifier: 7.1.1
         version: 7.1.1(eslint@10.15.0(supports-color@8.1.1))(supports-color@8.1.1)
@@ -307,14 +307,14 @@ importers:
         specifier: 56.0.21
         version: 56.0.21(@expo/log-box@56.0.14)(expo@56.0.24)(react-dom@19.2.3(react@19.2.3))(react-native@0.85.3(@babel/core@7.29.13(supports-color@8.1.1))(@types/react@19.2.18)(react@19.2.3)(supports-color@8.1.1))(react@19.2.3)
       '@formatjs/intl-getcanonicallocales':
-        specifier: 3.4.0
-        version: 3.4.0
+        specifier: 3.4.1
+        version: 3.4.1
       '@formatjs/intl-locale':
-        specifier: 5.5.0
-        version: 5.5.0
+        specifier: 5.5.1
+        version: 5.5.1
       '@formatjs/intl-pluralrules':
-        specifier: 7.1.0
-        version: 7.1.0
+        specifier: 7.1.1
+        version: 7.1.1
       '@openfeature/core':
         specifier: 1.12.0
         version: 1.12.0
@@ -355,8 +355,8 @@ importers:
         specifier: 19.2.3
         version: 19.2.3(react@19.2.3)
       react-intl:
-        specifier: 12.2.0
-        version: 12.2.0(@types/react@19.2.18)(react@19.2.3)
+        specifier: 12.2.1
+        version: 12.2.1(@types/react@19.2.18)(react@19.2.3)
       react-native:
         specifier: 0.85.3
         version: 0.85.3(@babel/core@7.29.13(supports-color@8.1.1))(@types/react@19.2.18)(react@19.2.3)(supports-color@8.1.1)
@@ -453,8 +453,8 @@ importers:
         specifier: workspace:*
         version: link:../../contracts
       '@formatjs/intl':
-        specifier: 6.2.0
-        version: 6.2.0
+        specifier: 6.2.1
+        version: 6.2.1
     devDependencies:
       effect:
         specifier: 'catalog:'
@@ -1895,55 +1895,55 @@ packages:
     resolution: {integrity: sha512-EbxYllZ7/ozONVZd425cm4XnolfW+AmSFT5aP7Jdno6oc3WrYQcHz2CO20z/2rwWwYgztmV2PXvYH+BQ8YFjqg==}
     hasBin: true
 
-  '@formatjs/bigdecimal@0.2.10':
-    resolution: {integrity: sha512-npIs6UARNOg5amJY5UOVsd6HUQQfzYjet0sa0SWIqzsnVhxLSpaIx2DjoIVrr/vqmjURjvroeW6dItjfy3Uf8A==}
+  '@formatjs/bigdecimal@0.2.11':
+    resolution: {integrity: sha512-HPfzK4SCEU4K++s2GI8h3FaSqdR+F2UbFZ6X9655ZwQj6Enca41ddYyZwDu2nkDeLiBKY5pdXYHjcoAs00/vUQ==}
 
-  '@formatjs/cli-native-darwin-arm64@1.1.37':
-    resolution: {integrity: sha512-1oA2iVZbteyABmG16iZ0Yv2AVnI7pOYIYYduS1TXwW5UZ7L0yOiLI5qH8Bxaw29j/t2+t4gZb9dSq0B1AIEbDQ==}
+  '@formatjs/cli-native-darwin-arm64@1.1.38':
+    resolution: {integrity: sha512-QHW9ZuO01mlarzH6gnQ2YJsLVdfigTy5E9tMQet3vSyBZJfdKigpF9P5N2G02S125Fpw47UogaB0HsA2aMkCSA==}
     cpu: [arm64]
     os: [darwin]
 
-  '@formatjs/cli-native-darwin-x64@1.1.5':
-    resolution: {integrity: sha512-DcKBJRKd4rCFagZ3FC8cexl2Sws5AUWu7lzFCTsrxZHWPsdzJKXPAYNNAQnix0QO5goOYYYt8JoF+DApCzva3A==}
+  '@formatjs/cli-native-darwin-x64@1.1.6':
+    resolution: {integrity: sha512-NcH8gQWz34TH9bVRzE7dcGwJwF+SlZtAn/0aojUO05jQzdBmp+XIN95BJ87sI8aHfc6eIVqlNzG7VfH0CvpT9g==}
     cpu: [x64]
     os: [darwin]
 
-  '@formatjs/cli-native-linux-arm64-musl@1.0.35':
-    resolution: {integrity: sha512-JQF5UhLryDvdXu27JHH2RSJDDGlT+uy61eyoCZ3y4hu/MoJn4wAE6RMdWAti6NVCCjybpIJRWGxAtFOgqjBUBA==}
+  '@formatjs/cli-native-linux-arm64-musl@1.0.36':
+    resolution: {integrity: sha512-cNP8xaEFghw4lQogzur0md+h1R054ZHSakdI7ubpSp8yt8lAGmlOcBcV3BQKvW7VM8/dqOz6Dq2SiJxQlSaXTA==}
     cpu: [arm64]
     os: [linux]
     libc: [musl]
 
-  '@formatjs/cli-native-linux-arm64@1.2.37':
-    resolution: {integrity: sha512-97x5AWiOn1JpDHlXUPZo6ieEe2z6JD5yzxGr01NzSf2M9GFqYvLtKUTzqYhsvDpw2LiWdAii8JJhZlgZubTDog==}
+  '@formatjs/cli-native-linux-arm64@1.2.38':
+    resolution: {integrity: sha512-wi6rhwm9JBZYn+RgRun4ucvvNvvN8RLGa0A5MEAhGlACnnQkRYkjGS6i2TDREPB73uaQr1cTajJ0zdIcZiYGdA==}
     cpu: [arm64]
     os: [linux]
     libc: [glibc]
 
-  '@formatjs/cli-native-linux-x64-musl@1.0.35':
-    resolution: {integrity: sha512-IXA/CTuAyZ3LJ7CJ6pDviqcA9IIyhefO0XAkjYWJvxoxc7Q5SBqfeLhwyCNATIkGzQHQFP6pIqblJbKyA10wHQ==}
+  '@formatjs/cli-native-linux-x64-musl@1.0.36':
+    resolution: {integrity: sha512-ZZJFCSnK0dI8FXR5K3TReEnmA6JgAoA9+Z88qBizB/NQnVZMEfGN3YfmBRHaQvXSBVmEE1LzwnlRKbakUQsrcw==}
     cpu: [x64]
     os: [linux]
     libc: [musl]
 
-  '@formatjs/cli-native-linux-x64@1.1.37':
-    resolution: {integrity: sha512-y7MjujUu4nU+H865VaACvHuFOumJyrOfERZaxEOBXoCdhBls9GyGamcCMpbt647SyeBiHmQ8Isd02+vyDjCPfQ==}
+  '@formatjs/cli-native-linux-x64@1.1.38':
+    resolution: {integrity: sha512-QFeNwoqGefqmFo5dJtj6b2sriNrzRYQCUqrsICl+2Qos0tH0NN3EdktKNTd70P9qXpgqH11INezE6WHngFBjGQ==}
     cpu: [x64]
     os: [linux]
     libc: [glibc]
 
-  '@formatjs/cli-native-win32-arm64@1.1.5':
-    resolution: {integrity: sha512-ePXuTSANOp11SVP1o+Wy7kn0xJw04pg2zSKSgjVYdp9dRk8kSo3sQZP5EFPKGw8p5qwbuynZB8QaNcuaXlBzpA==}
+  '@formatjs/cli-native-win32-arm64@1.1.6':
+    resolution: {integrity: sha512-QYM7rHF1iE9Th124Y4IQmLMWzLFsqoVhEbjd+Zhhc0j74j7h6g/111nld46PKi+Zt/+It6po1WjS48kzFi6duw==}
     cpu: [arm64]
     os: [win32]
 
-  '@formatjs/cli-native-win32-x64@1.1.38':
-    resolution: {integrity: sha512-KZ4V5WlacghTagd3oCfWXvqc6/wk9pyXS0ZmljmWKigQw40EtKwBRL49Wq7+DYIPFHhR2z4g1YLZElV9Bz5KPA==}
+  '@formatjs/cli-native-win32-x64@1.1.39':
+    resolution: {integrity: sha512-pNdfpQ8yRiscB6bUgDH2FvR/5MvrKpWXLLzjbhAROO8itSqTkBbEBb9CrKjJUNrEEXCMP0an3jEGrPl4X7fZrg==}
     cpu: [x64]
     os: [win32]
 
-  '@formatjs/cli@6.20.0':
-    resolution: {integrity: sha512-5E4u2u/ygmKJAQ6nzQhrplX7dXSqjh8hiy74Gf6mfYZsleELhHQOEF5saslEjbtBGadB2YkROYzy+6dX038rZA==}
+  '@formatjs/cli@6.21.0':
+    resolution: {integrity: sha512-3tqN3IxxSqG0epU/r/1WaRGu3jLSyefWKytC4Cn+2k2lyiGWMIO2xly2iLf1yYpzIzzsEcOLyXZzHNecDtnmSg==}
     engines: {node: '>= 20.12.0'}
     hasBin: true
     peerDependencies:
@@ -1970,8 +1970,8 @@ packages:
       vue:
         optional: true
 
-  '@formatjs/fast-memoize@3.1.7':
-    resolution: {integrity: sha512-zXfhLpvA6T7+efdt9JLbBwZ00tT7NsBMDVnDu8rpHeNNv8KfRZAMo2gkG0k9lK/Nzc//3kJ9pImsfuJxk3KhUA==}
+  '@formatjs/fast-memoize@3.1.8':
+    resolution: {integrity: sha512-Y9YFFfeBDkAWmLWD3LVNHbHlyELsP2lYRNoY6+QhtPh1/ujCiX5QYBzAqe0cWdkCxKVezHLt0qjWz1veEUV7UA==}
 
   '@formatjs/icu-messageformat-parser@3.5.23':
     resolution: {integrity: sha512-iB1fYfhtSGd8uH9A8b1m01Ujcv6QtQnJasefP3jPApmz72L/zNipzf3BdoinTMd1xuviVChjUJWL60iTwjUQ+w==}
@@ -1979,23 +1979,23 @@ packages:
   '@formatjs/icu-skeleton-parser@2.1.13':
     resolution: {integrity: sha512-IdAJ9NrHn7AF0zqncD9UpxQozTYyJtbwwrZnJMEKVxTcOOXtVkUb2XYTpNOGTAv58NCsk0rjRB9G+i2SvBmGAQ==}
 
-  '@formatjs/intl-getcanonicallocales@3.4.0':
-    resolution: {integrity: sha512-7VfxOKr+ZUL4r5XO+LWiabp+m5595LacC+upPqSYf5RXxY5NDWEs/DJfHrjv59SWXt6UicKZbtNuHcAUZ45AEw==}
+  '@formatjs/intl-getcanonicallocales@3.4.1':
+    resolution: {integrity: sha512-S8Im1Jq9F8/dY0698sC2Oil/Mtx+MOyS9HtceeyZ+t1TamAVbQ3eYiKNpQaeWvfu8pKhOD/MKpQUcHX3e6sj7g==}
 
-  '@formatjs/intl-locale@5.5.0':
-    resolution: {integrity: sha512-PmM3wB2Uo5Bu8y8itD5Z4NZGOak+1NKsiQydFgxuSXVzOV1GQd3ytkqQ/jOCLDNowcqw7xbL42fYBN9xzm08gA==}
+  '@formatjs/intl-locale@5.5.1':
+    resolution: {integrity: sha512-5cdwxJot7X9yESqkx492vB9DVrJLzgjAptPUvx7EO+NIROZp2LvdFKtSzoLJhXmcrI/NfmxRR+z5D+PAKudXyw==}
 
-  '@formatjs/intl-localematcher@0.10.1':
-    resolution: {integrity: sha512-gBqglQK9rXuHsLmM8wzTMBy4Xo4d0jamirIVKuEL8F1rwbskWdpMA1kZarSkny+uvr5q/K6GSzE0Rcq1wZLl3g==}
+  '@formatjs/intl-localematcher@0.10.2':
+    resolution: {integrity: sha512-KvXcVOPLYRQ5s6O0MrHePLIIhkSUm5bZbsEHGmKI3xXoy7hvGxUoagaobAIi8/hc9YabgHvLDFeeqbrjPNIKwg==}
 
-  '@formatjs/intl-pluralrules@7.1.0':
-    resolution: {integrity: sha512-4uPvqKd9uke8VuimXDbPlK8jEdqpH9q0wFTCOtth15F2xtjLOOfadnCxBNn5eZjOt/7dbTmMCsN8W6FGSDftzg==}
+  '@formatjs/intl-pluralrules@7.1.1':
+    resolution: {integrity: sha512-w4UWRJsAGB6ke79R3JWkAS5v57zzsNtp/hLDPsLYNR2Y5z1qJ7QySje405LzUSr5Ziomqd7V8qj0IgJ02UqYPA==}
 
-  '@formatjs/intl-supportedvaluesof@3.1.0':
-    resolution: {integrity: sha512-JPnyvQq+ze3ek7A4xqjYUDaOLT9uE2OGnovxdkDHPoKHTz2MuxuuMyDyv37jrSn6NJgbR3vtu2VFTvBUdql99Q==}
+  '@formatjs/intl-supportedvaluesof@3.1.1':
+    resolution: {integrity: sha512-LrpJ/SBLVTBTiw+3Y18n5fp3+pO/Fl07LaTHRbk3ZKRW04xljE0xqtpq5ZBvGWhsgzLqNVVrqQsPDlLDLVYK6g==}
 
-  '@formatjs/intl@6.2.0':
-    resolution: {integrity: sha512-HVu+quR1XS8L/yK+5bdPsiTwdDx0NJ7+9RfyqzEgOOlIdDW4fCu74eXLkVyYYVHdRsrdPdCaVBAJmG5rxWEDXA==}
+  '@formatjs/intl@6.2.1':
+    resolution: {integrity: sha512-ONOk8qLnUD0NOlWj6uSNEjeq/Ta9rJ6Z4LytoZMh2ILqXeCtlWGExgc5pYiLZ37kCBKkm3Pr365nz9Lmnhq7AQ==}
 
   '@formatjs/ts-transformer@4.5.3':
     resolution: {integrity: sha512-QaxIG1ycc3CG4TNNJenmuqm1KRdLBCdw+cXo9YzaJKNbBeKXuwTm3NbI2EjtF/MBYznnb5lJGb4+txbgaKqpzA==}
@@ -3818,8 +3818,8 @@ packages:
     peerDependencies:
       eslint: 9 || 10
 
-  eslint-plugin-jsdoc@65.5.0:
-    resolution: {integrity: sha512-dVrpBDWYSt1hihtNbbAoCEe4NmXSvm7Ph+BaZ9w58T7omMkHybm6udqWkCQopddTuf8pCVH11A+MnPGlped0Vw==}
+  eslint-plugin-jsdoc@65.5.2:
+    resolution: {integrity: sha512-zndWp29JWTh2q1cWZgwKHiyB454BCwTti0mpk3qC6V0LF3a3YOJJAHDCqI82WmbGMNUqiZUlbZcGy3kkX5tq/w==}
     engines: {node: ^22.22.2 || >=24.15.0}
     peerDependencies:
       eslint: ^7.0.0 || ^8.0.0 || ^9.0.0 || ^10.0.0
@@ -4331,8 +4331,8 @@ packages:
   inline-style-prefixer@7.0.1:
     resolution: {integrity: sha512-lhYo5qNTQp3EvSSp3sRvXMbVQTLrvGV6DycRMJ5dm2BLMiJ30wpXKdDdgX+GmJZ5uQMucwRKHamXSst3Sj/Giw==}
 
-  intl-messageformat@12.2.0:
-    resolution: {integrity: sha512-zFzW80iYSSJm4V185g3ItJQ96lBZ2RDO8O8qmRiPAAVKYXJeHfDQN2ITdtLlV+CjSi9Lo7zVW9xGt9CPCx7J6A==}
+  intl-messageformat@12.2.1:
+    resolution: {integrity: sha512-GvlBHj5Blu0ro39QT/QEbX3I23GAYvDh9/B+l33NnXjmYe/UoqFgZjNZoqPa6QdWwAliP/i27y5JeKjFkqlbRA==}
 
   invariant@2.2.4:
     resolution: {integrity: sha512-phJfQVBuaJM5raOpJjSfkiD6BpbCE4Ns//LaXl6wGYtUBY83nWS6Rf9tXm2e8VaK60JEjYldbPif/A2B1C2gNA==}
@@ -5472,8 +5472,8 @@ packages:
     peerDependencies:
       react: ^19.2.3
 
-  react-intl@12.2.0:
-    resolution: {integrity: sha512-GUSrHGBmOzPqiINvII3x2h8VwLyyhDaZFymSmN7gYQj0pGT1y4eiL6SbLVHelP2z5ItgIikrwXTIx05XgZllUw==}
+  react-intl@12.2.1:
+    resolution: {integrity: sha512-RAvv36BaFDw/4HAUDmTBStvdfrKxmg0UOMv3ojeB4qPBs7tXbv8qeSThKrpe3MeSaRijJtUeZK9SP/WBcFoKDg==}
     peerDependencies:
       '@types/react': '>=18.0.0'
       react: '>=18.0.0'
@@ -7290,7 +7290,7 @@ snapshots:
   '@es-joy/jsdoccomment@1.2.0':
     dependencies:
       '@types/estree': 1.0.10
-      '@typescript-eslint/types': 8.72.2
+      '@typescript-eslint/types': 8.73.0
       comment-parser: 1.4.9
       esquery: 1.7.0
       jsdoc-type-pratt-parser: 9.5.0
@@ -7706,44 +7706,44 @@ snapshots:
       chalk: 4.1.2
       js-yaml: 4.3.2
 
-  '@formatjs/bigdecimal@0.2.10': {}
+  '@formatjs/bigdecimal@0.2.11': {}
 
-  '@formatjs/cli-native-darwin-arm64@1.1.37':
+  '@formatjs/cli-native-darwin-arm64@1.1.38':
     optional: true
 
-  '@formatjs/cli-native-darwin-x64@1.1.5':
+  '@formatjs/cli-native-darwin-x64@1.1.6':
     optional: true
 
-  '@formatjs/cli-native-linux-arm64-musl@1.0.35':
+  '@formatjs/cli-native-linux-arm64-musl@1.0.36':
     optional: true
 
-  '@formatjs/cli-native-linux-arm64@1.2.37':
+  '@formatjs/cli-native-linux-arm64@1.2.38':
     optional: true
 
-  '@formatjs/cli-native-linux-x64-musl@1.0.35':
+  '@formatjs/cli-native-linux-x64-musl@1.0.36':
     optional: true
 
-  '@formatjs/cli-native-linux-x64@1.1.37':
+  '@formatjs/cli-native-linux-x64@1.1.38':
     optional: true
 
-  '@formatjs/cli-native-win32-arm64@1.1.5':
+  '@formatjs/cli-native-win32-arm64@1.1.6':
     optional: true
 
-  '@formatjs/cli-native-win32-x64@1.1.38':
+  '@formatjs/cli-native-win32-x64@1.1.39':
     optional: true
 
-  '@formatjs/cli@6.20.0':
+  '@formatjs/cli@6.21.0':
     optionalDependencies:
-      '@formatjs/cli-native-darwin-arm64': 1.1.37
-      '@formatjs/cli-native-darwin-x64': 1.1.5
-      '@formatjs/cli-native-linux-arm64': 1.2.37
-      '@formatjs/cli-native-linux-arm64-musl': 1.0.35
-      '@formatjs/cli-native-linux-x64': 1.1.37
-      '@formatjs/cli-native-linux-x64-musl': 1.0.35
-      '@formatjs/cli-native-win32-arm64': 1.1.5
-      '@formatjs/cli-native-win32-x64': 1.1.38
+      '@formatjs/cli-native-darwin-arm64': 1.1.38
+      '@formatjs/cli-native-darwin-x64': 1.1.6
+      '@formatjs/cli-native-linux-arm64': 1.2.38
+      '@formatjs/cli-native-linux-arm64-musl': 1.0.36
+      '@formatjs/cli-native-linux-x64': 1.1.38
+      '@formatjs/cli-native-linux-x64-musl': 1.0.36
+      '@formatjs/cli-native-win32-arm64': 1.1.6
+      '@formatjs/cli-native-win32-x64': 1.1.39
 
-  '@formatjs/fast-memoize@3.1.7': {}
+  '@formatjs/fast-memoize@3.1.8': {}
 
   '@formatjs/icu-messageformat-parser@3.5.23':
     dependencies:
@@ -7751,31 +7751,31 @@ snapshots:
 
   '@formatjs/icu-skeleton-parser@2.1.13': {}
 
-  '@formatjs/intl-getcanonicallocales@3.4.0': {}
+  '@formatjs/intl-getcanonicallocales@3.4.1': {}
 
-  '@formatjs/intl-locale@5.5.0':
+  '@formatjs/intl-locale@5.5.1':
     dependencies:
-      '@formatjs/intl-getcanonicallocales': 3.4.0
-      '@formatjs/intl-supportedvaluesof': 3.1.0
+      '@formatjs/intl-getcanonicallocales': 3.4.1
+      '@formatjs/intl-supportedvaluesof': 3.1.1
 
-  '@formatjs/intl-localematcher@0.10.1':
+  '@formatjs/intl-localematcher@0.10.2':
     dependencies:
-      '@formatjs/fast-memoize': 3.1.7
+      '@formatjs/fast-memoize': 3.1.8
 
-  '@formatjs/intl-pluralrules@7.1.0':
+  '@formatjs/intl-pluralrules@7.1.1':
     dependencies:
-      '@formatjs/bigdecimal': 0.2.10
-      '@formatjs/intl-localematcher': 0.10.1
+      '@formatjs/bigdecimal': 0.2.11
+      '@formatjs/intl-localematcher': 0.10.2
 
-  '@formatjs/intl-supportedvaluesof@3.1.0':
+  '@formatjs/intl-supportedvaluesof@3.1.1':
     dependencies:
-      '@formatjs/fast-memoize': 3.1.7
+      '@formatjs/fast-memoize': 3.1.8
 
-  '@formatjs/intl@6.2.0':
+  '@formatjs/intl@6.2.1':
     dependencies:
-      '@formatjs/fast-memoize': 3.1.7
+      '@formatjs/fast-memoize': 3.1.8
       '@formatjs/icu-messageformat-parser': 3.5.23
-      intl-messageformat: 12.2.0
+      intl-messageformat: 12.2.1
 
   '@formatjs/ts-transformer@4.5.3':
     dependencies:
@@ -9888,12 +9888,12 @@ snapshots:
     transitivePeerDependencies:
       - ts-jest
 
-  eslint-plugin-jsdoc@65.5.0(eslint@10.15.0(supports-color@8.1.1))(supports-color@8.1.1)(typescript@6.0.3):
+  eslint-plugin-jsdoc@65.5.2(eslint@10.15.0(supports-color@8.1.1))(supports-color@8.1.1)(typescript@6.0.3):
     dependencies:
       '@es-joy/escodegen': 5.0.1
       '@es-joy/jsdoccomment': 1.2.0
       '@es-joy/resolve.exports': 1.2.0
-      '@typescript-eslint/utils': 8.72.2(eslint@10.15.0(supports-color@8.1.1))(supports-color@8.1.1)(typescript@6.0.3)
+      '@typescript-eslint/utils': 8.73.0(eslint@10.15.0(supports-color@8.1.1))(supports-color@8.1.1)(typescript@6.0.3)
       are-docs-informative: 0.1.1
       comment-parser: 1.4.9
       debug: 4.4.3(supports-color@8.1.1)
@@ -9910,6 +9910,7 @@ snapshots:
     optionalDependencies:
       typescript: 6.0.3
     transitivePeerDependencies:
+      - '@typescript/native'
       - supports-color
 
   eslint-plugin-react-hooks@7.1.1(eslint@10.15.0(supports-color@8.1.1))(supports-color@8.1.1):
@@ -10478,9 +10479,9 @@ snapshots:
     dependencies:
       css-in-js-utils: 3.1.0
 
-  intl-messageformat@12.2.0:
+  intl-messageformat@12.2.1:
     dependencies:
-      '@formatjs/fast-memoize': 3.1.7
+      '@formatjs/fast-memoize': 3.1.8
       '@formatjs/icu-messageformat-parser': 3.5.23
 
   invariant@2.2.4:
@@ -12011,12 +12012,12 @@ snapshots:
       react: 19.2.3
       scheduler: 0.27.0
 
-  react-intl@12.2.0(@types/react@19.2.18)(react@19.2.3):
+  react-intl@12.2.1(@types/react@19.2.18)(react@19.2.3):
     dependencies:
       '@formatjs/icu-messageformat-parser': 3.5.23
-      '@formatjs/intl': 6.2.0
+      '@formatjs/intl': 6.2.1
       '@types/react': 19.2.18
-      intl-messageformat: 12.2.0
+      intl-messageformat: 12.2.1
       react: 19.2.3
 
   react-is@18.3.1: {}
