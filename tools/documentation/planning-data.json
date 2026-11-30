@@ -888,14 +888,14 @@
         {
             "id": "effect-ai-only",
             "authority": "recorded-owner-direction",
-            "summary": "Eventiva uses Effect AI and Effect Schema through one authorized Action invocation path, without Zod, the AI SDK or the MCP SDK on main. The recorded Eventiva override sets aside the house AI-SDK-alongside-Effect rule.",
+            "summary": "Eventiva uses Effect AI and Effect Schema through one authorized Action invocation path, without Zod, the AI SDK or the MCP SDK on main. The recorded Eventiva override sets aside the house AI-SDK-alongside-Effect rule. Kept and refined by owner decision INT-1 (2026-11-30): optional capability:interop integrations are added, and no first-party runtime source may reach a restricted library, even through a protocol SDK; in that sense \"on main\" now means in first-party code.",
             "timestamp": "2026-10-31T22:47:42.062Z",
             "scope": ["EVE-13"],
             "sources": ["EVE-13/1c50bea8-cbf2-4cff-b089-ddaee70739a1"],
             "implementation": "Recorded policy direction; whole-issue implementation and acceptance are not independently established by this source review.",
             "parameters": "Exact current dependency pins must come from the accepted foundation matrix; old0.33.x approval does not approve the later proposed upgrades/providers.",
             "supersededBy": [],
-            "supersessionNote": "No whole-record replacement established; subsequent refinements retain their own cited scope."
+            "supersessionNote": "Not replaced. Kept by owner decision INT-1 (Jonathan, 2026-11-30, revised 12:10 and 12:12, Plane decision page; full record docs/adr/0009-first-party-effect-native-interop-integrations.md). First-party code, meaning every project except interop integrations as INT-1 section 1 defines them (packages/integrations/<ecosystem>, tagged type:integration and capability:interop, conversion as the only job), stays Effect AI and Effect Schema only: no Zod, no AI SDK and no other restricted library, and no dependency on an interop integration except where the apps' composition roots compose one behind a default-off flag. INT-1 adds only that interop exception. Its section 2.5 keeps restricted libraries out of first-party runtime source even indirectly, so the official MCP and ACP SDKs, which depend on zod, stay out of first-party runtime source, and because INT-1 keeps this decision they stay out of first-party tests, scripts and generators too unless the owner decides otherwise; Plane EVE-368 applies the section 2.5 order (rewrite in Effect, question the need, or as a last resort an optional, default-off interop integration). INT-1 also allows restricted libraries (such as zod in schema-zod, ai in ai-sdk-ui and @ag-ui/* in ag-ui), each for its own ecosystem, only inside capability:interop projects. Plane dates effect-ai-only 2026-11-26; this record cites its 2026-10-31 Linear EVE-13 source."
         },
         {
             "id": "effect-ai-upgrade-proposals",
@@ -1450,7 +1450,7 @@
             "scope": ["EVE-13", "EVE-15"],
             "sources": ["EVE-13/description"],
             "implementation": "The description explicitly reports the refined owner choice; historical upstream observations and spike outcomes are not fresh implementation proof.",
-            "parameters": "Read pinned upstream source, retain MIT attribution, prioritize capability ports and keep vendor boundaries in integration modules. House AI libraries complement Effect; every additional dependency still needs approval.",
+            "parameters": "Read pinned upstream source, retain MIT attribution, prioritize capability ports and keep vendor boundaries in integration modules. The house AI libraries no longer complement Effect here: under owner decision INT-1 (2026-11-30, docs/adr/0009-first-party-effect-native-interop-integrations.md) first-party code calls models only through Effect AI or plain HTTP, and restricted libraries such as the AI SDK appear only in optional capability:interop integrations in packages/integrations/, composed by the apps behind default-off flags. Every additional dependency still needs approval.",
             "supersededBy": [],
             "supersessionNote": "The later framework-ownership paragraph expressly supersedes the earlier thin-adapter/as-is upstream-runtime interpretation, not architecture-01 capability parity."
         },
@@ -3769,7 +3769,7 @@
             "implementation": "No HTTP/stdio SDK conformance or live client verified.",
             "parameters": "Approve exact MCP SDK version; test tool parity, denied calls, cancellation and approval elicitation versus pending-link fallback on both supported transports.",
             "supersededBy": [],
-            "supersessionNote": "Mentioned candidate SDK version is not a dependency approval."
+            "supersessionNote": "Mentioned candidate SDK version is not a dependency approval. Owner decision INT-1 (2026-11-30, section 2.5) keeps the official MCP SDK, which depends on zod, out of first-party runtime source, so this item's \"Effect service wrapping the official MCP server SDK\" approach is superseded: Plane EVE-368 applies the section 2.5 order (rewrite in Effect on Effect Schema protocol models, question the need, or only then an interop integration) before this work starts."
         },
         {
             "id": "platform-inbound-acp-spec",
@@ -3781,7 +3781,7 @@
             "implementation": "No SDK transport test or editor/version check verified.",
             "parameters": "Approve exact ACP SDK; prove initialize/new/load/prompt/permission/cancel, and one real editor. Keep experimental network transports disabled until separately stable/approved.",
             "supersededBy": [],
-            "supersessionNote": "No explicit replacement established."
+            "supersessionNote": "No explicit replacement established. Owner decision INT-1 (2026-11-30, section 2.5) keeps the official ACP SDK, which depends on zod, out of first-party runtime source; Plane EVE-368 decides the approach before this work starts, so no ACP SDK version is to be approved for runtime use."
         },
         {
             "id": "platform-screen-awareness-spec",
@@ -3815,9 +3815,9 @@
             "scope": ["EVE-52"],
             "sources": ["EVE-52/description"],
             "implementation": "No scripted-model or 200-action tool-search tests verified.",
-            "parameters": "Approve exact AI dependencies, tool-search selection semantics and persisted pause boundaries; test read/approved write/denial/error cases without secrets in prompts.",
+            "parameters": "Approve exact Effect AI provider packages, tool-search selection semantics and persisted pause boundaries; test read/approved write/denial/error cases without secrets in prompts.",
             "supersededBy": [],
-            "supersessionNote": "Relative latest-major discussion is not an exact approved dependency set."
+            "supersessionNote": "Relative latest-major discussion is not an exact approved dependency set. Owner decision INT-1 (2026-11-30) supersedes the source's AI SDK wording (streamText, the AI SDK mock provider and the AI SDK version): the turn loop calls models only through Effect AI or plain HTTP."
         },
         {
             "id": "platform-model-provider-launch-direction",
@@ -3841,7 +3841,7 @@
             "implementation": "No persisted stream/HTTP/projection roundtrip executed.",
             "parameters": "Define exact message-format compatibility, sharing authority, trimming limits and change-feed cursor behavior; preserve permission filtering across cached/offline projections.",
             "supersededBy": [],
-            "supersessionNote": "No explicit replacement established."
+            "supersessionNote": "No explicit replacement established. Under owner decision INT-1 (2026-11-30), first-party threads use the canonical agent message parts, not the source's AI SDK UI message format; that format appears only in the optional @eventiva/integrations.ai-sdk-ui interop integration (capability:interop)."
         },
         {
             "id": "platform-outbound-harness-memory-spec",
@@ -3853,7 +3853,7 @@
             "implementation": "No outbound transport/resume or memory deletion tests inspected.",
             "parameters": "Approve exact nondeprecated ACP SDK and external process boundary, map permissions/cancel/loadSession, and test memory tenancy, deletion and secret-redacted context reconstruction.",
             "supersededBy": [],
-            "supersessionNote": "No external-agent unrestricted authority is granted."
+            "supersessionNote": "No external-agent unrestricted authority is granted. Owner decision INT-1 (2026-11-30, section 2.5) keeps the official ACP SDK, which depends on zod, out of first-party runtime source; Plane EVE-368 decides the approach before this work starts."
         },
         {
             "id": "platform-native-otlp-spike-spec",
@@ -4138,8 +4138,8 @@
             "timestamp": "2026-10-31T22:37:43.234Z",
             "scope": ["EVE-14"],
             "sources": ["EVE-14/542a6bd6-5968-4c9b-b3e4-64c05488a788"],
-            "implementation": "Agent explicitly reports owner request and ten Effect-only tests; no owner override dropping AI SDK is recorded.",
-            "parameters": "Resolve any AI SDK/Effect AI coexistence conflict explicitly before production adoption; do not infer approval of removing the mandated SDK.",
+            "implementation": "Agent explicitly reports owner request and ten Effect-only tests; this source records no owner override dropping the AI SDK, which effect-ai-only records later the same day.",
+            "parameters": "The AI SDK question is settled: effect-ai-only set the house AI SDK rule aside, and owner decision INT-1 (2026-11-30) keeps first-party code on Effect AI or plain HTTP, with the AI SDK only in optional capability:interop integrations. Production adoption of the spike still needs normal review.",
             "supersededBy": [],
             "supersessionNote": "Supersedes incompatible Zod-based spike approach only."
         },
@@ -5889,7 +5889,7 @@
             "id": "EVE-14/542a6bd6-5968-4c9b-b3e4-64c05488a788",
             "hash": "753b2a55f842cceff04fe256ccc8169b105e1b3019d74d69f589324e9a8f69e2",
             "disposition": "decision",
-            "reason": "Explicitly reports the owner's no-Zod direction and ten-test Effect-only alternative, while acknowledging that dropping AI SDK still requires an ungranted override."
+            "reason": "Explicitly reports the owner's no-Zod direction and ten-test Effect-only alternative, while acknowledging that dropping AI SDK still requires an ungranted override. effect-ai-only records that override later the same day, and INT-1 (2026-11-30) keeps the AI SDK out of core."
         },
         {
             "id": "EVE-14/5ab14c1f-bc67-49a4-acd6-af0b23e2b60e",

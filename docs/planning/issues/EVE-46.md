@@ -75,6 +75,10 @@ This comment thread is synced to a corresponding [GitHub issue](https://github.c
 
 Add implementation notes here, with source links. This section never grants owner approval.
 
+### Decision INT-1 supersedes AI SDK wording - 2026-11-30
+
+Owner decision INT-1 ([ADR-0009](../../adr/0009-first-party-effect-native-interop-integrations.md)) supersedes the AI SDK UI message stream as this page's streaming format: first-party code streams the canonical agent message parts, and the AI SDK UI message stream exists only in the optional `@eventiva/integrations.ai-sdk-ui` interop integration (`capability:interop`), which no first-party project imports; only `apps/server` composes it, behind a default-off flag. This note records an owner decision; it approves no dependency.
+
 ### Portable client bounded checkpoint - 2026-11-18
 
 The owner-relayed revision-6 rank-1 dispatch and bounded clarifications are

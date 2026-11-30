@@ -1962,3 +1962,7 @@ No runtime versions, lockfile, production, deployments, billing or shared settin
 ## Repository context (human-maintained)
 
 Add implementation notes here, with source links. This section never grants owner approval.
+
+### Decision INT-1 supersedes AI SDK wording - 2026-11-30
+
+Owner decision INT-1 ([ADR-0009](../../adr/0009-first-party-effect-native-interop-integrations.md)) supersedes this page's AI SDK direction: "For the AI side, use the Vercel AI libraries ... (AI SDK alongside Effect AI, wrapped at Effect boundaries)", "Vercel AI libraries for the AI side" and "AI SDK" in the D3 house AI reference list. First-party code calls models only through Effect AI (approved provider packages, including approved provider SDKs inside a provider layer) or plain HTTP on `@effect/platform`; the AI SDK and other restricted libraries appear only in optional `capability:interop` integrations in `packages/integrations/`, which only the apps compose, behind default-off flags. This note records an owner decision; it approves no dependency.
