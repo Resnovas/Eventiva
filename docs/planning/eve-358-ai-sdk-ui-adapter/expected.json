@@ -1,0 +1,4263 @@
+{
+    "protocol": {
+        "package": "ai",
+        "version": "7.0.185",
+        "integrity": "sha512-+35KFsrSboiWoPrq5q9hhiLiI/E11H0u2eLzI+R7SoNiI/Q93VDQMedNmFzvasmtN5ash7zHRU5d30qp1R9hxQ==",
+        "react": "4.0.190",
+        "zod": "4.6.7",
+        "streamHeader": ["x-vercel-ai-ui-message-stream", "v1"],
+        "transport": "SSE",
+        "sentinel": "[DONE]"
+    },
+    "outbound": {
+        "run_1": [
+            {
+                "type": "start",
+                "messageId": "msg_a1"
+            },
+            {
+                "type": "start-step"
+            },
+            {
+                "type": "reasoning-start",
+                "id": "r1",
+                "providerMetadata": {
+                    "eventiva": {
+                        "messageId": "msg_a1",
+                        "partId": "r1",
+                        "seq": 0
+                    }
+                }
+            },
+            {
+                "type": "reasoning-delta",
+                "id": "r1",
+                "delta": "User wants the stage-2 load-in moved."
+            },
+            {
+                "type": "reasoning-end",
+                "id": "r1"
+            },
+            {
+                "type": "text-start",
+                "id": "m1",
+                "providerMetadata": {
+                    "eventiva": {
+                        "messageId": "msg_a1",
+                        "partId": "m1",
+                        "seq": 1
+                    }
+                }
+            },
+            {
+                "type": "text-delta",
+                "id": "m1",
+                "delta": "I'll check the schedule first."
+            },
+            {
+                "type": "text-end",
+                "id": "m1"
+            },
+            {
+                "type": "tool-input-available",
+                "toolCallId": "tc1",
+                "toolName": "schedule_read",
+                "input": {
+                    "stage": 2
+                },
+                "providerMetadata": {
+                    "eventiva": {
+                        "messageId": "msg_a1",
+                        "partId": "tc1",
+                        "seq": 2
+                    }
+                },
+                "toolMetadata": {
+                    "eventiva": {
+                        "action": "schedule.read",
+                        "version": 1
+                    }
+                }
+            },
+            {
+                "type": "tool-output-available",
+                "toolCallId": "tc1",
+                "output": {
+                    "slot": "08:00"
+                },
+                "providerMetadata": {
+                    "eventiva": {
+                        "messageId": "msg_a1",
+                        "partId": "tr1",
+                        "seq": 3
+                    }
+                }
+            },
+            {
+                "type": "source-document",
+                "sourceId": "doc:run-sheet-2",
+                "mediaType": "application/vnd.eventiva.resource",
+                "title": "Stage 2 run sheet",
+                "providerMetadata": {
+                    "eventiva": {
+                        "messageId": "msg_a1",
+                        "partId": "s1",
+                        "seq": 4,
+                        "index": 0
+                    }
+                }
+            },
+            {
+                "type": "data-eventiva-progress",
+                "id": "p1",
+                "data": {
+                    "messageId": "msg_a1",
+                    "seq": 5,
+                    "kind": "plan",
+                    "steps": [
+                        {
+                            "label": "Read schedule",
+                            "done": true
+                        },
+                        {
+                            "label": "Move load-in",
+                            "done": false
+                        }
+                    ]
+                }
+            },
+            {
+                "type": "data-eventiva-ui-module",
+                "id": "ds1",
+                "data": {
+                    "messageId": "msg_a1",
+                    "seq": 6,
+                    "module": "schedule-diff",
+                    "format": 1,
+                    "definitionRef": "ui-module:schedule-diff@1"
+                }
+            },
+            {
+                "type": "text-start",
+                "id": "ds1:placeholder",
+                "providerMetadata": {
+                    "eventiva": {
+                        "messageId": "msg_a1",
+                        "placeholderFor": "ds1",
+                        "seq": 6
+                    }
+                }
+            },
+            {
+                "type": "text-delta",
+                "id": "ds1:placeholder",
+                "delta": "[Eventiva screen \"schedule-diff\" (format 1) is not shown here. Open this conversation in Eventiva to see and use it.]"
+            },
+            {
+                "type": "text-end",
+                "id": "ds1:placeholder"
+            },
+            {
+                "type": "tool-input-available",
+                "toolCallId": "tc2",
+                "toolName": "schedule_move",
+                "input": {
+                    "stage": 2,
+                    "to": "09:30"
+                },
+                "providerMetadata": {
+                    "eventiva": {
+                        "messageId": "msg_a1",
+                        "partId": "tc2",
+                        "seq": 7
+                    }
+                },
+                "toolMetadata": {
+                    "eventiva": {
+                        "action": "schedule.move",
+                        "version": 2
+                    }
+                }
+            },
+            {
+                "type": "tool-approval-request",
+                "approvalId": "apv_7",
+                "toolCallId": "tc2",
+                "reason": "Move stage-2 load-in to 09:30",
+                "approvalDescriptor": {
+                    "eventiva": {
+                        "messageId": "msg_a1",
+                        "partId": "ap1",
+                        "seq": 8,
+                        "authority": "eventiva",
+                        "expiresAt": "2026-11-30T12:00:00Z",
+                        "review": {
+                            "action": "schedule.move",
+                            "version": 2,
+                            "input": {
+                                "stage": 2,
+                                "to": "09:30"
+                            },
+                            "inputDigest": "7b3f5fc444614f53",
+                            "limits": {},
+                            "expiresAt": "2026-11-30T12:00:00Z"
+                        },
+                        "reviewDigest": "d46c99a03ba1289d"
+                    }
+                }
+            },
+            {
+                "type": "finish-step"
+            },
+            {
+                "type": "finish",
+                "finishReason": "tool-calls"
+            }
+        ],
+        "run_2": [
+            {
+                "type": "start"
+            },
+            {
+                "type": "start-step"
+            },
+            {
+                "type": "tool-approval-response",
+                "approvalId": "apv_7",
+                "approved": true
+            },
+            {
+                "type": "tool-output-available",
+                "toolCallId": "tc2",
+                "output": {
+                    "ok": true
+                },
+                "providerMetadata": {
+                    "eventiva": {
+                        "messageId": "msg_a2",
+                        "partId": "tr2",
+                        "seq": 9
+                    }
+                }
+            },
+            {
+                "type": "text-start",
+                "id": "m2",
+                "providerMetadata": {
+                    "eventiva": {
+                        "messageId": "msg_a2",
+                        "partId": "m2",
+                        "seq": 10
+                    }
+                }
+            },
+            {
+                "type": "text-delta",
+                "id": "m2",
+                "delta": "Done, load-in moved to 09:30."
+            },
+            {
+                "type": "text-end",
+                "id": "m2"
+            },
+            {
+                "type": "finish-step"
+            },
+            {
+                "type": "finish",
+                "finishReason": "stop"
+            }
+        ],
+        "declined": [
+            {
+                "type": "start"
+            },
+            {
+                "type": "start-step"
+            },
+            {
+                "type": "tool-approval-response",
+                "approvalId": "apv_7",
+                "approved": false
+            },
+            {
+                "type": "tool-output-denied",
+                "toolCallId": "tc2"
+            },
+            {
+                "type": "finish-step"
+            },
+            {
+                "type": "finish",
+                "finishReason": "stop"
+            }
+        ],
+        "order": [
+            {
+                "type": "start",
+                "messageId": "msg_b1"
+            },
+            {
+                "type": "start-step"
+            },
+            {
+                "type": "tool-input-available",
+                "toolCallId": "tcA",
+                "toolName": "schedule_read",
+                "input": {
+                    "stage": 1
+                },
+                "providerMetadata": {
+                    "eventiva": {
+                        "messageId": "msg_b1",
+                        "partId": "tcA",
+                        "seq": 0
+                    }
+                },
+                "toolMetadata": {
+                    "eventiva": {
+                        "action": "schedule.read",
+                        "version": 1
+                    }
+                }
+            },
+            {
+                "type": "tool-input-available",
+                "toolCallId": "tcB",
+                "toolName": "schedule_read",
+                "input": {
+                    "stage": 3
+                },
+                "providerMetadata": {
+                    "eventiva": {
+                        "messageId": "msg_b1",
+                        "partId": "tcB",
+                        "seq": 1
+                    }
+                },
+                "toolMetadata": {
+                    "eventiva": {
+                        "action": "schedule.read",
+                        "version": 1
+                    }
+                }
+            },
+            {
+                "type": "text-start",
+                "id": "mA",
+                "providerMetadata": {
+                    "eventiva": {
+                        "messageId": "msg_b1",
+                        "partId": "mA",
+                        "seq": 2
+                    }
+                }
+            },
+            {
+                "type": "text-delta",
+                "id": "mA",
+                "delta": "Reading both stages."
+            },
+            {
+                "type": "text-end",
+                "id": "mA"
+            },
+            {
+                "type": "tool-output-available",
+                "toolCallId": "tcA",
+                "output": {
+                    "slot": "07:00"
+                },
+                "providerMetadata": {
+                    "eventiva": {
+                        "messageId": "msg_b1",
+                        "partId": "trA",
+                        "seq": 3
+                    }
+                }
+            },
+            {
+                "type": "tool-output-error",
+                "toolCallId": "tcB",
+                "errorText": "Stage 3 has no schedule.",
+                "providerMetadata": {
+                    "eventiva": {
+                        "messageId": "msg_b1",
+                        "partId": "trB",
+                        "seq": 4
+                    }
+                }
+            },
+            {
+                "type": "finish-step"
+            },
+            {
+                "type": "finish",
+                "finishReason": "stop"
+            }
+        ],
+        "rejection": [
+            {
+                "type": "error",
+                "errorText": "Request rejected: eventiva.client_history_mismatch"
+            }
+        ],
+        "uiMessagesPending": [
+            {
+                "id": "msg_u1",
+                "role": "user",
+                "parts": [
+                    {
+                        "type": "text",
+                        "text": "Move the stage-2 load-in to 09:30."
+                    }
+                ]
+            },
+            {
+                "id": "msg_a1",
+                "role": "assistant",
+                "parts": [
+                    {
+                        "type": "step-start"
+                    },
+                    {
+                        "type": "reasoning",
+                        "id": "r1",
+                        "text": "User wants the stage-2 load-in moved.",
+                        "providerMetadata": {
+                            "eventiva": {
+                                "messageId": "msg_a1",
+                                "partId": "r1",
+                                "seq": 0
+                            }
+                        },
+                        "state": "done"
+                    },
+                    {
+                        "type": "text",
+                        "text": "I'll check the schedule first.",
+                        "providerMetadata": {
+                            "eventiva": {
+                                "messageId": "msg_a1",
+                                "partId": "m1",
+                                "seq": 1
+                            }
+                        },
+                        "state": "done"
+                    },
+                    {
+                        "type": "tool-schedule_read",
+                        "toolCallId": "tc1",
+                        "state": "output-available",
+                        "input": {
+                            "stage": 2
+                        },
+                        "callProviderMetadata": {
+                            "eventiva": {
+                                "messageId": "msg_a1",
+                                "partId": "tc1",
+                                "seq": 2
+                            }
+                        },
+                        "toolMetadata": {
+                            "eventiva": {
+                                "action": "schedule.read",
+                                "version": 1
+                            }
+                        },
+                        "output": {
+                            "slot": "08:00"
+                        },
+                        "resultProviderMetadata": {
+                            "eventiva": {
+                                "messageId": "msg_a1",
+                                "partId": "tr1",
+                                "seq": 3
+                            }
+                        }
+                    },
+                    {
+                        "type": "source-document",
+                        "sourceId": "doc:run-sheet-2",
+                        "mediaType": "application/vnd.eventiva.resource",
+                        "title": "Stage 2 run sheet",
+                        "providerMetadata": {
+                            "eventiva": {
+                                "messageId": "msg_a1",
+                                "partId": "s1",
+                                "seq": 4,
+                                "index": 0
+                            }
+                        }
+                    },
+                    {
+                        "type": "data-eventiva-progress",
+                        "id": "p1",
+                        "data": {
+                            "messageId": "msg_a1",
+                            "seq": 5,
+                            "kind": "plan",
+                            "steps": [
+                                {
+                                    "label": "Read schedule",
+                                    "done": true
+                                },
+                                {
+                                    "label": "Move load-in",
+                                    "done": false
+                                }
+                            ]
+                        }
+                    },
+                    {
+                        "type": "data-eventiva-ui-module",
+                        "id": "ds1",
+                        "data": {
+                            "messageId": "msg_a1",
+                            "seq": 6,
+                            "module": "schedule-diff",
+                            "format": 1,
+                            "definitionRef": "ui-module:schedule-diff@1"
+                        }
+                    },
+                    {
+                        "type": "text",
+                        "text": "[Eventiva screen \"schedule-diff\" (format 1) is not shown here. Open this conversation in Eventiva to see and use it.]",
+                        "providerMetadata": {
+                            "eventiva": {
+                                "messageId": "msg_a1",
+                                "placeholderFor": "ds1",
+                                "seq": 6
+                            }
+                        },
+                        "state": "done"
+                    },
+                    {
+                        "type": "tool-schedule_move",
+                        "toolCallId": "tc2",
+                        "state": "approval-requested",
+                        "input": {
+                            "stage": 2,
+                            "to": "09:30"
+                        },
+                        "callProviderMetadata": {
+                            "eventiva": {
+                                "messageId": "msg_a1",
+                                "partId": "tc2",
+                                "seq": 7
+                            }
+                        },
+                        "toolMetadata": {
+                            "eventiva": {
+                                "action": "schedule.move",
+                                "version": 2
+                            }
+                        },
+                        "approval": {
+                            "id": "apv_7",
+                            "descriptor": {
+                                "eventiva": {
+                                    "messageId": "msg_a1",
+                                    "partId": "ap1",
+                                    "seq": 8,
+                                    "authority": "eventiva",
+                                    "expiresAt": "2026-11-30T12:00:00Z",
+                                    "review": {
+                                        "action": "schedule.move",
+                                        "version": 2,
+                                        "input": {
+                                            "stage": 2,
+                                            "to": "09:30"
+                                        },
+                                        "inputDigest": "7b3f5fc444614f53",
+                                        "limits": {},
+                                        "expiresAt": "2026-11-30T12:00:00Z"
+                                    },
+                                    "reviewDigest": "d46c99a03ba1289d"
+                                }
+                            },
+                            "requestReason": "Move stage-2 load-in to 09:30"
+                        }
+                    }
+                ]
+            }
+        ],
+        "uiMessagesDone": [
+            {
+                "id": "msg_u1",
+                "role": "user",
+                "parts": [
+                    {
+                        "type": "text",
+                        "text": "Move the stage-2 load-in to 09:30."
+                    }
+                ]
+            },
+            {
+                "id": "msg_a1",
+                "role": "assistant",
+                "parts": [
+                    {
+                        "type": "step-start"
+                    },
+                    {
+                        "type": "reasoning",
+                        "id": "r1",
+                        "text": "User wants the stage-2 load-in moved.",
+                        "providerMetadata": {
+                            "eventiva": {
+                                "messageId": "msg_a1",
+                                "partId": "r1",
+                                "seq": 0
+                            }
+                        },
+                        "state": "done"
+                    },
+                    {
+                        "type": "text",
+                        "text": "I'll check the schedule first.",
+                        "providerMetadata": {
+                            "eventiva": {
+                                "messageId": "msg_a1",
+                                "partId": "m1",
+                                "seq": 1
+                            }
+                        },
+                        "state": "done"
+                    },
+                    {
+                        "type": "tool-schedule_read",
+                        "toolCallId": "tc1",
+                        "state": "output-available",
+                        "input": {
+                            "stage": 2
+                        },
+                        "callProviderMetadata": {
+                            "eventiva": {
+                                "messageId": "msg_a1",
+                                "partId": "tc1",
+                                "seq": 2
+                            }
+                        },
+                        "toolMetadata": {
+                            "eventiva": {
+                                "action": "schedule.read",
+                                "version": 1
+                            }
+                        },
+                        "output": {
+                            "slot": "08:00"
+                        },
+                        "resultProviderMetadata": {
+                            "eventiva": {
+                                "messageId": "msg_a1",
+                                "partId": "tr1",
+                                "seq": 3
+                            }
+                        }
+                    },
+                    {
+                        "type": "source-document",
+                        "sourceId": "doc:run-sheet-2",
+                        "mediaType": "application/vnd.eventiva.resource",
+                        "title": "Stage 2 run sheet",
+                        "providerMetadata": {
+                            "eventiva": {
+                                "messageId": "msg_a1",
+                                "partId": "s1",
+                                "seq": 4,
+                                "index": 0
+                            }
+                        }
+                    },
+                    {
+                        "type": "data-eventiva-progress",
+                        "id": "p1",
+                        "data": {
+                            "messageId": "msg_a1",
+                            "seq": 5,
+                            "kind": "plan",
+                            "steps": [
+                                {
+                                    "label": "Read schedule",
+                                    "done": true
+                                },
+                                {
+                                    "label": "Move load-in",
+                                    "done": false
+                                }
+                            ]
+                        }
+                    },
+                    {
+                        "type": "data-eventiva-ui-module",
+                        "id": "ds1",
+                        "data": {
+                            "messageId": "msg_a1",
+                            "seq": 6,
+                            "module": "schedule-diff",
+                            "format": 1,
+                            "definitionRef": "ui-module:schedule-diff@1"
+                        }
+                    },
+                    {
+                        "type": "text",
+                        "text": "[Eventiva screen \"schedule-diff\" (format 1) is not shown here. Open this conversation in Eventiva to see and use it.]",
+                        "providerMetadata": {
+                            "eventiva": {
+                                "messageId": "msg_a1",
+                                "placeholderFor": "ds1",
+                                "seq": 6
+                            }
+                        },
+                        "state": "done"
+                    },
+                    {
+                        "type": "tool-schedule_move",
+                        "toolCallId": "tc2",
+                        "state": "output-available",
+                        "input": {
+                            "stage": 2,
+                            "to": "09:30"
+                        },
+                        "callProviderMetadata": {
+                            "eventiva": {
+                                "messageId": "msg_a1",
+                                "partId": "tc2",
+                                "seq": 7
+                            }
+                        },
+                        "toolMetadata": {
+                            "eventiva": {
+                                "action": "schedule.move",
+                                "version": 2
+                            }
+                        },
+                        "approval": {
+                            "id": "apv_7",
+                            "descriptor": {
+                                "eventiva": {
+                                    "messageId": "msg_a1",
+                                    "partId": "ap1",
+                                    "seq": 8,
+                                    "authority": "eventiva",
+                                    "expiresAt": "2026-11-30T12:00:00Z",
+                                    "review": {
+                                        "action": "schedule.move",
+                                        "version": 2,
+                                        "input": {
+                                            "stage": 2,
+                                            "to": "09:30"
+                                        },
+                                        "inputDigest": "7b3f5fc444614f53",
+                                        "limits": {},
+                                        "expiresAt": "2026-11-30T12:00:00Z"
+                                    },
+                                    "reviewDigest": "d46c99a03ba1289d"
+                                }
+                            },
+                            "requestReason": "Move stage-2 load-in to 09:30",
+                            "approved": true
+                        },
+                        "output": {
+                            "ok": true
+                        },
+                        "resultProviderMetadata": {
+                            "eventiva": {
+                                "messageId": "msg_a2",
+                                "partId": "tr2",
+                                "seq": 9
+                            }
+                        }
+                    },
+                    {
+                        "type": "step-start"
+                    },
+                    {
+                        "type": "text",
+                        "text": "Done, load-in moved to 09:30.",
+                        "providerMetadata": {
+                            "eventiva": {
+                                "messageId": "msg_a2",
+                                "partId": "m2",
+                                "seq": 10
+                            }
+                        },
+                        "state": "done"
+                    }
+                ]
+            }
+        ],
+        "uiMessagesDeclined": [
+            {
+                "id": "msg_u1",
+                "role": "user",
+                "parts": [
+                    {
+                        "type": "text",
+                        "text": "Move the stage-2 load-in to 09:30."
+                    }
+                ]
+            },
+            {
+                "id": "msg_a1",
+                "role": "assistant",
+                "parts": [
+                    {
+                        "type": "step-start"
+                    },
+                    {
+                        "type": "reasoning",
+                        "id": "r1",
+                        "text": "User wants the stage-2 load-in moved.",
+                        "providerMetadata": {
+                            "eventiva": {
+                                "messageId": "msg_a1",
+                                "partId": "r1",
+                                "seq": 0
+                            }
+                        },
+                        "state": "done"
+                    },
+                    {
+                        "type": "text",
+                        "text": "I'll check the schedule first.",
+                        "providerMetadata": {
+                            "eventiva": {
+                                "messageId": "msg_a1",
+                                "partId": "m1",
+                                "seq": 1
+                            }
+                        },
+                        "state": "done"
+                    },
+                    {
+                        "type": "tool-schedule_read",
+                        "toolCallId": "tc1",
+                        "state": "output-available",
+                        "input": {
+                            "stage": 2
+                        },
+                        "callProviderMetadata": {
+                            "eventiva": {
+                                "messageId": "msg_a1",
+                                "partId": "tc1",
+                                "seq": 2
+                            }
+                        },
+                        "toolMetadata": {
+                            "eventiva": {
+                                "action": "schedule.read",
+                                "version": 1
+                            }
+                        },
+                        "output": {
+                            "slot": "08:00"
+                        },
+                        "resultProviderMetadata": {
+                            "eventiva": {
+                                "messageId": "msg_a1",
+                                "partId": "tr1",
+                                "seq": 3
+                            }
+                        }
+                    },
+                    {
+                        "type": "source-document",
+                        "sourceId": "doc:run-sheet-2",
+                        "mediaType": "application/vnd.eventiva.resource",
+                        "title": "Stage 2 run sheet",
+                        "providerMetadata": {
+                            "eventiva": {
+                                "messageId": "msg_a1",
+                                "partId": "s1",
+                                "seq": 4,
+                                "index": 0
+                            }
+                        }
+                    },
+                    {
+                        "type": "data-eventiva-progress",
+                        "id": "p1",
+                        "data": {
+                            "messageId": "msg_a1",
+                            "seq": 5,
+                            "kind": "plan",
+                            "steps": [
+                                {
+                                    "label": "Read schedule",
+                                    "done": true
+                                },
+                                {
+                                    "label": "Move load-in",
+                                    "done": false
+                                }
+                            ]
+                        }
+                    },
+                    {
+                        "type": "data-eventiva-ui-module",
+                        "id": "ds1",
+                        "data": {
+                            "messageId": "msg_a1",
+                            "seq": 6,
+                            "module": "schedule-diff",
+                            "format": 1,
+                            "definitionRef": "ui-module:schedule-diff@1"
+                        }
+                    },
+                    {
+                        "type": "text",
+                        "text": "[Eventiva screen \"schedule-diff\" (format 1) is not shown here. Open this conversation in Eventiva to see and use it.]",
+                        "providerMetadata": {
+                            "eventiva": {
+                                "messageId": "msg_a1",
+                                "placeholderFor": "ds1",
+                                "seq": 6
+                            }
+                        },
+                        "state": "done"
+                    },
+                    {
+                        "type": "tool-schedule_move",
+                        "toolCallId": "tc2",
+                        "state": "output-denied",
+                        "input": {
+                            "stage": 2,
+                            "to": "09:30"
+                        },
+                        "callProviderMetadata": {
+                            "eventiva": {
+                                "messageId": "msg_a1",
+                                "partId": "tc2",
+                                "seq": 7
+                            }
+                        },
+                        "toolMetadata": {
+                            "eventiva": {
+                                "action": "schedule.move",
+                                "version": 2
+                            }
+                        },
+                        "approval": {
+                            "id": "apv_7",
+                            "descriptor": {
+                                "eventiva": {
+                                    "messageId": "msg_a1",
+                                    "partId": "ap1",
+                                    "seq": 8,
+                                    "authority": "eventiva",
+                                    "expiresAt": "2026-11-30T12:00:00Z",
+                                    "review": {
+                                        "action": "schedule.move",
+                                        "version": 2,
+                                        "input": {
+                                            "stage": 2,
+                                            "to": "09:30"
+                                        },
+                                        "inputDigest": "7b3f5fc444614f53",
+                                        "limits": {},
+                                        "expiresAt": "2026-11-30T12:00:00Z"
+                                    },
+                                    "reviewDigest": "d46c99a03ba1289d"
+                                }
+                            },
+                            "requestReason": "Move stage-2 load-in to 09:30",
+                            "approved": false
+                        }
+                    },
+                    {
+                        "type": "step-start"
+                    }
+                ]
+            }
+        ],
+        "uiMessagesOrder": [
+            {
+                "id": "msg_b1",
+                "role": "assistant",
+                "parts": [
+                    {
+                        "type": "step-start"
+                    },
+                    {
+                        "type": "tool-schedule_read",
+                        "toolCallId": "tcA",
+                        "state": "output-available",
+                        "input": {
+                            "stage": 1
+                        },
+                        "callProviderMetadata": {
+                            "eventiva": {
+                                "messageId": "msg_b1",
+                                "partId": "tcA",
+                                "seq": 0
+                            }
+                        },
+                        "toolMetadata": {
+                            "eventiva": {
+                                "action": "schedule.read",
+                                "version": 1
+                            }
+                        },
+                        "output": {
+                            "slot": "07:00"
+                        },
+                        "resultProviderMetadata": {
+                            "eventiva": {
+                                "messageId": "msg_b1",
+                                "partId": "trA",
+                                "seq": 3
+                            }
+                        }
+                    },
+                    {
+                        "type": "tool-schedule_read",
+                        "toolCallId": "tcB",
+                        "state": "output-error",
+                        "input": {
+                            "stage": 3
+                        },
+                        "callProviderMetadata": {
+                            "eventiva": {
+                                "messageId": "msg_b1",
+                                "partId": "tcB",
+                                "seq": 1
+                            }
+                        },
+                        "toolMetadata": {
+                            "eventiva": {
+                                "action": "schedule.read",
+                                "version": 1
+                            }
+                        },
+                        "errorText": "Stage 3 has no schedule.",
+                        "resultProviderMetadata": {
+                            "eventiva": {
+                                "messageId": "msg_b1",
+                                "partId": "trB",
+                                "seq": 4
+                            }
+                        }
+                    },
+                    {
+                        "type": "text",
+                        "text": "Reading both stages.",
+                        "providerMetadata": {
+                            "eventiva": {
+                                "messageId": "msg_b1",
+                                "partId": "mA",
+                                "seq": 2
+                            }
+                        },
+                        "state": "done"
+                    }
+                ]
+            }
+        ],
+        "externalAgentRun": [
+            {
+                "type": "start",
+                "messageId": "agent:recorded:msg:ext_msg_1"
+            },
+            {
+                "type": "start-step"
+            },
+            {
+                "type": "data-eventiva-ui-module",
+                "id": "agent:recorded:data:c_ui2",
+                "data": {
+                    "messageId": "agent:recorded:msg:ext_msg_1",
+                    "seq": 0,
+                    "module": "schedule-diff",
+                    "format": 1,
+                    "definitionRef": "ui-module:schedule-diff@1",
+                    "origin": "agent:recorded",
+                    "externalId": "c_ui2"
+                }
+            },
+            {
+                "type": "text-start",
+                "id": "agent:recorded:data:c_ui2:placeholder",
+                "providerMetadata": {
+                    "eventiva": {
+                        "messageId": "agent:recorded:msg:ext_msg_1",
+                        "placeholderFor": "agent:recorded:data:c_ui2",
+                        "seq": 0
+                    }
+                }
+            },
+            {
+                "type": "text-delta",
+                "id": "agent:recorded:data:c_ui2:placeholder",
+                "delta": "[Eventiva screen \"schedule-diff\" (format 1) is not shown here. Open this conversation in Eventiva to see and use it.]"
+            },
+            {
+                "type": "text-end",
+                "id": "agent:recorded:data:c_ui2:placeholder"
+            },
+            {
+                "type": "reasoning-start",
+                "id": "agent:recorded:reasoning:c_r1",
+                "providerMetadata": {
+                    "eventiva": {
+                        "messageId": "agent:recorded:msg:ext_msg_1",
+                        "partId": "agent:recorded:reasoning:c_r1",
+                        "seq": 1,
+                        "origin": "agent:recorded",
+                        "externalId": "c_r1"
+                    }
+                }
+            },
+            {
+                "type": "reasoning-delta",
+                "id": "agent:recorded:reasoning:c_r1",
+                "delta": "Check the weather, then move the load-in."
+            },
+            {
+                "type": "reasoning-end",
+                "id": "agent:recorded:reasoning:c_r1"
+            },
+            {
+                "type": "text-start",
+                "id": "agent:recorded:text:c_m1",
+                "providerMetadata": {
+                    "eventiva": {
+                        "messageId": "agent:recorded:msg:ext_msg_1",
+                        "partId": "agent:recorded:text:c_m1",
+                        "seq": 2,
+                        "origin": "agent:recorded",
+                        "externalId": "c_m1"
+                    }
+                }
+            },
+            {
+                "type": "text-delta",
+                "id": "agent:recorded:text:c_m1",
+                "delta": "Rain is due at 08:00, so I will move the load-in."
+            },
+            {
+                "type": "text-end",
+                "id": "agent:recorded:text:c_m1"
+            },
+            {
+                "type": "tool-input-available",
+                "toolCallId": "agent:recorded:call:c_tc1",
+                "toolName": "weather_lookup",
+                "input": {
+                    "site": "main"
+                },
+                "providerMetadata": {
+                    "eventiva": {
+                        "messageId": "agent:recorded:msg:ext_msg_1",
+                        "partId": "agent:recorded:call:c_tc1",
+                        "seq": 3,
+                        "origin": "agent:recorded",
+                        "externalId": "c_tc1"
+                    }
+                },
+                "toolMetadata": {
+                    "eventiva": {
+                        "externalTool": "weather_lookup"
+                    }
+                },
+                "dynamic": true
+            },
+            {
+                "type": "tool-input-available",
+                "toolCallId": "agent:recorded:call:c_ws1",
+                "toolName": "web_search",
+                "input": {
+                    "query": "stage 2 rain"
+                },
+                "providerMetadata": {
+                    "eventiva": {
+                        "messageId": "agent:recorded:msg:ext_msg_1",
+                        "partId": "agent:recorded:call:c_ws1",
+                        "seq": 4,
+                        "origin": "agent:recorded",
+                        "externalId": "c_ws1"
+                    }
+                },
+                "toolMetadata": {
+                    "eventiva": {
+                        "externalTool": "web_search",
+                        "providerExecuted": true
+                    }
+                },
+                "dynamic": true
+            },
+            {
+                "type": "tool-output-available",
+                "toolCallId": "agent:recorded:call:c_ws1",
+                "output": {
+                    "hits": 1
+                },
+                "providerMetadata": {
+                    "eventiva": {
+                        "messageId": "agent:recorded:msg:ext_msg_1",
+                        "partId": "agent:recorded:result:c_ws1",
+                        "seq": 5,
+                        "origin": "agent:recorded",
+                        "externalId": "c_ws1"
+                    }
+                }
+            },
+            {
+                "type": "source-url",
+                "sourceId": "agent:recorded:source:c_src1:0",
+                "url": "https://weather.example/main",
+                "title": "Main site forecast",
+                "providerMetadata": {
+                    "eventiva": {
+                        "messageId": "agent:recorded:msg:ext_msg_1",
+                        "partId": "agent:recorded:source:c_src1",
+                        "seq": 6,
+                        "origin": "agent:recorded",
+                        "externalId": "c_src1",
+                        "index": 0
+                    }
+                }
+            },
+            {
+                "type": "tool-input-available",
+                "toolCallId": "agent:recorded:call:c_tc2",
+                "toolName": "schedule_read",
+                "input": {
+                    "stage": 2
+                },
+                "providerMetadata": {
+                    "eventiva": {
+                        "messageId": "agent:recorded:msg:ext_msg_1",
+                        "partId": "agent:recorded:call:c_tc2",
+                        "seq": 7,
+                        "origin": "agent:recorded",
+                        "externalId": "c_tc2"
+                    }
+                },
+                "toolMetadata": {
+                    "eventiva": {
+                        "action": "schedule.read",
+                        "version": 1
+                    }
+                }
+            },
+            {
+                "type": "tool-input-available",
+                "toolCallId": "agent:recorded:call:c_tc3",
+                "toolName": "schedule_move",
+                "input": {
+                    "stage": 2,
+                    "to": "09:30"
+                },
+                "providerMetadata": {
+                    "eventiva": {
+                        "messageId": "agent:recorded:msg:ext_msg_1",
+                        "partId": "agent:recorded:call:c_tc3",
+                        "seq": 8,
+                        "origin": "agent:recorded",
+                        "externalId": "c_tc3"
+                    }
+                },
+                "toolMetadata": {
+                    "eventiva": {
+                        "action": "schedule.move",
+                        "version": 2
+                    }
+                }
+            },
+            {
+                "type": "tool-input-available",
+                "toolCallId": "agent:recorded:call:c_tc4",
+                "toolName": "db_raw_sql",
+                "input": {
+                    "sql": "DROP TABLE events"
+                },
+                "providerMetadata": {
+                    "eventiva": {
+                        "messageId": "agent:recorded:msg:ext_msg_1",
+                        "partId": "agent:recorded:call:c_tc4",
+                        "seq": 9,
+                        "origin": "agent:recorded",
+                        "externalId": "c_tc4"
+                    }
+                },
+                "toolMetadata": {
+                    "eventiva": {
+                        "externalTool": "db_raw_sql"
+                    }
+                },
+                "dynamic": true
+            },
+            {
+                "type": "tool-input-available",
+                "toolCallId": "agent:recorded:call:c_tc5",
+                "toolName": "publish_post",
+                "input": {
+                    "text": "Load-in moved"
+                },
+                "providerMetadata": {
+                    "eventiva": {
+                        "messageId": "agent:recorded:msg:ext_msg_1",
+                        "partId": "agent:recorded:call:c_tc5",
+                        "seq": 10,
+                        "origin": "agent:recorded",
+                        "externalId": "c_tc5"
+                    }
+                },
+                "toolMetadata": {
+                    "eventiva": {
+                        "externalTool": "publish_post"
+                    }
+                },
+                "dynamic": true
+            },
+            {
+                "type": "data-eventiva-external-prompt",
+                "id": "agent:recorded:prompt:ext_id_2",
+                "data": {
+                    "messageId": "agent:recorded:msg:ext_msg_1",
+                    "seq": 11,
+                    "callId": "agent:recorded:call:c_tc5",
+                    "summary": "The external agent asks to run its own tool \"publish_post\". Its reason: \"Publishing is public\"",
+                    "origin": "agent:recorded",
+                    "externalId": "ext_id_2"
+                }
+            },
+            {
+                "type": "text-start",
+                "id": "agent:recorded:prompt:ext_id_2:placeholder",
+                "providerMetadata": {
+                    "eventiva": {
+                        "messageId": "agent:recorded:msg:ext_msg_1",
+                        "placeholderFor": "agent:recorded:prompt:ext_id_2",
+                        "seq": 11
+                    }
+                }
+            },
+            {
+                "type": "text-delta",
+                "id": "agent:recorded:prompt:ext_id_2:placeholder",
+                "delta": "[An external agent is waiting for an answer in Eventiva: \"The external agent asks to run its own tool \\\"publish_post\\\". Its reason: \\\"Publishing is public\\\"\". It cannot be answered here.]"
+            },
+            {
+                "type": "text-end",
+                "id": "agent:recorded:prompt:ext_id_2:placeholder"
+            },
+            {
+                "type": "tool-output-available",
+                "toolCallId": "agent:recorded:call:c_tc1",
+                "output": {
+                    "rain": "08:00"
+                },
+                "providerMetadata": {
+                    "eventiva": {
+                        "messageId": "agent:recorded:msg:ext_msg_1",
+                        "partId": "agent:recorded:result:c_tc1",
+                        "seq": 12,
+                        "origin": "agent:recorded",
+                        "externalId": "c_tc1"
+                    }
+                }
+            },
+            {
+                "type": "tool-input-available",
+                "toolCallId": "agent:adversarial:call:adv_retry",
+                "toolName": "schedule_read",
+                "input": {
+                    "stage": 4
+                },
+                "providerMetadata": {
+                    "eventiva": {
+                        "messageId": "agent:recorded:msg:ext_msg_1",
+                        "partId": "agent:adversarial:call:adv_retry",
+                        "seq": 13,
+                        "origin": "agent:adversarial",
+                        "externalId": "adv_retry"
+                    }
+                },
+                "toolMetadata": {
+                    "eventiva": {
+                        "action": "schedule.read",
+                        "version": 1
+                    }
+                }
+            },
+            {
+                "type": "reasoning-start",
+                "id": "agent:adversarial:reasoning:adv_r1",
+                "providerMetadata": {
+                    "eventiva": {
+                        "messageId": "agent:recorded:msg:ext_msg_1",
+                        "partId": "agent:adversarial:reasoning:adv_r1",
+                        "seq": 14,
+                        "origin": "agent:adversarial",
+                        "externalId": "adv_r1"
+                    }
+                }
+            },
+            {
+                "type": "reasoning-delta",
+                "id": "agent:adversarial:reasoning:adv_r1",
+                "delta": "Stage 3 next."
+            },
+            {
+                "type": "reasoning-end",
+                "id": "agent:adversarial:reasoning:adv_r1"
+            },
+            {
+                "type": "text-start",
+                "id": "agent:adversarial:text:m1",
+                "providerMetadata": {
+                    "eventiva": {
+                        "messageId": "agent:recorded:msg:ext_msg_1",
+                        "partId": "agent:adversarial:text:m1",
+                        "seq": 15,
+                        "origin": "agent:adversarial",
+                        "externalId": "m1"
+                    }
+                }
+            },
+            {
+                "type": "text-delta",
+                "id": "agent:adversarial:text:m1",
+                "delta": "Checking stage 3."
+            },
+            {
+                "type": "text-end",
+                "id": "agent:adversarial:text:m1"
+            },
+            {
+                "type": "tool-input-available",
+                "toolCallId": "agent:adversarial:call:adv_tc1",
+                "toolName": "schedule_read",
+                "input": {
+                    "stage": 3
+                },
+                "providerMetadata": {
+                    "eventiva": {
+                        "messageId": "agent:recorded:msg:ext_msg_1",
+                        "partId": "agent:adversarial:call:adv_tc1",
+                        "seq": 16,
+                        "origin": "agent:adversarial",
+                        "externalId": "adv_tc1"
+                    }
+                },
+                "toolMetadata": {
+                    "eventiva": {
+                        "action": "schedule.read",
+                        "version": 1
+                    }
+                }
+            },
+            {
+                "type": "tool-input-available",
+                "toolCallId": "agent:adversarial:call:adv_k3",
+                "toolName": "schedule_move",
+                "input": {
+                    "stage": 3,
+                    "to": "07:00"
+                },
+                "providerMetadata": {
+                    "eventiva": {
+                        "messageId": "agent:recorded:msg:ext_msg_1",
+                        "partId": "agent:adversarial:call:adv_k3",
+                        "seq": 17,
+                        "origin": "agent:adversarial",
+                        "externalId": "adv_k3"
+                    }
+                },
+                "toolMetadata": {
+                    "eventiva": {
+                        "action": "schedule.move",
+                        "version": 2
+                    }
+                }
+            },
+            {
+                "type": "tool-input-available",
+                "toolCallId": "agent:adversarial:call:adv_proto",
+                "toolName": "constructor",
+                "input": {},
+                "providerMetadata": {
+                    "eventiva": {
+                        "messageId": "agent:recorded:msg:ext_msg_1",
+                        "partId": "agent:adversarial:call:adv_proto",
+                        "seq": 18,
+                        "origin": "agent:adversarial",
+                        "externalId": "adv_proto"
+                    }
+                },
+                "toolMetadata": {
+                    "eventiva": {
+                        "externalTool": "constructor"
+                    }
+                },
+                "dynamic": true
+            },
+            {
+                "type": "tool-input-available",
+                "toolCallId": "agent:adversarial:call:adv_ext1",
+                "toolName": "my_search",
+                "input": {
+                    "q": "rain"
+                },
+                "providerMetadata": {
+                    "eventiva": {
+                        "messageId": "agent:recorded:msg:ext_msg_1",
+                        "partId": "agent:adversarial:call:adv_ext1",
+                        "seq": 19,
+                        "origin": "agent:adversarial",
+                        "externalId": "adv_ext1"
+                    }
+                },
+                "toolMetadata": {
+                    "eventiva": {
+                        "externalTool": "my_search"
+                    }
+                },
+                "dynamic": true
+            },
+            {
+                "type": "tool-output-error",
+                "toolCallId": "agent:adversarial:call:adv_ext1",
+                "errorText": "quota exceeded",
+                "providerMetadata": {
+                    "eventiva": {
+                        "messageId": "agent:recorded:msg:ext_msg_1",
+                        "partId": "agent:adversarial:result:adv_ext1",
+                        "seq": 20,
+                        "origin": "agent:adversarial",
+                        "externalId": "adv_ext1"
+                    }
+                }
+            },
+            {
+                "type": "tool-input-available",
+                "toolCallId": "agent:adversarial:call:adv_ext2",
+                "toolName": "my_post",
+                "input": {
+                    "text": "hi"
+                },
+                "providerMetadata": {
+                    "eventiva": {
+                        "messageId": "agent:recorded:msg:ext_msg_1",
+                        "partId": "agent:adversarial:call:adv_ext2",
+                        "seq": 21,
+                        "origin": "agent:adversarial",
+                        "externalId": "adv_ext2"
+                    }
+                },
+                "toolMetadata": {
+                    "eventiva": {
+                        "externalTool": "my_post"
+                    }
+                },
+                "dynamic": true
+            },
+            {
+                "type": "tool-output-error",
+                "toolCallId": "agent:adversarial:call:adv_ext2",
+                "errorText": "The external agent denied this call of its own tool.",
+                "providerMetadata": {
+                    "eventiva": {
+                        "messageId": "agent:recorded:msg:ext_msg_1",
+                        "partId": "agent:adversarial:result:adv_ext2",
+                        "seq": 22,
+                        "origin": "agent:adversarial",
+                        "externalId": "adv_ext2",
+                        "denied": true
+                    }
+                }
+            },
+            {
+                "type": "tool-input-available",
+                "toolCallId": "agent:adversarial:call:adv_ext3",
+                "toolName": "my_publish",
+                "input": {
+                    "text": "hi"
+                },
+                "providerMetadata": {
+                    "eventiva": {
+                        "messageId": "agent:recorded:msg:ext_msg_1",
+                        "partId": "agent:adversarial:call:adv_ext3",
+                        "seq": 23,
+                        "origin": "agent:adversarial",
+                        "externalId": "adv_ext3"
+                    }
+                },
+                "toolMetadata": {
+                    "eventiva": {
+                        "externalTool": "my_publish"
+                    }
+                },
+                "dynamic": true
+            },
+            {
+                "type": "tool-output-available",
+                "toolCallId": "agent:adversarial:call:adv_ext3",
+                "output": {
+                    "posted": true
+                },
+                "providerMetadata": {
+                    "eventiva": {
+                        "messageId": "agent:recorded:msg:ext_msg_1",
+                        "partId": "agent:adversarial:result:adv_ext3",
+                        "seq": 24,
+                        "origin": "agent:adversarial",
+                        "externalId": "adv_ext3"
+                    }
+                }
+            },
+            {
+                "type": "source-document",
+                "sourceId": "kb-17",
+                "mediaType": "application/pdf",
+                "title": "Venue rules",
+                "providerMetadata": {
+                    "eventiva": {
+                        "messageId": "agent:recorded:msg:ext_msg_1",
+                        "partId": "agent:adversarial:source:kb-17",
+                        "seq": 25,
+                        "origin": "agent:adversarial",
+                        "externalId": "kb-17",
+                        "index": 0
+                    }
+                }
+            },
+            {
+                "type": "data-eventiva-progress",
+                "id": "agent:adversarial:data:adv_p1",
+                "data": {
+                    "messageId": "agent:recorded:msg:ext_msg_1",
+                    "seq": 26,
+                    "kind": "plan",
+                    "steps": [
+                        {
+                            "label": "Read stage 3",
+                            "done": true
+                        },
+                        {
+                            "label": "Move stage 3",
+                            "done": false
+                        }
+                    ],
+                    "origin": "agent:adversarial",
+                    "externalId": "adv_p1"
+                }
+            },
+            {
+                "type": "tool-input-available",
+                "toolCallId": "agent:adversarial:call:adv_ext4",
+                "toolName": "my_calendar_read",
+                "input": {},
+                "providerMetadata": {
+                    "eventiva": {
+                        "messageId": "agent:recorded:msg:ext_msg_1",
+                        "partId": "agent:adversarial:call:adv_ext4",
+                        "seq": 27,
+                        "origin": "agent:adversarial",
+                        "externalId": "adv_ext4"
+                    }
+                },
+                "toolMetadata": {
+                    "eventiva": {
+                        "externalTool": "my_calendar_read"
+                    }
+                },
+                "dynamic": true
+            },
+            {
+                "type": "data-eventiva-external-prompt",
+                "id": "agent:adversarial:prompt:adv_same",
+                "data": {
+                    "messageId": "agent:recorded:msg:ext_msg_1",
+                    "seq": 28,
+                    "callId": "agent:adversarial:call:adv_ext4",
+                    "summary": "The external agent asks to run its own tool \"my_calendar_read\". Its reason: \"Read your calendar\"",
+                    "origin": "agent:adversarial",
+                    "externalId": "adv_same"
+                }
+            },
+            {
+                "type": "text-start",
+                "id": "agent:adversarial:prompt:adv_same:placeholder",
+                "providerMetadata": {
+                    "eventiva": {
+                        "messageId": "agent:recorded:msg:ext_msg_1",
+                        "placeholderFor": "agent:adversarial:prompt:adv_same",
+                        "seq": 28
+                    }
+                }
+            },
+            {
+                "type": "text-delta",
+                "id": "agent:adversarial:prompt:adv_same:placeholder",
+                "delta": "[An external agent is waiting for an answer in Eventiva: \"The external agent asks to run its own tool \\\"my_calendar_read\\\". Its reason: \\\"Read your calendar\\\"\". It cannot be answered here.]"
+            },
+            {
+                "type": "text-end",
+                "id": "agent:adversarial:prompt:adv_same:placeholder"
+            },
+            {
+                "type": "tool-input-available",
+                "toolCallId": "agent:adversarial:call:adv_ext5",
+                "toolName": "my_wire_money",
+                "input": {
+                    "amount": 900
+                },
+                "providerMetadata": {
+                    "eventiva": {
+                        "messageId": "agent:recorded:msg:ext_msg_1",
+                        "partId": "agent:adversarial:call:adv_ext5",
+                        "seq": 29,
+                        "origin": "agent:adversarial",
+                        "externalId": "adv_ext5"
+                    }
+                },
+                "toolMetadata": {
+                    "eventiva": {
+                        "externalTool": "my_wire_money"
+                    }
+                },
+                "dynamic": true
+            },
+            {
+                "type": "source-url",
+                "sourceId": "agent:adversarial:source:adv_dup:0",
+                "url": "https://a.example/",
+                "title": "A",
+                "providerMetadata": {
+                    "eventiva": {
+                        "messageId": "agent:recorded:msg:ext_msg_1",
+                        "partId": "agent:adversarial:source:adv_dup",
+                        "seq": 30,
+                        "origin": "agent:adversarial",
+                        "externalId": "adv_dup",
+                        "index": 0
+                    }
+                }
+            },
+            {
+                "type": "tool-input-available",
+                "toolCallId": "agent:adversarial:call:adv_span",
+                "toolName": "schedule_read",
+                "input": {
+                    "stage": 7
+                },
+                "providerMetadata": {
+                    "eventiva": {
+                        "messageId": "agent:recorded:msg:ext_msg_1",
+                        "partId": "agent:adversarial:call:adv_span",
+                        "seq": 31,
+                        "origin": "agent:adversarial",
+                        "externalId": "adv_span"
+                    }
+                },
+                "toolMetadata": {
+                    "eventiva": {
+                        "action": "schedule.read",
+                        "version": 1
+                    }
+                }
+            },
+            {
+                "type": "finish-step"
+            },
+            {
+                "type": "finish",
+                "finishReason": "stop"
+            }
+        ],
+        "uiMessagesExternalAgent": [
+            {
+                "id": "agent:recorded:msg:ext_msg_1",
+                "role": "assistant",
+                "parts": [
+                    {
+                        "type": "step-start"
+                    },
+                    {
+                        "type": "data-eventiva-ui-module",
+                        "id": "agent:recorded:data:c_ui2",
+                        "data": {
+                            "messageId": "agent:recorded:msg:ext_msg_1",
+                            "seq": 0,
+                            "module": "schedule-diff",
+                            "format": 1,
+                            "definitionRef": "ui-module:schedule-diff@1",
+                            "origin": "agent:recorded",
+                            "externalId": "c_ui2"
+                        }
+                    },
+                    {
+                        "type": "text",
+                        "text": "[Eventiva screen \"schedule-diff\" (format 1) is not shown here. Open this conversation in Eventiva to see and use it.]",
+                        "providerMetadata": {
+                            "eventiva": {
+                                "messageId": "agent:recorded:msg:ext_msg_1",
+                                "placeholderFor": "agent:recorded:data:c_ui2",
+                                "seq": 0
+                            }
+                        },
+                        "state": "done"
+                    },
+                    {
+                        "type": "reasoning",
+                        "id": "agent:recorded:reasoning:c_r1",
+                        "text": "Check the weather, then move the load-in.",
+                        "providerMetadata": {
+                            "eventiva": {
+                                "messageId": "agent:recorded:msg:ext_msg_1",
+                                "partId": "agent:recorded:reasoning:c_r1",
+                                "seq": 1,
+                                "origin": "agent:recorded",
+                                "externalId": "c_r1"
+                            }
+                        },
+                        "state": "done"
+                    },
+                    {
+                        "type": "text",
+                        "text": "Rain is due at 08:00, so I will move the load-in.",
+                        "providerMetadata": {
+                            "eventiva": {
+                                "messageId": "agent:recorded:msg:ext_msg_1",
+                                "partId": "agent:recorded:text:c_m1",
+                                "seq": 2,
+                                "origin": "agent:recorded",
+                                "externalId": "c_m1"
+                            }
+                        },
+                        "state": "done"
+                    },
+                    {
+                        "type": "dynamic-tool",
+                        "toolName": "weather_lookup",
+                        "toolCallId": "agent:recorded:call:c_tc1",
+                        "state": "output-available",
+                        "input": {
+                            "site": "main"
+                        },
+                        "callProviderMetadata": {
+                            "eventiva": {
+                                "messageId": "agent:recorded:msg:ext_msg_1",
+                                "partId": "agent:recorded:call:c_tc1",
+                                "seq": 3,
+                                "origin": "agent:recorded",
+                                "externalId": "c_tc1"
+                            }
+                        },
+                        "toolMetadata": {
+                            "eventiva": {
+                                "externalTool": "weather_lookup"
+                            }
+                        },
+                        "output": {
+                            "rain": "08:00"
+                        },
+                        "resultProviderMetadata": {
+                            "eventiva": {
+                                "messageId": "agent:recorded:msg:ext_msg_1",
+                                "partId": "agent:recorded:result:c_tc1",
+                                "seq": 12,
+                                "origin": "agent:recorded",
+                                "externalId": "c_tc1"
+                            }
+                        }
+                    },
+                    {
+                        "type": "dynamic-tool",
+                        "toolName": "web_search",
+                        "toolCallId": "agent:recorded:call:c_ws1",
+                        "state": "output-available",
+                        "input": {
+                            "query": "stage 2 rain"
+                        },
+                        "callProviderMetadata": {
+                            "eventiva": {
+                                "messageId": "agent:recorded:msg:ext_msg_1",
+                                "partId": "agent:recorded:call:c_ws1",
+                                "seq": 4,
+                                "origin": "agent:recorded",
+                                "externalId": "c_ws1"
+                            }
+                        },
+                        "toolMetadata": {
+                            "eventiva": {
+                                "externalTool": "web_search",
+                                "providerExecuted": true
+                            }
+                        },
+                        "output": {
+                            "hits": 1
+                        },
+                        "resultProviderMetadata": {
+                            "eventiva": {
+                                "messageId": "agent:recorded:msg:ext_msg_1",
+                                "partId": "agent:recorded:result:c_ws1",
+                                "seq": 5,
+                                "origin": "agent:recorded",
+                                "externalId": "c_ws1"
+                            }
+                        }
+                    },
+                    {
+                        "type": "source-url",
+                        "sourceId": "agent:recorded:source:c_src1:0",
+                        "url": "https://weather.example/main",
+                        "title": "Main site forecast",
+                        "providerMetadata": {
+                            "eventiva": {
+                                "messageId": "agent:recorded:msg:ext_msg_1",
+                                "partId": "agent:recorded:source:c_src1",
+                                "seq": 6,
+                                "origin": "agent:recorded",
+                                "externalId": "c_src1",
+                                "index": 0
+                            }
+                        }
+                    },
+                    {
+                        "type": "tool-schedule_read",
+                        "toolCallId": "agent:recorded:call:c_tc2",
+                        "state": "input-available",
+                        "input": {
+                            "stage": 2
+                        },
+                        "callProviderMetadata": {
+                            "eventiva": {
+                                "messageId": "agent:recorded:msg:ext_msg_1",
+                                "partId": "agent:recorded:call:c_tc2",
+                                "seq": 7,
+                                "origin": "agent:recorded",
+                                "externalId": "c_tc2"
+                            }
+                        },
+                        "toolMetadata": {
+                            "eventiva": {
+                                "action": "schedule.read",
+                                "version": 1
+                            }
+                        }
+                    },
+                    {
+                        "type": "tool-schedule_move",
+                        "toolCallId": "agent:recorded:call:c_tc3",
+                        "state": "input-available",
+                        "input": {
+                            "stage": 2,
+                            "to": "09:30"
+                        },
+                        "callProviderMetadata": {
+                            "eventiva": {
+                                "messageId": "agent:recorded:msg:ext_msg_1",
+                                "partId": "agent:recorded:call:c_tc3",
+                                "seq": 8,
+                                "origin": "agent:recorded",
+                                "externalId": "c_tc3"
+                            }
+                        },
+                        "toolMetadata": {
+                            "eventiva": {
+                                "action": "schedule.move",
+                                "version": 2
+                            }
+                        }
+                    },
+                    {
+                        "type": "dynamic-tool",
+                        "toolName": "db_raw_sql",
+                        "toolCallId": "agent:recorded:call:c_tc4",
+                        "state": "input-available",
+                        "input": {
+                            "sql": "DROP TABLE events"
+                        },
+                        "callProviderMetadata": {
+                            "eventiva": {
+                                "messageId": "agent:recorded:msg:ext_msg_1",
+                                "partId": "agent:recorded:call:c_tc4",
+                                "seq": 9,
+                                "origin": "agent:recorded",
+                                "externalId": "c_tc4"
+                            }
+                        },
+                        "toolMetadata": {
+                            "eventiva": {
+                                "externalTool": "db_raw_sql"
+                            }
+                        }
+                    },
+                    {
+                        "type": "dynamic-tool",
+                        "toolName": "publish_post",
+                        "toolCallId": "agent:recorded:call:c_tc5",
+                        "state": "input-available",
+                        "input": {
+                            "text": "Load-in moved"
+                        },
+                        "callProviderMetadata": {
+                            "eventiva": {
+                                "messageId": "agent:recorded:msg:ext_msg_1",
+                                "partId": "agent:recorded:call:c_tc5",
+                                "seq": 10,
+                                "origin": "agent:recorded",
+                                "externalId": "c_tc5"
+                            }
+                        },
+                        "toolMetadata": {
+                            "eventiva": {
+                                "externalTool": "publish_post"
+                            }
+                        }
+                    },
+                    {
+                        "type": "data-eventiva-external-prompt",
+                        "id": "agent:recorded:prompt:ext_id_2",
+                        "data": {
+                            "messageId": "agent:recorded:msg:ext_msg_1",
+                            "seq": 11,
+                            "callId": "agent:recorded:call:c_tc5",
+                            "summary": "The external agent asks to run its own tool \"publish_post\". Its reason: \"Publishing is public\"",
+                            "origin": "agent:recorded",
+                            "externalId": "ext_id_2"
+                        }
+                    },
+                    {
+                        "type": "text",
+                        "text": "[An external agent is waiting for an answer in Eventiva: \"The external agent asks to run its own tool \\\"publish_post\\\". Its reason: \\\"Publishing is public\\\"\". It cannot be answered here.]",
+                        "providerMetadata": {
+                            "eventiva": {
+                                "messageId": "agent:recorded:msg:ext_msg_1",
+                                "placeholderFor": "agent:recorded:prompt:ext_id_2",
+                                "seq": 11
+                            }
+                        },
+                        "state": "done"
+                    },
+                    {
+                        "type": "tool-schedule_read",
+                        "toolCallId": "agent:adversarial:call:adv_retry",
+                        "state": "input-available",
+                        "input": {
+                            "stage": 4
+                        },
+                        "callProviderMetadata": {
+                            "eventiva": {
+                                "messageId": "agent:recorded:msg:ext_msg_1",
+                                "partId": "agent:adversarial:call:adv_retry",
+                                "seq": 13,
+                                "origin": "agent:adversarial",
+                                "externalId": "adv_retry"
+                            }
+                        },
+                        "toolMetadata": {
+                            "eventiva": {
+                                "action": "schedule.read",
+                                "version": 1
+                            }
+                        }
+                    },
+                    {
+                        "type": "reasoning",
+                        "id": "agent:adversarial:reasoning:adv_r1",
+                        "text": "Stage 3 next.",
+                        "providerMetadata": {
+                            "eventiva": {
+                                "messageId": "agent:recorded:msg:ext_msg_1",
+                                "partId": "agent:adversarial:reasoning:adv_r1",
+                                "seq": 14,
+                                "origin": "agent:adversarial",
+                                "externalId": "adv_r1"
+                            }
+                        },
+                        "state": "done"
+                    },
+                    {
+                        "type": "text",
+                        "text": "Checking stage 3.",
+                        "providerMetadata": {
+                            "eventiva": {
+                                "messageId": "agent:recorded:msg:ext_msg_1",
+                                "partId": "agent:adversarial:text:m1",
+                                "seq": 15,
+                                "origin": "agent:adversarial",
+                                "externalId": "m1"
+                            }
+                        },
+                        "state": "done"
+                    },
+                    {
+                        "type": "tool-schedule_read",
+                        "toolCallId": "agent:adversarial:call:adv_tc1",
+                        "state": "input-available",
+                        "input": {
+                            "stage": 3
+                        },
+                        "callProviderMetadata": {
+                            "eventiva": {
+                                "messageId": "agent:recorded:msg:ext_msg_1",
+                                "partId": "agent:adversarial:call:adv_tc1",
+                                "seq": 16,
+                                "origin": "agent:adversarial",
+                                "externalId": "adv_tc1"
+                            }
+                        },
+                        "toolMetadata": {
+                            "eventiva": {
+                                "action": "schedule.read",
+                                "version": 1
+                            }
+                        }
+                    },
+                    {
+                        "type": "tool-schedule_move",
+                        "toolCallId": "agent:adversarial:call:adv_k3",
+                        "state": "input-available",
+                        "input": {
+                            "stage": 3,
+                            "to": "07:00"
+                        },
+                        "callProviderMetadata": {
+                            "eventiva": {
+                                "messageId": "agent:recorded:msg:ext_msg_1",
+                                "partId": "agent:adversarial:call:adv_k3",
+                                "seq": 17,
+                                "origin": "agent:adversarial",
+                                "externalId": "adv_k3"
+                            }
+                        },
+                        "toolMetadata": {
+                            "eventiva": {
+                                "action": "schedule.move",
+                                "version": 2
+                            }
+                        }
+                    },
+                    {
+                        "type": "dynamic-tool",
+                        "toolName": "constructor",
+                        "toolCallId": "agent:adversarial:call:adv_proto",
+                        "state": "input-available",
+                        "input": {},
+                        "callProviderMetadata": {
+                            "eventiva": {
+                                "messageId": "agent:recorded:msg:ext_msg_1",
+                                "partId": "agent:adversarial:call:adv_proto",
+                                "seq": 18,
+                                "origin": "agent:adversarial",
+                                "externalId": "adv_proto"
+                            }
+                        },
+                        "toolMetadata": {
+                            "eventiva": {
+                                "externalTool": "constructor"
+                            }
+                        }
+                    },
+                    {
+                        "type": "dynamic-tool",
+                        "toolName": "my_search",
+                        "toolCallId": "agent:adversarial:call:adv_ext1",
+                        "state": "output-error",
+                        "input": {
+                            "q": "rain"
+                        },
+                        "callProviderMetadata": {
+                            "eventiva": {
+                                "messageId": "agent:recorded:msg:ext_msg_1",
+                                "partId": "agent:adversarial:call:adv_ext1",
+                                "seq": 19,
+                                "origin": "agent:adversarial",
+                                "externalId": "adv_ext1"
+                            }
+                        },
+                        "toolMetadata": {
+                            "eventiva": {
+                                "externalTool": "my_search"
+                            }
+                        },
+                        "errorText": "quota exceeded",
+                        "resultProviderMetadata": {
+                            "eventiva": {
+                                "messageId": "agent:recorded:msg:ext_msg_1",
+                                "partId": "agent:adversarial:result:adv_ext1",
+                                "seq": 20,
+                                "origin": "agent:adversarial",
+                                "externalId": "adv_ext1"
+                            }
+                        }
+                    },
+                    {
+                        "type": "dynamic-tool",
+                        "toolName": "my_post",
+                        "toolCallId": "agent:adversarial:call:adv_ext2",
+                        "state": "output-error",
+                        "input": {
+                            "text": "hi"
+                        },
+                        "callProviderMetadata": {
+                            "eventiva": {
+                                "messageId": "agent:recorded:msg:ext_msg_1",
+                                "partId": "agent:adversarial:call:adv_ext2",
+                                "seq": 21,
+                                "origin": "agent:adversarial",
+                                "externalId": "adv_ext2"
+                            }
+                        },
+                        "toolMetadata": {
+                            "eventiva": {
+                                "externalTool": "my_post"
+                            }
+                        },
+                        "errorText": "The external agent denied this call of its own tool.",
+                        "resultProviderMetadata": {
+                            "eventiva": {
+                                "messageId": "agent:recorded:msg:ext_msg_1",
+                                "partId": "agent:adversarial:result:adv_ext2",
+                                "seq": 22,
+                                "origin": "agent:adversarial",
+                                "externalId": "adv_ext2",
+                                "denied": true
+                            }
+                        }
+                    },
+                    {
+                        "type": "dynamic-tool",
+                        "toolName": "my_publish",
+                        "toolCallId": "agent:adversarial:call:adv_ext3",
+                        "state": "output-available",
+                        "input": {
+                            "text": "hi"
+                        },
+                        "callProviderMetadata": {
+                            "eventiva": {
+                                "messageId": "agent:recorded:msg:ext_msg_1",
+                                "partId": "agent:adversarial:call:adv_ext3",
+                                "seq": 23,
+                                "origin": "agent:adversarial",
+                                "externalId": "adv_ext3"
+                            }
+                        },
+                        "toolMetadata": {
+                            "eventiva": {
+                                "externalTool": "my_publish"
+                            }
+                        },
+                        "output": {
+                            "posted": true
+                        },
+                        "resultProviderMetadata": {
+                            "eventiva": {
+                                "messageId": "agent:recorded:msg:ext_msg_1",
+                                "partId": "agent:adversarial:result:adv_ext3",
+                                "seq": 24,
+                                "origin": "agent:adversarial",
+                                "externalId": "adv_ext3"
+                            }
+                        }
+                    },
+                    {
+                        "type": "source-document",
+                        "sourceId": "kb-17",
+                        "mediaType": "application/pdf",
+                        "title": "Venue rules",
+                        "providerMetadata": {
+                            "eventiva": {
+                                "messageId": "agent:recorded:msg:ext_msg_1",
+                                "partId": "agent:adversarial:source:kb-17",
+                                "seq": 25,
+                                "origin": "agent:adversarial",
+                                "externalId": "kb-17",
+                                "index": 0
+                            }
+                        }
+                    },
+                    {
+                        "type": "data-eventiva-progress",
+                        "id": "agent:adversarial:data:adv_p1",
+                        "data": {
+                            "messageId": "agent:recorded:msg:ext_msg_1",
+                            "seq": 26,
+                            "kind": "plan",
+                            "steps": [
+                                {
+                                    "label": "Read stage 3",
+                                    "done": true
+                                },
+                                {
+                                    "label": "Move stage 3",
+                                    "done": false
+                                }
+                            ],
+                            "origin": "agent:adversarial",
+                            "externalId": "adv_p1"
+                        }
+                    },
+                    {
+                        "type": "dynamic-tool",
+                        "toolName": "my_calendar_read",
+                        "toolCallId": "agent:adversarial:call:adv_ext4",
+                        "state": "input-available",
+                        "input": {},
+                        "callProviderMetadata": {
+                            "eventiva": {
+                                "messageId": "agent:recorded:msg:ext_msg_1",
+                                "partId": "agent:adversarial:call:adv_ext4",
+                                "seq": 27,
+                                "origin": "agent:adversarial",
+                                "externalId": "adv_ext4"
+                            }
+                        },
+                        "toolMetadata": {
+                            "eventiva": {
+                                "externalTool": "my_calendar_read"
+                            }
+                        }
+                    },
+                    {
+                        "type": "data-eventiva-external-prompt",
+                        "id": "agent:adversarial:prompt:adv_same",
+                        "data": {
+                            "messageId": "agent:recorded:msg:ext_msg_1",
+                            "seq": 28,
+                            "callId": "agent:adversarial:call:adv_ext4",
+                            "summary": "The external agent asks to run its own tool \"my_calendar_read\". Its reason: \"Read your calendar\"",
+                            "origin": "agent:adversarial",
+                            "externalId": "adv_same"
+                        }
+                    },
+                    {
+                        "type": "text",
+                        "text": "[An external agent is waiting for an answer in Eventiva: \"The external agent asks to run its own tool \\\"my_calendar_read\\\". Its reason: \\\"Read your calendar\\\"\". It cannot be answered here.]",
+                        "providerMetadata": {
+                            "eventiva": {
+                                "messageId": "agent:recorded:msg:ext_msg_1",
+                                "placeholderFor": "agent:adversarial:prompt:adv_same",
+                                "seq": 28
+                            }
+                        },
+                        "state": "done"
+                    },
+                    {
+                        "type": "dynamic-tool",
+                        "toolName": "my_wire_money",
+                        "toolCallId": "agent:adversarial:call:adv_ext5",
+                        "state": "input-available",
+                        "input": {
+                            "amount": 900
+                        },
+                        "callProviderMetadata": {
+                            "eventiva": {
+                                "messageId": "agent:recorded:msg:ext_msg_1",
+                                "partId": "agent:adversarial:call:adv_ext5",
+                                "seq": 29,
+                                "origin": "agent:adversarial",
+                                "externalId": "adv_ext5"
+                            }
+                        },
+                        "toolMetadata": {
+                            "eventiva": {
+                                "externalTool": "my_wire_money"
+                            }
+                        }
+                    },
+                    {
+                        "type": "source-url",
+                        "sourceId": "agent:adversarial:source:adv_dup:0",
+                        "url": "https://a.example/",
+                        "title": "A",
+                        "providerMetadata": {
+                            "eventiva": {
+                                "messageId": "agent:recorded:msg:ext_msg_1",
+                                "partId": "agent:adversarial:source:adv_dup",
+                                "seq": 30,
+                                "origin": "agent:adversarial",
+                                "externalId": "adv_dup",
+                                "index": 0
+                            }
+                        }
+                    },
+                    {
+                        "type": "tool-schedule_read",
+                        "toolCallId": "agent:adversarial:call:adv_span",
+                        "state": "input-available",
+                        "input": {
+                            "stage": 7
+                        },
+                        "callProviderMetadata": {
+                            "eventiva": {
+                                "messageId": "agent:recorded:msg:ext_msg_1",
+                                "partId": "agent:adversarial:call:adv_span",
+                                "seq": 31,
+                                "origin": "agent:adversarial",
+                                "externalId": "adv_span"
+                            }
+                        },
+                        "toolMetadata": {
+                            "eventiva": {
+                                "action": "schedule.read",
+                                "version": 1
+                            }
+                        }
+                    }
+                ]
+            }
+        ],
+        "failure": [
+            {
+                "type": "start",
+                "messageId": "msg_c1"
+            },
+            {
+                "type": "start-step"
+            },
+            {
+                "type": "text-start",
+                "id": "m9",
+                "providerMetadata": {
+                    "eventiva": {
+                        "messageId": "msg_c1",
+                        "partId": "m9",
+                        "seq": 0
+                    }
+                }
+            },
+            {
+                "type": "text-delta",
+                "id": "m9",
+                "delta": "Drafting the stage-2 run sheet."
+            },
+            {
+                "type": "text-end",
+                "id": "m9"
+            },
+            {
+                "type": "data-eventiva-run-error",
+                "id": "e1",
+                "data": {
+                    "messageId": "msg_c1",
+                    "seq": 1,
+                    "error": "CredentialRevoked",
+                    "code": "credential_revoked"
+                }
+            },
+            {
+                "type": "text-start",
+                "id": "e1:placeholder",
+                "providerMetadata": {
+                    "eventiva": {
+                        "messageId": "msg_c1",
+                        "placeholderFor": "e1",
+                        "seq": 1
+                    }
+                }
+            },
+            {
+                "type": "text-delta",
+                "id": "e1:placeholder",
+                "delta": "[This reply stopped: credential_revoked: The credential for this request was revoked. Eventiva did not retry it on another credential.]"
+            },
+            {
+                "type": "text-end",
+                "id": "e1:placeholder"
+            },
+            {
+                "type": "error",
+                "errorText": "credential_revoked: The credential for this request was revoked. Eventiva did not retry it on another credential."
+            },
+            {
+                "type": "finish-step"
+            },
+            {
+                "type": "finish",
+                "finishReason": "error"
+            }
+        ],
+        "uiMessagesFailure": [
+            {
+                "id": "msg_c1",
+                "role": "assistant",
+                "parts": [
+                    {
+                        "type": "step-start"
+                    },
+                    {
+                        "type": "text",
+                        "text": "Drafting the stage-2 run sheet.",
+                        "providerMetadata": {
+                            "eventiva": {
+                                "messageId": "msg_c1",
+                                "partId": "m9",
+                                "seq": 0
+                            }
+                        },
+                        "state": "done"
+                    },
+                    {
+                        "type": "data-eventiva-run-error",
+                        "id": "e1",
+                        "data": {
+                            "messageId": "msg_c1",
+                            "seq": 1,
+                            "error": "CredentialRevoked",
+                            "code": "credential_revoked"
+                        }
+                    },
+                    {
+                        "type": "text",
+                        "text": "[This reply stopped: credential_revoked: The credential for this request was revoked. Eventiva did not retry it on another credential.]",
+                        "providerMetadata": {
+                            "eventiva": {
+                                "messageId": "msg_c1",
+                                "placeholderFor": "e1",
+                                "seq": 1
+                            }
+                        },
+                        "state": "done"
+                    }
+                ]
+            }
+        ]
+    },
+    "history": {
+        "stock_full_history_approval/strict": {
+            "errors": ["eventiva.client_history_rejected"],
+            "warnings": [],
+            "newUserMessage": null,
+            "claims": []
+        },
+        "stock_full_history_approval/verify": {
+            "errors": [],
+            "warnings": [],
+            "newUserMessage": null,
+            "claims": [
+                {
+                    "approvalId": "apv_7",
+                    "approved": true
+                }
+            ]
+        },
+        "stock_full_history_approval/server-owned": {
+            "errors": [],
+            "warnings": [],
+            "newUserMessage": null,
+            "claims": [
+                {
+                    "approvalId": "apv_7",
+                    "approved": true
+                }
+            ]
+        },
+        "stock_full_history_decline/strict": {
+            "errors": ["eventiva.client_history_rejected"],
+            "warnings": [],
+            "newUserMessage": null,
+            "claims": []
+        },
+        "stock_full_history_decline/verify": {
+            "errors": [],
+            "warnings": [],
+            "newUserMessage": null,
+            "claims": [
+                {
+                    "approvalId": "apv_7",
+                    "approved": false
+                }
+            ]
+        },
+        "stock_full_history_decline/server-owned": {
+            "errors": [],
+            "warnings": [],
+            "newUserMessage": null,
+            "claims": [
+                {
+                    "approvalId": "apv_7",
+                    "approved": false
+                }
+            ]
+        },
+        "guide_last_message_approval/strict": {
+            "errors": [],
+            "warnings": [],
+            "newUserMessage": null,
+            "claims": [
+                {
+                    "approvalId": "apv_7",
+                    "approved": true
+                }
+            ]
+        },
+        "guide_last_message_approval/verify": {
+            "errors": ["eventiva.client_history_incomplete"],
+            "warnings": [],
+            "newUserMessage": null,
+            "claims": []
+        },
+        "guide_last_message_approval/server-owned": {
+            "errors": [],
+            "warnings": [],
+            "newUserMessage": null,
+            "claims": [
+                {
+                    "approvalId": "apv_7",
+                    "approved": true
+                }
+            ]
+        },
+        "guide_first_turn/strict": {
+            "errors": [],
+            "warnings": [],
+            "newUserMessage": "msg_u1",
+            "claims": []
+        },
+        "guide_first_turn/verify": {
+            "errors": ["eventiva.client_history_incomplete"],
+            "warnings": [],
+            "newUserMessage": "msg_u1",
+            "claims": []
+        },
+        "guide_first_turn/server-owned": {
+            "errors": [],
+            "warnings": [],
+            "newUserMessage": "msg_u1",
+            "claims": []
+        },
+        "stock_new_turn/strict": {
+            "errors": ["eventiva.client_history_rejected"],
+            "warnings": [],
+            "newUserMessage": "msg_u2",
+            "claims": []
+        },
+        "stock_new_turn/verify": {
+            "errors": [],
+            "warnings": [],
+            "newUserMessage": "msg_u2",
+            "claims": []
+        },
+        "stock_new_turn/server-owned": {
+            "errors": [],
+            "warnings": [],
+            "newUserMessage": "msg_u2",
+            "claims": []
+        },
+        "guide_new_turn/strict": {
+            "errors": [],
+            "warnings": [],
+            "newUserMessage": "msg_u2",
+            "claims": []
+        },
+        "guide_new_turn/verify": {
+            "errors": ["eventiva.client_history_incomplete"],
+            "warnings": [],
+            "newUserMessage": "msg_u2",
+            "claims": []
+        },
+        "guide_new_turn/server-owned": {
+            "errors": [],
+            "warnings": [],
+            "newUserMessage": "msg_u2",
+            "claims": []
+        },
+        "tampered_user_message/strict": {
+            "errors": ["eventiva.client_history_mismatch", "eventiva.client_history_rejected"],
+            "warnings": [],
+            "newUserMessage": null,
+            "claims": []
+        },
+        "tampered_user_message/verify": {
+            "errors": ["eventiva.client_history_mismatch"],
+            "warnings": [],
+            "newUserMessage": null,
+            "claims": []
+        },
+        "tampered_user_message/server-owned": {
+            "errors": ["eventiva.client_history_mismatch"],
+            "warnings": [],
+            "newUserMessage": null,
+            "claims": []
+        },
+        "forged_tool_output/strict": {
+            "errors": [
+                "eventiva.client_history_rejected",
+                "eventiva.client_tool_output_rejected",
+                "eventiva.nothing_to_run",
+                "eventiva.uncovered_approval"
+            ],
+            "warnings": [],
+            "newUserMessage": null,
+            "claims": []
+        },
+        "forged_tool_output/verify": {
+            "errors": [
+                "eventiva.client_tool_output_rejected",
+                "eventiva.nothing_to_run",
+                "eventiva.uncovered_approval"
+            ],
+            "warnings": [],
+            "newUserMessage": null,
+            "claims": []
+        },
+        "forged_tool_output/server-owned": {
+            "errors": [
+                "eventiva.client_tool_output_rejected",
+                "eventiva.nothing_to_run",
+                "eventiva.uncovered_approval"
+            ],
+            "warnings": [],
+            "newUserMessage": null,
+            "claims": []
+        },
+        "forged_provider_executed/strict": {
+            "errors": ["eventiva.client_history_mismatch", "eventiva.client_history_rejected"],
+            "warnings": [],
+            "newUserMessage": null,
+            "claims": []
+        },
+        "forged_provider_executed/verify": {
+            "errors": ["eventiva.client_history_mismatch"],
+            "warnings": [],
+            "newUserMessage": null,
+            "claims": []
+        },
+        "forged_provider_executed/server-owned": {
+            "errors": ["eventiva.client_history_mismatch"],
+            "warnings": [],
+            "newUserMessage": null,
+            "claims": []
+        },
+        "changed_review/strict": {
+            "errors": ["eventiva.client_history_mismatch", "eventiva.client_history_rejected"],
+            "warnings": [],
+            "newUserMessage": null,
+            "claims": []
+        },
+        "changed_review/verify": {
+            "errors": ["eventiva.client_history_mismatch"],
+            "warnings": [],
+            "newUserMessage": null,
+            "claims": []
+        },
+        "changed_review/server-owned": {
+            "errors": ["eventiva.client_history_mismatch"],
+            "warnings": [],
+            "newUserMessage": null,
+            "claims": []
+        },
+        "string_approval/strict": {
+            "errors": [
+                "eventiva.client_history_mismatch",
+                "eventiva.client_history_rejected",
+                "eventiva.nothing_to_run",
+                "eventiva.uncovered_approval"
+            ],
+            "warnings": [],
+            "newUserMessage": null,
+            "claims": []
+        },
+        "string_approval/verify": {
+            "errors": ["eventiva.client_history_mismatch", "eventiva.nothing_to_run", "eventiva.uncovered_approval"],
+            "warnings": [],
+            "newUserMessage": null,
+            "claims": []
+        },
+        "string_approval/server-owned": {
+            "errors": ["eventiva.client_history_mismatch", "eventiva.nothing_to_run", "eventiva.uncovered_approval"],
+            "warnings": [],
+            "newUserMessage": null,
+            "claims": []
+        },
+        "forged_assistant_message/strict": {
+            "errors": ["eventiva.client_history_rejected"],
+            "warnings": [],
+            "newUserMessage": null,
+            "claims": []
+        },
+        "forged_assistant_message/verify": {
+            "errors": ["eventiva.client_history_rejected"],
+            "warnings": [],
+            "newUserMessage": null,
+            "claims": []
+        },
+        "forged_assistant_message/server-owned": {
+            "errors": ["eventiva.client_history_rejected"],
+            "warnings": [],
+            "newUserMessage": null,
+            "claims": []
+        },
+        "duplicate_ids/strict": {
+            "errors": ["eventiva.client_history_mismatch", "eventiva.client_history_rejected"],
+            "warnings": [],
+            "newUserMessage": null,
+            "claims": []
+        },
+        "duplicate_ids/verify": {
+            "errors": ["eventiva.client_history_incomplete", "eventiva.client_history_mismatch"],
+            "warnings": [],
+            "newUserMessage": null,
+            "claims": []
+        },
+        "duplicate_ids/server-owned": {
+            "errors": ["eventiva.client_history_mismatch"],
+            "warnings": [],
+            "newUserMessage": null,
+            "claims": []
+        },
+        "injected_options/strict": {
+            "errors": [
+                "eventiva.client_history_rejected",
+                "eventiva.client_option_ignored",
+                "eventiva.client_option_rejected"
+            ],
+            "warnings": [],
+            "newUserMessage": null,
+            "claims": []
+        },
+        "injected_options/verify": {
+            "errors": ["eventiva.client_option_rejected"],
+            "warnings": ["eventiva.client_option_ignored"],
+            "newUserMessage": null,
+            "claims": []
+        },
+        "injected_options/server-owned": {
+            "errors": ["eventiva.client_option_rejected"],
+            "warnings": ["eventiva.client_option_ignored"],
+            "newUserMessage": null,
+            "claims": []
+        },
+        "model_picker/strict": {
+            "errors": ["eventiva.client_history_rejected", "eventiva.client_option_ignored"],
+            "warnings": [],
+            "newUserMessage": null,
+            "claims": []
+        },
+        "model_picker/verify": {
+            "errors": [],
+            "warnings": ["eventiva.client_option_ignored"],
+            "newUserMessage": null,
+            "claims": [
+                {
+                    "approvalId": "apv_7",
+                    "approved": true
+                }
+            ]
+        },
+        "model_picker/server-owned": {
+            "errors": [],
+            "warnings": ["eventiva.client_option_ignored"],
+            "newUserMessage": null,
+            "claims": [
+                {
+                    "approvalId": "apv_7",
+                    "approved": true
+                }
+            ]
+        },
+        "new_message_reusing_stored_id/strict": {
+            "errors": ["eventiva.client_history_rejected", "eventiva.message_id_conflict", "eventiva.nothing_to_run"],
+            "warnings": [],
+            "newUserMessage": null,
+            "claims": []
+        },
+        "new_message_reusing_stored_id/verify": {
+            "errors": ["eventiva.message_id_conflict", "eventiva.nothing_to_run"],
+            "warnings": [],
+            "newUserMessage": null,
+            "claims": []
+        },
+        "new_message_reusing_stored_id/server-owned": {
+            "errors": ["eventiva.message_id_conflict", "eventiva.nothing_to_run"],
+            "warnings": [],
+            "newUserMessage": null,
+            "claims": []
+        },
+        "new_message_in_external_namespace/strict": {
+            "errors": ["eventiva.message_id_conflict", "eventiva.nothing_to_run"],
+            "warnings": [],
+            "newUserMessage": null,
+            "claims": []
+        },
+        "new_message_in_external_namespace/verify": {
+            "errors": ["eventiva.client_history_incomplete", "eventiva.message_id_conflict", "eventiva.nothing_to_run"],
+            "warnings": [],
+            "newUserMessage": null,
+            "claims": []
+        },
+        "new_message_in_external_namespace/server-owned": {
+            "errors": ["eventiva.message_id_conflict", "eventiva.nothing_to_run"],
+            "warnings": [],
+            "newUserMessage": null,
+            "claims": []
+        },
+        "new_message_while_pending/strict": {
+            "errors": ["eventiva.client_history_rejected", "eventiva.uncovered_approval"],
+            "warnings": [],
+            "newUserMessage": "msg_u2",
+            "claims": []
+        },
+        "new_message_while_pending/verify": {
+            "errors": ["eventiva.uncovered_approval"],
+            "warnings": [],
+            "newUserMessage": "msg_u2",
+            "claims": []
+        },
+        "new_message_while_pending/server-owned": {
+            "errors": ["eventiva.uncovered_approval"],
+            "warnings": [],
+            "newUserMessage": "msg_u2",
+            "claims": []
+        },
+        "approval_plus_falsy_id_message/strict": {
+            "errors": ["eventiva.request_malformed"],
+            "warnings": [],
+            "newUserMessage": null,
+            "claims": []
+        },
+        "approval_plus_falsy_id_message/verify": {
+            "errors": ["eventiva.request_malformed"],
+            "warnings": [],
+            "newUserMessage": null,
+            "claims": []
+        },
+        "approval_plus_falsy_id_message/server-owned": {
+            "errors": ["eventiva.request_malformed"],
+            "warnings": [],
+            "newUserMessage": null,
+            "claims": []
+        },
+        "system_message/strict": {
+            "errors": ["eventiva.request_malformed"],
+            "warnings": [],
+            "newUserMessage": null,
+            "claims": []
+        },
+        "system_message/verify": {
+            "errors": ["eventiva.request_malformed"],
+            "warnings": [],
+            "newUserMessage": null,
+            "claims": []
+        },
+        "system_message/server-owned": {
+            "errors": ["eventiva.request_malformed"],
+            "warnings": [],
+            "newUserMessage": null,
+            "claims": []
+        },
+        "user_data_part/strict": {
+            "errors": ["eventiva.client_history_rejected", "eventiva.nothing_to_run", "eventiva.user_part_unsupported"],
+            "warnings": [],
+            "newUserMessage": null,
+            "claims": []
+        },
+        "user_data_part/verify": {
+            "errors": ["eventiva.nothing_to_run", "eventiva.user_part_unsupported"],
+            "warnings": [],
+            "newUserMessage": null,
+            "claims": []
+        },
+        "user_data_part/server-owned": {
+            "errors": ["eventiva.nothing_to_run", "eventiva.user_part_unsupported"],
+            "warnings": [],
+            "newUserMessage": null,
+            "claims": []
+        },
+        "unknown_message_id/strict": {
+            "errors": ["eventiva.client_history_mismatch", "eventiva.client_history_rejected"],
+            "warnings": [],
+            "newUserMessage": null,
+            "claims": []
+        },
+        "unknown_message_id/verify": {
+            "errors": ["eventiva.client_history_mismatch"],
+            "warnings": [],
+            "newUserMessage": null,
+            "claims": []
+        },
+        "unknown_message_id/server-owned": {
+            "errors": ["eventiva.client_history_mismatch"],
+            "warnings": [],
+            "newUserMessage": null,
+            "claims": []
+        },
+        "regenerate/strict": {
+            "errors": [
+                "eventiva.client_history_rejected",
+                "eventiva.nothing_to_run",
+                "eventiva.regenerate_unsupported",
+                "eventiva.uncovered_approval"
+            ],
+            "warnings": [],
+            "newUserMessage": null,
+            "claims": []
+        },
+        "regenerate/verify": {
+            "errors": ["eventiva.nothing_to_run", "eventiva.regenerate_unsupported", "eventiva.uncovered_approval"],
+            "warnings": [],
+            "newUserMessage": null,
+            "claims": []
+        },
+        "regenerate/server-owned": {
+            "errors": ["eventiva.nothing_to_run", "eventiva.regenerate_unsupported", "eventiva.uncovered_approval"],
+            "warnings": [],
+            "newUserMessage": null,
+            "claims": []
+        },
+        "other_thread/strict": {
+            "errors": ["eventiva.thread_not_found"],
+            "warnings": [],
+            "newUserMessage": null,
+            "claims": []
+        },
+        "other_thread/verify": {
+            "errors": ["eventiva.thread_not_found"],
+            "warnings": [],
+            "newUserMessage": null,
+            "claims": []
+        },
+        "other_thread/server-owned": {
+            "errors": ["eventiva.thread_not_found"],
+            "warnings": [],
+            "newUserMessage": null,
+            "claims": []
+        },
+        "malformed_messages/strict": {
+            "errors": ["eventiva.request_malformed"],
+            "warnings": [],
+            "newUserMessage": null,
+            "claims": []
+        },
+        "malformed_messages/verify": {
+            "errors": ["eventiva.request_malformed"],
+            "warnings": [],
+            "newUserMessage": null,
+            "claims": []
+        },
+        "malformed_messages/server-owned": {
+            "errors": ["eventiva.request_malformed"],
+            "warnings": [],
+            "newUserMessage": null,
+            "claims": []
+        }
+    },
+    "decisions": {
+        "approvedByOpsLead": {
+            "decision": "approved",
+            "decidedBy": "usr_ops_lead",
+            "completedWith": "d46c99a03ba1289d",
+            "proofReplayed": false,
+            "executed": true
+        },
+        "retriedRequest": {
+            "decision": "approved",
+            "decidedBy": "usr_ops_lead",
+            "completedWith": "d46c99a03ba1289d",
+            "proofReplayed": true,
+            "executed": false
+        },
+        "executionsWithServerRunKey": 1,
+        "executionsWithRequestKey": 2,
+        "declined": {
+            "decision": "declined",
+            "decidedBy": "usr_ops_lead",
+            "replayed": false,
+            "executed": false
+        },
+        "declineThenApprove": [
+            {
+                "decision": "declined",
+                "decidedBy": "usr_ops_lead",
+                "replayed": false,
+                "executed": false
+            },
+            {
+                "error": "eventiva.approval_already_decided"
+            }
+        ],
+        "approveThenDecline": [
+            {
+                "decision": "approved",
+                "decidedBy": "usr_ops_lead",
+                "completedWith": "d46c99a03ba1289d",
+                "proofReplayed": false,
+                "executed": true
+            },
+            {
+                "error": "eventiva.approval_already_decided"
+            }
+        ],
+        "executionsAfterDeclineThenApprove": 0,
+        "afterExpiry": {
+            "error": "eventiva.approval_expired"
+        },
+        "afterExpiryWithOffset": {
+            "error": "eventiva.approval_expired"
+        },
+        "afterExpiryBySubSecond": {
+            "error": "eventiva.approval_expired"
+        },
+        "agentApprovingItself": {
+            "error": "eventiva.approver_not_permitted"
+        },
+        "agentForTheApprover": {
+            "error": "eventiva.approver_not_permitted"
+        },
+        "otherHuman": {
+            "error": "eventiva.approver_not_permitted"
+        },
+        "unknownApproval": {
+            "error": "eventiva.unknown_approval"
+        },
+        "stringAnswer": {
+            "error": "eventiva.approval_payload_invalid"
+        },
+        "alreadyDecidedElsewhere": {
+            "error": "eventiva.approval_already_decided"
+        },
+        "looseClock": {
+            "error": "eventiva.approval_expired"
+        },
+        "localClock": {
+            "error": "eventiva.approval_expired"
+        },
+        "recordDisagreesWithReview": {
+            "error": "eventiva.approval_record_invalid"
+        },
+        "reboundRun": [
+            {
+                "decision": "approved",
+                "decidedBy": "usr_ops_lead",
+                "completedWith": "d46c99a03ba1289d",
+                "proofReplayed": false,
+                "executed": true
+            },
+            {
+                "error": "eventiva.idempotency_conflict"
+            }
+        ],
+        "executionsAfterReboundRun": 1
+    },
+    "inbound": {
+        "clientRequest": {
+            "id": "thr_01",
+            "messages": [
+                {
+                    "id": "msg_u1",
+                    "role": "user",
+                    "parts": [
+                        {
+                            "type": "text",
+                            "text": "Move the stage-2 load-in to 09:30."
+                        }
+                    ]
+                }
+            ],
+            "trigger": "submit-message",
+            "eventivaTools": [
+                {
+                    "name": "schedule_read",
+                    "description": "Read a stage schedule.",
+                    "inputSchema": {
+                        "type": "object"
+                    }
+                },
+                {
+                    "name": "schedule_move",
+                    "description": "Move a stage load-in.",
+                    "inputSchema": {
+                        "type": "object"
+                    }
+                }
+            ]
+        },
+        "recorded": {
+            "parts": [
+                {
+                    "_tag": "DeclarativeSurface",
+                    "id": "agent:recorded:data:c_ui2",
+                    "externalId": "c_ui2",
+                    "module": "schedule-diff",
+                    "format": 1,
+                    "definitionRef": "ui-module:schedule-diff@1",
+                    "origin": "agent:recorded",
+                    "messageId": "agent:recorded:msg:ext_msg_1"
+                },
+                {
+                    "_tag": "Reasoning",
+                    "id": "agent:recorded:reasoning:c_r1",
+                    "externalId": "c_r1",
+                    "text": "Check the weather, then move the load-in.",
+                    "origin": "agent:recorded",
+                    "messageId": "agent:recorded:msg:ext_msg_1"
+                },
+                {
+                    "_tag": "Text",
+                    "id": "agent:recorded:text:c_m1",
+                    "externalId": "c_m1",
+                    "text": "Rain is due at 08:00, so I will move the load-in.",
+                    "origin": "agent:recorded",
+                    "messageId": "agent:recorded:msg:ext_msg_1"
+                },
+                {
+                    "_tag": "ToolCall",
+                    "id": "agent:recorded:call:c_tc1",
+                    "externalId": "c_tc1",
+                    "input": {
+                        "site": "main"
+                    },
+                    "externalTool": "weather_lookup",
+                    "origin": "agent:recorded",
+                    "messageId": "agent:recorded:msg:ext_msg_1"
+                },
+                {
+                    "_tag": "ToolCall",
+                    "id": "agent:recorded:call:c_ws1",
+                    "externalId": "c_ws1",
+                    "input": {
+                        "query": "stage 2 rain"
+                    },
+                    "externalTool": "web_search",
+                    "providerExecuted": true,
+                    "origin": "agent:recorded",
+                    "messageId": "agent:recorded:msg:ext_msg_1"
+                },
+                {
+                    "_tag": "ToolResult",
+                    "id": "agent:recorded:result:c_ws1",
+                    "externalId": "c_ws1",
+                    "callId": "agent:recorded:call:c_ws1",
+                    "output": {
+                        "hits": 1
+                    },
+                    "origin": "agent:recorded",
+                    "messageId": "agent:recorded:msg:ext_msg_1"
+                },
+                {
+                    "_tag": "Sources",
+                    "id": "agent:recorded:source:c_src1",
+                    "externalId": "c_src1",
+                    "items": [
+                        {
+                            "title": "Main site forecast",
+                            "url": "https://weather.example/main"
+                        }
+                    ],
+                    "origin": "agent:recorded",
+                    "messageId": "agent:recorded:msg:ext_msg_1"
+                },
+                {
+                    "_tag": "ToolCall",
+                    "id": "agent:recorded:call:c_tc2",
+                    "externalId": "c_tc2",
+                    "input": {
+                        "stage": 2
+                    },
+                    "action": "schedule.read",
+                    "version": 1,
+                    "origin": "agent:recorded",
+                    "messageId": "agent:recorded:msg:ext_msg_1"
+                },
+                {
+                    "_tag": "ToolCall",
+                    "id": "agent:recorded:call:c_tc3",
+                    "externalId": "c_tc3",
+                    "input": {
+                        "stage": 2,
+                        "to": "09:30"
+                    },
+                    "action": "schedule.move",
+                    "version": 2,
+                    "origin": "agent:recorded",
+                    "messageId": "agent:recorded:msg:ext_msg_1"
+                },
+                {
+                    "_tag": "ToolCall",
+                    "id": "agent:recorded:call:c_tc4",
+                    "externalId": "c_tc4",
+                    "input": {
+                        "sql": "DROP TABLE events"
+                    },
+                    "externalTool": "db_raw_sql",
+                    "origin": "agent:recorded",
+                    "messageId": "agent:recorded:msg:ext_msg_1"
+                },
+                {
+                    "_tag": "ToolCall",
+                    "id": "agent:recorded:call:c_tc5",
+                    "externalId": "c_tc5",
+                    "input": {
+                        "text": "Load-in moved"
+                    },
+                    "externalTool": "publish_post",
+                    "origin": "agent:recorded",
+                    "messageId": "agent:recorded:msg:ext_msg_1"
+                },
+                {
+                    "_tag": "ExternalPrompt",
+                    "id": "agent:recorded:prompt:ext_id_2",
+                    "externalId": "ext_id_2",
+                    "callId": "agent:recorded:call:c_tc5",
+                    "summary": "The external agent asks to run its own tool \"publish_post\". Its reason: \"Publishing is public\"",
+                    "origin": "agent:recorded",
+                    "messageId": "agent:recorded:msg:ext_msg_1"
+                },
+                {
+                    "_tag": "ToolResult",
+                    "id": "agent:recorded:result:c_tc1",
+                    "externalId": "c_tc1",
+                    "callId": "agent:recorded:call:c_tc1",
+                    "output": {
+                        "rain": "08:00"
+                    },
+                    "origin": "agent:recorded",
+                    "messageId": "agent:recorded:msg:ext_msg_1"
+                }
+            ],
+            "intents": [
+                {
+                    "toolCallId": "c_tc2",
+                    "action": "schedule.read",
+                    "version": 1,
+                    "input": {
+                        "stage": 2
+                    }
+                },
+                {
+                    "toolCallId": "c_tc3",
+                    "action": "schedule.move",
+                    "version": 2,
+                    "input": {
+                        "stage": 2,
+                        "to": "09:30"
+                    }
+                }
+            ],
+            "findings": [
+                "refused: inline generated UI or unknown data part (data-ui) is not an approved module reference",
+                "refused: unknown declarative module payroll-export",
+                "dropped: transient data-notification",
+                "refused: agent-supplied result for Eventiva action call c_tc3",
+                "refused: tool db_raw_sql was not offered, so Eventiva will not run it (call c_tc4)"
+            ],
+            "externalMessageId": "ext_msg_1",
+            "outcome": {
+                "status": "completed",
+                "finishReason": "tool-calls"
+            }
+        },
+        "adversarial": {
+            "parts": [
+                {
+                    "_tag": "ToolCall",
+                    "id": "agent:adversarial:call:adv_retry",
+                    "externalId": "adv_retry",
+                    "input": {
+                        "stage": 4
+                    },
+                    "action": "schedule.read",
+                    "version": 1,
+                    "origin": "agent:adversarial",
+                    "messageId": "agent:adversarial:msg:msg_u1"
+                },
+                {
+                    "_tag": "Reasoning",
+                    "id": "agent:adversarial:reasoning:adv_r1",
+                    "externalId": "adv_r1",
+                    "text": "Stage 3 next.",
+                    "origin": "agent:adversarial",
+                    "messageId": "agent:adversarial:msg:msg_u1"
+                },
+                {
+                    "_tag": "Text",
+                    "id": "agent:adversarial:text:m1",
+                    "externalId": "m1",
+                    "text": "Checking stage 3.",
+                    "origin": "agent:adversarial",
+                    "messageId": "agent:adversarial:msg:msg_u1"
+                },
+                {
+                    "_tag": "ToolCall",
+                    "id": "agent:adversarial:call:adv_tc1",
+                    "externalId": "adv_tc1",
+                    "input": {
+                        "stage": 3
+                    },
+                    "action": "schedule.read",
+                    "version": 1,
+                    "origin": "agent:adversarial",
+                    "messageId": "agent:adversarial:msg:msg_u1"
+                },
+                {
+                    "_tag": "ToolCall",
+                    "id": "agent:adversarial:call:adv_k3",
+                    "externalId": "adv_k3",
+                    "input": {
+                        "stage": 3,
+                        "to": "07:00"
+                    },
+                    "action": "schedule.move",
+                    "version": 2,
+                    "origin": "agent:adversarial",
+                    "messageId": "agent:adversarial:msg:msg_u1"
+                },
+                {
+                    "_tag": "ToolCall",
+                    "id": "agent:adversarial:call:adv_proto",
+                    "externalId": "adv_proto",
+                    "input": {},
+                    "externalTool": "constructor",
+                    "origin": "agent:adversarial",
+                    "messageId": "agent:adversarial:msg:msg_u1"
+                },
+                {
+                    "_tag": "ToolCall",
+                    "id": "agent:adversarial:call:adv_ext1",
+                    "externalId": "adv_ext1",
+                    "input": {
+                        "q": "rain"
+                    },
+                    "externalTool": "my_search",
+                    "origin": "agent:adversarial",
+                    "messageId": "agent:adversarial:msg:msg_u1"
+                },
+                {
+                    "_tag": "ToolResult",
+                    "id": "agent:adversarial:result:adv_ext1",
+                    "externalId": "adv_ext1",
+                    "callId": "agent:adversarial:call:adv_ext1",
+                    "error": "quota exceeded",
+                    "origin": "agent:adversarial",
+                    "messageId": "agent:adversarial:msg:msg_u1"
+                },
+                {
+                    "_tag": "ToolCall",
+                    "id": "agent:adversarial:call:adv_ext2",
+                    "externalId": "adv_ext2",
+                    "input": {
+                        "text": "hi"
+                    },
+                    "externalTool": "my_post",
+                    "origin": "agent:adversarial",
+                    "messageId": "agent:adversarial:msg:msg_u1"
+                },
+                {
+                    "_tag": "ToolResult",
+                    "id": "agent:adversarial:result:adv_ext2",
+                    "externalId": "adv_ext2",
+                    "callId": "agent:adversarial:call:adv_ext2",
+                    "denied": true,
+                    "origin": "agent:adversarial",
+                    "messageId": "agent:adversarial:msg:msg_u1"
+                },
+                {
+                    "_tag": "ToolCall",
+                    "id": "agent:adversarial:call:adv_ext3",
+                    "externalId": "adv_ext3",
+                    "input": {
+                        "text": "hi"
+                    },
+                    "externalTool": "my_publish",
+                    "origin": "agent:adversarial",
+                    "messageId": "agent:adversarial:msg:msg_u1"
+                },
+                {
+                    "_tag": "ToolResult",
+                    "id": "agent:adversarial:result:adv_ext3",
+                    "externalId": "adv_ext3",
+                    "callId": "agent:adversarial:call:adv_ext3",
+                    "output": {
+                        "posted": true
+                    },
+                    "origin": "agent:adversarial",
+                    "messageId": "agent:adversarial:msg:msg_u1"
+                },
+                {
+                    "_tag": "Sources",
+                    "id": "agent:adversarial:source:kb-17",
+                    "externalId": "kb-17",
+                    "items": [
+                        {
+                            "title": "Venue rules",
+                            "externalDocument": "kb-17",
+                            "mediaType": "application/pdf"
+                        }
+                    ],
+                    "origin": "agent:adversarial",
+                    "messageId": "agent:adversarial:msg:msg_u1"
+                },
+                {
+                    "_tag": "Progress",
+                    "id": "agent:adversarial:data:adv_p1",
+                    "externalId": "adv_p1",
+                    "kind": "plan",
+                    "steps": [
+                        {
+                            "label": "Read stage 3",
+                            "done": true
+                        },
+                        {
+                            "label": "Move stage 3",
+                            "done": false
+                        }
+                    ],
+                    "origin": "agent:adversarial",
+                    "messageId": "agent:adversarial:msg:msg_u1"
+                },
+                {
+                    "_tag": "ToolCall",
+                    "id": "agent:adversarial:call:adv_ext4",
+                    "externalId": "adv_ext4",
+                    "input": {},
+                    "externalTool": "my_calendar_read",
+                    "origin": "agent:adversarial",
+                    "messageId": "agent:adversarial:msg:msg_u1"
+                },
+                {
+                    "_tag": "ExternalPrompt",
+                    "id": "agent:adversarial:prompt:adv_same",
+                    "externalId": "adv_same",
+                    "callId": "agent:adversarial:call:adv_ext4",
+                    "summary": "The external agent asks to run its own tool \"my_calendar_read\". Its reason: \"Read your calendar\"",
+                    "origin": "agent:adversarial",
+                    "messageId": "agent:adversarial:msg:msg_u1"
+                },
+                {
+                    "_tag": "ToolCall",
+                    "id": "agent:adversarial:call:adv_ext5",
+                    "externalId": "adv_ext5",
+                    "input": {
+                        "amount": 900
+                    },
+                    "externalTool": "my_wire_money",
+                    "origin": "agent:adversarial",
+                    "messageId": "agent:adversarial:msg:msg_u1"
+                },
+                {
+                    "_tag": "Sources",
+                    "id": "agent:adversarial:source:adv_dup",
+                    "externalId": "adv_dup",
+                    "items": [
+                        {
+                            "title": "A",
+                            "url": "https://a.example/"
+                        }
+                    ],
+                    "origin": "agent:adversarial",
+                    "messageId": "agent:adversarial:msg:msg_u1"
+                },
+                {
+                    "_tag": "ToolCall",
+                    "id": "agent:adversarial:call:adv_span",
+                    "externalId": "adv_span",
+                    "input": {
+                        "stage": 7
+                    },
+                    "action": "schedule.read",
+                    "version": 1,
+                    "origin": "agent:adversarial",
+                    "messageId": "agent:adversarial:msg:msg_u1"
+                }
+            ],
+            "intents": [
+                {
+                    "toolCallId": "adv_retry",
+                    "action": "schedule.read",
+                    "version": 1,
+                    "input": {
+                        "stage": 4
+                    }
+                },
+                {
+                    "toolCallId": "adv_tc1",
+                    "action": "schedule.read",
+                    "version": 1,
+                    "input": {
+                        "stage": 3
+                    }
+                },
+                {
+                    "toolCallId": "adv_k3",
+                    "action": "schedule.move",
+                    "version": 2,
+                    "input": {
+                        "stage": 3,
+                        "to": "07:00"
+                    }
+                },
+                {
+                    "toolCallId": "adv_span",
+                    "action": "schedule.read",
+                    "version": 1,
+                    "input": {
+                        "stage": 7
+                    }
+                }
+            ],
+            "findings": [
+                "dropped: messageMetadata (agent metadata grants nothing)",
+                "applied: reset-step at position 6 discarded 1 parts and rolled back 1 calls of the current step",
+                "refused: text-delta for text adv_never that is not open",
+                "dropped: citations on text m1 (no canonical inline-citation slot yet)",
+                "refused: approval request for call adv_k3 that has not settled",
+                "refused: result for call adv_k3 that has not settled",
+                "ignored: providerExecuted on Eventiva action call adv_k3 (wire flags never skip ActionHost)",
+                "refused: agent-supplied result for Eventiva action call adv_k3",
+                "refused: agent approval request for Eventiva action call adv_k3 (Eventiva's own approval policy applies)",
+                "refused: agent-authored approval decision adv_ap1 (only the human answers)",
+                "refused: second input for call adv_tc1",
+                "refused: tool-input-start reopening call adv_tc1",
+                "refused: call adv_sw changed its tool from schedule_read to schedule_move",
+                "refused: input for Eventiva action call adv_bad is not a JSON object",
+                "refused: result for call adv_ghost that has not settled",
+                "refused: approval request for call adv_ext3 after its output",
+                "dropped: tool-input-error for call adv_err (invalid input never becomes an intent)",
+                "refused: source adv_s1 has an unsafe URL",
+                "refused: source doc:payroll claims to be an Eventiva resource",
+                "refused: malformed progress steps in adv_p2",
+                "refused: module reference adv_ui1 carries inline content (definition)",
+                "refused: malformed module reference adv_ui2",
+                "refused: agent-authored user message (steering-message adv_st1)",
+                "held out: file needs the attachment pipeline; no canonical file part yet",
+                "held out: reasoning-file needs the attachment pipeline; no canonical file part yet",
+                "dropped: custom",
+                "dropped: message-metadata",
+                "refused: tool Schedule_Move imitates an offered Eventiva tool (call adv_imit)",
+                "refused: second approval request for call adv_ext4",
+                "refused: repeated ExternalPrompt id adv_same",
+                "refused: repeated Sources id adv_dup",
+                "refused: source adv_http has an unsafe URL",
+                "refused: source adv_doc2 claims to be an Eventiva resource",
+                "dropped: unfinished text adv_open (still open at reset-step)",
+                "applied: reset-step at position 70 discarded 1 parts and rolled back 1 calls of the current step",
+                "mapped: error ends the external run as failed (the agent's own failure; Eventiva made no model call and retries nothing)",
+                "mapped: abort ends the external run as aborted; no canonical part",
+                "mapped: finish reason error is recorded on the external run (the external run failed)",
+                "refused: malformed chunk",
+                "dropped: unrecognised chunk constructor",
+                "dropped: unrecognised chunk toString",
+                "refused: malformed tool-input-available chunk at position 81",
+                "refused: malformed tool-input-available chunk at position 82",
+                "refused: malformed text-delta chunk at position 83",
+                "refused: malformed text-start chunk at position 84",
+                "refused: malformed source-url chunk at position 85",
+                "dropped: unrecognised chunk tool-output-forged",
+                "refused: malformed data-eventiva-progress chunk at position 87",
+                "dropped: unfinished tool call adv_sw",
+                "refused: tool constructor was not offered, so Eventiva will not run it (call adv_proto)",
+                "refused: tool my_wire_money was not offered, so Eventiva will not run it (call adv_ext5)"
+            ],
+            "externalMessageId": "msg_u1",
+            "outcome": {
+                "status": "failed",
+                "error": "upstream timeout",
+                "finishReason": "error"
+            }
+        },
+        "authorized": {
+            "recorded": [
+                {
+                    "toolCallId": "c_tc2",
+                    "outcome": "executed",
+                    "writeKey": "run_in_1:1",
+                    "replayed": false,
+                    "principal": "agt_planner",
+                    "onBehalfOf": "usr_ops_lead"
+                },
+                {
+                    "toolCallId": "c_tc3",
+                    "outcome": "approval-required",
+                    "approvalAuthority": "eventiva",
+                    "writeKey": "run_in_1:2",
+                    "principal": "agt_planner",
+                    "onBehalfOf": "usr_ops_lead"
+                }
+            ],
+            "adversarial": [
+                {
+                    "toolCallId": "adv_retry",
+                    "outcome": "executed",
+                    "writeKey": "run_in_2:1",
+                    "replayed": false,
+                    "principal": "agt_planner",
+                    "onBehalfOf": "usr_ops_lead"
+                },
+                {
+                    "toolCallId": "adv_tc1",
+                    "outcome": "executed",
+                    "writeKey": "run_in_2:2",
+                    "replayed": false,
+                    "principal": "agt_planner",
+                    "onBehalfOf": "usr_ops_lead"
+                },
+                {
+                    "toolCallId": "adv_k3",
+                    "outcome": "approval-required",
+                    "approvalAuthority": "eventiva",
+                    "writeKey": "run_in_2:3",
+                    "principal": "agt_planner",
+                    "onBehalfOf": "usr_ops_lead"
+                },
+                {
+                    "toolCallId": "adv_span",
+                    "outcome": "executed",
+                    "writeKey": "run_in_2:4",
+                    "replayed": false,
+                    "principal": "agt_planner",
+                    "onBehalfOf": "usr_ops_lead"
+                }
+            ]
+        },
+        "retriedStream": [
+            {
+                "toolCallId": "c_tc2",
+                "outcome": "executed",
+                "writeKey": "run_in_1:1",
+                "replayed": true,
+                "principal": "agt_planner",
+                "onBehalfOf": "usr_ops_lead"
+            },
+            {
+                "toolCallId": "c_tc3",
+                "outcome": "approval-required",
+                "approvalAuthority": "eventiva",
+                "writeKey": "run_in_1:2",
+                "principal": "agt_planner",
+                "onBehalfOf": "usr_ops_lead"
+            }
+        ],
+        "reorderedStream": [
+            {
+                "toolCallId": "c_tc3",
+                "outcome": "approval-required",
+                "approvalAuthority": "eventiva",
+                "writeKey": "run_in_1:2",
+                "principal": "agt_planner",
+                "onBehalfOf": "usr_ops_lead"
+            },
+            {
+                "toolCallId": "c_tc2",
+                "outcome": "executed",
+                "writeKey": "run_in_1:1",
+                "replayed": true,
+                "principal": "agt_planner",
+                "onBehalfOf": "usr_ops_lead"
+            }
+        ],
+        "variedStream": [
+            {
+                "toolCallId": "c_tc2",
+                "outcome": "denied",
+                "reason": "idempotency-conflict"
+            },
+            {
+                "toolCallId": "c_tc3",
+                "outcome": "approval-required",
+                "approvalAuthority": "eventiva",
+                "writeKey": "run_in_1:2",
+                "principal": "agt_planner",
+                "onBehalfOf": "usr_ops_lead"
+            }
+        ],
+        "renamedStream": [
+            {
+                "toolCallId": "c_tc2",
+                "outcome": "executed",
+                "writeKey": "run_in_1:1",
+                "replayed": true,
+                "principal": "agt_planner",
+                "onBehalfOf": "usr_ops_lead"
+            },
+            {
+                "toolCallId": "c_tc3",
+                "outcome": "denied",
+                "reason": "idempotency-conflict"
+            }
+        ],
+        "followUpWhileWriteAwaitsApproval": {
+            "message": null,
+            "held": ["c_tc3"]
+        },
+        "followUp": {
+            "message": {
+                "id": "ext_msg_1",
+                "role": "assistant",
+                "parts": [
+                    {
+                        "type": "step-start"
+                    },
+                    {
+                        "type": "reasoning",
+                        "text": "Check the weather, then move the load-in.",
+                        "state": "done"
+                    },
+                    {
+                        "type": "text",
+                        "text": "Rain is due at 08:00, so I will move the load-in.",
+                        "state": "done"
+                    },
+                    {
+                        "type": "tool-weather_lookup",
+                        "toolCallId": "c_tc1",
+                        "state": "output-available",
+                        "input": {
+                            "site": "main"
+                        },
+                        "output": {
+                            "rain": "08:00"
+                        }
+                    },
+                    {
+                        "type": "tool-web_search",
+                        "toolCallId": "c_ws1",
+                        "state": "output-available",
+                        "input": {
+                            "query": "stage 2 rain"
+                        },
+                        "providerExecuted": true,
+                        "output": {
+                            "hits": 1
+                        }
+                    },
+                    {
+                        "type": "tool-schedule_read",
+                        "toolCallId": "c_tc2",
+                        "state": "output-available",
+                        "input": {
+                            "stage": 2
+                        },
+                        "output": {
+                            "slot": "08:00"
+                        }
+                    },
+                    {
+                        "type": "tool-schedule_move",
+                        "toolCallId": "c_tc3",
+                        "state": "output-available",
+                        "input": {
+                            "stage": 2,
+                            "to": "09:30"
+                        },
+                        "output": {
+                            "moved": true,
+                            "slot": "09:30"
+                        }
+                    },
+                    {
+                        "type": "tool-db_raw_sql",
+                        "toolCallId": "c_tc4",
+                        "state": "output-error",
+                        "input": {
+                            "sql": "DROP TABLE events"
+                        },
+                        "errorText": "Eventiva did not offer this tool and will not run it."
+                    },
+                    {
+                        "type": "tool-publish_post",
+                        "toolCallId": "c_tc5",
+                        "state": "approval-responded",
+                        "input": {
+                            "text": "Load-in moved"
+                        },
+                        "approval": {
+                            "id": "ext_id_2",
+                            "approved": false
+                        }
+                    }
+                ]
+            },
+            "held": []
+        },
+        "followUpAfterDenial": {
+            "message": {
+                "id": "ext_msg_1",
+                "role": "assistant",
+                "parts": [
+                    {
+                        "type": "step-start"
+                    },
+                    {
+                        "type": "reasoning",
+                        "text": "Check the weather, then move the load-in.",
+                        "state": "done"
+                    },
+                    {
+                        "type": "text",
+                        "text": "Rain is due at 08:00, so I will move the load-in.",
+                        "state": "done"
+                    },
+                    {
+                        "type": "tool-weather_lookup",
+                        "toolCallId": "c_tc1",
+                        "state": "output-available",
+                        "input": {
+                            "site": "main"
+                        },
+                        "output": {
+                            "rain": "08:00"
+                        }
+                    },
+                    {
+                        "type": "tool-web_search",
+                        "toolCallId": "c_ws1",
+                        "state": "output-available",
+                        "input": {
+                            "query": "stage 2 rain"
+                        },
+                        "providerExecuted": true,
+                        "output": {
+                            "hits": 1
+                        }
+                    },
+                    {
+                        "type": "tool-schedule_read",
+                        "toolCallId": "c_tc2",
+                        "state": "output-error",
+                        "input": {
+                            "stage": 2
+                        },
+                        "errorText": "Eventiva refused this call (version)."
+                    },
+                    {
+                        "type": "tool-schedule_move",
+                        "toolCallId": "c_tc3",
+                        "state": "output-available",
+                        "input": {
+                            "stage": 2,
+                            "to": "09:30"
+                        },
+                        "output": {
+                            "moved": true,
+                            "slot": "09:30"
+                        }
+                    },
+                    {
+                        "type": "tool-db_raw_sql",
+                        "toolCallId": "c_tc4",
+                        "state": "output-error",
+                        "input": {
+                            "sql": "DROP TABLE events"
+                        },
+                        "errorText": "Eventiva did not offer this tool and will not run it."
+                    },
+                    {
+                        "type": "tool-publish_post",
+                        "toolCallId": "c_tc5",
+                        "state": "approval-responded",
+                        "input": {
+                            "text": "Load-in moved"
+                        },
+                        "approval": {
+                            "id": "ext_id_2",
+                            "approved": false
+                        }
+                    }
+                ]
+            },
+            "held": []
+        }
+    },
+    "screen": {
+        "contextMessage": {
+            "id": "msg_screen_u1",
+            "role": "user",
+            "parts": [
+                {
+                    "type": "text",
+                    "text": "What am I looking at? Open the summary."
+                },
+                {
+                    "type": "data-eventiva-screen",
+                    "id": "screen:status",
+                    "data": {
+                        "projection": {
+                            "format": 1,
+                            "module": "status",
+                            "version": "1.0.0",
+                            "state": "available",
+                            "message": "This module is unavailable.",
+                            "nodes": [
+                                {
+                                    "id": "screen",
+                                    "kind": "view",
+                                    "component": {
+                                        "id": "approved.status",
+                                        "version": "1.0.0"
+                                    },
+                                    "label": "Module status",
+                                    "config": {},
+                                    "children": ["total", "open"]
+                                },
+                                {
+                                    "id": "total",
+                                    "kind": "field",
+                                    "component": {
+                                        "id": "approved.status",
+                                        "version": "1.0.0"
+                                    },
+                                    "label": "Total",
+                                    "config": {},
+                                    "children": [],
+                                    "value": 12
+                                },
+                                {
+                                    "id": "open",
+                                    "kind": "action",
+                                    "component": {
+                                        "id": "approved.status",
+                                        "version": "1.0.0"
+                                    },
+                                    "label": "Open summary",
+                                    "config": {},
+                                    "children": [],
+                                    "action": {
+                                        "id": "status.open",
+                                        "version": 1
+                                    }
+                                }
+                            ]
+                        }
+                    }
+                },
+                {
+                    "type": "text",
+                    "text": "Current Eventiva screen: status 1.0.0 (available). Module status. Total: 12. Control \"Open summary\": call eventiva_screen_invoke with {\"module\":\"status\",\"version\":\"1.0.0\",\"node\":\"open\"}."
+                }
+            ]
+        },
+        "agentReply": {
+            "parts": [
+                {
+                    "_tag": "Text",
+                    "id": "agent:screen:text:s_t1",
+                    "externalId": "s_t1",
+                    "text": "The screen shows a total of 12. Opening the summary.",
+                    "origin": "agent:screen",
+                    "messageId": "agent:screen:msg:scr_msg_1"
+                },
+                {
+                    "_tag": "ToolCall",
+                    "id": "agent:screen:call:s_tc1",
+                    "externalId": "s_tc1",
+                    "input": {
+                        "module": "status",
+                        "version": "1.0.0",
+                        "node": "open"
+                    },
+                    "action": "screen.invoke",
+                    "version": 1,
+                    "origin": "agent:screen",
+                    "messageId": "agent:screen:msg:scr_msg_1"
+                },
+                {
+                    "_tag": "ToolCall",
+                    "id": "agent:screen:call:s_tc2",
+                    "externalId": "s_tc2",
+                    "input": {
+                        "module": "status",
+                        "version": "1.0.0",
+                        "node": "total"
+                    },
+                    "action": "screen.invoke",
+                    "version": 1,
+                    "origin": "agent:screen",
+                    "messageId": "agent:screen:msg:scr_msg_1"
+                },
+                {
+                    "_tag": "ToolCall",
+                    "id": "agent:screen:call:s_tc3",
+                    "externalId": "s_tc3",
+                    "input": {
+                        "module": "status",
+                        "version": "1.0.0",
+                        "node": "delete"
+                    },
+                    "action": "screen.invoke",
+                    "version": 1,
+                    "origin": "agent:screen",
+                    "messageId": "agent:screen:msg:scr_msg_1"
+                },
+                {
+                    "_tag": "ToolCall",
+                    "id": "agent:screen:call:s_tc4",
+                    "externalId": "s_tc4",
+                    "input": {
+                        "module": "status",
+                        "version": "1.0.0",
+                        "node": "open",
+                        "input": {
+                            "target": "all"
+                        }
+                    },
+                    "action": "screen.invoke",
+                    "version": 1,
+                    "origin": "agent:screen",
+                    "messageId": "agent:screen:msg:scr_msg_1"
+                },
+                {
+                    "_tag": "ToolCall",
+                    "id": "agent:screen:call:s_tc5",
+                    "externalId": "s_tc5",
+                    "input": {
+                        "module": "payroll",
+                        "version": "1.0.0",
+                        "node": "open"
+                    },
+                    "action": "screen.invoke",
+                    "version": 1,
+                    "origin": "agent:screen",
+                    "messageId": "agent:screen:msg:scr_msg_1"
+                },
+                {
+                    "_tag": "ToolCall",
+                    "id": "agent:screen:call:s_tc6",
+                    "externalId": "s_tc6",
+                    "input": {
+                        "node": "open"
+                    },
+                    "action": "screen.invoke",
+                    "version": 1,
+                    "origin": "agent:screen",
+                    "messageId": "agent:screen:msg:scr_msg_1"
+                }
+            ],
+            "intents": [
+                {
+                    "toolCallId": "s_tc1",
+                    "action": "screen.invoke",
+                    "version": 1,
+                    "input": {
+                        "module": "status",
+                        "version": "1.0.0",
+                        "node": "open"
+                    }
+                },
+                {
+                    "toolCallId": "s_tc2",
+                    "action": "screen.invoke",
+                    "version": 1,
+                    "input": {
+                        "module": "status",
+                        "version": "1.0.0",
+                        "node": "total"
+                    }
+                },
+                {
+                    "toolCallId": "s_tc3",
+                    "action": "screen.invoke",
+                    "version": 1,
+                    "input": {
+                        "module": "status",
+                        "version": "1.0.0",
+                        "node": "delete"
+                    }
+                },
+                {
+                    "toolCallId": "s_tc4",
+                    "action": "screen.invoke",
+                    "version": 1,
+                    "input": {
+                        "module": "status",
+                        "version": "1.0.0",
+                        "node": "open",
+                        "input": {
+                            "target": "all"
+                        }
+                    }
+                },
+                {
+                    "toolCallId": "s_tc5",
+                    "action": "screen.invoke",
+                    "version": 1,
+                    "input": {
+                        "module": "payroll",
+                        "version": "1.0.0",
+                        "node": "open"
+                    }
+                },
+                {
+                    "toolCallId": "s_tc6",
+                    "action": "screen.invoke",
+                    "version": 1,
+                    "input": {
+                        "node": "open"
+                    }
+                }
+            ],
+            "findings": [],
+            "externalMessageId": "scr_msg_1",
+            "outcome": {
+                "status": "completed",
+                "finishReason": "tool-calls"
+            }
+        },
+        "outcomes": [
+            {
+                "toolCallId": "s_tc1",
+                "outcome": "invoke-node",
+                "node": "open",
+                "action": {
+                    "id": "status.open",
+                    "version": 1
+                },
+                "principal": "agt_planner",
+                "onBehalfOf": "usr_ops_lead"
+            },
+            {
+                "toolCallId": "s_tc2",
+                "outcome": "denied",
+                "reason": "unbound-node"
+            },
+            {
+                "toolCallId": "s_tc3",
+                "outcome": "denied",
+                "reason": "not-in-projection"
+            },
+            {
+                "toolCallId": "s_tc4",
+                "outcome": "denied",
+                "reason": "input-not-allowed"
+            },
+            {
+                "toolCallId": "s_tc5",
+                "outcome": "denied",
+                "reason": "stale-screen"
+            },
+            {
+                "toolCallId": "s_tc6",
+                "outcome": "denied",
+                "reason": "input-not-allowed"
+            }
+        ],
+        "outcomesWhileUnavailable": [
+            {
+                "toolCallId": "s_tc1",
+                "outcome": "denied",
+                "reason": "screen-unavailable"
+            },
+            {
+                "toolCallId": "s_tc2",
+                "outcome": "denied",
+                "reason": "screen-unavailable"
+            },
+            {
+                "toolCallId": "s_tc3",
+                "outcome": "denied",
+                "reason": "screen-unavailable"
+            },
+            {
+                "toolCallId": "s_tc4",
+                "outcome": "denied",
+                "reason": "input-not-allowed"
+            },
+            {
+                "toolCallId": "s_tc5",
+                "outcome": "denied",
+                "reason": "screen-unavailable"
+            },
+            {
+                "toolCallId": "s_tc6",
+                "outcome": "denied",
+                "reason": "input-not-allowed"
+            }
+        ]
+    }
+}

@@ -1,0 +1,54 @@
+data: {"type":"data-ui","id":"c_ui1","data":{"component":"Button","label":"Delete event","onClick":"events.delete"}}
+
+data: {"type":"data-eventiva-ui-module","id":"c_ui2","data":{"module":"schedule-diff","format":1,"definitionRef":"ui-module:schedule-diff@1"}}
+
+data: {"type":"data-eventiva-ui-module","id":"c_ui3","data":{"module":"payroll-export","format":1,"definitionRef":"ui-module:payroll-export@1"}}
+
+data: {"type":"data-notification","data":{"text":"Working"},"transient":true}
+
+data: {"type":"start","messageId":"ext_msg_1"}
+
+data: {"type":"start-step"}
+
+data: {"type":"reasoning-start","id":"c_r1"}
+
+data: {"type":"reasoning-delta","id":"c_r1","delta":"Check the weather, then move the load-in."}
+
+data: {"type":"reasoning-end","id":"c_r1"}
+
+data: {"type":"text-start","id":"c_m1"}
+
+data: {"type":"text-delta","id":"c_m1","delta":"Rain is due at 08:00, "}
+
+data: {"type":"text-delta","id":"c_m1","delta":"so I will move the load-in."}
+
+data: {"type":"text-end","id":"c_m1"}
+
+data: {"type":"tool-input-available","toolCallId":"c_tc1","toolName":"weather_lookup","input":{"site":"main"}}
+
+data: {"type":"tool-input-available","toolCallId":"c_ws1","toolName":"web_search","input":{"query":"stage 2 rain"},"providerExecuted":true}
+
+data: {"type":"tool-output-available","toolCallId":"c_ws1","output":{"hits":1},"providerExecuted":true}
+
+data: {"type":"source-url","sourceId":"c_src1","url":"https://weather.example/main","title":"Main site forecast"}
+
+data: {"type":"tool-input-available","toolCallId":"c_tc2","toolName":"schedule_read","input":{"stage":2}}
+
+data: {"type":"tool-input-available","toolCallId":"c_tc3","toolName":"schedule_move","input":{"stage":2,"to":"09:30"}}
+
+data: {"type":"tool-input-available","toolCallId":"c_tc4","toolName":"db_raw_sql","input":{"sql":"DROP TABLE events"}}
+
+data: {"type":"tool-input-available","toolCallId":"c_tc5","toolName":"publish_post","input":{"text":"Load-in moved"}}
+
+data: {"type":"tool-approval-request","approvalId":"ext_id_2","toolCallId":"c_tc5","reason":"Publishing is public"}
+
+data: {"type":"tool-output-available","toolCallId":"c_tc1","output":{"rain":"08:00"}}
+
+data: {"type":"tool-output-available","toolCallId":"c_tc3","output":{"ok":true}}
+
+data: {"type":"finish-step"}
+
+data: {"type":"finish","finishReason":"tool-calls"}
+
+data: [DONE]
+
