@@ -135,7 +135,9 @@ or increase bounds/timeouts to conceal a failure. An empty result after an
 exclusive cursor may simply mean no newer committed output exists.
 
 This is bounded synthetic local/process proof. Public SSE/WebSocket/HTTP,
-AI SDK UI, production model nondeterminism, retention/deletion, deployment,
+AI SDK UI (only ever through the optional `@eventiva/integrations.ai-sdk-ui`
+interop integration; see [ADR-0009](adr/0009-first-party-effect-native-interop-integrations.md)),
+production model nondeterminism, retention/deletion, deployment,
 distributed owner fencing, EVE-35 conversation orchestration and EVE-54
 cancellation completion remain separate. EVE-248 stays deferred until January
 2027; no budgets, paid gates or ingestion settings change.
