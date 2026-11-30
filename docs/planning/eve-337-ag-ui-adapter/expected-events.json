@@ -423,9 +423,25 @@
                 "id": "c_t1"
             },
             {
+                "_tag": "Notice",
+                "id": "notice-2"
+            },
+            {
                 "_tag": "DeclarativeSurface",
                 "id": "c_a2",
                 "module": "schedule-diff"
+            },
+            {
+                "_tag": "Notice",
+                "id": "notice-3"
+            },
+            {
+                "_tag": "Notice",
+                "id": "notice-4"
+            },
+            {
+                "_tag": "Notice",
+                "id": "notice-5"
             },
             {
                 "_tag": "ToolCall",
@@ -438,9 +454,25 @@
                 "action": "schedule.move"
             },
             {
+                "_tag": "Notice",
+                "id": "notice-6"
+            },
+            {
                 "_tag": "ToolCall",
                 "id": "c_tc4",
                 "externalTool": "db_raw_sql"
+            },
+            {
+                "_tag": "Notice",
+                "id": "notice-7"
+            },
+            {
+                "_tag": "Notice",
+                "id": "notice-8"
+            },
+            {
+                "_tag": "Notice",
+                "id": "notice-9"
             },
             {
                 "_tag": "Progress",
@@ -453,6 +485,10 @@
             {
                 "_tag": "ExternalPrompt",
                 "id": "c_int1"
+            },
+            {
+                "_tag": "Notice",
+                "id": "notice-10"
             }
         ],
         "authorization": [
@@ -490,5 +526,86 @@
             "dropped: CUSTOM dojo.feedback",
             "refused: tool db_raw_sql was not offered, so Eventiva will not run it"
         ]
+    },
+    "layers": {
+        "stockHostFallbacks": ["ds1", "p1", "s1"],
+        "screenToForeignAgent": {
+            "read": "read",
+            "pressMove": "approval-required",
+            "pressProtected": "invalid-arguments",
+            "pressField": "invalid-arguments",
+            "pressByActionName": "invalid-arguments",
+            "pressWithInput": "invalid-arguments",
+            "pressWhenOffline": "unavailable",
+            "readWhenRevoked": "unavailable"
+        },
+        "foreignHostToEventivaAgent": {
+            "ignored": ["page context", "app state", "app tools"],
+            "notice": "Note: this assistant works with Eventiva only. It did not use your page context, app state, app tools.",
+            "capabilities": {
+                "tools": {
+                    "supported": true,
+                    "clientProvided": false
+                },
+                "state": {
+                    "snapshots": false,
+                    "deltas": false,
+                    "persistentState": false
+                },
+                "humanInTheLoop": {
+                    "supported": true,
+                    "approvals": true,
+                    "interrupts": true
+                }
+            },
+            "nextRunIfNoticeNotStored": ["eventiva.client_history_rejected"],
+            "nextRunIfNoticeStored": []
+        },
+        "agentToForeignHost": {
+            "protectedModule": ["protected control; the module stays a reference"],
+            "a2uiLosses": [
+                {
+                    "node": "ticket-chart",
+                    "reason": "component with no A2UI mapping"
+                }
+            ],
+            "a2uiActionClaims": {
+                "move": "move",
+                "forgedHandle": null,
+                "otherComponent": null,
+                "foreignSurface": null
+            },
+            "middlewareClick": {
+                "admittedAsUserText": ["a2ui-action-user-1"],
+                "afterIntercept": {
+                    "modelInput": [],
+                    "pressed": ["move"]
+                }
+            }
+        },
+        "views": {
+            "refused": ["hide stop-all"],
+            "skipped": ["old-node-renamed-by-upgrade"],
+            "a2ui": ["protected control; the module stays a reference"],
+            "stockFallback": "This step has a screen that opens in Eventiva: https://eventiva.invalid/open/event-screen"
+        },
+        "foreignAgentToEventivaHost": {
+            "a2uiBasic": {
+                "result": "translatable",
+                "reasons": []
+            },
+            "a2uiListAndForeignAction": {
+                "result": "refused",
+                "reasons": [
+                    "button pay names book_flight, which is not an offered inventory action",
+                    "component List has no approved Eventiva component",
+                    "component items repeats a template, which format 1 cannot express"
+                ]
+            },
+            "mcpApp": {
+                "result": "refused",
+                "reasons": ["MCP Apps surfaces run executable HTML"]
+            }
+        }
     }
 }
