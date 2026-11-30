@@ -41,7 +41,11 @@ them, replace them with Json or validate a transformed value twice as wire input
 avoid the vendor factory's open generic leaking into emitted declarations. The
 reason union is unchanged. `readonly cycle?: ReadonlyArray<ModuleId>` is populated
 only for cycle failures, e.g. `[alpha, beta, gamma, alpha]`; `module` remains
-`alpha`. Never emit Config, raw causes, protected payloads or service values.
+`alpha`. `readonly capability?: ModuleId` is populated only on the
+`provider-unavailable` failure for a capability not bound to a listed provider;
+only then is
+`message` non-empty, built from the module and capability ids alone. Never emit
+Config, raw causes, protected payloads or service values.
 
 Provider instance/requirement names are nonempty local strings, not ModuleIds.
 Module/capability IDs and exact versions retain their original grammar. Both
@@ -78,6 +82,31 @@ The real private boundaries emit fixed operation spans through central telemetry
 with finite `eventiva.kernel.outcome` values and no identifiers or configuration.
 Readiness receipts and restart-required updates retain distinct outcomes; these
 diagnostics are not durable lifecycle facts or distributed fencing.
+
+## First-party catalogue expansion
+
+`Kernel.compose` still requires every module to be named and never fetches a
+missing one (decision EVE-356). To start from a short list, call
+`expandComposition(catalogue, composition, definitions)` from
+`@eventiva/runtime/module-catalogue` before compose, then pass its explicit
+`composition` and `definitions` to `Kernel.compose` unchanged. Keep expansion
+outside the kernel: do not teach the planner to add modules or infer bindings.
+Expansion follows dependency pins only and adds only catalogue entries, which
+must be `first-party` and pass `KernelAuthority.admit`; other missing pins stay
+missing for the kernel to reject with `dependency-missing`.
+
+Expansion never adds a module to satisfy a requirement or creates a binding;
+a pinned module is added even if it declares capabilities. The caller lists
+every provider module, including the database (`postgres`, `sqlite` and so on),
+and binds it. Every requirement of every selected module must be bound to a
+caller-listed module declaring that capability, else expansion fails with
+`provider-unavailable` carrying `capability` and an operator message saying to
+list and bind a provider. A caller pin at another
+catalogue version fails `incompatible`; a dependency pin at another catalogue
+version fails `dependency-version`. Report `added` to operators and record
+`expansion.composition` in `RunSnapshot`, using `expandedRunSnapshot`, never
+the short list. `04_catalogue.ts` is the compiling example; `docs/kernel.md`
+has the full rule table.
 
 ## Trusted durable mutation owner
 
