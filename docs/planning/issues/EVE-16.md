@@ -1,9 +1,9 @@
-<!-- linear:generated:start -->
+<!-- planning:generated:start -->
 # EVE-16: S3: Prove runtime loading and switching of a remote module on Expo web and Android
 
-[Live Linear source](https://linear.app/resnovas/issue/EVE-16/s3-prove-runtime-loading-and-switching-of-a-remote-module-on-expo-web) | [Issue index](README.md) | [Maintained timeline](../timeline.md)
+Plane work item: [EVE-294](https://app.plane.so/tgtgamer/browse/EVE-294/) | [Issue index](README.md) | [Maintained timeline](../timeline.md)
 
-Snapshot: 2026-11-17; Linear updated: 2026-11-15T22:29:03.882Z. Generated source mirror; edit Linear and refresh, not this region.
+Snapshot: 2026-11-17; source updated: 2026-11-15T22:29:03.882Z. Generated archive record; regenerate with node tools/documentation/issue-archive.mjs, do not edit this region.
 
 | Field | Value |
 | --- | --- |
@@ -21,11 +21,11 @@ Snapshot: 2026-11-17; Linear updated: 2026-11-15T22:29:03.882Z. Generated source
 
 ## Publication omissions and authority
 
-Enumerated visible EVE set: 259; mirrored: 258. Enumeration timestamp: 2026-11-17T07:42:41.684Z. EVE-10 is deliberately excluded under Jonathan's 2026-11-17 instruction because it belongs to a different repository; its Linear/GitHub records are not deleted by this tool. The identifier hash above, when shown, covers mirrored issues only.
+Enumerated visible EVE set: 259; archived: 258. Enumeration timestamp: 2026-11-17T07:42:41.684Z. EVE-10 is deliberately excluded under Jonathan's 2026-11-17 instruction because it belongs to a different repository; its tracker and GitHub records are not deleted by this tool. The identifier hash above, when shown, covers archived issues only.
 
-Descriptions and all returned comment pages are synchronized verbatim, except reserved generation-marker escaping. Acceptance criteria, prose blockers and decisions stay in their source context below; no approval is inferred from a label, status, author name or automated summary. The latest binding owner comment governs until the human timeline/decision index is updated. Missing authors are marked unavailable; no comments means a successfully enumerated empty connection. Attachment titles are retained when supplied by the acquisition service, but binary content and short-lived signed download URLs are not mirrored. Follow the live source to download attachments; linked external documents and deleted/inaccessible comments are not proven captured.
+Descriptions and all returned comment pages are archived as captured, except reserved generation-marker escaping and the 2026-12-01 rewrite of tracker links and names (Plane EVE-375). Acceptance criteria, prose blockers and decisions stay in their source context below; no approval is inferred from a label, status, author name or automated summary. The latest binding owner comment governs until the human timeline/decision index is updated. Missing authors are marked unavailable; no comments means a successfully enumerated empty connection. Attachment titles are kept where the capture supplied them. Attachment binaries and signed links were not archived. Linked external documents and deleted or inaccessible comments are not proven captured.
 
-## Linear description
+## Description
 
 ## Goal
 
@@ -33,7 +33,7 @@ Find out whether Expo, Re.Pack Module Federation v2 (native) and Module Federati
 
 ## Context
 
-* Spec: <issue id="5c7aeec2-d49c-4028-9eca-1bc641d3618c" label="EVE-13" href="https://linear.app/resnovas/issue/EVE-13/establish-modular-core-foundations-for-database-adapters-expo-and" /> sections React Native and Expo, Client-side dynamic module loading, Hot reloading.
+* Spec: [EVE-13](https://app.plane.so/tgtgamer/browse/EVE-46/) sections React Native and Expo, Client-side dynamic module loading, Hot reloading.
 * House UI reference: `.agents/skills/coding-preferences/references/ui.md` (self-hosted MF 2.0 on web, Re.Pack MF v2 on native, no Zephyr).
 * Repo at 322ab45 declares `expo ~54.0.0` with `react-native 0.84.1`, and `@module-federation/enhanced ^0.21.2`. Expo 54 is documented for React Native 0.81, so check that pair first.
 * Upstream Agent-Native's mobile app targets Expo SDK 57 (reference only).
@@ -64,20 +64,20 @@ If Re.Pack cannot run inside Expo at all, stop and report the exact error and th
 
 ## Initial module class and production gate (2026-11-15)
 
-Canonical spec [https://ampcode.com/artifacts/eventiva-modular-platform-b115f8c7-0edb-4b1b-9219-abf845e2f85c](<https://ampcode.com/artifacts/eventiva-modular-platform-b115f8c7-0edb-4b1b-9219-abf845e2f85c>). Owner's initial third-party UI lane is DECLARATIVE DATA ONLY over installed approved Rambo-UI/Expo components (<issue id="71b3a3b5-09a5-45f1-9c59-512c9368036e" label="EVE-259" href="https://linear.app/resnovas/issue/EVE-259/implement-the-initial-declarative-ui-module-registry-over-approved" />). It does not require arbitrary executable RN download/federation. Preserve this spike's distinct trusted executable loading/OTA/shared-runtime/native/rebuild support matrix; web evidence is not native execution proof, native bundling is not device runtime proof. Existing approved production dependency matrix remains unchanged. Manifest trust/isolation assertions are not sandboxing; unsupported executable isolation fails closed. No new framework version/package/digest, provisioning or main push is authorized by this clarification. Record native/OTA/desktop gaps explicitly; do not hold portable declarative schema/registry design hostage to executable support. AI-authored planning addition.
+Canonical spec [https://ampcode.com/artifacts/eventiva-modular-platform-b115f8c7-0edb-4b1b-9219-abf845e2f85c](<https://ampcode.com/artifacts/eventiva-modular-platform-b115f8c7-0edb-4b1b-9219-abf845e2f85c>). Owner's initial third-party UI lane is DECLARATIVE DATA ONLY over installed approved Rambo-UI/Expo components ([EVE-259](https://app.plane.so/tgtgamer/browse/EVE-247/)). It does not require arbitrary executable RN download/federation. Preserve this spike's distinct trusted executable loading/OTA/shared-runtime/native/rebuild support matrix; web evidence is not native execution proof, native bundling is not device runtime proof. Existing approved production dependency matrix remains unchanged. Manifest trust/isolation assertions are not sandboxing; unsupported executable isolation fails closed. No new framework version/package/digest, provisioning or main push is authorized by this clarification. Record native/OTA/desktop gaps explicitly; do not hold portable declarative schema/registry design hostage to executable support. AI-authored planning addition.
 
-## Linear comments (5)
+## Comments (5)
 
 ### Comment be3b1189-4d29-40c9-b79f-6ba351c57545
 
-Author: GitHub. Created: 2026-10-31T21:48:58.325Z; updated: 2026-10-31T21:48:58.275Z. [Live discussion source](https://linear.app/resnovas/issue/EVE-16/s3-prove-runtime-loading-and-switching-of-a-remote-module-on-expo-web) (comment ID above). Parent: None. Resolved: Not recorded.
+Author: GitHub. Created: 2026-10-31T21:48:58.325Z; updated: 2026-10-31T21:48:58.275Z. Parent: None. Resolved: Not recorded.
 
 This comment thread is synced to a corresponding [GitHub issue](https://github.com/Resnovas/Eventiva/issues/783). All replies are displayed in both locations.
 
 
 ### Comment 5636ac4b-3418-4f95-a607-fe81a4472516
 
-Author: jonathan@resnovas.com. Created: 2026-10-31T22:04:24.377Z; updated: 2026-10-31T22:04:24.295Z. [Live discussion source](https://linear.app/resnovas/issue/EVE-16/s3-prove-runtime-loading-and-switching-of-a-remote-module-on-expo-web) (comment ID above). Parent: None. Resolved: Not recorded.
+Author: jonathan@resnovas.com. Created: 2026-10-31T22:04:24.377Z; updated: 2026-10-31T22:04:24.295Z. Parent: None. Resolved: Not recorded.
 
 ## S3 spike result (agent run, 2026-10-31)
 
@@ -163,7 +163,7 @@ Each of these is needed on Re.Pack 5.4.2 with RN 0.85:
 
 ### Comment 487268e7-d3f6-478c-8077-865d709f6c23
 
-Author: jonathan@resnovas.com. Created: 2026-10-31T22:36:34.263Z; updated: 2026-10-31T22:36:34.238Z. [Live discussion source](https://linear.app/resnovas/issue/EVE-16/s3-prove-runtime-loading-and-switching-of-a-remote-module-on-expo-web) (comment ID above). Parent: None. Resolved: Not recorded.
+Author: jonathan@resnovas.com. Created: 2026-10-31T22:36:34.263Z; updated: 2026-10-31T22:36:34.238Z. Parent: None. Resolved: Not recorded.
 
 Decision (Jonathan, 2026-10-31, decision card): **adopt fully now**. The stack is Expo SDK 56 (RN 0.85.3), Re.Pack 5.4.2, Rspack 2.3, Module Federation 2.9.2, on a development build. Native federation goes on immediately on web and native alike, with no feature flag gate.
 
@@ -172,7 +172,7 @@ He chose this knowing that Android and iOS have only been bundled, not run on a 
 
 ### Comment c46f162f-26c9-485a-bbd1-44a6eaab3cd2
 
-Author: jonathan@resnovas.com. Created: 2026-11-15T17:42:56.296Z; updated: 2026-11-15T17:42:56.196Z. [Live discussion source](https://linear.app/resnovas/issue/EVE-16/s3-prove-runtime-loading-and-switching-of-a-remote-module-on-expo-web) (comment ID above). Parent: None. Resolved: Not recorded.
+Author: jonathan@resnovas.com. Created: 2026-11-15T17:42:56.296Z; updated: 2026-11-15T17:42:56.196Z. Parent: None. Resolved: Not recorded.
 
 ## Owner-authorized disposable compatibility spike — 2026-11-15
 
@@ -181,7 +181,7 @@ Jonathan approved **running the EVE-16 Expo / Re.Pack / Module Federation compat
 
 ### Comment ef4f9650-9e28-4c17-b651-2c685da833fe
 
-Author: jonathan@resnovas.com. Created: 2026-11-15T18:00:52.799Z; updated: 2026-11-15T18:00:52.722Z. [Live discussion source](https://linear.app/resnovas/issue/EVE-16/s3-prove-runtime-loading-and-switching-of-a-remote-module-on-expo-web) (comment ID above). Parent: None. Resolved: Not recorded.
+Author: jonathan@resnovas.com. Created: 2026-11-15T18:00:52.799Z; updated: 2026-11-15T18:00:52.722Z. Parent: None. Resolved: Not recorded.
 
 Amp disposable-spike report, 2026-11-15. Recommend the fallback: web-only federation first; retain bundled native modules. No production dependency approval.
 
@@ -199,7 +199,7 @@ Frozen install/typecheck pass; browser probe: 12 passing result records includin
 Durable report with official citations, exact logs, captures and downloadable source/lock: https://ampcode.com/artifacts/eve-16-federation-evidence-b38f475c-6ef9-4efe-9765-58a3d38503f5
 
 EVE-16 remains incomplete: native runtime acceptance is missing. EVE-50 is not ready against that dependency and was not implemented. Uncommitted spike/eve-s3-federation only; main/EVE-43 untouched; no push/PR/merge/rebase.
-<!-- linear:generated:end -->
+<!-- planning:generated:end -->
 
 ## Repository context (human-maintained)
 

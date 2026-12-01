@@ -2,6 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-11-21
+- Amended: 2026-12-01 (Plane EVE-375)
 - Owners: Verification & Tooling
 
 ## Context
@@ -32,9 +33,9 @@ Eventiva's verification pipeline runs across local worktrees, pre-commit hooks, 
 5. **Documentation, planning, telemetry, and supply-chain governance**:
    - `tools/documentation/ratchet.mjs` blocks copied undocumented callbacks on added diff lines even when their fingerprint matches historical debt, and keeps legacy-to-canonical fingerprint reconciliation private inside trusted Git base-commit bytes.
    - `tools/function-telemetry/structure.mjs` requires identity-group multiplicity to match between prior and current files so copying an anonymous sibling cannot inherit an unreviewed ordinal.
-   - `tools/documentation/linear-mirror.mjs` permanently excludes wrong-repo issue `EVE-10` by owner direction (2026-11-17); `tools/documentation/planning.mjs` wraps SVG roadmap node titles at 23 characters and applies presentation normalization only to generated views while preserving byte-faithful mirror evidence.
+   - `tools/documentation/issue-archive.mjs` permanently excludes wrong-repo issue `EVE-10` by owner direction (2026-11-17); `tools/documentation/planning.mjs` wraps SVG roadmap node titles at 23 characters and applies presentation normalization only to generated views while preserving byte-faithful mirror evidence, as amended on 2026-12-01 below.
    - `tools/documentation/planning.mjs` lets later reported verification change planning readiness but never the captured service fields, and a duplicate or canceled closure never counts as delivering the prerequisite contract it recorded.
-   - `tools/documentation/sync-linear.mjs` refuses to carry enrichment onto an edited source whose current accuracy it cannot read, and preflights generated markers and removals before it changes the normalized snapshot or any page.
+   - `tools/documentation/issue-archive.mjs` fails closed on malformed generated markers and refuses to delete an issue page that has no archive record, so human context outside the markers survives a render.
    - `tools/references/pin.mjs` writes each catalog entry as a pinned, sparse submodule of its upstream repository (`update = none`, no install scripts), fetched by `node --run setup`; `tools/references/check.test.mjs` pins `ossf/scorecard-action` v2.5.0 for PNPM workspace coverage and verifies OSV `.gitignore` exclusion with `git check-ignore --no-index`.
 
 6. **Resource package boundaries** (`tools/resources/boundaries.mjs`):
@@ -46,6 +47,10 @@ Eventiva's verification pipeline runs across local worktrees, pre-commit hooks, 
 ## Consequences
 
 - Local, pre-commit, and CI verification runs stay deterministic, isolated from developer secrets and databases, and immune to silent skips or fingerprint forgery.
+
+## Amendment - 2026-12-01
+
+Jonathan's decision (Plane EVE-375, 2026-12-01) overrides decision 5's byte-faithful evidence promise for one change: tracker links and names in the archived prose were rewritten. The pre-rewrite text is in git history. The archive is now frozen: `tools/documentation/issue-archive.mjs` renders `docs/planning/issues/archive.json`, and live acquisition, with its rule for carrying enrichment onto edited sources, ended with the freeze. Presentation normalization still applies only to generated views.
 
 ## References
 
@@ -60,10 +65,9 @@ Eventiva's verification pipeline runs across local worktrees, pre-commit hooks, 
 - `tools/verification/run.mjs`
 - `tools/verification/run.test.mjs`
 - `tools/documentation/ratchet.mjs`
-- `tools/documentation/linear-mirror.mjs`
+- `tools/documentation/issue-archive.mjs`
 - `tools/documentation/planning.mjs`
 - `tools/function-telemetry/structure.mjs`
 - `tools/references/pin.mjs`
 - `tools/references/check.test.mjs`
-- `tools/documentation/sync-linear.mjs`
 - `tools/resources/boundaries.mjs`

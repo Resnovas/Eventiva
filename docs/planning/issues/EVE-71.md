@@ -1,9 +1,9 @@
-<!-- linear:generated:start -->
+<!-- planning:generated:start -->
 # EVE-71: F7 Fleet and live operations: vehicles, maintenance, units, dispatch and crew MDT
 
-[Live Linear source](https://linear.app/resnovas/issue/EVE-71/f7-fleet-and-live-operations-vehicles-maintenance-units-dispatch-and) | [Issue index](README.md) | [Maintained timeline](../timeline.md)
+Plane work item: [EVE-38](https://app.plane.so/tgtgamer/browse/EVE-38/) | [Issue index](README.md) | [Maintained timeline](../timeline.md)
 
-Snapshot: 2026-11-17; Linear updated: 2026-11-15T21:56:53.016Z. Generated source mirror; edit Linear and refresh, not this region.
+Snapshot: 2026-11-17; source updated: 2026-11-15T21:56:53.016Z. Generated archive record; regenerate with node tools/documentation/issue-archive.mjs, do not edit this region.
 
 | Field | Value |
 | --- | --- |
@@ -21,11 +21,11 @@ Snapshot: 2026-11-17; Linear updated: 2026-11-15T21:56:53.016Z. Generated source
 
 ## Publication omissions and authority
 
-Enumerated visible EVE set: 259; mirrored: 258. Enumeration timestamp: 2026-11-17T07:42:41.684Z. EVE-10 is deliberately excluded under Jonathan's 2026-11-17 instruction because it belongs to a different repository; its Linear/GitHub records are not deleted by this tool. The identifier hash above, when shown, covers mirrored issues only.
+Enumerated visible EVE set: 259; archived: 258. Enumeration timestamp: 2026-11-17T07:42:41.684Z. EVE-10 is deliberately excluded under Jonathan's 2026-11-17 instruction because it belongs to a different repository; its tracker and GitHub records are not deleted by this tool. The identifier hash above, when shown, covers archived issues only.
 
-Descriptions and all returned comment pages are synchronized verbatim, except reserved generation-marker escaping. Acceptance criteria, prose blockers and decisions stay in their source context below; no approval is inferred from a label, status, author name or automated summary. The latest binding owner comment governs until the human timeline/decision index is updated. Missing authors are marked unavailable; no comments means a successfully enumerated empty connection. Attachment titles are retained when supplied by the acquisition service, but binary content and short-lived signed download URLs are not mirrored. Follow the live source to download attachments; linked external documents and deleted/inaccessible comments are not proven captured.
+Descriptions and all returned comment pages are archived as captured, except reserved generation-marker escaping and the 2026-12-01 rewrite of tracker links and names (Plane EVE-375). Acceptance criteria, prose blockers and decisions stay in their source context below; no approval is inferred from a label, status, author name or automated summary. The latest binding owner comment governs until the human timeline/decision index is updated. Missing authors are marked unavailable; no comments means a successfully enumerated empty connection. Attachment titles are kept where the capture supplied them. Attachment binaries and signed links were not archived. Linked external documents and deleted or inaccessible comments are not proven captured.
 
-## Linear description
+## Description
 
 ## BINDING owner decision — 15 November 2026: human-in-the-loop for ALL operational emergency actions
 
@@ -41,9 +41,9 @@ Implementation and dependencies remain unapproved.
 
 ## Bidirectional show/MDT emergency operation — owner clarification 15 November 2026
 
-The control room must be able to invoke **preapproved venue show-control/emergency-response cue presets directly from an active incident or MDT screen** (e.g. nightclub injury or fire: approved work/house lighting and entertainment audio pause, and external console actions). Show the approved SOP, the responsible operator and each command's actual/unknown outcome alongside the F7 incident; log both linked incident and show events. The separate F1 local show executor remains responsible for cue execution and remote hardware commands; F7 must not have a duplicate playback engine. Conversely allow separately authorized, mapped incoming external control signals to create F7 alerts/issues, update an incident, start an SOP or request actions, and drive eligible F1 cues. Incident creation by itself must NOT automatically fire safety-affecting cues. <issue id="e6838c83-005e-4ec5-bc2f-931de6cd0cb8" label="EVE-256" href="https://linear.app/resnovas/issue/EVE-256/connect-mdt-incidents-and-external-controls-to-live-show-cues-and" /> specifies the bridge, mapping, offline-local, permission, hardware and safety acceptance tests. Independent fire alarm/emergency lighting/PA and physical controls remain authoritative.
+The control room must be able to invoke **preapproved venue show-control/emergency-response cue presets directly from an active incident or MDT screen** (e.g. nightclub injury or fire: approved work/house lighting and entertainment audio pause, and external console actions). Show the approved SOP, the responsible operator and each command's actual/unknown outcome alongside the F7 incident; log both linked incident and show events. The separate F1 local show executor remains responsible for cue execution and remote hardware commands; F7 must not have a duplicate playback engine. Conversely allow separately authorized, mapped incoming external control signals to create F7 alerts/issues, update an incident, start an SOP or request actions, and drive eligible F1 cues. Incident creation by itself must NOT automatically fire safety-affecting cues. [EVE-256](https://app.plane.so/tgtgamer/browse/EVE-27/) specifies the bridge, mapping, offline-local, permission, hardware and safety acceptance tests. Independent fire alarm/emergency lighting/PA and physical controls remain authoritative.
 
-Status: Proposed (2026-11-01). Feature set F7 from the [feature set spec template and list](<https://linear.app/resnovas/document/feature-set-spec-template-and-list-26b9f78cf17a>). Planning only; no code, no new dependency, no vendor sign-up until Jonathan approves the decisions in section 15.
+Status: Proposed (2026-11-01). Feature set F7 from the [feature set spec template and list](<https://app.plane.so/tgtgamer/projects/967ce136-ec75-4efb-a687-7ad3f577c95a/pages/54001612-e8c8-4ffc-8ff0-47df0e391971/>). Planning only; no code, no new dependency, no vendor sign-up until Jonathan approves the decisions in section 15.
 
 **Why MDT is in this set.** The README says the Fleet Management module began as a tool for the distribution, maintenance and deployment of vehicles in emergency-service role play, and is now used for the same jobs at events. Mobile data terminal (MDT) work, meaning dispatch, units, status and crew comms, is how those vehicles are deployed. No other set in the list covers it (F2 covers rosters, F10 shows positions on a map, neither dispatches). So F7 covers two halves that share one record of vehicles, crews and units: **Fleet** (slices F7.1 to F7.5) and **Live operations** (F7.6 to F7.12). Decision D1 lets Jonathan split live operations into its own set instead.
 
@@ -90,14 +90,14 @@ Gaps we accept for v1: no dashcam or tachograph data (D6), no route optimisation
 
 ## 4. Capabilities as actions
 
-Every operation is one inventory action ([EVE-40](<https://linear.app/resnovas/issue/EVE-40>)): Effect Schema input and output, typed errors, one permission, audit, change record with undo where it mutates. Names follow the <issue id="dc89a6af-338c-417b-a352-80cbfb05ec1e" label="EVE-40" href="https://linear.app/resnovas/issue/EVE-40/p11-build-the-action-contract-and-inventory-in-effect-schema" /> inventory naming once fixed; shown here as `module.entity.verb`. Approval: none unless stated.
+Every operation is one inventory action ([EVE-40](<https://app.plane.so/tgtgamer/browse/EVE-270/>)): Effect Schema input and output, typed errors, one permission, audit, change record with undo where it mutates. Names follow the [EVE-40](https://app.plane.so/tgtgamer/browse/EVE-270/) inventory naming once fixed; shown here as `module.entity.verb`. Approval: none unless stated.
 
 | Action | Input | Output | Permission | Side effect / approval |
 | -- | -- | -- | -- | -- |
 | `fleet.vehicle.create` / `update` / `archive` | registration, type, make, model, ownership (owned, hired, lent), capacity, fuel type, home base | Vehicle | `fleet:vehicle:write` | write |
 | `fleet.vehicle.get` / `list` | filters (type, status, base, available between) | Vehicle(s) | `fleet:vehicle:read` | read |
 | `fleet.vehicleType.define` | name, licence categories needed, inspection template, service interval | VehicleType | `fleet:config:write` | write |
-| `fleet.document.attach` / `expire` | vehicle, kind (insurance, registration, roadworthiness, hire agreement), file ([EVE-25](<https://linear.app/resnovas/issue/EVE-25>)), valid from/to | VehicleDocument | `fleet:vehicle:write` | write |
+| `fleet.document.attach` / `expire` | vehicle, kind (insurance, registration, roadworthiness, hire agreement), file ([EVE-25](<https://app.plane.so/tgtgamer/browse/EVE-285/>)), valid from/to | VehicleDocument | `fleet:vehicle:write` | write |
 | `fleet.driver.checkEligibility` | worker, vehicle or type, date | eligible, reasons | `fleet:vehicle:read` | read |
 | `fleet.booking.request` / `allocate` / `release` / `reassign` | vehicle or type, F1 Event or Phase, from/to, driver | VehicleBooking | `fleet:booking:write` | write; reassign on a live event asks confirm |
 | `fleet.booking.listConflicts` | range | conflicts | `fleet:booking:read` | read |
@@ -116,40 +116,40 @@ Every operation is one inventory action ([EVE-40](<https://linear.app/resnovas/i
 | `ops.dispatch.suggestUnits` | incident | ranked units with reasons | `ops:dispatch` | read |
 | `ops.dispatch.assign` / `unassign` | incident, unit(s) | IncidentAssignment | `ops:dispatch` | write; agent always needs controller approval |
 | `ops.assignment.acknowledge` / `decline` | assignment, reason | IncidentAssignment | `ops:status:set` | write, offline queue |
-| `ops.message.send` / `broadcast` / `acknowledge` | to unit, group or all units on an event; text; priority | Message ([EVE-24](<https://linear.app/resnovas/issue/EVE-24>)) | `ops:message:send` | external (push); broadcast by agent needs approval |
+| `ops.message.send` / `broadcast` / `acknowledge` | to unit, group or all units on an event; text; priority | Message ([EVE-24](<https://app.plane.so/tgtgamer/browse/EVE-286/>)) | `ops:message:send` | external (push); broadcast by agent needs approval |
 | `ops.position.report` | unit or device, lat, lon, accuracy, time | none (live stream) | `ops:position:report` | write, ephemeral |
 | `ops.position.list` | event, units | latest positions | `ops:position:read` | read |
 | `ops.controlLog.export` | event, range | file | `ops:log:export` | read |
-| `nav.open` (from [EVE-50](<https://linear.app/resnovas/issue/EVE-50/p111-build-screen-awareness-app-state-navigation-and-the-screen>)) | any F7 screen | screen | screen permission | read |
+| `nav.open` (from [EVE-50](<https://app.plane.so/tgtgamer/browse/EVE-260/>)) | any F7 screen | screen | screen permission | read |
 
 ## 5. Data model
 
-All records carry tenant (organisation) scope and are guarded by [EVE-42](<https://linear.app/resnovas/issue/EVE-42>) tenant guards. F1 entities (names fixed in [EVE-73](<https://linear.app/resnovas/issue/EVE-73>) section 5) are referenced by id and not redefined: **Event** (anchor), **Phase** (load in, show, load out and so on), **Space** (a dock or yard a vehicle is booked to), **EquipmentRequirement** (transport needs per Event, Phase and Department), **TeamMember**, **Department**, **Itinerary** and **ItineraryItem** (kind travel, for moving people). F6 ([EVE-63](<https://linear.app/resnovas/issue/EVE-63>)) models each Vehicle as a stock Location of type vehicle, so loading a truck is an F6 stock movement and F7 does not track load lists. Other sets referenced: F2 **Shift** and **Roster**, F4 **Organisation** (hire company, garage), F6 **Product** (parts, [EVE-81](<https://linear.app/resnovas/issue/EVE-81>)) and **Location** (type vehicle), F10 **Site map**, **Layer** and **Zone**, F11 **Cost line**, F13 ([EVE-80](<https://linear.app/resnovas/issue/EVE-80>)) **Worker** and **Qualification** of a **QualificationType**, read through the shared QualificationReader port ([EVE-154](<https://linear.app/resnovas/issue/EVE-154>)).
+All records carry tenant (organisation) scope and are guarded by [EVE-42](<https://app.plane.so/tgtgamer/browse/EVE-268/>) tenant guards. F1 entities (names fixed in [EVE-73](<https://app.plane.so/tgtgamer/browse/EVE-37/>) section 5) are referenced by id and not redefined: **Event** (anchor), **Phase** (load in, show, load out and so on), **Space** (a dock or yard a vehicle is booked to), **EquipmentRequirement** (transport needs per Event, Phase and Department), **TeamMember**, **Department**, **Itinerary** and **ItineraryItem** (kind travel, for moving people). F6 ([EVE-63](<https://app.plane.so/tgtgamer/browse/EVE-43/>)) models each Vehicle as a stock Location of type vehicle, so loading a truck is an F6 stock movement and F7 does not track load lists. Other sets referenced: F2 **Shift** and **Roster**, F4 **Organisation** (hire company, garage), F6 **Product** (parts, [EVE-81](<https://app.plane.so/tgtgamer/browse/EVE-210/>)) and **Location** (type vehicle), F10 **Site map**, **Layer** and **Zone**, F11 **Cost line**, F13 ([EVE-80](<https://app.plane.so/tgtgamer/browse/EVE-35/>)) **Worker** and **Qualification** of a **QualificationType**, read through the shared QualificationReader port ([EVE-154](<https://app.plane.so/tgtgamer/browse/EVE-107/>)).
 
 | Entity | Key fields | Relations | Offline sync | Conflict rule |
 | -- | -- | -- | -- | -- |
 | Vehicle | registration, type, ownership, road status, home base, odometer (derived) | VehicleType, Organisation (owner or hirer) | Yes, read and write | Per-field last writer wins; road status follows the latest Defect triage, never a stale offline edit |
 | VehicleType | name, licence categories, inspection template, service interval |  | Yes, read only on devices | Admin online only |
 | VehicleDocument | kind, file, valid from/to | Vehicle | Yes | Append new version; never overwrite |
-| VehicleBooking | vehicle or type, Event, optional Phase and Space, optional EquipmentRequirement it fulfils, range, driver, state (requested, vendor pending, allocated, released) | built on [EVE-33](<https://linear.app/resnovas/issue/EVE-33>) bookings | Read offline; write online only | Server decides; a clash is a typed error, not a merge |
+| VehicleBooking | vehicle or type, Event, optional Phase and Space, optional EquipmentRequirement it fulfils, range, driver, state (requested, vendor pending, allocated, released) | built on [EVE-33](<https://app.plane.so/tgtgamer/browse/EVE-277/>) bookings | Read offline; write online only | Server decides; a clash is a typed error, not a merge |
 | InspectionTemplate | items, required photos, failure severity per item | VehicleType | Yes | Versioned |
 | Inspection | template version, answers, photos, odometer, device time | Vehicle, Worker | Yes, created offline | Append-only |
-| Defect | severity, notes, photos, state | Inspection, Vehicle, WorkOrder | Yes | State machine ([EVE-42](<https://linear.app/resnovas/issue/EVE-42>)); server rejects illegal transitions on replay and tells the author |
+| Defect | severity, notes, photos, state | Inspection, Vehicle, WorkOrder | Yes | State machine ([EVE-42](<https://app.plane.so/tgtgamer/browse/EVE-268/>)); server rejects illegal transitions on replay and tells the author |
 | ServiceSchedule, WorkOrder | tasks, due date/mileage, garage, parts (F6 Product ids and quantities), labour, cost | Vehicle, Organisation | Yes | Per-field last writer wins; completed is terminal |
 | FuelEntry, OdometerReading | amount, cost, receipt, reading | Vehicle | Yes | Append-only; a reading lower than the last one is flagged, not stored as current |
 | Unit | call sign, members, vehicle, capabilities | Event, Workers, Vehicle, Shift | Yes | Per-field last writer wins |
 | StatusCode | code, label, colour, meaning | tenant or Event | Yes, read only | Admin online only |
 | StatusChange | unit, code, device time, server time, source (crew, controller, agent) | Unit | Yes, queued offline | Append-only. Current status = latest by device time, except a controller change made after the device time wins (control is authoritative) |
-| Incident | kind, priority, location, state, summary (Yjs text) | Event, F10 Zone | Yes | Fields: last writer wins; summary: Yjs ([EVE-51](<https://linear.app/resnovas/issue/EVE-51>)); state machine on server |
+| Incident | kind, priority, location, state, summary (Yjs text) | Event, F10 Zone | Yes | Fields: last writer wins; summary: Yjs ([EVE-51](<https://app.plane.so/tgtgamer/browse/EVE-259/>)); state machine on server |
 | IncidentLogEntry | text, author, device time, server time | Incident | Yes | Append-only, never edited; corrections are new entries |
 | IncidentAssignment | incident, unit, state (assigned, acknowledged, declined, cleared) | Incident, Unit | Yes, acknowledgement queued offline | Assign and unassign only online by control, serialised per event (below) |
 | PositionFix | unit or device, lat, lon, accuracy, time | Unit | Not synced through the record engine; live stream only, last known kept on device | Newest time wins; retention per section 11 |
 
-Ordering and safety: each live event's dispatch board is one Effect Cluster entity keyed by event id ([EVE-54](<https://linear.app/resnovas/issue/EVE-54>), sharding first per <issue id="37a1be99-529e-478c-a187-48c120672aeb" label="EVE-18" href="https://linear.app/resnovas/issue/EVE-18/s5-verify-sharding-across-two-independent-runners-with-drain-and" />), so assignments and status for one event are applied in one order on one runner, survive runner loss, and are idempotent by command id ([EVE-39](<https://linear.app/resnovas/issue/EVE-39>)). Changes reach screens through the change feed ([EVE-45](<https://linear.app/resnovas/issue/EVE-45>)). Sync engine per [EVE-17](<https://linear.app/resnovas/issue/EVE-17>) (S4).
+Ordering and safety: each live event's dispatch board is one Effect Cluster entity keyed by event id ([EVE-54](<https://app.plane.so/tgtgamer/browse/EVE-311/>), sharding first per [EVE-18](https://app.plane.so/tgtgamer/browse/EVE-292/)), so assignments and status for one event are applied in one order on one runner, survive runner loss, and are idempotent by command id ([EVE-39](<https://app.plane.so/tgtgamer/browse/EVE-271/>)). Changes reach screens through the change feed ([EVE-45](<https://app.plane.so/tgtgamer/browse/EVE-265/>)). Sync engine per [EVE-17](<https://app.plane.so/tgtgamer/browse/EVE-293/>) (S4).
 
 ## 6. Screens
 
-Components come from Rambo-UI (names proposed, library has no components yet). Each screen declares a screen-context projection ([EVE-50](<https://linear.app/resnovas/issue/EVE-50>)) filtered by permissions; every control binds to an action in section 4.
+Components come from Rambo-UI (names proposed, library has no components yet). Each screen declares a screen-context projection ([EVE-50](<https://app.plane.so/tgtgamer/browse/EVE-260/>)) filtered by permissions; every control binds to an action in section 4.
 
 | Screen | Components | Projection (what the agent sees) | Controls and actions |
 | -- | -- | -- | -- |
@@ -163,7 +163,7 @@ Components come from Rambo-UI (names proposed, library has no components yet). E
 | Crew MDT mode (mobile, same app) | BigButtonGrid (status), JobCard, MessageList, OfflineBanner | my unit, my status, current job, unread messages, queued updates, last sync time | setStatus, acknowledge, decline, log, message.send, defect.raise, open navigation |
 | Fleet settings | Form, Table | vehicle types, status codes, templates | vehicleType.define, status.define |
 
-The crew MDT mode is not a separate app: it is a layout the one app shows when the signed-in person has an active unit on a live event (<issue id="5c7aeec2-d49c-4028-9eca-1bc641d3618c" label="EVE-13" href="https://linear.app/resnovas/issue/EVE-13/establish-modular-core-foundations-for-database-adapters-expo-and" /> one-app rule).
+The crew MDT mode is not a separate app: it is a layout the one app shows when the signed-in person has an active unit on a live event ([EVE-13](https://app.plane.so/tgtgamer/browse/EVE-46/) one-app rule).
 
 ## 7. Agent behaviour
 
@@ -179,18 +179,18 @@ Each behind a neutral Effect port in its own integration package; switching vend
 
 * **Maps and geocoding**: reused from F10, not owned by F7.
 * **Navigation hand-off**: open the device's navigation app with a destination (platform link, no vendor SDK).
-* **Push and messaging**: [EVE-24](<https://linear.app/resnovas/issue/EVE-24>) channels.
+* **Push and messaging**: [EVE-24](<https://app.plane.so/tgtgamer/browse/EVE-286/>) channels.
 * **Telematics** (port only in v1, D3): `TelematicsPort` for positions, odometer and fault codes; adapters for a named provider later with approval.
 * **Vehicle registration lookup** (optional, later): port for national registry lookups such as the UK DVLA vehicle enquiry; no adapter in v1.
 * **Accounting export**: through F11, not direct.
 
 ## 9. Permissions and roles
 
-Default roles (tenants can edit through F14 customisation): Fleet manager (all `fleet:*`), Mechanic (`fleet:maintenance:write`, read vehicles), Driver (`fleet:inspection:submit`, read own bookings), Event organiser (`fleet:booking:read`, request), Controller (`ops:*` for events they control), Crew member (`ops:status:set` and `ops:message:send` for own unit, `ops:position:report`, read own incidents), Safety officer (`ops:log:export`, read all ops on an event), Finance (`fleet:finance:read`). External: a hire company sees only bookings of its own vehicles and can upload documents to them; a garage sees only its work orders. Crew see positions of other units only if the event setting allows it (default: off for crew, on for control). Agents act with the delegating user's permissions ([EVE-43](<https://linear.app/resnovas/issue/EVE-43>)) and revocation applies to running sessions.
+Default roles (tenants can edit through F14 customisation): Fleet manager (all `fleet:*`), Mechanic (`fleet:maintenance:write`, read vehicles), Driver (`fleet:inspection:submit`, read own bookings), Event organiser (`fleet:booking:read`, request), Controller (`ops:*` for events they control), Crew member (`ops:status:set` and `ops:message:send` for own unit, `ops:position:report`, read own incidents), Safety officer (`ops:log:export`, read all ops on an event), Finance (`fleet:finance:read`). External: a hire company sees only bookings of its own vehicles and can upload documents to them; a garage sees only its work orders. Crew see positions of other units only if the event setting allows it (default: off for crew, on for control). Agents act with the delegating user's permissions ([EVE-43](<https://app.plane.so/tgtgamer/browse/EVE-267/>)) and revocation applies to running sessions.
 
 ## 10. Telemetry and flags
 
-Flags: `eventiva-fleet` (slices F7.1 to F7.5) and `eventiva-live-ops` (F7.6 to F7.12), default off in code; `eventiva-fleet-telematics` for F7.11. Events (PostHog, through [EVE-44](<https://linear.app/resnovas/issue/EVE-44>)): `fleet_vehicle_created`, `fleet_booking_allocated`, `fleet_booking_conflict_shown`, `fleet_inspection_submitted` (offline: yes/no), `fleet_defect_raised` (severity), `ops_incident_created`, `ops_unit_assigned` (by: human/agent), `ops_assignment_acknowledged` (seconds since assign), `ops_status_changed` (queued offline: yes/no, delay), `ops_agent_suggestion_accepted`. No positions, names or incident text in analytics. Spans on every action ([EVE-44](<https://linear.app/resnovas/issue/EVE-44>)).
+Flags: `eventiva-fleet` (slices F7.1 to F7.5) and `eventiva-live-ops` (F7.6 to F7.12), default off in code; `eventiva-fleet-telematics` for F7.11. Events (PostHog, through [EVE-44](<https://app.plane.so/tgtgamer/browse/EVE-266/>)): `fleet_vehicle_created`, `fleet_booking_allocated`, `fleet_booking_conflict_shown`, `fleet_inspection_submitted` (offline: yes/no), `fleet_defect_raised` (severity), `ops_incident_created`, `ops_unit_assigned` (by: human/agent), `ops_assignment_acknowledged` (seconds since assign), `ops_status_changed` (queued offline: yes/no, delay), `ops_agent_suggestion_accepted`. No positions, names or incident text in analytics. Spans on every action ([EVE-44](<https://app.plane.so/tgtgamer/browse/EVE-266/>)).
 
 Success metrics: median time from incident created to unit acknowledged under 60 seconds on a live event; zero vehicle double bookings reaching an event day; 95 percent of vehicles used on an event day have a walkaround check that day.
 
@@ -209,7 +209,7 @@ Success metrics: median time from incident created to unit acknowledged under 60
 2. Journeys J1 to J5 pass as end-to-end tests, J3 and J4 with a human and the agent each driving.
 3. Offline: a crew device in airplane mode submits an inspection, three status changes and an acknowledgement; on reconnect the server applies them in device order, control sees them, and a controller change made in between wins.
 4. Two controllers assigning the same unit at once: exactly one assignment succeeds, the other gets a typed conflict error.
-5. Dispatch board survives a runner kill mid-event with no lost or duplicated assignments ([EVE-18](<https://linear.app/resnovas/issue/EVE-18/s5-verify-sharding-across-two-independent-runners-with-drain-and>) harness).
+5. Dispatch board survives a runner kill mid-event with no lost or duplicated assignments ([EVE-18](<https://app.plane.so/tgtgamer/browse/EVE-292/>) harness).
 6. A hire company user cannot read another vendor's vehicle or any incident (negative tenant and role tests).
 7. Agent dispatch without controller approval is refused.
 8. No location is recorded for a person who is neither on an active unit nor on a current Shift with opt-in.
@@ -220,8 +220,8 @@ Own telematics hardware, dashcams and driver scoring; tachograph and drivers' ho
 
 ## 14. Dependencies
 
-* Phase 1: [EVE-40](<https://linear.app/resnovas/issue/EVE-40>) actions, [EVE-41](<https://linear.app/resnovas/issue/EVE-41>) config, [EVE-42](<https://linear.app/resnovas/issue/EVE-42>) storage and state machines, [EVE-43](<https://linear.app/resnovas/issue/EVE-43>) identity and audit, [EVE-44](<https://linear.app/resnovas/issue/EVE-44>) telemetry, [EVE-45](<https://linear.app/resnovas/issue/EVE-45>) change feed, [EVE-46](<https://linear.app/resnovas/issue/EVE-46>) HTTP, [EVE-48](<https://linear.app/resnovas/issue/EVE-48>) MCP, [EVE-50](<https://linear.app/resnovas/issue/EVE-50>) screen awareness, [EVE-51](<https://linear.app/resnovas/issue/EVE-51>) collaboration, [EVE-52](<https://linear.app/resnovas/issue/EVE-52>) agent loop, [EVE-54](<https://linear.app/resnovas/issue/EVE-54>) durable runs, [EVE-17](<https://linear.app/resnovas/issue/EVE-17>) sync engine, [EVE-39](<https://linear.app/resnovas/issue/EVE-39>) idempotent entity actions.
-* Port-later: [EVE-24](<https://linear.app/resnovas/issue/EVE-24>) notifications and messaging, [EVE-25](<https://linear.app/resnovas/issue/EVE-25>) files, [EVE-27](<https://linear.app/resnovas/issue/EVE-27>) comments, [EVE-33](<https://linear.app/resnovas/issue/EVE-33>) bookings.
+* Phase 1: [EVE-40](<https://app.plane.so/tgtgamer/browse/EVE-270/>) actions, [EVE-41](<https://app.plane.so/tgtgamer/browse/EVE-269/>) config, [EVE-42](<https://app.plane.so/tgtgamer/browse/EVE-268/>) storage and state machines, [EVE-43](<https://app.plane.so/tgtgamer/browse/EVE-267/>) identity and audit, [EVE-44](<https://app.plane.so/tgtgamer/browse/EVE-266/>) telemetry, [EVE-45](<https://app.plane.so/tgtgamer/browse/EVE-265/>) change feed, [EVE-46](<https://app.plane.so/tgtgamer/browse/EVE-264/>) HTTP, [EVE-48](<https://app.plane.so/tgtgamer/browse/EVE-262/>) MCP, [EVE-50](<https://app.plane.so/tgtgamer/browse/EVE-260/>) screen awareness, [EVE-51](<https://app.plane.so/tgtgamer/browse/EVE-259/>) collaboration, [EVE-52](<https://app.plane.so/tgtgamer/browse/EVE-313/>) agent loop, [EVE-54](<https://app.plane.so/tgtgamer/browse/EVE-311/>) durable runs, [EVE-17](<https://app.plane.so/tgtgamer/browse/EVE-293/>) sync engine, [EVE-39](<https://app.plane.so/tgtgamer/browse/EVE-271/>) idempotent entity actions.
+* Port-later: [EVE-24](<https://app.plane.so/tgtgamer/browse/EVE-286/>) notifications and messaging, [EVE-25](<https://app.plane.so/tgtgamer/browse/EVE-285/>) files, [EVE-27](<https://app.plane.so/tgtgamer/browse/EVE-283/>) comments, [EVE-33](<https://app.plane.so/tgtgamer/browse/EVE-277/>) bookings.
 * Feature sets: F1 events (required), F13 staff and qualifications (F7.2), F2 rosters (F7.6 unit members from shifts), F4 organisations (hire companies, garages), F6 Products and vehicle stock Locations (parts, loads), F10 maps (F7.10), F11 costs (F7.5 export), F14 customisation (roles, status codes, templates).
 
 ## 15. Decisions for Jonathan
@@ -241,34 +241,34 @@ Pick one per row; the recommendation is marked.
 
 Fleet:
 
-1. [EVE-94](<https://linear.app/resnovas/issue/EVE-94>) F7.1 Vehicle register
-2. [EVE-97](<https://linear.app/resnovas/issue/EVE-97>) F7.2 Driver eligibility
-3. [EVE-100](<https://linear.app/resnovas/issue/EVE-100>) F7.3 Vehicle bookings and allocation to events
-4. [EVE-106](<https://linear.app/resnovas/issue/EVE-106>) F7.4 Walkaround inspections and defects
-5. [EVE-143](<https://linear.app/resnovas/issue/EVE-143>) F7.5 Maintenance, fuel, mileage and costs
+1. [EVE-94](<https://app.plane.so/tgtgamer/browse/EVE-152/>) F7.1 Vehicle register
+2. [EVE-97](<https://app.plane.so/tgtgamer/browse/EVE-151/>) F7.2 Driver eligibility
+3. [EVE-100](<https://app.plane.so/tgtgamer/browse/EVE-150/>) F7.3 Vehicle bookings and allocation to events
+4. [EVE-106](<https://app.plane.so/tgtgamer/browse/EVE-149/>) F7.4 Walkaround inspections and defects
+5. [EVE-143](<https://app.plane.so/tgtgamer/browse/EVE-148/>) F7.5 Maintenance, fuel, mileage and costs
 
 Live operations:
 
- 6. [EVE-145](<https://linear.app/resnovas/issue/EVE-145>) F7.6 Units and operational status
- 7. [EVE-147](<https://linear.app/resnovas/issue/EVE-147>) F7.7 Incident control log and dispatch
- 8. [EVE-148](<https://linear.app/resnovas/issue/EVE-148>) F7.8 Crew MDT mode
- 9. [EVE-177](<https://linear.app/resnovas/issue/EVE-177>) F7.9 Control and crew messaging
-10. [EVE-181](<https://linear.app/resnovas/issue/EVE-181>) F7.10 Live positions on the event map
-11. [EVE-184](<https://linear.app/resnovas/issue/EVE-184>) F7.11 Telematics port
-12. [EVE-186](<https://linear.app/resnovas/issue/EVE-186>) F7.12 Agent assist for fleet and dispatch
+ 6. [EVE-145](<https://app.plane.so/tgtgamer/browse/EVE-147/>) F7.6 Units and operational status
+ 7. [EVE-147](<https://app.plane.so/tgtgamer/browse/EVE-146/>) F7.7 Incident control log and dispatch
+ 8. [EVE-148](<https://app.plane.so/tgtgamer/browse/EVE-145/>) F7.8 Crew MDT mode
+ 9. [EVE-177](<https://app.plane.so/tgtgamer/browse/EVE-144/>) F7.9 Control and crew messaging
+10. [EVE-181](<https://app.plane.so/tgtgamer/browse/EVE-143/>) F7.10 Live positions on the event map
+11. [EVE-184](<https://app.plane.so/tgtgamer/browse/EVE-142/>) F7.11 Telematics port
+12. [EVE-186](<https://app.plane.so/tgtgamer/browse/EVE-141/>) F7.12 Agent assist for fleet and dispatch
 
-## Linear comments (14)
+## Comments (14)
 
 ### Comment 06d57ddb-2553-48e9-b7c9-ed194d9ac5b7
 
-Author: GitHub. Created: 2026-11-01T13:06:22.607Z; updated: 2026-11-01T13:06:22.547Z. [Live discussion source](https://linear.app/resnovas/issue/EVE-71/f7-fleet-and-live-operations-vehicles-maintenance-units-dispatch-and) (comment ID above). Parent: None. Resolved: Not recorded.
+Author: GitHub. Created: 2026-11-01T13:06:22.607Z; updated: 2026-11-01T13:06:22.547Z. Parent: None. Resolved: Not recorded.
 
 This comment thread is synced to a corresponding [GitHub issue](https://github.com/Resnovas/Eventiva/issues/838). All replies are displayed in both locations.
 
 
 ### Comment c7865da9-d490-4fae-a4c0-f53f93c2cb68
 
-Author: jonathan@resnovas.com. Created: 2026-11-11T18:57:27.234Z; updated: 2026-11-11T18:57:27.149Z. [Live discussion source](https://linear.app/resnovas/issue/EVE-71/f7-fleet-and-live-operations-vehicles-maintenance-units-dispatch-and) (comment ID above). Parent: None. Resolved: Not recorded.
+Author: jonathan@resnovas.com. Created: 2026-11-11T18:57:27.234Z; updated: 2026-11-11T18:57:27.149Z. Parent: None. Resolved: Not recorded.
 
 MDT/live-operations status, classification and resolution requirement confirmed by Jonathan:
 
@@ -307,7 +307,7 @@ This is a cross-platform EVE-13 requirement, a direct EVE-71 fleet/live-operatio
 
 ### Comment 3b8bd43f-58bb-4a3f-8eb5-3b561204cf4e
 
-Author: jonathan@resnovas.com. Created: 2026-11-11T19:09:48.219Z; updated: 2026-11-11T19:09:48.167Z. [Live discussion source](https://linear.app/resnovas/issue/EVE-71/f7-fleet-and-live-operations-vehicles-maintenance-units-dispatch-and) (comment ID above). Parent: None. Resolved: Not recorded.
+Author: jonathan@resnovas.com. Created: 2026-11-11T19:09:48.219Z; updated: 2026-11-11T19:09:48.167Z. Parent: None. Resolved: Not recorded.
 
 UK emergency-services terminology/profile decision confirmed and researched:
 
@@ -356,7 +356,7 @@ This is an EVE-13 shared taxonomy requirement, a direct EVE-71 MDT/live-operatio
 
 ### Comment 57141262-a413-49a2-9c73-5514ebb8c931
 
-Author: jonathan@resnovas.com. Created: 2026-11-11T19:14:01.475Z; updated: 2026-11-11T19:14:01.386Z. [Live discussion source](https://linear.app/resnovas/issue/EVE-71/f7-fleet-and-live-operations-vehicles-maintenance-units-dispatch-and) (comment ID above). Parent: None. Resolved: Not recorded.
+Author: jonathan@resnovas.com. Created: 2026-11-11T19:14:01.475Z; updated: 2026-11-11T19:14:01.386Z. Parent: None. Resolved: Not recorded.
 
 Selectable terminology/phraseology decision confirmed by Jonathan:
 
@@ -385,7 +385,7 @@ Apply this to EVE-13 canonical taxonomy, EVE-28 localisation, EVE-71 MDT/live op
 
 ### Comment 8aca2a3e-ae72-42de-a731-c29d7c5bd79e
 
-Author: jonathan@resnovas.com. Created: 2026-11-11T19:15:09.734Z; updated: 2026-11-11T19:15:09.628Z. [Live discussion source](https://linear.app/resnovas/issue/EVE-71/f7-fleet-and-live-operations-vehicles-maintenance-units-dispatch-and) (comment ID above). Parent: None. Resolved: Not recorded.
+Author: jonathan@resnovas.com. Created: 2026-11-11T19:15:09.734Z; updated: 2026-11-11T19:15:09.628Z. Parent: None. Resolved: Not recorded.
 
 Correction from Jonathan: operational/domain terminology and phraseology are selected by the tenant administrator and apply consistently across the tenant, not chosen independently by each end user.
 
@@ -401,7 +401,7 @@ This supersedes the user-selectable terminology wording in the immediately prece
 
 ### Comment 4b4184dc-a72e-4f8a-9910-a8127ed644b6
 
-Author: jonathan@resnovas.com. Created: 2026-11-13T20:10:47.350Z; updated: 2026-11-13T20:10:47.301Z. [Live discussion source](https://linear.app/resnovas/issue/EVE-71/f7-fleet-and-live-operations-vehicles-maintenance-units-dispatch-and) (comment ID above). Parent: None. Resolved: Not recorded.
+Author: jonathan@resnovas.com. Created: 2026-11-13T20:10:47.350Z; updated: 2026-11-13T20:10:47.301Z. Parent: None. Resolved: Not recorded.
 
 Product design decision confirmed by Jonathan (2026-11-13): **CAD-style, list/queue-first control room for the initial Eventiva live-operations demonstration**. Prioritise the incident/job queue, unit/status board, assignment and acknowledgement workflow, and timestamped operational log over a large map-first interface. The MDT/live-ops capability is the first product vertical; event planning and production tooling will be developed around the same operational core.
 
@@ -412,7 +412,7 @@ This is UX/roadmap direction, not approval for new dependencies or implementatio
 
 ### Comment 6d21c70e-b56d-402c-8a6d-08184b4278fc
 
-Author: jonathan@resnovas.com. Created: 2026-11-13T20:12:52.978Z; updated: 2026-11-13T20:12:52.907Z. [Live discussion source](https://linear.app/resnovas/issue/EVE-71/f7-fleet-and-live-operations-vehicles-maintenance-units-dispatch-and) (comment ID above). Parent: None. Resolved: Not recorded.
+Author: jonathan@resnovas.com. Created: 2026-11-13T20:12:52.978Z; updated: 2026-11-13T20:12:52.907Z. Parent: None. Resolved: Not recorded.
 
 Product design decision from Jonathan (2026-11-13): **initial CAD/live-operations MVP must support both crew-submitted incident/service requests and preconfigured, pre-scheduled production work**. Crew can submit an incident/request from MDT; controllers can also log incoming calls/radio reports manually.
 
@@ -425,7 +425,7 @@ This is design scope, not approval to implement or install dependencies. **Open 
 
 ### Comment 549af67f-1fb3-417e-8470-9d18d02237f3
 
-Author: jonathan@resnovas.com. Created: 2026-11-13T20:16:01.983Z; updated: 2026-11-13T20:16:01.957Z. [Live discussion source](https://linear.app/resnovas/issue/EVE-71/f7-fleet-and-live-operations-vehicles-maintenance-units-dispatch-and) (comment ID above). Parent: None. Resolved: Not recorded.
+Author: jonathan@resnovas.com. Created: 2026-11-13T20:16:01.983Z; updated: 2026-11-13T20:16:01.957Z. Parent: None. Resolved: Not recorded.
 
 ## Live-operations scheduling and dependency decision — Jonathan, 13 Nov 2026
 
@@ -444,7 +444,7 @@ This records UX/functional policy, not approval for code changes or dependencies
 
 ### Comment cdb2196d-2ef9-472b-adba-68c6fa179e3e
 
-Author: jonathan@resnovas.com. Created: 2026-11-13T20:23:21.517Z; updated: 2026-11-13T20:23:21.494Z. [Live discussion source](https://linear.app/resnovas/issue/EVE-71/f7-fleet-and-live-operations-vehicles-maintenance-units-dispatch-and) (comment ID above). Parent: None. Resolved: Not recorded.
+Author: jonathan@resnovas.com. Created: 2026-11-13T20:23:21.517Z; updated: 2026-11-13T20:23:21.494Z. Parent: None. Resolved: Not recorded.
 
 Decision from Jonathan (13 November 2026): **Automatically and continuously recalculate the working/forecast schedule of dependency-linked tasks as their predecessors run late. Preserve the original planned schedule unchanged for comparison and audit.** This supersedes the earlier proposal for human confirmation of each automatic cascade, but does not grant any agent authority to bypass execution approvals or safety-critical sign-offs.
 
@@ -464,7 +464,7 @@ F7 CAD and crew MDT consume the canonical F3 forecast/impact projection and make
 
 ### Comment 6c1ceaae-6636-4596-a193-ce368f725f27
 
-Author: jonathan@resnovas.com. Created: 2026-11-13T20:25:25.203Z; updated: 2026-11-13T20:25:25.186Z. [Live discussion source](https://linear.app/resnovas/issue/EVE-71/f7-fleet-and-live-operations-vehicles-maintenance-units-dispatch-and) (comment ID above). Parent: None. Resolved: Not recorded.
+Author: jonathan@resnovas.com. Created: 2026-11-13T20:25:25.203Z; updated: 2026-11-13T20:25:25.186Z. Parent: None. Resolved: Not recorded.
 
 **Product decision, 13 Nov 2026 (Jonathan): delay tolerance for automated dependency rescheduling.** Set default tolerance to **10 minutes** (correcting initial verbal suggestion of five). It must be configurable as **any numeric minute value from 5 to 60 inclusive**, with range validation; do not limit to preset options such as 5/10/15-minute increments. Expose an editable tolerance in the appropriate authorised scheduling configuration, inherited as the default for new schedules/events, with effective value visible in the UI.
 
@@ -476,16 +476,16 @@ F7 CAD and crew MDT display the effective threshold and reflect F3's projections
 
 ### Comment e49f736c-0dd1-4abf-abe7-70515e14e203
 
-Author: jonathan@resnovas.com. Created: 2026-11-15T01:45:09.727Z; updated: 2026-11-15T01:45:09.713Z. [Live discussion source](https://linear.app/resnovas/issue/EVE-71/f7-fleet-and-live-operations-vehicles-maintenance-units-dispatch-and) (comment ID above). Parent: None. Resolved: Not recorded.
+Author: jonathan@resnovas.com. Created: 2026-11-15T01:45:09.727Z; updated: 2026-11-15T01:45:09.713Z. Parent: None. Resolved: Not recorded.
 
 ## Approved foundation policy reference
 
-Jonathan approved A2–A4 and S2–S4 on 2026-11-15. Approval cannot be self-issued or weakened; guarded offline/scheduled work uses explicit state/version/idempotency/deadline and online revalidation; protected audit fails closed; scarce resources use ledgers/reservations/CAS; device records use typed raw tables/migrations; migrations are forward-only expand/contract; canonical IDs/time/decimals follow S4. See [EVE-40](https://linear.app/resnovas/issue/EVE-40/p11-build-the-action-contract-and-inventory-in-effect-schema), [EVE-42](https://linear.app/resnovas/issue/EVE-42/p13-build-the-storage-layer-drizzle-on-postgres-and-sqlite-state) and the [decision sheet](https://ampcode.com/artifacts/eventiva-architecture-decisions-3169b540-652d-4795-ae9c-7ad78a534f17). No dependencies or implementation are approved by this cross-reference.
+Jonathan approved A2–A4 and S2–S4 on 2026-11-15. Approval cannot be self-issued or weakened; guarded offline/scheduled work uses explicit state/version/idempotency/deadline and online revalidation; protected audit fails closed; scarce resources use ledgers/reservations/CAS; device records use typed raw tables/migrations; migrations are forward-only expand/contract; canonical IDs/time/decimals follow S4. See [EVE-40](https://app.plane.so/tgtgamer/browse/EVE-270/), [EVE-42](https://app.plane.so/tgtgamer/browse/EVE-268/) and the [decision sheet](https://ampcode.com/artifacts/eventiva-architecture-decisions-3169b540-652d-4795-ae9c-7ad78a534f17). No dependencies or implementation are approved by this cross-reference.
 
 
 ### Comment 3a3bdad5-0f46-4507-9c53-425a2d7bbfb9
 
-Author: jonathan@resnovas.com. Created: 2026-11-15T18:59:10.660Z; updated: 2026-11-15T18:59:10.641Z. [Live discussion source](https://linear.app/resnovas/issue/EVE-71/f7-fleet-and-live-operations-vehicles-maintenance-units-dispatch-and) (comment ID above). Parent: None. Resolved: Not recorded.
+Author: jonathan@resnovas.com. Created: 2026-11-15T18:59:10.660Z; updated: 2026-11-15T18:59:10.641Z. Parent: None. Resolved: Not recorded.
 
 ## OWNER CLARIFICATION — full live control room, no simulated call intake (2026-11-15)
 
@@ -502,21 +502,21 @@ Preserve historical source confidentiality and original documents; no code/provi
 
 ### Comment aaa4f6c3-c97c-4fbc-86f0-c7e50ab84214
 
-Author: jonathan@resnovas.com. Created: 2026-11-15T19:05:44.515Z; updated: 2026-11-15T19:05:44.496Z. [Live discussion source](https://linear.app/resnovas/issue/EVE-71/f7-fleet-and-live-operations-vehicles-maintenance-units-dispatch-and) (comment ID above). Parent: None. Resolved: Not recorded.
+Author: jonathan@resnovas.com. Created: 2026-11-15T19:05:44.515Z; updated: 2026-11-15T19:05:44.496Z. Parent: None. Resolved: Not recorded.
 
 ## APPROVED guided-SOP policy — 2026-11-15
 
-Jonathan approved **advisory-by-default guided procedures**, with tenant admins able to designate relevant steps/procedures as mandatory and require evidence and named authorized sign-off where appropriate. Detailed shared specification and acceptance tests are tracked in **[EVE-253](https://linear.app/resnovas/issue/EVE-253/build-shared-guided-sop-procedures-and-governed-step-execution)**. F7 live control continues to receive **real existing issues, incidents and operational requests**; procedures attach to those records for triage, escalation, operator handover and closeout. No simulated 999-call handling or independent MDT SOP/rules engine. Agent safety/approval and online dispatch gates remain unchanged. This is a product decision, not permission to implement dependencies or modify code.
+Jonathan approved **advisory-by-default guided procedures**, with tenant admins able to designate relevant steps/procedures as mandatory and require evidence and named authorized sign-off where appropriate. Detailed shared specification and acceptance tests are tracked in **[EVE-253](https://app.plane.so/tgtgamer/browse/EVE-28/)**. F7 live control continues to receive **real existing issues, incidents and operational requests**; procedures attach to those records for triage, escalation, operator handover and closeout. No simulated 999-call handling or independent MDT SOP/rules engine. Agent safety/approval and online dispatch gates remain unchanged. This is a product decision, not permission to implement dependencies or modify code.
 
 
 ### Comment b4e8e82c-9a5f-456a-8240-7a9d2bed3bf5
 
-Author: jonathan@resnovas.com. Created: 2026-11-15T19:31:07.614Z; updated: 2026-11-15T19:31:07.587Z. [Live discussion source](https://linear.app/resnovas/issue/EVE-71/f7-fleet-and-live-operations-vehicles-maintenance-units-dispatch-and) (comment ID above). Parent: None. Resolved: Not recorded.
+Author: jonathan@resnovas.com. Created: 2026-11-15T19:31:07.614Z; updated: 2026-11-15T19:31:07.587Z. Parent: None. Resolved: Not recorded.
 
 ## Distinct MDT and playback engine — 2026-11-15
 
-Owner expressly wants **native QLab-class local playback and show control as a separate module to F7 MDT/CAD**, while keeping one event lifecycle and shared canonical actions/records. New [EVE-255](https://linear.app/resnovas/issue/EVE-255/build-separate-local-show-playback-and-cue-execution-engine) describes local output and incoming OSC/MIDI/timecode; [EVE-254](https://linear.app/resnovas/issue/EVE-254/define-qlab-class-cue-playback-and-end-to-end-production-control) tracks full cue scope. F7 owns incoming real issues, incident/dispatch/unit assignment, messaging and approved SOP response; it links to show timeline/hold and operator alerts but MUST NOT host local media playback or run arbitrary scripts. Preserve existing coordinated safety boundaries; no changes to F7 implementation authorized.
-<!-- linear:generated:end -->
+Owner expressly wants **native QLab-class local playback and show control as a separate module to F7 MDT/CAD**, while keeping one event lifecycle and shared canonical actions/records. New [EVE-255](https://app.plane.so/tgtgamer/browse/EVE-124/) describes local output and incoming OSC/MIDI/timecode; [EVE-254](https://app.plane.so/tgtgamer/browse/EVE-125/) tracks full cue scope. F7 owns incoming real issues, incident/dispatch/unit assignment, messaging and approved SOP response; it links to show timeline/hold and operator alerts but MUST NOT host local media playback or run arbitrary scripts. Preserve existing coordinated safety boundaries; no changes to F7 implementation authorized.
+<!-- planning:generated:end -->
 
 ## Repository context (human-maintained)
 

@@ -1,9 +1,9 @@
-<!-- linear:generated:start -->
+<!-- planning:generated:start -->
 # EVE-54: P1.8c Build durable agent runs on Effect Cluster and Workflow
 
-[Live Linear source](https://linear.app/resnovas/issue/EVE-54/p18c-build-durable-agent-runs-on-effect-cluster-and-workflow) | [Issue index](README.md) | [Maintained timeline](../timeline.md)
+Plane work item: [EVE-311](https://app.plane.so/tgtgamer/browse/EVE-311/) | [Issue index](README.md) | [Maintained timeline](../timeline.md)
 
-Snapshot: 2026-11-17; Linear updated: 2026-11-15T22:29:06.654Z. Generated source mirror; edit Linear and refresh, not this region.
+Snapshot: 2026-11-17; source updated: 2026-11-15T22:29:06.654Z. Generated archive record; regenerate with node tools/documentation/issue-archive.mjs, do not edit this region.
 
 | Field | Value |
 | --- | --- |
@@ -21,11 +21,11 @@ Snapshot: 2026-11-17; Linear updated: 2026-11-15T22:29:06.654Z. Generated source
 
 ## Publication omissions and authority
 
-Enumerated visible EVE set: 259; mirrored: 258. Enumeration timestamp: 2026-11-17T07:42:41.684Z. EVE-10 is deliberately excluded under Jonathan's 2026-11-17 instruction because it belongs to a different repository; its Linear/GitHub records are not deleted by this tool. The identifier hash above, when shown, covers mirrored issues only.
+Enumerated visible EVE set: 259; archived: 258. Enumeration timestamp: 2026-11-17T07:42:41.684Z. EVE-10 is deliberately excluded under Jonathan's 2026-11-17 instruction because it belongs to a different repository; its tracker and GitHub records are not deleted by this tool. The identifier hash above, when shown, covers archived issues only.
 
-Descriptions and all returned comment pages are synchronized verbatim, except reserved generation-marker escaping. Acceptance criteria, prose blockers and decisions stay in their source context below; no approval is inferred from a label, status, author name or automated summary. The latest binding owner comment governs until the human timeline/decision index is updated. Missing authors are marked unavailable; no comments means a successfully enumerated empty connection. Attachment titles are retained when supplied by the acquisition service, but binary content and short-lived signed download URLs are not mirrored. Follow the live source to download attachments; linked external documents and deleted/inaccessible comments are not proven captured.
+Descriptions and all returned comment pages are archived as captured, except reserved generation-marker escaping and the 2026-12-01 rewrite of tracker links and names (Plane EVE-375). Acceptance criteria, prose blockers and decisions stay in their source context below; no approval is inferred from a label, status, author name or automated summary. The latest binding owner comment governs until the human timeline/decision index is updated. Missing authors are marked unavailable; no comments means a successfully enumerated empty connection. Attachment titles are kept where the capture supplied them. Attachment binaries and signed links were not archived. Linked external documents and deleted or inaccessible comments are not proven captured.
 
-## Linear description
+## Description
 
 ## Goal
 
@@ -33,8 +33,8 @@ An agent run survives a crash, a deploy or a runner loss and resumes exactly whe
 
 ## Context
 
-Upstream reference at 6b5cf68, `agent/`: `run-store.ts` (6k lines), `run-manager.ts` (4k), `run-loop-with-resume.ts`, `durable-background.ts`, `auto-continue.ts`, `execution-fence.ts`, `tool-call-journal.ts`, `reaped-run-thread.ts`, `run-terminal-tracking.ts`, `abort-reasons.ts`, `turn-resume-context.ts`. D3: Effect Cluster and Workflow, sharding first. <issue id="37a1be99-529e-478c-a187-48c120672aeb" label="EVE-18" href="https://linear.app/resnovas/issue/EVE-18/s5-verify-sharding-across-two-independent-runners-with-drain-and" /> (S5) proves two runners.
-S2 flagged that `effect` latest is 4.x while `@effect/cluster` 0.60 and `@effect/workflow` 0.19 are on the v3 line; <issue id="07c58289-6f1c-488e-a130-5f718b473fce" label="EVE-14" href="https://linear.app/resnovas/issue/EVE-14/s1-prove-one-effect-action-serves-ui-mcp-and-ai-sdk-from-one-inventory" /> must confirm 3.19 works first.
+Upstream reference at 6b5cf68, `agent/`: `run-store.ts` (6k lines), `run-manager.ts` (4k), `run-loop-with-resume.ts`, `durable-background.ts`, `auto-continue.ts`, `execution-fence.ts`, `tool-call-journal.ts`, `reaped-run-thread.ts`, `run-terminal-tracking.ts`, `abort-reasons.ts`, `turn-resume-context.ts`. D3: Effect Cluster and Workflow, sharding first. [EVE-18](https://app.plane.so/tgtgamer/browse/EVE-292/) (S5) proves two runners.
+S2 flagged that `effect` latest is 4.x while `@effect/cluster` 0.60 and `@effect/workflow` 0.19 are on the v3 line; [EVE-14](https://app.plane.so/tgtgamer/browse/EVE-296/) must confirm 3.19 works first.
 
 ## Scope
 
@@ -58,16 +58,16 @@ Merged with the kill-and-resume test green on two runners.
 
 ## Safe module updates with durable runs (2026-11-15)
 
-Spec [https://ampcode.com/artifacts/eventiva-modular-platform-b115f8c7-0edb-4b1b-9219-abf845e2f85c](<https://ampcode.com/artifacts/eventiva-modular-platform-b115f8c7-0edb-4b1b-9219-abf845e2f85c>). Preserve this issue's durable agent-run/workflow intent; coordinate <issue id="55c2d64a-d779-41d9-b74e-dcc7d062b86b" label="EVE-252" href="https://linear.app/resnovas/issue/EVE-252/implement-effect-cluster-sharding-and-multi-runner-recovery-in-the" /> and <issue id="ceb453e5-ab8e-4566-bf54-47d742b0f425" label="EVE-257" href="https://linear.app/resnovas/issue/EVE-257/implement-the-composable-module-kernel-and-safe-lifecycleprovider" /> rather than implement another execution engine. Kernel.workflow returns scoped {module,version,generation}; local mutation rejects workflow-active before preflight. Workflow engine may checkpoint/suspend safely, release and retry, but may not cancel/repin/force-migrate active work merely to accept an update. Persist selected composition/provider/schema epoch and owner fencing, stable effect idempotency and approval bounds. Resume rechecks grants/revocation/deadline/state; exact predecessor compatibleWith and additive schema proof required for hot update. Staged/restart returns no-mutation restart-required; incompatible code/data recovery repairs forward. Evidence: long-lived workflow survives rejected update, safely resumes/releases then replacement succeeds; runner crash at every checkpoint preserves one applied business effect and audit; absent persisted adapter remains fail-closed. AI-authored planning addition.
+Spec [https://ampcode.com/artifacts/eventiva-modular-platform-b115f8c7-0edb-4b1b-9219-abf845e2f85c](<https://ampcode.com/artifacts/eventiva-modular-platform-b115f8c7-0edb-4b1b-9219-abf845e2f85c>). Preserve this issue's durable agent-run/workflow intent; coordinate [EVE-252](https://app.plane.so/tgtgamer/browse/EVE-249/) and [EVE-257](https://app.plane.so/tgtgamer/browse/EVE-248/) rather than implement another execution engine. Kernel.workflow returns scoped {module,version,generation}; local mutation rejects workflow-active before preflight. Workflow engine may checkpoint/suspend safely, release and retry, but may not cancel/repin/force-migrate active work merely to accept an update. Persist selected composition/provider/schema epoch and owner fencing, stable effect idempotency and approval bounds. Resume rechecks grants/revocation/deadline/state; exact predecessor compatibleWith and additive schema proof required for hot update. Staged/restart returns no-mutation restart-required; incompatible code/data recovery repairs forward. Evidence: long-lived workflow survives rejected update, safely resumes/releases then replacement succeeds; runner crash at every checkpoint preserves one applied business effect and audit; absent persisted adapter remains fail-closed. AI-authored planning addition.
 
-## Linear comments (1)
+## Comments (1)
 
 ### Comment 0468d91c-790b-4cb9-b3c3-ba2b66454896
 
-Author: GitHub. Created: 2026-10-31T22:32:25.878Z; updated: 2026-10-31T22:32:25.843Z. [Live discussion source](https://linear.app/resnovas/issue/EVE-54/p18c-build-durable-agent-runs-on-effect-cluster-and-workflow) (comment ID above). Parent: None. Resolved: Not recorded.
+Author: GitHub. Created: 2026-10-31T22:32:25.878Z; updated: 2026-10-31T22:32:25.843Z. Parent: None. Resolved: Not recorded.
 
 This comment thread is synced to a corresponding [GitHub issue](https://github.com/Resnovas/Eventiva/issues/821). All replies are displayed in both locations.
-<!-- linear:generated:end -->
+<!-- planning:generated:end -->
 
 ## Repository context (human-maintained)
 

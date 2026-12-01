@@ -1,9 +1,9 @@
-<!-- linear:generated:start -->
+<!-- planning:generated:start -->
 # EVE-34: Agent runs restart from scratch when their shard moves
 
-[Live Linear source](https://linear.app/resnovas/issue/EVE-34/agent-runs-restart-from-scratch-when-their-shard-moves) | [Issue index](README.md) | [Maintained timeline](../timeline.md)
+Plane work item: [EVE-276](https://app.plane.so/tgtgamer/browse/EVE-276/) | [Issue index](README.md) | [Maintained timeline](../timeline.md)
 
-Snapshot: 2026-11-17; Linear updated: 2026-11-17T12:33:32.212Z. Generated source mirror; edit Linear and refresh, not this region.
+Snapshot: 2026-11-17; source updated: 2026-11-17T12:33:32.212Z. Generated archive record; regenerate with node tools/documentation/issue-archive.mjs, do not edit this region.
 
 | Field | Value |
 | --- | --- |
@@ -21,11 +21,11 @@ Snapshot: 2026-11-17; Linear updated: 2026-11-17T12:33:32.212Z. Generated source
 
 ## Publication omissions and authority
 
-Enumerated visible EVE set: 259; mirrored: 258. Enumeration timestamp: 2026-11-17T07:42:41.684Z. EVE-10 is deliberately excluded under Jonathan's 2026-11-17 instruction because it belongs to a different repository; its Linear/GitHub records are not deleted by this tool. The identifier hash above, when shown, covers mirrored issues only.
+Enumerated visible EVE set: 259; archived: 258. Enumeration timestamp: 2026-11-17T07:42:41.684Z. EVE-10 is deliberately excluded under Jonathan's 2026-11-17 instruction because it belongs to a different repository; its tracker and GitHub records are not deleted by this tool. The identifier hash above, when shown, covers archived issues only.
 
-Descriptions and all returned comment pages are synchronized verbatim, except reserved generation-marker escaping. Acceptance criteria, prose blockers and decisions stay in their source context below; no approval is inferred from a label, status, author name or automated summary. The latest binding owner comment governs until the human timeline/decision index is updated. Missing authors are marked unavailable; no comments means a successfully enumerated empty connection. Attachment titles are retained when supplied by the acquisition service, but binary content and short-lived signed download URLs are not mirrored. Follow the live source to download attachments; linked external documents and deleted/inaccessible comments are not proven captured.
+Descriptions and all returned comment pages are archived as captured, except reserved generation-marker escaping and the 2026-12-01 rewrite of tracker links and names (Plane EVE-375). Acceptance criteria, prose blockers and decisions stay in their source context below; no approval is inferred from a label, status, author name or automated summary. The latest binding owner comment governs until the human timeline/decision index is updated. Missing authors are marked unavailable; no comments means a successfully enumerated empty connection. Attachment titles are kept where the capture supplied them. Attachment binaries and signed links were not archived. Linked external documents and deleted or inaccessible comments are not proven captured.
 
-## Linear description
+## Description
 
 ## Goal
 
@@ -33,12 +33,12 @@ An agent run (long-lived, multi-step, streaming) survives a shard move or runner
 
 ## Context
 
-* Found in <issue id="37a1be99-529e-478c-a187-48c120672aeb" label="EVE-18" href="https://linear.app/resnovas/issue/EVE-18/s5-verify-sharding-across-two-independent-runners-with-drain-and" />. Evidence: `/mnt/project-files/eve-18/` (scenario folders `drain` and `killnorestart`, `analysis.txt`, "long jobs" section).
+* Found in [EVE-18](https://app.plane.so/tgtgamer/browse/EVE-292/). Evidence: `/mnt/project-files/eve-18/` (scenario folders `drain` and `killnorestart`, `analysis.txt`, "long jobs" section).
 * A persisted 25s entity RPC (`Long`) stood in for an agent run. With @effect/cluster 0.56.4:
   * SIGTERM of the owning runner: the runner waits up to `entityTerminationTimeout` (15s default) for the handler. When the run had more than 15s left it was interrupted (`long-interrupted`) and the new owner started it again from the beginning (first drain run: interrupted at +15s, restarted on the other runner, finished 25s later).
   * SIGKILL: the run restarted from the beginning on the surviving runner 36s later (killnorestart: start 22:21:51, restart 22:22:39, done 22:23:04).
 * The caller still got one reply, so the reply is at-least-once-executed, exactly-once-replied. Any side effects inside the run (LLM spend, tool calls, emails, DMX output) would happen twice.
-* <issue id="5c7aeec2-d49c-4028-9eca-1bc641d3618c" label="EVE-13" href="https://linear.app/resnovas/issue/EVE-13/establish-modular-core-foundations-for-database-adapters-expo-and" /> D3: sharding takes priority over agent convenience, so the fix belongs in how agent runs are modelled, not in pinning entities.
+* [EVE-13](https://app.plane.so/tgtgamer/browse/EVE-46/) D3: sharding takes priority over agent convenience, so the fix belongs in how agent runs are modelled, not in pinning entities.
 
 ## Work
 
@@ -59,18 +59,18 @@ Choosing the model provider, the streaming transport (see the streaming issue), 
 
 Test green in `node --run check`; comment on this issue with the test name and its output.
 
-## Linear comments (3)
+## Comments (3)
 
 ### Comment 8353a937-8688-4b53-87e7-edabeb9aece4
 
-Author: GitHub. Created: 2026-10-31T22:29:48.459Z; updated: 2026-10-31T22:29:48.410Z. [Live discussion source](https://linear.app/resnovas/issue/EVE-34/agent-runs-restart-from-scratch-when-their-shard-moves) (comment ID above). Parent: None. Resolved: Not recorded.
+Author: GitHub. Created: 2026-10-31T22:29:48.459Z; updated: 2026-10-31T22:29:48.410Z. Parent: None. Resolved: Not recorded.
 
 This comment thread is synced to a corresponding [GitHub issue](https://github.com/Resnovas/Eventiva/issues/801). All replies are displayed in both locations.
 
 
 ### Comment 01bffbbf-3f7b-433e-9397-e964b555037c
 
-Author: jonathan@resnovas.com. Created: 2026-11-17T12:03:57.708Z; updated: 2026-11-17T12:03:57.576Z. [Live discussion source](https://linear.app/resnovas/issue/EVE-34/agent-runs-restart-from-scratch-when-their-shard-moves) (comment ID above). Parent: None. Resolved: Not recorded.
+Author: jonathan@resnovas.com. Created: 2026-11-17T12:03:57.708Z; updated: 2026-11-17T12:03:57.576Z. Parent: None. Resolved: Not recorded.
 
 ## Readiness evidence and proposed implementation packet - 2026-11-17
 
@@ -121,7 +121,7 @@ Request these paths from the coordinator before implementation; this comment doe
 
 apps/server/src/backend.ts and cluster.ts are READ/REUSE dependencies, not preemptively reserved edits: the registration callback already exists. If actual composition requires an edit, obtain a specific extension first. No apps/server project/package/tsconfig changes are expected: existing test discovery and uncached cluster-conformance already cover these paths.
 
-Do not touch packages/contracts/src (T-767bce45), root/Nx/CI, documentation checker/ratchet/planning generators, kernel mutation-owner source/tests (T-66e90dd6), LLMS.md, graphify-out, or shared debt/planning outputs. The coordinator owns later canonical planning mirror updates, docgen/Graphify and combined delivery. This analysis leaves the repository mirror intentionally unchanged under the explicit no-file-change instruction; the new Linear comment is newer evidence pending that coordinated mirror refresh.
+Do not touch packages/contracts/src (T-767bce45), root/Nx/CI, documentation checker/ratchet/planning generators, kernel mutation-owner source/tests (T-66e90dd6), LLMS.md, graphify-out, or shared debt/planning outputs. The coordinator owns later canonical planning mirror updates, docgen/Graphify and combined delivery. This analysis leaves the repository mirror intentionally unchanged under the explicit no-file-change instruction; the new tracker comment is newer evidence pending that coordinated mirror refresh.
 
 ### Validation / done signal for this bounded checkpoint
 
@@ -144,12 +144,12 @@ Before executing SQL tests, provide the already approved disposable loopback eve
 
 Escalate to the coordinator if a shared schema/export/migration/root/kernel change becomes necessary, or production integration cannot fail closed without the missing pin/fence adapter. If the requested deliverable is instead complete production-agent acceptance now, EVE-52 and EVE-54's durable pin/fence integration are genuine prerequisites; do not disguise a scripted checkpoint as that outcome. No owner override or dependency approval is requested for the proposed no-new-dependency foundation.
 
-Tools/limits: local Graphify query returned not set up; no setup/hooks/files were installed for this analysis. Graphify Cloud memory and gateway tools were unavailable; direct connected Linear MCP, current local source and exact installed vendor source were used. No runtime or acceptance tests were rerun. Read-only git status was clean. Readiness source: https://ampcode.com/artifacts/parallel-issue-readiness-16db0d8a-418b-41c1-a47d-fe661bff7fb0 . Analysis thread: https://ampcode.com/threads/T-afee3f44-ff49-4609-8aec-3a890dc3344b .
+Tools/limits: local Graphify query returned not set up; no setup/hooks/files were installed for this analysis. Graphify Cloud memory and gateway tools were unavailable; direct connected tracker MCP, current local source and exact installed vendor source were used. No runtime or acceptance tests were rerun. Read-only git status was clean. Readiness source: https://ampcode.com/artifacts/parallel-issue-readiness-16db0d8a-418b-41c1-a47d-fe661bff7fb0 . Analysis thread: https://ampcode.com/threads/T-afee3f44-ff49-4609-8aec-3a890dc3344b .
 
 
 ### Comment b52be1a7-b8d8-426f-877a-296deb20d658
 
-Author: Amp. Created: 2026-11-17T12:30:44.927Z; updated: 2026-11-17T12:30:44.889Z. [Live discussion source](https://linear.app/resnovas/issue/EVE-34/agent-runs-restart-from-scratch-when-their-shard-moves) (comment ID above). Parent: None. Resolved: Not recorded.
+Author: Amp. Created: 2026-11-17T12:30:44.927Z; updated: 2026-11-17T12:30:44.889Z. Parent: None. Resolved: Not recorded.
 
 ## Bounded AgentRun checkpoint evidence - 2026-11-17
 
@@ -182,10 +182,10 @@ Interrupt test proves the short handle submits the engine's persisted signal whi
 
 Only disposable loopback eventiva_test PostgreSQL, exact approved postgres:17.12-bookworm@sha256:40865bc877a289da75963d97d72b59633f639fc5af7a4e856bfa3714cae5b536, existing expiry before 2026-11-22 UTC/earlier trigger, 2 CPU / 1 GiB / 256 PIDs / 256 MiB tmpfs / no-new-privileges. Generated credentials, isolated databases, no production URL/external ingestion; unconditional runner/database/container/network teardown completed. No exception renewal or scan claim.
 
-Source patch SHA256: 7897d548d29e5a52e04ad3d7a382f2a3a4652214899a7009cc7ac4f1edad730e. Coordinator owns integration, planning mirror/timeline, LLMS/Graphify, combined verification and delivery. No commit or push from this lane. Graphify local query unavailable (not set up); Graphify Cloud/gateway unavailable; used direct connected Linear/Context7 and pinned installed source. No production SLA, exactly-once external spend/output, module/provider/schema pin resolution/fencing, agent loop, streams, scheduling/reaping or cross-transport cancellation acceptance.
+Source patch SHA256: 7897d548d29e5a52e04ad3d7a382f2a3a4652214899a7009cc7ac4f1edad730e. Coordinator owns integration, planning mirror/timeline, LLMS/Graphify, combined verification and delivery. No commit or push from this lane. Graphify local query unavailable (not set up); Graphify Cloud/gateway unavailable; used direct connected tracker/Context7 and pinned installed source. No production SLA, exactly-once external spend/output, module/provider/schema pin resolution/fencing, agent loop, streams, scheduling/reaping or cross-transport cancellation acceptance.
 
 Source/evidence thread: https://ampcode.com/threads/T-5a85c8b5-cf76-429d-b85e-30bc35c680a4
-<!-- linear:generated:end -->
+<!-- planning:generated:end -->
 
 ## Repository context (human-maintained)
 

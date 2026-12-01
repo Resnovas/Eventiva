@@ -1,12 +1,12 @@
 # EVE-324 hosted Graphify publisher proof
 
-This receipt belongs to [EVE-324](https://linear.app/resnovas/issue/EVE-324) / [Eventiva #1144](https://github.com/Resnovas/Eventiva/issues/1144), a child of [EVE-305](https://linear.app/resnovas/issue/EVE-305) / [Eventiva #1108](https://github.com/Resnovas/Eventiva/issues/1108). Ownership of both stays with the existing [implementation thread](https://ampcode.com/threads/T-01a21be5-639d-7648-a3d5-d9b54cf795e2). This session added a read-only evidence slice only.
+This receipt belongs to [EVE-324](https://app.plane.so/tgtgamer/browse/EVE-51/) / [Eventiva #1144](https://github.com/Resnovas/Eventiva/issues/1144), a child of [EVE-305](https://app.plane.so/tgtgamer/browse/EVE-11/) / [Eventiva #1108](https://github.com/Resnovas/Eventiva/issues/1108). Ownership of both stays with the existing [implementation thread](https://ampcode.com/threads/T-01a21be5-639d-7648-a3d5-d9b54cf795e2). This session added a read-only evidence slice only.
 
-The session's instruction on 2026-11-28 was not to change `timeline.md` or the roadmap SVGs on branches, citing [EVE-326](https://linear.app/resnovas/issue/EVE-326). EVE-326 has no recorded owner decision yet, so the [lifecycle procedure](README.md#development-task-lifecycle-and-mapping) still asks for a timeline entry. This record leaves both unchanged.
+The session's instruction on 2026-11-28 was not to change `timeline.md` or the roadmap SVGs on branches, citing [EVE-326](https://app.plane.so/tgtgamer/browse/EVE-8/). EVE-326 has no recorded owner decision yet, so the [lifecycle procedure](README.md#development-task-lifecycle-and-mapping) still asks for a timeline entry. This record leaves both unchanged.
 
-Plane now holds the Graphify issues under new numbers: EVE-324 is Plane EVE-51, EVE-325 is Plane EVE-50 and EVE-305 is Plane EVE-11. Plane numbers collide with unrelated Linear issues, so repository references keep the Linear identifiers.
+Plane now holds the Graphify issues under new numbers: EVE-324 is Plane EVE-51, EVE-325 is Plane EVE-50 and EVE-305 is Plane EVE-11. Plane numbers collide with unrelated pre-import tracker issues, so repository references keep the pre-import identifiers.
 
-A Claude Code session (`claude-opus-5-5`) in T3 Code checked the evidence below at about 20:25 UTC on 2026-11-28. It has no shareable thread link. GitHub values come from the REST API or from downloaded artifacts; mappings come from Linear and Plane. This session dispatched, re-ran, merged and reconfigured nothing.
+A Claude Code session (`claude-opus-5-5`) in T3 Code checked the evidence below at about 20:25 UTC on 2026-11-28. It has no shareable thread link. GitHub values come from the REST API or from downloaded artifacts; mappings come from the pre-import tracker and Plane. This session dispatched, re-ran, merged and reconfigured nothing.
 
 ## Scheduled runs
 

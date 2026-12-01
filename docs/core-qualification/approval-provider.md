@@ -4,7 +4,7 @@
 
 The [current wiring report](approval-wiring.md#current-implementation-checkpoint---2026-11-19) supersedes this retained standalone checkpoint's implementation/approval holds, not its historical test outcomes. A reconciles the provider into the registered consent host and same-client routed backend on published B base `129069e001a175b924072f29965123fccfb26768`. The checked ingress to `issueApproval` is the existing storage `JsonValue`, not erased `unknown`; registered completion also supplies the exact reviewed expiry. `Approvals.get(id, target)`, accepting `use` and `transaction` are mandatory. Mutation use follows post-handler live revalidation inside Integrity; approved reads pair use and mandatory audit atomically, without read-result caching. Replay refreshes authority without creating another use decision.
 
-The record's exact producer invariant is now `retainUntil = approvalRetentionEnd(usedAt ?? revokedAt ?? expiresAt, retention)`. First use/cancel replaces the provisional expiry anchor; replay never renews it. Schema and SQL CAS validate that same transition. Cleanup enforcement remains separate C work, not an implemented purge or whole-database erasure guarantee. Jonathan's explicit approval of BOTH setup-only synthetic-history corrections is recorded in the [resumption checkpoint](https://linear.app/resnovas/issue/EVE-275#comment-05fd0efd-e0fa-4e05-9096-515baa9b5c09); each correction requires its own signed commit with every assertion unchanged. Final combined normal coverage, delivery and hosted CI belong to the current wiring lifecycle, not the older-base results below. The [later binding policy amendment](approval-wiring.md#binding-policy-amendment---2026-11-19) selects one-hour rolling trusted server authentication policy and explicit resource-scoped cancellation grants, superseding the unselected-policy wording in this historical report. Rolling renewal and resource-permission reconciliation remain follow-up implementation, not acceptance or activation. No step-up, spend or activation is selected.
+The record's exact producer invariant is now `retainUntil = approvalRetentionEnd(usedAt ?? revokedAt ?? expiresAt, retention)`. First use/cancel replaces the provisional expiry anchor; replay never renews it. Schema and SQL CAS validate that same transition. Cleanup enforcement remains separate C work, not an implemented purge or whole-database erasure guarantee. Jonathan's explicit approval of BOTH setup-only synthetic-history corrections is recorded in the [resumption checkpoint](https://github.com/Resnovas/Eventiva/issues/1063#issuecomment-7021061909); each correction requires its own signed commit with every assertion unchanged. Final combined normal coverage, delivery and hosted CI belong to the current wiring lifecycle, not the older-base results below. The [later binding policy amendment](approval-wiring.md#binding-policy-amendment---2026-11-19) selects one-hour rolling trusted server authentication policy and explicit resource-scoped cancellation grants, superseding the unselected-policy wording in this historical report. Rolling renewal and resource-permission reconciliation remain follow-up implementation, not acceptance or activation. No step-up, spend or activation is selected.
 
 ## START - 2026-11-19T09:28:43Z
 
@@ -13,7 +13,7 @@ the [coordinator](https://ampcode.com/threads/T-d57222d4-a392-4a67-bcea-43f0bda5
 This lane starts from published main
 `23baec94dc9f7dbdf5df70bccf92862bcff2eb09`, not the coordinator's unpublished
 Caller repair. The original signed proof checkpoint and branch remain preserved.
-Verified pair: [EVE-275](https://linear.app/resnovas/issue/EVE-275) and OPEN
+Verified pair: [EVE-275](https://app.plane.so/tgtgamer/browse/EVE-321/) and OPEN
 [Resnovas/Eventiva#1063](https://github.com/Resnovas/Eventiva/issues/1063), with
 independently read linkback comment 6988293684. Whole issue/Core remain open.
 
@@ -34,14 +34,11 @@ is permission for isolated local editing/testing only: the exact AI-11 maintaine
 decision remains pending. Jonathan's separate Caller fixture acceptance at
 `3c54a0f5` does not accept this candidate. Keep its eventual local commit separate
 from provider source and do not publish it before that exact acceptance.
-Recorded on
-[Linear](https://linear.app/resnovas/issue/EVE-275#comment-e37a6400-1379-4c72-bcc6-19c96d2062f4)
-and independently read back on
-[GitHub](https://github.com/Resnovas/Eventiva/issues/1063#issuecomment-7005765812).
-The later approval-boundary clarification is recorded on
-[Linear](https://linear.app/resnovas/issue/EVE-275#comment-412799c4-a21d-45db-83bd-672a229901bc)
-and independently read back on
-[GitHub](https://github.com/Resnovas/Eventiva/issues/1063#issuecomment-7005967592).
+Recorded as a tracker comment and independently read back from its
+[GitHub copy](https://github.com/Resnovas/Eventiva/issues/1063#issuecomment-7005765812).
+The later approval-boundary clarification is a tracker comment, independently
+read back from its
+[GitHub copy](https://github.com/Resnovas/Eventiva/issues/1063#issuecomment-7005967592).
 
 Approved: tenant SQL evidence, own pending cancellation; scope-limited independently
 grantable cancellation for event leads/security administrators; tenant lifetime
@@ -63,15 +60,14 @@ of three new approval modules, two new specs, two migration 0012 files and narro
 production route, service activation, host/execution change or shared generated
 output is included. The original signed proof checkpoint remains separate.
 
-START evidence was posted as Amp on
-[Linear](https://linear.app/resnovas/issue/EVE-275#comment-514bdca6-fea6-45e9-b76f-35dfdcfbca7b)
-and independently read back on
-[GitHub](https://github.com/Resnovas/Eventiva/issues/1063#issuecomment-7005178087).
+START evidence was posted as Amp in a tracker comment and independently read
+back from its
+[GitHub copy](https://github.com/Resnovas/Eventiva/issues/1063#issuecomment-7005178087).
 
 Approved A2 bindings remain grounded in
-[EVE-40 A2](https://linear.app/resnovas/issue/EVE-40#comment-ed996139-45e9-4c0d-ab14-2a5f0f19afdc),
+[EVE-40 A2](../planning/issues/EVE-40.md#comment-ed996139-45e9-4c0d-ab14-2a5f0f19afdc),
 with A1 live authorization and transaction semantics in
-[EVE-40 A1](https://linear.app/resnovas/issue/EVE-40#comment-a412365e-b4df-4172-a316-606b06a7e763).
+[EVE-40 A1](../planning/issues/EVE-40.md#comment-a412365e-b4df-4172-a316-606b06a7e763).
 The November 19 product decisions were relayed by the coordinator; this report
 does not infer a broader approval protocol or production activation authorization.
 

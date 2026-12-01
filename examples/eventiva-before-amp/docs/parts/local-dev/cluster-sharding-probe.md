@@ -2,7 +2,7 @@
 
 ## Decision
 
-Eventiva keeps the existing Effect Cluster platform (`@effect/cluster` 0.56.4 with SQL runner and message storage) as the base for server-side sharding and load distribution. Decided by Jonathan on 2026-10-31 after the two-runner probe in Linear EVE-18; parent spec EVE-13.
+Eventiva keeps the existing Effect Cluster platform (`@effect/cluster` 0.56.4 with SQL runner and message storage) as the base for server-side sharding and load distribution. Decided by Jonathan on 2026-10-31 after the two-runner probe in tracker issue EVE-18; parent spec EVE-13.
 
 The gaps the probe found are tracked as tasks:
 

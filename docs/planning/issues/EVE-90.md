@@ -1,9 +1,9 @@
-<!-- linear:generated:start -->
+<!-- planning:generated:start -->
 # EVE-90: F11.2 Build posting rules that turn sales, stock and payroll events into journals
 
-[Live Linear source](https://linear.app/resnovas/issue/EVE-90/f112-build-posting-rules-that-turn-sales-stock-and-payroll-events-into) | [Issue index](README.md) | [Maintained timeline](../timeline.md)
+Plane work item: [EVE-160](https://app.plane.so/tgtgamer/browse/EVE-160/) | [Issue index](README.md) | [Maintained timeline](../timeline.md)
 
-Snapshot: 2026-11-17; Linear updated: 2026-11-16T18:50:45.159Z. Generated source mirror; edit Linear and refresh, not this region.
+Snapshot: 2026-11-17; source updated: 2026-11-16T18:50:45.159Z. Generated archive record; regenerate with node tools/documentation/issue-archive.mjs, do not edit this region.
 
 | Field | Value |
 | --- | --- |
@@ -21,11 +21,11 @@ Snapshot: 2026-11-17; Linear updated: 2026-11-16T18:50:45.159Z. Generated source
 
 ## Publication omissions and authority
 
-Enumerated visible EVE set: 259; mirrored: 258. Enumeration timestamp: 2026-11-17T07:42:41.684Z. EVE-10 is deliberately excluded under Jonathan's 2026-11-17 instruction because it belongs to a different repository; its Linear/GitHub records are not deleted by this tool. The identifier hash above, when shown, covers mirrored issues only.
+Enumerated visible EVE set: 259; archived: 258. Enumeration timestamp: 2026-11-17T07:42:41.684Z. EVE-10 is deliberately excluded under Jonathan's 2026-11-17 instruction because it belongs to a different repository; its tracker and GitHub records are not deleted by this tool. The identifier hash above, when shown, covers archived issues only.
 
-Descriptions and all returned comment pages are synchronized verbatim, except reserved generation-marker escaping. Acceptance criteria, prose blockers and decisions stay in their source context below; no approval is inferred from a label, status, author name or automated summary. The latest binding owner comment governs until the human timeline/decision index is updated. Missing authors are marked unavailable; no comments means a successfully enumerated empty connection. Attachment titles are retained when supplied by the acquisition service, but binary content and short-lived signed download URLs are not mirrored. Follow the live source to download attachments; linked external documents and deleted/inaccessible comments are not proven captured.
+Descriptions and all returned comment pages are archived as captured, except reserved generation-marker escaping and the 2026-12-01 rewrite of tracker links and names (Plane EVE-375). Acceptance criteria, prose blockers and decisions stay in their source context below; no approval is inferred from a label, status, author name or automated summary. The latest binding owner comment governs until the human timeline/decision index is updated. Missing authors are marked unavailable; no comments means a successfully enumerated empty connection. Attachment titles are kept where the capture supplied them. Attachment binaries and signed links were not archived. Linked external documents and deleted or inaccessible comments are not proven captured.
 
-## Linear description
+## Description
 
 ## Goal
 
@@ -33,12 +33,12 @@ Every money event from another feature set posts to the ledger exactly once, thr
 
 ## Context
 
-* Parent [EVE-69](<https://linear.app/resnovas/issue/EVE-69/f11-accounting-ledgers-invoices-bills-event-budgets-and-tax>) sections 4 and 8. Builds on F11.1 ([EVE-74](<https://linear.app/resnovas/issue/EVE-74/f111-build-the-ledger-port-chart-of-accounts-journals-and-periods>)) and the change feed ([EVE-45](<https://linear.app/resnovas/issue/EVE-45/p16-build-the-change-flow-domain-events-and-a-durable-resource-change>)). Durable consumption runs on Effect Cluster ([EVE-54](<https://linear.app/resnovas/issue/EVE-54/p18c-build-durable-agent-runs-on-effect-cluster-and-workflow>)); sharding decisions from [EVE-18](<https://linear.app/resnovas/issue/EVE-18/s5-verify-sharding-across-two-independent-runners-with-drain-and>) apply.
+* Parent [EVE-69](<https://app.plane.so/tgtgamer/browse/EVE-39/>) sections 4 and 8. Builds on F11.1 ([EVE-74](<https://app.plane.so/tgtgamer/browse/EVE-161/>)) and the change feed ([EVE-45](<https://app.plane.so/tgtgamer/browse/EVE-265/>)). Durable consumption runs on Effect Cluster ([EVE-54](<https://app.plane.so/tgtgamer/browse/EVE-311/>)); sharding decisions from [EVE-18](<https://app.plane.so/tgtgamer/browse/EVE-292/>) apply.
 * Agreed inputs from other sets (2026-11-01):
   * F9 sales: `sales:order_paid`, `sales:refund_completed`, `sales:payment_fee_recorded`, `sales:payout_settled`, `sales:register_session_closed` (cash over or short). Each carries order id, F1 Event id, channel, lines with net, F11 tax code id and tax amount in integer minor units, currency and provider payout id.
-  * F6 warehousing ([EVE-63](<https://linear.app/resnovas/issue/EVE-63/f6-warehousing-and-inventory-equipment-stock-availability-purchasing>)): `inventory:goods_received` per receipt (PO line ids, quantities, unit cost, F1 Event id, supplier) and `inventory:valuation_exported` per period (depreciation, average-cost movements, asset additions and retirements, write-offs).
+  * F6 warehousing ([EVE-63](<https://app.plane.so/tgtgamer/browse/EVE-43/>)): `inventory:goods_received` per receipt (PO line ids, quantities, unit cost, F1 Event id, supplier) and `inventory:valuation_exported` per period (depreciation, average-cost movements, asset additions and retirements, write-offs).
   * F8 ticketing: ticket sales arrive through F9 orders unless F8 states otherwise on its parent issue.
-  * F12 payroll (<issue id="335d2890-1b10-44eb-89f0-b9a032afacfa" label="EVE-61" href="https://linear.app/resnovas/issue/EVE-61/f12-payroll-pay-staff-and-crew-from-rosters-and-approved-timesheets" />, emitted by <issue id="a060ed52-422b-4a20-ba8e-cc47ca2a79de" label="EVE-96" href="https://linear.app/resnovas/issue/EVE-96/f127-build-the-payments-file-and-the-pay-run-events-for-accounting" />, agreed 2026-11-01): `payroll:run_approved` once per run when it completes, idempotency key = run id, with pay date, period, and per F1 Event, Phase and Department the gross pay, employer NI, employer pension, employee deductions (PAYE, employee NI, pension, student loan, other) and net pay in integer minor units with currency, plus a separate freelancer self-bill totals block. `payroll:run_reversed` carries correcting amounts in the same shape and posts as a reversal. F12 posts no journals; RTI filing sits with the payroll provider, not F11 or F12.
+  * F12 payroll ([EVE-61](https://app.plane.so/tgtgamer/browse/EVE-45/), emitted by [EVE-96](https://app.plane.so/tgtgamer/browse/EVE-224/), agreed 2026-11-01): `payroll:run_approved` once per run when it completes, idempotency key = run id, with pay date, period, and per F1 Event, Phase and Department the gross pay, employer NI, employer pension, employee deductions (PAYE, employee NI, pension, student loan, other) and net pay in integer minor units with currency, plus a separate freelancer self-bill totals block. `payroll:run_reversed` carries correcting amounts in the same shape and posts as a reversal. F12 posts no journals; RTI filing sits with the payroll provider, not F11 or F12.
 
 ## Scope
 
@@ -53,14 +53,14 @@ Every money event from another feature set posts to the ledger exactly once, thr
 * Replay of the same 500 events twice produces the same ledger balances as one pass (idempotency test).
 * A ticket sold for a future F1 Event posts to deferred revenue, then moves to revenue on the event date by a scheduled job.
 * An event with no matching rule lands in exceptions and posts after a rule is added and the exception retried.
-* Runner loss mid-batch (two runners, as in <issue id="37a1be99-529e-478c-a187-48c120672aeb" label="EVE-18" href="https://linear.app/resnovas/issue/EVE-18/s5-verify-sharding-across-two-independent-runners-with-drain-and" />) loses and duplicates nothing.
+* Runner loss mid-batch (two runners, as in [EVE-18](https://app.plane.so/tgtgamer/browse/EVE-292/)) loses and duplicates nothing.
 
 ## Posting integrity clarifications (2026-11-16)
 
 These clarify the existing F11.2 scope; they do not introduce a new ledger engine, provider integration, dependency, or event type.
 
 * At posting time, persist the resolved account IDs, dimensions, source event ID, applied posting-rule ID/version, and entry kind on the immutable journal/posting audit record. Later rule edits or account renames must not rewrite posted history; corrections use the existing reversal mechanism.
-* Before atomic persistence, validate that debit and credit totals balance exactly in currency-specific integer minor units, with no floating-point conversion. Preserve <issue id="f12d2c25-0d77-425f-b610-f66d2ad99b32" label="EVE-74" href="https://linear.app/resnovas/issue/EVE-74/f111-build-the-ledger-port-chart-of-accounts-journals-and-periods" />'s multi-currency precision model (including zero- and three-decimal currencies). Enforce durable, tenant-scoped uniqueness of the logical posting effect by source event and entry kind, including rule-revision/retry races; rule version is audit metadata, not a way to permit reposting the same effect. Legitimate distinct entries and reversals must remain possible with stable identities.
+* Before atomic persistence, validate that debit and credit totals balance exactly in currency-specific integer minor units, with no floating-point conversion. Preserve [EVE-74](https://app.plane.so/tgtgamer/browse/EVE-161/)'s multi-currency precision model (including zero- and three-decimal currencies). Enforce durable, tenant-scoped uniqueness of the logical posting effect by source event and entry kind, including rule-revision/retry races; rule version is audit metadata, not a way to permit reposting the same effect. Legitimate distinct entries and reversals must remain possible with stable identities.
 * Preserve separate journal lines or traceable allocations for gross receipts, tax liabilities, processor fees, refunds and clearing/bank settlements, so net payouts can be reconciled to underlying source transactions across orders and periods. Keep jurisdiction-specific tax reporting and external accounting exports in their existing feature scopes.
 
 Additional acceptance checks:
@@ -77,18 +77,18 @@ Effect-TS v3; no new dependency; posting runs server-side only; flag `f11-accoun
 
 Merged with the idempotency and runner-loss tests green, and the default rule table posted here as a comment.
 
-## Linear comments (3)
+## Comments (3)
 
 ### Comment b4bee358-1056-4bc2-803f-f0119edcb9a4
 
-Author: GitHub. Created: 2026-11-01T13:07:14.935Z; updated: 2026-11-01T13:07:14.911Z. [Live discussion source](https://linear.app/resnovas/issue/EVE-90/f112-build-posting-rules-that-turn-sales-stock-and-payroll-events-into) (comment ID above). Parent: None. Resolved: Not recorded.
+Author: GitHub. Created: 2026-11-01T13:07:14.935Z; updated: 2026-11-01T13:07:14.911Z. Parent: None. Resolved: Not recorded.
 
 This comment thread is synced to a corresponding [GitHub issue](https://github.com/Resnovas/Eventiva/issues/857). All replies are displayed in both locations.
 
 
 ### Comment 065c3add-71db-4c81-a071-fc67c42945c5
 
-Author: GitHub. Created: 2026-11-16T07:32:23.000Z; updated: 2026-11-16T07:32:23.000Z. [Live discussion source](https://linear.app/resnovas/issue/EVE-90/f112-build-posting-rules-that-turn-sales-stock-and-payroll-events-into) (comment ID above). Parent: b4bee358-1056-4bc2-803f-f0119edcb9a4. Resolved: Not recorded.
+Author: GitHub. Created: 2026-11-16T07:32:23.000Z; updated: 2026-11-16T07:32:23.000Z. Parent: b4bee358-1056-4bc2-803f-f0119edcb9a4. Resolved: Not recorded.
 
 Keeping posting rules declarative outside individual feature sets is the cleanest way to avoid scattered, un-auditable journal writes.
 
@@ -109,7 +109,7 @@ If a deterministic multi-channel clearing reference helps as you design CSV/API 
 
 ### Comment 3b6caf28-6c0c-427e-bb4c-51aa94af312b
 
-Author: jonathan@resnovas.com. Created: 2026-11-16T18:50:45.221Z; updated: 2026-11-16T18:50:45.159Z. [Live discussion source](https://linear.app/resnovas/issue/EVE-90/f112-build-posting-rules-that-turn-sales-stock-and-payroll-events-into) (comment ID above). Parent: b4bee358-1056-4bc2-803f-f0119edcb9a4. Resolved: Not recorded.
+Author: jonathan@resnovas.com. Created: 2026-11-16T18:50:45.221Z; updated: 2026-11-16T18:50:45.159Z. Parent: b4bee358-1056-4bc2-803f-f0119edcb9a4. Resolved: Not recorded.
 
 Thanks @hadesloc for taking the time to review the F11.2 posting-rule design. Your technical observations were useful.
 
@@ -122,7 +122,7 @@ For transparency, we're replacing the original comment with this project-maintai
 >
 > “Separate gross, fee, tax, and cutoff lines”
 
-**What we incorporated into [EVE-90](https://linear.app/resnovas/issue/EVE-90):**
+**What we incorporated into [EVE-90](https://app.plane.so/tgtgamer/browse/EVE-160/):**
 1. Persist resolved account IDs, dimensions and applied posting-rule version with immutable posting history, so later account renames or rule changes cannot alter closed journals.
 2. Strengthen exact debit/credit balancing and durable idempotency tests across concurrent deliveries, rule revisions, retries and reversals. We use currency-aware integer *minor units*, not fixed cents, to retain the existing GBP/JPY/BHD model. Importantly, rule version is audit metadata rather than part of a uniqueness key that could permit the same logical posting twice.
 3. Add gross-to-net reconciliation acceptance checks covering tax, processor fees, refunds, clearing and payouts spanning multiple orders or accounting periods.
@@ -130,7 +130,7 @@ For transparency, we're replacing the original comment with this project-maintai
 These are scoped clarifications to the already approved F11.2/F11.1 ledger architecture, not new feature sets or dependencies. The US-specific Form 1099-K treatment, external CLI, templates and paid materials are not being adopted.
 
 Thank you again for the constructive engineering input — it has directly improved the precision of our acceptance criteria.
-<!-- linear:generated:end -->
+<!-- planning:generated:end -->
 
 ## Repository context (human-maintained)
 

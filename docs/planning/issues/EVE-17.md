@@ -1,9 +1,9 @@
-<!-- linear:generated:start -->
+<!-- planning:generated:start -->
 # EVE-17: S4: Choose the offline sync engine for record edits and live text and canvas editing
 
-[Live Linear source](https://linear.app/resnovas/issue/EVE-17/s4-choose-the-offline-sync-engine-for-record-edits-and-live-text-and) | [Issue index](README.md) | [Maintained timeline](../timeline.md)
+Plane work item: [EVE-293](https://app.plane.so/tgtgamer/browse/EVE-293/) | [Issue index](README.md) | [Maintained timeline](../timeline.md)
 
-Snapshot: 2026-11-17; Linear updated: 2026-11-15T21:54:48.748Z. Generated source mirror; edit Linear and refresh, not this region.
+Snapshot: 2026-11-17; source updated: 2026-11-15T21:54:48.748Z. Generated archive record; regenerate with node tools/documentation/issue-archive.mjs, do not edit this region.
 
 | Field | Value |
 | --- | --- |
@@ -21,11 +21,11 @@ Snapshot: 2026-11-17; Linear updated: 2026-11-15T21:54:48.748Z. Generated source
 
 ## Publication omissions and authority
 
-Enumerated visible EVE set: 259; mirrored: 258. Enumeration timestamp: 2026-11-17T07:42:41.684Z. EVE-10 is deliberately excluded under Jonathan's 2026-11-17 instruction because it belongs to a different repository; its Linear/GitHub records are not deleted by this tool. The identifier hash above, when shown, covers mirrored issues only.
+Enumerated visible EVE set: 259; archived: 258. Enumeration timestamp: 2026-11-17T07:42:41.684Z. EVE-10 is deliberately excluded under Jonathan's 2026-11-17 instruction because it belongs to a different repository; its tracker and GitHub records are not deleted by this tool. The identifier hash above, when shown, covers archived issues only.
 
-Descriptions and all returned comment pages are synchronized verbatim, except reserved generation-marker escaping. Acceptance criteria, prose blockers and decisions stay in their source context below; no approval is inferred from a label, status, author name or automated summary. The latest binding owner comment governs until the human timeline/decision index is updated. Missing authors are marked unavailable; no comments means a successfully enumerated empty connection. Attachment titles are retained when supplied by the acquisition service, but binary content and short-lived signed download URLs are not mirrored. Follow the live source to download attachments; linked external documents and deleted/inaccessible comments are not proven captured.
+Descriptions and all returned comment pages are archived as captured, except reserved generation-marker escaping and the 2026-12-01 rewrite of tracker links and names (Plane EVE-375). Acceptance criteria, prose blockers and decisions stay in their source context below; no approval is inferred from a label, status, author name or automated summary. The latest binding owner comment governs until the human timeline/decision index is updated. Missing authors are marked unavailable; no comments means a successfully enumerated empty connection. Attachment titles are kept where the capture supplied them. Attachment binaries and signed links were not archived. Linked external documents and deleted or inaccessible comments are not proven captured.
 
-## Linear description
+## Description
 
 ## Goal
 
@@ -33,7 +33,7 @@ Pick the sync machinery that gives offline-first record and field editing plus l
 
 ## Context
 
-* Spec: <issue id="5c7aeec2-d49c-4028-9eca-1bc641d3618c" label="EVE-13" href="https://linear.app/resnovas/issue/EVE-13/establish-modular-core-foundations-for-database-adapters-expo-and" /> Offline-first collaborative foundation (both editing models, designed and validated together from the start).
+* Spec: [EVE-13](https://app.plane.so/tgtgamer/browse/EVE-46/) Offline-first collaborative foundation (both editing models, designed and validated together from the start).
 * Database pair: Postgres/Neon via Drizzle, SQLite local. House data reference: `.agents/skills/coding-preferences/references/data.md`.
 * Upstream Agent-Native uses Yjs for collaboration (`packages/core/src/collab/`) and has no SQLite adapter.
 * Convex was considered by Jonathan but not evaluated; include it.
@@ -58,20 +58,20 @@ Comment with the table, prototype results and one action decision: adopt engine 
 
 ## Escalation
 
-Any candidate that requires a paid hosted service with no self-host path is flagged, not silently chosen. New dependencies go to <issue id="5c7aeec2-d49c-4028-9eca-1bc641d3618c" label="EVE-13" href="https://linear.app/resnovas/issue/EVE-13/establish-modular-core-foundations-for-database-adapters-expo-and" /> for approval.
+Any candidate that requires a paid hosted service with no self-host path is flagged, not silently chosen. New dependencies go to [EVE-13](https://app.plane.so/tgtgamer/browse/EVE-46/) for approval.
 
-## Linear comments (10)
+## Comments (10)
 
 ### Comment 769b419d-d7af-4fe9-9e2f-fd97acfe686e
 
-Author: GitHub. Created: 2026-10-31T21:48:59.404Z; updated: 2026-10-31T21:48:59.383Z. [Live discussion source](https://linear.app/resnovas/issue/EVE-17/s4-choose-the-offline-sync-engine-for-record-edits-and-live-text-and) (comment ID above). Parent: None. Resolved: Not recorded.
+Author: GitHub. Created: 2026-10-31T21:48:59.404Z; updated: 2026-10-31T21:48:59.383Z. Parent: None. Resolved: Not recorded.
 
 This comment thread is synced to a corresponding [GitHub issue](https://github.com/Resnovas/Eventiva/issues/784). All replies are displayed in both locations.
 
 
 ### Comment 917d072f-8a9b-4004-a74d-401433e614b9
 
-Author: jonathan@resnovas.com. Created: 2026-10-31T22:03:07.504Z; updated: 2026-10-31T22:03:07.469Z. [Live discussion source](https://linear.app/resnovas/issue/EVE-17/s4-choose-the-offline-sync-engine-for-record-edits-and-live-text-and) (comment ID above). Parent: None. Resolved: Not recorded.
+Author: jonathan@resnovas.com. Created: 2026-10-31T22:03:07.504Z; updated: 2026-10-31T22:03:07.469Z. Parent: None. Resolved: Not recorded.
 
 ## S4 findings: offline sync engine
 
@@ -170,14 +170,14 @@ Both models converged. The same field resolves to the last write to arrive; diff
 
 ### Comment 75c3959f-05b5-4422-967c-57b909ebd769
 
-Author: jonathan@resnovas.com. Created: 2026-10-31T22:04:01.678Z; updated: 2026-10-31T22:04:01.645Z. [Live discussion source](https://linear.app/resnovas/issue/EVE-17/s4-choose-the-offline-sync-engine-for-record-edits-and-live-text-and) (comment ID above). Parent: 917d072f-8a9b-4004-a74d-401433e614b9. Resolved: Not recorded.
+Author: jonathan@resnovas.com. Created: 2026-10-31T22:04:01.678Z; updated: 2026-10-31T22:04:01.645Z. Parent: 917d072f-8a9b-4004-a74d-401433e614b9. Resolved: Not recorded.
 
 Correction to the last bullet: Eventiva's AGENTS.md exception (058251e) now covers agent sign-off. This session's tooling still blocked committing as Jonathan, so the spike was not pushed to any branch. The code and logs remain in project files under `eve-s4-sync/`.
 
 
 ### Comment 913385af-5c66-483f-b954-6431d4e45c97
 
-Author: jonathan@resnovas.com. Created: 2026-10-31T23:03:52.654Z; updated: 2026-10-31T23:03:52.616Z. [Live discussion source](https://linear.app/resnovas/issue/EVE-17/s4-choose-the-offline-sync-engine-for-record-edits-and-live-text-and) (comment ID above). Parent: None. Resolved: Not recorded.
+Author: jonathan@resnovas.com. Created: 2026-10-31T23:03:52.654Z; updated: 2026-10-31T23:03:52.616Z. Parent: None. Resolved: Not recorded.
 
 ## S4 round two: web and Expo clients
 
@@ -241,14 +241,14 @@ The spike code is in project files: `eve-s4-sync/web`, `eve-s4-sync/expo`, and `
 
 ### Comment ee70430e-1988-4078-ad77-b0745c6026be
 
-Author: jonathan@resnovas.com. Created: 2026-10-31T23:04:04.041Z; updated: 2026-10-31T23:04:04.022Z. [Live discussion source](https://linear.app/resnovas/issue/EVE-17/s4-choose-the-offline-sync-engine-for-record-edits-and-live-text-and) (comment ID above). Parent: 913385af-5c66-483f-b954-6431d4e45c97. Resolved: Not recorded.
+Author: jonathan@resnovas.com. Created: 2026-10-31T23:04:04.041Z; updated: 2026-10-31T23:04:04.022Z. Parent: 913385af-5c66-483f-b954-6431d4e45c97. Resolved: Not recorded.
 
 Correction to finding 4: setting `android.ndkVersion=28.2.13676358` was not verified, because the build stopped earlier, at dependency resolution. Treat it as untested.
 
 
 ### Comment e8304233-6dec-4e8d-8b78-98980b15501f
 
-Author: jonathan@resnovas.com. Created: 2026-10-31T23:35:00.684Z; updated: 2026-10-31T23:35:00.667Z. [Live discussion source](https://linear.app/resnovas/issue/EVE-17/s4-choose-the-offline-sync-engine-for-record-edits-and-live-text-and) (comment ID above). Parent: None. Resolved: Not recorded.
+Author: jonathan@resnovas.com. Created: 2026-10-31T23:35:00.684Z; updated: 2026-10-31T23:35:00.667Z. Parent: None. Resolved: Not recorded.
 
 ## S4 round 3: Expo Android release APK builds
 
@@ -296,7 +296,7 @@ Logs for all three attempts are in `eve-s4-sync/expo/android-build/`. This is a 
 
 ### Comment b56424d9-88a1-4b02-88e6-48653c5bc150
 
-Author: jonathan@resnovas.com. Created: 2026-11-09T21:57:45.809Z; updated: 2026-11-09T21:57:45.787Z. [Live discussion source](https://linear.app/resnovas/issue/EVE-17/s4-choose-the-offline-sync-engine-for-record-edits-and-live-text-and) (comment ID above). Parent: None. Resolved: Not recorded.
+Author: jonathan@resnovas.com. Created: 2026-11-09T21:57:45.809Z; updated: 2026-11-09T21:57:45.787Z. Parent: None. Resolved: Not recorded.
 
 ## Native device test: PowerSync + Yjs on a real Android phone (2026-11-09)
 Run on Jonathan's home network. The local stack (Postgres 16, PowerSync service 1.27.2 and the Node spike backend, via docker compose) ran on a MacBook. The release APK (sha256 cc94414a…d7779, matching the build) ran on an Android phone (powersync-react-native, RN 0.88, Android 37) as bob, and the Expo web build ran in Chrome 157 on the laptop as alice.
@@ -316,7 +316,7 @@ Notes for the decision:
 
 ### Comment 986fe67b-7198-4c7d-9184-232c3f4216f0
 
-Author: jonathan@resnovas.com. Created: 2026-11-09T22:04:28.180Z; updated: 2026-11-09T22:04:28.145Z. [Live discussion source](https://linear.app/resnovas/issue/EVE-17/s4-choose-the-offline-sync-engine-for-record-edits-and-live-text-and) (comment ID above). Parent: None. Resolved: Not recorded.
+Author: jonathan@resnovas.com. Created: 2026-11-09T22:04:28.180Z; updated: 2026-11-09T22:04:28.145Z. Parent: None. Resolved: Not recorded.
 
 ## Decision (2026-11-09): adopt PowerSync with Yjs
 
@@ -340,16 +340,16 @@ Runner-up, kept only as a fallback if the FSL licence becomes unacceptable: Elec
 
 ### Comment 94eceb77-6ac3-41ed-8ec8-61b08ffc35c2
 
-Author: jonathan@resnovas.com. Created: 2026-11-15T01:45:08.870Z; updated: 2026-11-15T01:45:08.860Z. [Live discussion source](https://linear.app/resnovas/issue/EVE-17/s4-choose-the-offline-sync-engine-for-record-edits-and-live-text-and) (comment ID above). Parent: None. Resolved: Not recorded.
+Author: jonathan@resnovas.com. Created: 2026-11-15T01:45:08.870Z; updated: 2026-11-15T01:45:08.860Z. Parent: None. Resolved: Not recorded.
 
 ## Approved foundation policy reference
 
-Jonathan approved A2–A4 and S2–S4 on 2026-11-15. Approval cannot be self-issued or weakened; guarded offline/scheduled work uses explicit state/version/idempotency/deadline and online revalidation; protected audit fails closed; scarce resources use ledgers/reservations/CAS; device records use typed raw tables/migrations; migrations are forward-only expand/contract; canonical IDs/time/decimals follow S4. See [EVE-40](https://linear.app/resnovas/issue/EVE-40/p11-build-the-action-contract-and-inventory-in-effect-schema), [EVE-42](https://linear.app/resnovas/issue/EVE-42/p13-build-the-storage-layer-drizzle-on-postgres-and-sqlite-state) and the [decision sheet](https://ampcode.com/artifacts/eventiva-architecture-decisions-3169b540-652d-4795-ae9c-7ad78a534f17). No dependencies or implementation are approved by this cross-reference.
+Jonathan approved A2–A4 and S2–S4 on 2026-11-15. Approval cannot be self-issued or weakened; guarded offline/scheduled work uses explicit state/version/idempotency/deadline and online revalidation; protected audit fails closed; scarce resources use ledgers/reservations/CAS; device records use typed raw tables/migrations; migrations are forward-only expand/contract; canonical IDs/time/decimals follow S4. See [EVE-40](https://app.plane.so/tgtgamer/browse/EVE-270/), [EVE-42](https://app.plane.so/tgtgamer/browse/EVE-268/) and the [decision sheet](https://ampcode.com/artifacts/eventiva-architecture-decisions-3169b540-652d-4795-ae9c-7ad78a534f17). No dependencies or implementation are approved by this cross-reference.
 
 
 ### Comment 1c92bc96-9aa9-4d16-af7a-6ef7216c52a7
 
-Author: jonathan@resnovas.com. Created: 2026-11-15T03:47:29.639Z; updated: 2026-11-15T03:47:29.606Z. [Live discussion source](https://linear.app/resnovas/issue/EVE-17/s4-choose-the-offline-sync-engine-for-record-edits-and-live-text-and) (comment ID above). Parent: None. Resolved: Not recorded.
+Author: jonathan@resnovas.com. Created: 2026-11-15T03:47:29.639Z; updated: 2026-11-15T03:47:29.606Z. Parent: None. Resolved: Not recorded.
 
 ## BINDING Neon CDC / PowerSync cost and compatibility gate — 2026-11-15
 
@@ -364,7 +364,7 @@ Official sources refreshed 2026-11-15:
 - https://neon.com/docs/guides/logical-replication-neon (updated 2026-10-09)
 
 Do not silently discard the approved PowerSync design if economics or scaling fail. Return an evidence-backed architecture proposal for owner decision.
-<!-- linear:generated:end -->
+<!-- planning:generated:end -->
 
 ## Repository context (human-maintained)
 

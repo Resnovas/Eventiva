@@ -2,7 +2,7 @@
 
 ## Current published state - Gate 1 qualification, 2026-11-29
 
-Refs: Plane EVE-323, Linear [EVE-277](https://linear.app/resnovas/issue/EVE-277), [GitHub #1065](https://github.com/Resnovas/Eventiva/issues/1065). Parent: Plane EVE-269 / Linear [EVE-41](https://linear.app/resnovas/issue/EVE-41) / [GitHub #808](https://github.com/Resnovas/Eventiva/issues/808).
+Refs: Plane EVE-323 (archive record [EVE-277](https://app.plane.so/tgtgamer/browse/EVE-323/)), [GitHub #1065](https://github.com/Resnovas/Eventiva/issues/1065). Parent: Plane EVE-269 (archive record [EVE-41](https://app.plane.so/tgtgamer/browse/EVE-269/)) / [GitHub #808](https://github.com/Resnovas/Eventiva/issues/808).
 
 This dated capsule supersedes the stale "Publication is held" line in the historical Packet H section below (Packet H published at `c779e486`, which completed hosted CI with 17 successes, 7 expected skips and 0 failures) and refreshes qualification evidence on `origin/main` `ab6249745`.
 
@@ -29,7 +29,7 @@ This dated capsule supersedes the stale "Publication is held" line in the histor
 
 This dated reconciliation supersedes only the earlier local-only, publication-held and combined-verification-pending statements below. Preserve the original STARTs, red controls, failed commands and amendment limits as historical evidence. H changes documentation, not bootstrap behavior or its tests. Freshly fetched `origin/main` is `a959f9ea2042fb6d850d06f953e6bf7abda70a20`; no other lane's unpublished source is adopted.
 
-The full live [EVE-277](https://linear.app/resnovas/issue/EVE-277) description and terminal comment page were reread on November 20. Linear remains In Progress and its independently read [GitHub #1065](https://github.com/Resnovas/Eventiva/issues/1065) remains OPEN with the [normal linkback](https://github.com/Resnovas/Eventiva/issues/1065#issuecomment-6988296651). The [publication comment](https://linear.app/resnovas/issue/EVE-277#comment-2cdadc5a-9dd4-4c56-84ed-be837c79e680), [terminal CI comment](https://linear.app/resnovas/issue/EVE-277#comment-ed2d2498-4e15-4768-a4d0-957d8ee3f3c0) and [explicit GitHub mirror](https://github.com/Resnovas/Eventiva/issues/1065#issuecomment-7004837350) establish a later checkpoint than the retained local report. H's [START](https://linear.app/resnovas/issue/EVE-277#comment-e55ee2a9-f9f8-477b-975e-8fce10732e9f) was independently [read back on GitHub](https://github.com/Resnovas/Eventiva/issues/1065#issuecomment-7032467089).
+The full live [EVE-277](https://app.plane.so/tgtgamer/browse/EVE-323/) description and terminal comment page were reread on November 20. The tracker issue remains In Progress and its independently read [GitHub #1065](https://github.com/Resnovas/Eventiva/issues/1065) remains OPEN with the [normal linkback](https://github.com/Resnovas/Eventiva/issues/1065#issuecomment-6988296651). The tracker publication and terminal CI comments and their [explicit GitHub mirror](https://github.com/Resnovas/Eventiva/issues/1065#issuecomment-7004837350) establish a later checkpoint than the retained local report. H's tracker START comment was independently [read back on GitHub](https://github.com/Resnovas/Eventiva/issues/1065#issuecomment-7032467089).
 
 ### Publication, reported execution and independently checked CI
 
@@ -165,11 +165,11 @@ work was adopted, and these results do not certify that future tree.
 
 This independently owned bounded qualification starts from fetched published
 `origin/main` revision `9fb0bda2167be0499a4a3ed729c5fa033f23dd7a`.
-The live [EVE-277](https://linear.app/resnovas/issue/EVE-277) description and
+The live [EVE-277](https://app.plane.so/tgtgamer/browse/EVE-323/) description and
 complete two-comment page were read, including the authorized dispatch START.
 The actual [GitHub issue 1065](https://github.com/Resnovas/Eventiva/issues/1065)
 was independently read as OPEN, with the verified
-[Linear linkback](https://github.com/Resnovas/Eventiva/issues/1065#issuecomment-6988296651)
+[tracker linkback](https://github.com/Resnovas/Eventiva/issues/1065#issuecomment-6988296651)
 and mirrored dispatch START. This is not whole-issue acceptance.
 
 Owner: [qualification thread](https://ampcode.com/threads/T-1fa09960-d530-4bbc-ad78-45950e5f7336).
@@ -192,7 +192,7 @@ diagnostics/Cause/serialization with secret canaries and success controls.
 
 At START, execution evidence is pending. Graphify query was attempted but the
 local wrapper reports it is not set up. Graphify Cloud and the MCP gateway are
-not connected; direct connected Linear and authenticated GitHub reads verified
+not connected; direct connected tracker and authenticated GitHub reads verified
 the pair. No API is implemented from memory.
 
 ## Production composition and acceptance map
@@ -251,7 +251,7 @@ the exported loader's failure channel.
 The issue's Cause/serialization clause is not silently narrowed to console
 output. No source fix is authorized under the initial reservation. Coordinator
 was promptly notified and the
-[blockage comment](https://linear.app/resnovas/issue/EVE-277#comment-06e51f97-5221-4011-b29f-e8de96c82b47)
+[blockage comment](https://github.com/Resnovas/Eventiva/issues/1065#issuecomment-6995680817)
 was posted under the verified mirror sync thread. A coordinated amendment or
 an explicit boundary decision is needed; this lane does not invent one.
 
@@ -329,7 +329,7 @@ Coordinator must integrate the signed local checkpoint, update the canonical
 timeline and task evidence, regenerate affected Graphify (and LLMS only if its
 sources change), and recheck the verified tracker pair. Graphify wrapper setup
 was unavailable here; reserved generated paths were not touched. Gateway and
-Graphify Cloud were unavailable; local source and connected Linear/GitHub were
+Graphify Cloud were unavailable; local source and connected tracker/GitHub were
 used, without claiming memory reads or API implementation from memory.
 
 EVE-276's unpublished backend/agent-run/Cluster action, invocation/execution,

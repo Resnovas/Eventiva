@@ -1,9 +1,9 @@
-<!-- linear:generated:start -->
+<!-- planning:generated:start -->
 # EVE-5: Sweep: Refactor the `setTimeout` in `initialize` 
 
-[Live Linear source](https://linear.app/resnovas/issue/EVE-5/sweep-refactor-the-settimeout-in-initialize) | [Issue index](README.md) | [Maintained timeline](../timeline.md)
+Plane work item: none | [Issue index](README.md) | [Maintained timeline](../timeline.md)
 
-Snapshot: 2026-11-17; Linear updated: 2026-09-20T22:42:14.021Z. Generated source mirror; edit Linear and refresh, not this region.
+Snapshot: 2026-11-17; source updated: 2026-09-20T22:42:14.021Z. Generated archive record; regenerate with node tools/documentation/issue-archive.mjs, do not edit this region.
 
 | Field | Value |
 | --- | --- |
@@ -21,11 +21,11 @@ Snapshot: 2026-11-17; Linear updated: 2026-09-20T22:42:14.021Z. Generated source
 
 ## Publication omissions and authority
 
-Enumerated visible EVE set: 259; mirrored: 258. Enumeration timestamp: 2026-11-17T07:42:41.684Z. EVE-10 is deliberately excluded under Jonathan's 2026-11-17 instruction because it belongs to a different repository; its Linear/GitHub records are not deleted by this tool. The identifier hash above, when shown, covers mirrored issues only.
+Enumerated visible EVE set: 259; archived: 258. Enumeration timestamp: 2026-11-17T07:42:41.684Z. EVE-10 is deliberately excluded under Jonathan's 2026-11-17 instruction because it belongs to a different repository; its tracker and GitHub records are not deleted by this tool. The identifier hash above, when shown, covers archived issues only.
 
-Descriptions and all returned comment pages are synchronized verbatim, except reserved generation-marker escaping. Acceptance criteria, prose blockers and decisions stay in their source context below; no approval is inferred from a label, status, author name or automated summary. The latest binding owner comment governs until the human timeline/decision index is updated. Missing authors are marked unavailable; no comments means a successfully enumerated empty connection. Attachment titles are retained when supplied by the acquisition service, but binary content and short-lived signed download URLs are not mirrored. Follow the live source to download attachments; linked external documents and deleted/inaccessible comments are not proven captured.
+Descriptions and all returned comment pages are archived as captured, except reserved generation-marker escaping and the 2026-12-01 rewrite of tracker links and names (Plane EVE-375). Acceptance criteria, prose blockers and decisions stay in their source context below; no approval is inferred from a label, status, author name or automated summary. The latest binding owner comment governs until the human timeline/decision index is updated. Missing authors are marked unavailable; no comments means a successfully enumerated empty connection. Attachment titles are kept where the capture supplied them. Attachment binaries and signed links were not archived. Linked external documents and deleted or inaccessible comments are not proven captured.
 
-## Linear description
+## Description
 
 Original lines \[317-324\] - projects/discordjs/discordjs/discordjs.node.runtime.ts
 
@@ -52,11 +52,11 @@ Refactor the `setTimeout` in `initialize` to use an async delay function. This a
 - [X] Modify `projects/discordjs/discordjs/discordjs.node.runtime.ts` ✓ [https://github.com/Eventiva/Eventiva/commit/9cb147660d1c55e0579fd96658e9f70af158c01d](<https://github.com/Eventiva/Eventiva/commit/9cb147660d1c55e0579fd96658e9f70af158c01d>) [Edit](<https://github.com/Eventiva/Eventiva/edit/sweep/refactor_the_settimeout_in_initialize/projects/discordjs/discordjs/discordjs.node.runtime.ts>)
 - [X] Running GitHub Actions for `projects/discordjs/discordjs/discordjs.node.runtime.ts` ✗  [Edit](<https://github.com/Eventiva/Eventiva/edit/sweep/refactor_the_settimeout_in_initialize/projects/discordjs/discordjs/discordjs.node.runtime.ts>)
 
-## Linear comments (2)
+## Comments (2)
 
 ### Comment 1499dc46-7e54-4265-8a30-156e84ca1123
 
-Author: GitHub import. Created: 2024-04-02T01:51:10.000Z; updated: 2025-05-28T11:28:26.117Z. [Live discussion source](https://linear.app/resnovas/issue/EVE-5/sweep-refactor-the-settimeout-in-initialize) (comment ID above). Parent: 7c59d202-4207-431b-a936-fc1429334954. Resolved: Not recorded.
+Author: GitHub import. Created: 2024-04-02T01:51:10.000Z; updated: 2025-05-28T11:28:26.117Z. Parent: 7c59d202-4207-431b-a936-fc1429334954. Resolved: Not recorded.
 
 # 🚀 Here's the PR! [#602](https://github.com/Eventiva/Eventiva/pull/602)
 
@@ -101,7 +101,7 @@ I found the following snippets in your repository. I will now analyze these snip
 
 ## Summary:
 
-![ ](https://uploads.linear.app/3ee3e7b9-ce9b-4696-b275-99779a5e25ee/64f1db35-803a-45b6-82ed-eff68fe408e9/ccbf1bf9-63fe-45aa-92ad-1db05ee86d1f?signature=eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJwYXRoIjoiLzNlZTNlN2I5LWNlOWItNDY5Ni1iMjc1LTk5Nzc5YTVlMjVlZS82NGYxZGIzNS04MDNhLTQ1YjYtODJlZC1lZmY2OGZlNDA4ZTkvY2NiZjFiZjktNjNmZS00NWFhLTkyYWQtMWRiMDVlZTg2ZDFmIiwiaWF0IjoxNzk0OTAwNTk2LCJleHAiOjE3OTQ5MDA4OTZ9.UCeg9HpZ7ZmGa_csbV7Y7xMH8wrImdoMBdIWpVkbNEo)
+(image not retained)
 
 Mention \[stepsize\] in a comment if you'd like to report some technical debt. See examples [here](https://app.stepsize.com/api/demo-pr-redirect).
 
@@ -2086,10 +2086,10 @@ Attachment bodies omitted; titles:  .
 
 ### Comment 7c59d202-4207-431b-a936-fc1429334954
 
-Author: GitHub. Created: 2025-05-28T11:28:25.998Z; updated: 2025-05-28T11:28:26.058Z. [Live discussion source](https://linear.app/resnovas/issue/EVE-5/sweep-refactor-the-settimeout-in-initialize) (comment ID above). Parent: None. Resolved: Not recorded.
+Author: GitHub. Created: 2025-05-28T11:28:25.998Z; updated: 2025-05-28T11:28:26.058Z. Parent: None. Resolved: Not recorded.
 
 This comment thread is synced to a corresponding [GitHub issue](https://github.com/Eventiva/Eventiva/issues/601). All replies are displayed in both locations.
-<!-- linear:generated:end -->
+<!-- planning:generated:end -->
 
 ## Repository context (human-maintained)
 

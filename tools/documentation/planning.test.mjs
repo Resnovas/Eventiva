@@ -15,7 +15,7 @@
  */
 
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import test from 'node:test';
 import {
@@ -30,10 +30,10 @@ import {
 } from './planning.mjs';
 
 /**
- * Build a minimal mirrored issue fixture with a private description that must never reach generated output.
+ * Build a minimal archived issue fixture with a private description that must never reach generated output.
  *
- * @param {string} id - The EVE identifier.
- * @param {string} type - The Linear status type, such as `started` or `completed`.
+ * @param {string} id - The EVE archive record identifier; EVE-1 and EVE-2 map to Plane EVE-101 and EVE-102, and EVE-3 has no work item.
+ * @param {string} type - The captured status type, such as `started` or `completed`.
  * @param {string[]} [blockedBy] - Identifiers recorded as blocking this issue; defaults to none.
  * @param {string[]} [blocks] - Identifiers this issue is recorded as blocking; defaults to none.
  * @returns {object} The issue in snapshot shape.
@@ -49,11 +49,33 @@ const issue = (id, type, blockedBy = [], blocks = []) => ({
     parentId: null,
     updatedAt: '2026-11-17T00:00:00Z',
     archivedAt: null,
-    url: `https://linear.app/resnovas/issue/${id}`,
+    plane: id === 'EVE-3' ? null : `EVE-10${id.slice(4)}`,
     relations: { blockedBy, blocks, relatedTo: [], duplicateOf: null },
     description: 'Private specification, never copy into roadmap output.',
     comments: [],
 });
+/**
+ * Record every inventoried source of a snapshot as pending review, the state a fresh fixture starts in.
+ *
+ * @param {object} snapshot - The snapshot to inventory.
+ * @param {Record<string, string>} artifacts - Governed repository artifact text keyed by repository-relative path.
+ * @returns {object[]} One pending review record per description, comment and artifact.
+ */
+const pendingSources = (snapshot, artifacts) =>
+    decisionSources(snapshot, artifacts).map(
+        /**
+         * Record one source as pending review.
+         *
+         * @param {{ id: string, hash: string }} source - One inventoried source record.
+         * @returns {object} A pending review record for the source.
+         */
+        (source) => ({
+            id: source.id,
+            hash: source.hash,
+            disposition: 'pending-review',
+            reason: 'Not yet semantically reviewed; no authority inferred.',
+        })
+    );
 /**
  * Build a three-issue chain snapshot, one governed artifact and planning data with every source pending review.
  *
@@ -61,7 +83,7 @@ const issue = (id, type, blockedBy = [], blocks = []) => ({
  */
 const fixture = () => {
     const snapshot = {
-        version: 2,
+        version: 3,
         team: 'EVE',
         capturedOn: '2026-11-17',
         enumeratedAt: '2026-11-17T00:00:00Z',
@@ -85,20 +107,7 @@ const fixture = () => {
         artifacts: Object.keys(artifacts),
         snapshotHash: fingerprint(JSON.stringify(snapshot)),
         decisions: [],
-        sources: decisionSources(snapshot, artifacts).map(
-            /**
-             * Record one source as pending review.
-             *
-             * @param {{ id: string, hash: string }} source - One inventoried source record.
-             * @returns {object} A pending review record for the source.
-             */
-            (source) => ({
-                id: source.id,
-                hash: source.hash,
-                disposition: 'pending-review',
-                reason: 'Not yet semantically reviewed; no authority inferred.',
-            })
-        ),
+        sources: pendingSources(snapshot, artifacts),
     };
     return { snapshot, artifacts, data };
 };
@@ -195,7 +204,7 @@ test('curated blockers remove candidates and later status evidence changes plann
             kind: 'blocker',
             date: '2026-11-17',
             summary: 'Adoption remains blocked pending independently verified component evidence.',
-            sources: ['https://linear.app/resnovas/issue/EVE-2#comment-evidence'],
+            sources: ['https://app.plane.so/tgtgamer/browse/EVE-102/'],
         },
     ];
     let result = renderPlanning(snapshot, data, artifacts);
@@ -226,7 +235,7 @@ test('curated blockers remove candidates and later status evidence changes plann
     assert.equal(result.graph.nodes[2].blocked, false);
     assert.match(
         result.files.get('docs/planning/roadmap/layer-01-01.md'),
-        /captured Linear: In Progress; later-status 2026-11-17/
+        /captured status: In Progress; later-status 2026-11-17/
     );
     assert.equal(JSON.stringify(snapshot), before);
     data.annotations[0].date = '2026-11-16';
@@ -306,12 +315,128 @@ test('all-issue views retain full metadata links, stable accessible SVG nodes an
     assert.match(svg, /aria-labelledby="roadmap-title roadmap-desc"/);
     assert.match(svg, /UPCOMING \/ BLOCKED/);
     assert.match(svg, /&lt;safe &amp; useful&gt;/);
-    assert.match(svg, /href="https:\/\/linear.app\/resnovas\/issue\/EVE-3"/);
+    assert.match(svg, /<a id="EVE-1" href="https:\/\/app\.plane\.so\/tgtgamer\/browse\/EVE-101\/" xlink:href="https:\/\/app\.plane\.so\/tgtgamer\/browse\/EVE-101\/"/);
+    assert.match(svg, /<a id="EVE-3" href="issues\/EVE-3\.md" xlink:href="issues\/EVE-3\.md"/);
+    assert.match(svg, /Captured status: Backlog\./);
     const all = [...files.values()].join('\n');
     assert.doesNotMatch(all, /Private specification/);
     assert.match(files.get('docs/planning/roadmap/layer-02-01.md'), /EVE-2\.md/);
     assert.match(files.get('docs/planning/roadmap/graph.mmd'), /EVE_2 --> EVE_3/);
     assert.deepEqual([...renderPlanning(snapshot, data, artifacts).files], [...files]);
+});
+
+test('archive citations render relative to every output and must name an existing record or comment', /** Repository archive evidence links resolve from each generated file, and unknown or unsafe citations fail. */ () => {
+    const { snapshot, data, artifacts } = fixture();
+    const comment = '11111111-2222-4333-8444-555555555555';
+    snapshot.issues[1].comments.push({
+        id: comment,
+        body: 'Owner evidence for the adoption hold.',
+        author: 'Jonathan',
+        onBehalfOf: null,
+        createdAt: '2026-11-17T01:00:00Z',
+        updatedAt: '2026-11-17T01:00:00Z',
+        parentId: null,
+        quotedText: null,
+        resolvedAt: null,
+        attachments: [],
+    });
+    data.snapshotHash = fingerprint(JSON.stringify(snapshot));
+    data.sources = pendingSources(snapshot, artifacts);
+    data.annotations = [
+        {
+            issue: 'EVE-2',
+            kind: 'blocker',
+            date: '2026-11-17',
+            summary: 'Adoption remains blocked pending the owner evidence recorded in the archive.',
+            sources: [
+                `docs/planning/issues/EVE-2.md#comment-${comment}`,
+                'docs/planning/issues/EVE-1.md#description',
+                'docs/planning/issues/EVE-3.md',
+            ],
+        },
+    ];
+    const { files } = renderPlanning(snapshot, data, artifacts);
+    const cited = `\\[evidence\\]\\(PREFIX/EVE-2\\.md#comment-${comment}\\), \\[evidence\\]\\(PREFIX/EVE-1\\.md#description\\), \\[evidence\\]\\(PREFIX/EVE-3\\.md\\)`;
+    for (const [path, prefix] of [
+        ['docs/planning/roadmap/layer-01-01.md', '\\.\\./issues'],
+        ['docs/planning/roadmap/README.md', '\\.\\./issues'],
+        ['docs/planning/timeline.md', 'issues'],
+    ])
+        assert.match(files.get(path), new RegExp(cited.replaceAll('PREFIX', prefix)));
+    assert.match(
+        files.get('docs/planning/roadmap/decision-sources.md'),
+        new RegExp(`\\| \\[EVE-2/${comment}\\]\\(\\.\\./issues/EVE-2\\.md#comment-${comment}\\) \\|`)
+    );
+    for (const source of [
+        'docs/planning/issues/EVE-2.md#comment-99999999-2222-4333-8444-555555555555',
+        'docs/planning/issues/EVE-9.md',
+        'docs/planning/issues/EVE-2.md#elsewhere',
+        '../issues/EVE-2.md',
+        'http://app.plane.so/tgtgamer/browse/EVE-102/',
+        'https://example.test/EVE-2',
+    ]) {
+        data.annotations[0].sources = [source];
+        assert.throws(
+            /** Render planning with the unacceptable citation. */ () => {
+                renderPlanning(snapshot, data, artifacts);
+            },
+            /Invalid or duplicate curated annotation/
+        );
+    }
+});
+
+test('annotation sources that share one target render a single evidence link', /** Cited comments that resolve to the same parent work item appear once in tables and accessible SVG labels. */ () => {
+    const { snapshot, data, artifacts } = fixture();
+    const parent = 'https://app.plane.so/tgtgamer/browse/EVE-101/';
+    data.annotations = [
+        {
+            issue: 'EVE-2',
+            kind: 'blocker',
+            date: '2026-11-17',
+            summary: 'Adoption remains blocked until both recorded checkpoints are reconciled.',
+            sources: [parent, parent, 'https://github.com/Resnovas/Eventiva/issues/1#issuecomment-1'],
+        },
+    ];
+    const { files } = renderPlanning(snapshot, data, artifacts);
+    const layer = files.get('docs/planning/roadmap/layer-01-01.md');
+    assert.equal(layer.split(`[evidence](${parent})`).length - 1, 1);
+    assert.match(layer, /\[evidence\]\(https:\/\/github\.com\/Resnovas\/Eventiva\/issues\/1#issuecomment-1\)/);
+    assert.match(files.get('docs/planning/roadmap.svg'), new RegExp(`Sources: ${parent.replaceAll('.', '\\.')}, https://github\\.com/`));
+});
+
+test('roadmap nodes link the Plane work item when mapped and otherwise the archive page relative to each output', /** SVG and Mermaid node links choose Plane or the archive page and resolve from their own directory. */ () => {
+    const { snapshot, data, artifacts } = fixture();
+    const { files } = renderPlanning(snapshot, data, artifacts);
+    assert.match(files.get('docs/planning/roadmap.svg'), /<a id="EVE-2" href="https:\/\/app\.plane\.so\/tgtgamer\/browse\/EVE-102\/"/);
+    assert.match(files.get('docs/planning/roadmap.svg'), /<a id="EVE-3" href="issues\/EVE-3\.md"/);
+    assert.match(files.get('docs/planning/roadmap/layer-00-01.svg'), /<a id="EVE-1" href="https:\/\/app\.plane\.so\/tgtgamer\/browse\/EVE-101\/"/);
+    assert.match(files.get('docs/planning/roadmap/layer-02-01.svg'), /<a id="EVE-3" href="\.\.\/issues\/EVE-3\.md" xlink:href="\.\.\/issues\/EVE-3\.md"/);
+    const mermaid = files.get('docs/planning/roadmap/graph.mmd');
+    assert.match(mermaid, /click EVE_1 "https:\/\/app\.plane\.so\/tgtgamer\/browse\/EVE-101\/"/);
+    assert.match(mermaid, /click EVE_3 "\.\.\/issues\/EVE-3\.md"/);
+    assert.match(
+        files.get('docs/planning/roadmap/layer-02-01.md'),
+        /\| Issue \/ source specification \| Planning \/ captured state \| Recorded phase \/ project \| All prerequisites \| Open prerequisite blockers \| Unlocks \/ precedes \| Parent \|\n(?:\| --- ){7}\|\n/
+    );
+});
+
+test('decision evidence links resolve to archive anchors and governed artifacts from each generated index', /** Decision and review-queue links point at the archive description and the artifact from their own directory. */ () => {
+    const { snapshot, data, artifacts } = fixture();
+    data.sources.find(
+        /**
+         * Match the first issue's description review.
+         *
+         * @param {{ id: string }} source - One source review record.
+         * @returns {boolean} Whether it reviews `EVE-1/description`.
+         */
+        (source) => source.id === 'EVE-1/description'
+    ).disposition = 'decision';
+    data.decisions.push(decision());
+    const { files } = renderPlanning(snapshot, data, artifacts);
+    assert.match(files.get('docs/planning/decisions.md'), /Evidence: \[EVE-1\/description\]\(issues\/EVE-1\.md#description\)\./);
+    const queue = files.get('docs/planning/roadmap/decision-sources.md');
+    assert.match(queue, /\| \[EVE-1\/description\]\(\.\.\/issues\/EVE-1\.md#description\) \|/);
+    assert.match(queue, /\| \[docs\/architecture\/example\.md\]\(\.\.\/\.\.\/architecture\/example\.md\) \|/);
 });
 
 test('rejects incomplete issue enumeration, snapshot status drift and relation drift', /** Snapshot drift and incomplete enumeration raise errors. */ () => {
@@ -446,21 +571,26 @@ test('filesystem check is read-only, detects SVG drift and strict review blocks 
     const scratch = resolve('.amp/in/orb-backup');
     mkdirSync(scratch, { recursive: true });
     const root = mkdtempSync(join(scratch, 'planning-test-'));
-    mkdirSync(join(root, 'tools/documentation'), { recursive: true });
-    mkdirSync(join(root, 'docs/architecture'), { recursive: true });
-    writeFileSync(join(root, 'tools/documentation/linear-snapshot.json'), JSON.stringify(snapshot));
-    writeFileSync(join(root, 'tools/documentation/planning-data.json'), JSON.stringify(data));
-    for (const [path, text] of Object.entries(artifacts)) writeFileSync(join(root, path), text);
-    synchronizePlanning(root);
-    assert.deepEqual(synchronizePlanning(root, true).stale, []);
-    assert.throws(
-        /** Check the fixture while requiring complete review. */ () => {
-            synchronizePlanning(root, true, true);
-        },
-        /Decision review incomplete/
-    );
-    const svg = join(root, 'docs/planning/roadmap.svg');
-    writeFileSync(svg, 'bad SVG');
-    assert.deepEqual(synchronizePlanning(root, true).stale, ['docs/planning/roadmap.svg']);
-    assert.equal(readFileSync(svg, 'utf8'), 'bad SVG');
+    try {
+        mkdirSync(join(root, 'tools/documentation'), { recursive: true });
+        mkdirSync(join(root, 'docs/architecture'), { recursive: true });
+        mkdirSync(join(root, 'docs/planning/issues'), { recursive: true });
+        writeFileSync(join(root, 'docs/planning/issues/archive.json'), JSON.stringify(snapshot));
+        writeFileSync(join(root, 'tools/documentation/planning-data.json'), JSON.stringify(data));
+        for (const [path, text] of Object.entries(artifacts)) writeFileSync(join(root, path), text);
+        synchronizePlanning(root);
+        assert.deepEqual(synchronizePlanning(root, true).stale, []);
+        assert.throws(
+            /** Check the fixture while requiring complete review. */ () => {
+                synchronizePlanning(root, true, true);
+            },
+            /Decision review incomplete/
+        );
+        const svg = join(root, 'docs/planning/roadmap.svg');
+        writeFileSync(svg, 'bad SVG');
+        assert.deepEqual(synchronizePlanning(root, true).stale, ['docs/planning/roadmap.svg']);
+        assert.equal(readFileSync(svg, 'utf8'), 'bad SVG');
+    } finally {
+        rmSync(root, { recursive: true, force: true });
+    }
 });

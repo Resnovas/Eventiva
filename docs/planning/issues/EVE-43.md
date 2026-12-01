@@ -1,9 +1,9 @@
-<!-- linear:generated:start -->
+<!-- planning:generated:start -->
 # EVE-43: P1.4 Build identity and access: orgs, authorization, user profiles and audit
 
-[Live Linear source](https://linear.app/resnovas/issue/EVE-43/p14-build-identity-and-access-orgs-authorization-user-profiles-and) | [Issue index](README.md) | [Maintained timeline](../timeline.md)
+Plane work item: [EVE-267](https://app.plane.so/tgtgamer/browse/EVE-267/) | [Issue index](README.md) | [Maintained timeline](../timeline.md)
 
-Snapshot: 2026-11-17; Linear updated: 2026-11-17T07:22:23.543Z. Generated source mirror; edit Linear and refresh, not this region.
+Snapshot: 2026-11-17; source updated: 2026-11-17T07:22:23.543Z. Generated archive record; regenerate with node tools/documentation/issue-archive.mjs, do not edit this region.
 
 | Field | Value |
 | --- | --- |
@@ -21,11 +21,11 @@ Snapshot: 2026-11-17; Linear updated: 2026-11-17T07:22:23.543Z. Generated source
 
 ## Publication omissions and authority
 
-Enumerated visible EVE set: 259; mirrored: 258. Enumeration timestamp: 2026-11-17T07:42:41.684Z. EVE-10 is deliberately excluded under Jonathan's 2026-11-17 instruction because it belongs to a different repository; its Linear/GitHub records are not deleted by this tool. The identifier hash above, when shown, covers mirrored issues only.
+Enumerated visible EVE set: 259; archived: 258. Enumeration timestamp: 2026-11-17T07:42:41.684Z. EVE-10 is deliberately excluded under Jonathan's 2026-11-17 instruction because it belongs to a different repository; its tracker and GitHub records are not deleted by this tool. The identifier hash above, when shown, covers archived issues only.
 
-Descriptions and all returned comment pages are synchronized verbatim, except reserved generation-marker escaping. Acceptance criteria, prose blockers and decisions stay in their source context below; no approval is inferred from a label, status, author name or automated summary. The latest binding owner comment governs until the human timeline/decision index is updated. Missing authors are marked unavailable; no comments means a successfully enumerated empty connection. Attachment titles are retained when supplied by the acquisition service, but binary content and short-lived signed download URLs are not mirrored. Follow the live source to download attachments; linked external documents and deleted/inaccessible comments are not proven captured.
+Descriptions and all returned comment pages are archived as captured, except reserved generation-marker escaping and the 2026-12-01 rewrite of tracker links and names (Plane EVE-375). Acceptance criteria, prose blockers and decisions stay in their source context below; no approval is inferred from a label, status, author name or automated summary. The latest binding owner comment governs until the human timeline/decision index is updated. Missing authors are marked unavailable; no comments means a successfully enumerated empty connection. Attachment titles are kept where the capture supplied them. Attachment binaries and signed links were not archived. Linked external documents and deleted or inaccessible comments are not proven captured.
 
-## Linear description
+## Description
 
 ## Authoritative approval reconciliation - 2026-11-16
 
@@ -33,7 +33,7 @@ The owner's comment 5d66b4b8-811a-4b50-908b-878fa09c90da is authoritative over o
 
 ## BINDING OWNER DECISION — Keycloak as the Eventiva identity provider (2026-11-15)
 
-Jonathan explicitly chose **Keycloak** as Eventiva's primary identity and SSO platform and authorized starting <issue id="7f612e80-3332-4acf-a74c-d35db06fe4e8" label="EVE-43" href="https://linear.app/resnovas/issue/EVE-43/p14-build-identity-and-access-orgs-authorization-user-profiles-and" /> implementation. **Pin the implementation/proof target to candidate Keycloak 26.8.2**, subject to verifying the exact container manifest, supply chain, protocol behavior and compatibility before using it; do not silently upgrade/change its version. ZITADEL is no longer a co-equal selection candidate, though standard provider-neutral interfaces and documented exit/migration paths remain mandatory.
+Jonathan explicitly chose **Keycloak** as Eventiva's primary identity and SSO platform and authorized starting [EVE-43](https://app.plane.so/tgtgamer/browse/EVE-267/) implementation. **Pin the implementation/proof target to candidate Keycloak 26.8.2**, subject to verifying the exact container manifest, supply chain, protocol behavior and compatibility before using it; do not silently upgrade/change its version. ZITADEL is no longer a co-equal selection candidate, though standard provider-neutral interfaces and documented exit/migration paths remain mandatory.
 
 **Architecture and operating models**
 
@@ -46,12 +46,12 @@ Jonathan explicitly chose **Keycloak** as Eventiva's primary identity and SSO pl
 * Keep vendor adapters in backend integration packages: portable contracts, portable schema and authorized core runtime must not directly depend on Keycloak SDK APIs. Supports standards-based OIDC/SAML independent interface and a documented replacement path.
 
 **Implementation authorization and dependency gate**
-Owner authorization covers choosing Keycloak and progressing <issue id="7f612e80-3332-4acf-a74c-d35db06fe4e8" label="EVE-43" href="https://linear.app/resnovas/issue/EVE-43/p14-build-identity-and-access-orgs-authorization-user-profiles-and" /> implementation, including code and tests that use already-approved dependencies and nonconflicting paths, with signed, checked conventional direct-to-main delivery under Eventiva's exception. It does **not** automatically approve unlisted npm dependencies, image versions/digests, new paid infrastructure, external accounts, paid services, changing Neon/production settings, or lowering security gates. Verify the exact version/security/SBOM and submit any new package/version and container digest for explicit approval in a consolidated batch. Synthetic, local-only proof planning and implementation scaffolding need no new provider provisioning. If executable Keycloak container proof needs an unapproved image, ask for its digest acceptance before pulling/running.
+Owner authorization covers choosing Keycloak and progressing [EVE-43](https://app.plane.so/tgtgamer/browse/EVE-267/) implementation, including code and tests that use already-approved dependencies and nonconflicting paths, with signed, checked conventional direct-to-main delivery under Eventiva's exception. It does **not** automatically approve unlisted npm dependencies, image versions/digests, new paid infrastructure, external accounts, paid services, changing Neon/production settings, or lowering security gates. Verify the exact version/security/SBOM and submit any new package/version and container digest for explicit approval in a consolidated batch. Synthetic, local-only proof planning and implementation scaffolding need no new provider provisioning. If executable Keycloak container proof needs an unapproved image, ask for its digest acceptance before pulling/running.
 
-* Prioritize <issue id="7f612e80-3332-4acf-a74c-d35db06fe4e8" label="EVE-43" href="https://linear.app/resnovas/issue/EVE-43/p14-build-identity-and-access-orgs-authorization-user-profiles-and" /> after completed <issue id="dc89a6af-338c-417b-a352-80cbfb05ec1e" label="EVE-40" href="https://linear.app/resnovas/issue/EVE-40/p11-build-the-action-contract-and-inventory-in-effect-schema" />, <issue id="e4fa521d-c5d2-4f24-ab86-ed41def53953" label="EVE-42" href="https://linear.app/resnovas/issue/EVE-42/p13-build-the-storage-layer-drizzle-on-postgres-and-sqlite-state" /> and <issue id="55c2d64a-d779-41d9-b74e-dcc7d062b86b" label="EVE-252" href="https://linear.app/resnovas/issue/EVE-252/implement-effect-cluster-sharding-and-multi-runner-recovery-in-the" /> SQL foundation. Initial implementation slices: portable identity/subject/federation models and stable IDs; Eventiva-owned org/member/role/user-profile actions with SQL-authoritative membership, authorized action binding and audit; standards-focused token issuer/audience and scope validation seam with mock/test provider; first-party/third-party SSO, SCIM, enterprise federation and step-up conformance matrix, then Keycloak concrete adapter and executable integration tests once exact components are approved.
-* Keep schema, tenant routing, gateway and runner boundaries consistent with <issue id="e4fa521d-c5d2-4f24-ab86-ed41def53953" label="EVE-42" href="https://linear.app/resnovas/issue/EVE-42/p13-build-the-storage-layer-drizzle-on-postgres-and-sqlite-state" />/<issue id="55c2d64a-d779-41d9-b74e-dcc7d062b86b" label="EVE-252" href="https://linear.app/resnovas/issue/EVE-252/implement-effect-cluster-sharding-and-multi-runner-recovery-in-the" />; do not overwrite dirty work of any concurrent orb. No PRs.
+* Prioritize [EVE-43](https://app.plane.so/tgtgamer/browse/EVE-267/) after completed [EVE-40](https://app.plane.so/tgtgamer/browse/EVE-270/), [EVE-42](https://app.plane.so/tgtgamer/browse/EVE-268/) and [EVE-252](https://app.plane.so/tgtgamer/browse/EVE-249/) SQL foundation. Initial implementation slices: portable identity/subject/federation models and stable IDs; Eventiva-owned org/member/role/user-profile actions with SQL-authoritative membership, authorized action binding and audit; standards-focused token issuer/audience and scope validation seam with mock/test provider; first-party/third-party SSO, SCIM, enterprise federation and step-up conformance matrix, then Keycloak concrete adapter and executable integration tests once exact components are approved.
+* Keep schema, tenant routing, gateway and runner boundaries consistent with [EVE-42](https://app.plane.so/tgtgamer/browse/EVE-268/)/[EVE-252](https://app.plane.so/tgtgamer/browse/EVE-249/); do not overwrite dirty work of any concurrent orb. No PRs.
 
-Previous <issue id="7f612e80-3332-4acf-a74c-d35db06fe4e8" label="EVE-43" href="https://linear.app/resnovas/issue/EVE-43/p14-build-identity-and-access-orgs-authorization-user-profiles-and" /> text that says the auth provider is undecided is superseded by this explicit owner choice; remaining work is exact version/dependency/security validation and implementation, not provider selection.
+Previous [EVE-43](https://app.plane.so/tgtgamer/browse/EVE-267/) text that says the auth provider is undecided is superseded by this explicit owner choice; remaining work is exact version/dependency/security validation and implementation, not provider selection.
 
 ## Goal
 
@@ -85,7 +85,7 @@ Merged with the matrix green and the audit table queryable by a tenant admin act
 
 ## Modular lifecycle/resource/hook audit boundary (2026-11-15)
 
-Spec [https://ampcode.com/artifacts/eventiva-modular-platform-b115f8c7-0edb-4b1b-9219-abf845e2f85c](<https://ampcode.com/artifacts/eventiva-modular-platform-b115f8c7-0edb-4b1b-9219-abf845e2f85c>); <issue id="b025ea11-9298-48b2-9bd4-d44decabcab4" label="EVE-261" href="https://linear.app/resnovas/issue/EVE-261/integrate-the-modular-platform-and-prove-every-owner-required" /> integration gate. Preserve approved Keycloak direction/version/supply-chain gates and all existing identity scope; no new provider selection here. KernelAuthority uses existing Caller; Resources checks tenant/principal/authorization per operation; hook release checks current scoped grant/revocation every attempt. Tamper-evident mandatory audit is separate from optional telemetry and cannot be disabled by telemetry opt-out. Atomic write/outbox/history/audit uses same Storage.transaction; sensitive/privileged operations fail closed when required durable evidence cannot persist. Tests include self-approval, tenant switching, revoked subscription/credential, secret/Cause serialization, audit sink outage vs telemetry outage and replay. Four independent protected-release gates and assurance floors remain <issue id="4f5ecaa3-aedf-446d-8993-0c07c98d4bb4" label="EVE-251" href="https://linear.app/resnovas/issue/EVE-251/decide-marketplace-service-attestation-and-cryptographic-trust" />/13 constraints. No cryptographic algorithm/dependency/provisioning approved by this addition. AI-authored planning addition.
+Spec [https://ampcode.com/artifacts/eventiva-modular-platform-b115f8c7-0edb-4b1b-9219-abf845e2f85c](<https://ampcode.com/artifacts/eventiva-modular-platform-b115f8c7-0edb-4b1b-9219-abf845e2f85c>); [EVE-261](https://app.plane.so/tgtgamer/browse/EVE-245/) integration gate. Preserve approved Keycloak direction/version/supply-chain gates and all existing identity scope; no new provider selection here. KernelAuthority uses existing Caller; Resources checks tenant/principal/authorization per operation; hook release checks current scoped grant/revocation every attempt. Tamper-evident mandatory audit is separate from optional telemetry and cannot be disabled by telemetry opt-out. Atomic write/outbox/history/audit uses same Storage.transaction; sensitive/privileged operations fail closed when required durable evidence cannot persist. Tests include self-approval, tenant switching, revoked subscription/credential, secret/Cause serialization, audit sink outage vs telemetry outage and replay. Four independent protected-release gates and assurance floors remain [EVE-251](https://app.plane.so/tgtgamer/browse/EVE-188/)/13 constraints. No cryptographic algorithm/dependency/provisioning approved by this addition. AI-authored planning addition.
 
 ## Session identifier versus authentication proof — acceptance requirement (2026-11-17)
 
@@ -93,36 +93,36 @@ A `SessionId` UUID is a non-secret correlation identifier, never a credential or
 
 The fixed `shellCaller` / `ShellIdentity` UUID in `apps/server/src/access.ts` is permitted only inside the current non-networked registration diagnostic. Replace or isolate that exact-value resolver before any HTTP, RPC, agent or other untrusted transport can invoke it. Acceptance tests must prove that a copied/guessed SessionId without valid credential proof is denied, expired/revoked proof is denied, and authenticated identity still receives only Eventiva-owned tenant membership and action permissions. Session IDs may appear in source, traces or logs only under the normal correlation/redaction policy; credentials, tokens and proof material must never do so.
 
-## Linear comments (9)
+## Comments (9)
 
 ### Comment 0f398f15-e58b-4436-a856-4fd8049cca54
 
-Author: GitHub. Created: 2026-10-31T22:31:29.860Z; updated: 2026-10-31T22:31:29.834Z. [Live discussion source](https://linear.app/resnovas/issue/EVE-43/p14-build-identity-and-access-orgs-authorization-user-profiles-and) (comment ID above). Parent: None. Resolved: Not recorded.
+Author: GitHub. Created: 2026-10-31T22:31:29.860Z; updated: 2026-10-31T22:31:29.834Z. Parent: None. Resolved: Not recorded.
 
 This comment thread is synced to a corresponding [GitHub issue](https://github.com/Resnovas/Eventiva/issues/810). All replies are displayed in both locations.
 
 
 ### Comment a49505fd-7f92-42d4-96ee-0e6c3d0f2833
 
-Author: jonathan@resnovas.com. Created: 2026-11-14T23:11:18.596Z; updated: 2026-11-14T23:11:18.539Z. [Live discussion source](https://linear.app/resnovas/issue/EVE-43/p14-build-identity-and-access-orgs-authorization-user-profiles-and) (comment ID above). Parent: None. Resolved: Not recorded.
+Author: jonathan@resnovas.com. Created: 2026-11-14T23:11:18.596Z; updated: 2026-11-14T23:11:18.539Z. Parent: None. Resolved: Not recorded.
 
 ## PROPOSAL — marketplace service trust architecture
 
-Created EVE-251 (https://linear.app/resnovas/issue/EVE-251/decide-marketplace-service-attestation-and-cryptographic-trust) to define tenant/shared-service mutual identity, attestation, encrypted transport, signing, key separation/lifecycle, replay protection and request-scoped authorization. No implementation or cryptographic specifics are approved. The search found only the archived master-key/workspace-key at-rest design in `Examples/eventiva-before-amp/.cursor/plans/completed/notes.md` §§2.1.2–2.1.4, not the owner's stated Eventiva root/subordinate service key hierarchy.
+Created EVE-251 (https://app.plane.so/tgtgamer/browse/EVE-188/) to define tenant/shared-service mutual identity, attestation, encrypted transport, signing, key separation/lifecycle, replay protection and request-scoped authorization. No implementation or cryptographic specifics are approved. The search found only the archived master-key/workspace-key at-rest design in `Examples/eventiva-before-amp/.cursor/plans/completed/notes.md` §§2.1.2–2.1.4, not the owner's stated Eventiva root/subordinate service key hierarchy.
 
 
 ### Comment 74d9c741-14f3-492b-936b-5199ba81f55e
 
-Author: jonathan@resnovas.com. Created: 2026-11-15T01:45:07.906Z; updated: 2026-11-15T01:45:07.805Z. [Live discussion source](https://linear.app/resnovas/issue/EVE-43/p14-build-identity-and-access-orgs-authorization-user-profiles-and) (comment ID above). Parent: None. Resolved: Not recorded.
+Author: jonathan@resnovas.com. Created: 2026-11-15T01:45:07.906Z; updated: 2026-11-15T01:45:07.805Z. Parent: None. Resolved: Not recorded.
 
 ## Approved foundation policy reference
 
-Jonathan approved A2–A4 and S2–S4 on 2026-11-15. Approval cannot be self-issued or weakened; guarded offline/scheduled work uses explicit state/version/idempotency/deadline and online revalidation; protected audit fails closed; scarce resources use ledgers/reservations/CAS; device records use typed raw tables/migrations; migrations are forward-only expand/contract; canonical IDs/time/decimals follow S4. See [EVE-40](https://linear.app/resnovas/issue/EVE-40/p11-build-the-action-contract-and-inventory-in-effect-schema), [EVE-42](https://linear.app/resnovas/issue/EVE-42/p13-build-the-storage-layer-drizzle-on-postgres-and-sqlite-state) and the [decision sheet](https://ampcode.com/artifacts/eventiva-architecture-decisions-3169b540-652d-4795-ae9c-7ad78a534f17). No dependencies or implementation are approved by this cross-reference.
+Jonathan approved A2–A4 and S2–S4 on 2026-11-15. Approval cannot be self-issued or weakened; guarded offline/scheduled work uses explicit state/version/idempotency/deadline and online revalidation; protected audit fails closed; scarce resources use ledgers/reservations/CAS; device records use typed raw tables/migrations; migrations are forward-only expand/contract; canonical IDs/time/decimals follow S4. See [EVE-40](https://app.plane.so/tgtgamer/browse/EVE-270/), [EVE-42](https://app.plane.so/tgtgamer/browse/EVE-268/) and the [decision sheet](https://ampcode.com/artifacts/eventiva-architecture-decisions-3169b540-652d-4795-ae9c-7ad78a534f17). No dependencies or implementation are approved by this cross-reference.
 
 
 ### Comment 99c9d573-22dd-4091-8d0b-9fe1b53d36e2
 
-Author: jonathan@resnovas.com. Created: 2026-11-15T14:50:06.558Z; updated: 2026-11-15T14:50:06.518Z. [Live discussion source](https://linear.app/resnovas/issue/EVE-43/p14-build-identity-and-access-orgs-authorization-user-profiles-and) (comment ID above). Parent: None. Resolved: Not recorded.
+Author: jonathan@resnovas.com. Created: 2026-11-15T14:50:06.558Z; updated: 2026-11-15T14:50:06.518Z. Parent: None. Resolved: Not recorded.
 
 ## EVE-43 enterprise identity and federation acceptance requirements — 2026-11-15
 
@@ -150,7 +150,7 @@ Official references:
 
 ### Comment 9568315f-3e37-430c-9b0c-dbf743d98695
 
-Author: jonathan@resnovas.com. Created: 2026-11-15T16:02:40.318Z; updated: 2026-11-15T16:02:39.587Z. [Live discussion source](https://linear.app/resnovas/issue/EVE-43/p14-build-identity-and-access-orgs-authorization-user-profiles-and) (comment ID above). Parent: None. Resolved: Not recorded.
+Author: jonathan@resnovas.com. Created: 2026-11-15T16:02:40.318Z; updated: 2026-11-15T16:02:39.587Z. Parent: None. Resolved: Not recorded.
 
 ## Provider-neutral foundation delivered - 2026-11-15
 
@@ -181,12 +181,12 @@ EVE-43 stays In Progress. Identity administration defaults OFF behind identity.f
 
 Keycloak 26.8.2 remains selected but its exact image batch is ON HOLD. The [read-only vetting](https://ampcode.com/artifacts/eve-43-keycloak-vetting-c328b8bc-d295-4781-88c1-f4fd7968cf99) reports 7 high/44 medium/17 low occurrences per architecture, incomplete digest-bound SBOM/unverified container signature and licence/vendor-triage gaps. It was never pulled/run/adopted here. oauth4webapi@3.8.8 remains unapproved and was not adopted. All Keycloak integration claims remain UNEXECUTED. Concrete standards adapters and outbound/inbound OIDC/SAML, SCIM direction/capabilities, federation/directories, account lifecycle/logout/rotation, MFA/step-up/consent, outages and independent Community/HA topology need separately approved components and executable proof. See docs/identity.md and ai-docs/src/15_identity.
 
-Tool limitations: Graphify Cloud memory was not connected, so local graph/source evidence was used. The Amp-app Linear comment endpoint reported that its app is not installed; after verifying no duplicate comment, this explicitly attributed update uses the connected Linear API instead. No integration settings were changed.
+Tool limitations: Graphify Cloud memory was not connected, so local graph/source evidence was used. The Amp-app tracker comment endpoint reported that its app is not installed; after verifying no duplicate comment, this explicitly attributed update uses the connected tracker API instead. No integration settings were changed.
 
 
 ### Comment 5d66b4b8-811a-4b50-908b-878fa09c90da
 
-Author: jonathan@resnovas.com. Created: 2026-11-16T18:51:49.841Z; updated: 2026-11-16T18:51:49.798Z. [Live discussion source](https://linear.app/resnovas/issue/EVE-43/p14-build-identity-and-access-orgs-authorization-user-profiles-and) (comment ID above). Parent: None. Resolved: Not recorded.
+Author: jonathan@resnovas.com. Created: 2026-11-16T18:51:49.841Z; updated: 2026-11-16T18:51:49.798Z. Parent: None. Resolved: Not recorded.
 
 ## Binding owner decision — 2026-11-16
 
@@ -197,7 +197,7 @@ Implementation team: enumerate exact package names, versions, integrity/provenan
 
 ### Comment efd5a3a9-1bbf-4fdf-afe9-ee48a6657840
 
-Author: jonathan@resnovas.com. Created: 2026-11-16T19:02:54.415Z; updated: 2026-11-16T19:02:54.382Z. [Live discussion source](https://linear.app/resnovas/issue/EVE-43/p14-build-identity-and-access-orgs-authorization-user-profiles-and) (comment ID above). Parent: None. Resolved: Not recorded.
+Author: jonathan@resnovas.com. Created: 2026-11-16T19:02:54.415Z; updated: 2026-11-16T19:02:54.382Z. Parent: None. Resolved: Not recorded.
 
 EVE-43 component-gate revalidation, 2026-11-16. AI level: autonomous. AI tool: Amp (the current model identifier is not exposed in this session). This is an agent report, not an owner risk acceptance.
 
@@ -211,12 +211,12 @@ oauth4webapi@3.8.8 metadata matches prior exact integrity, MIT and zero declared
 
 Exact evidence, source URLs, commands/results, cleared paths, proposed integration-local session binding and central shared-wiring requirements: https://ampcode.com/artifacts/eve-43-component-gate-57f77ad8-ff26-4db4-88b1-e3896ff1dcdb . Raw JSON evidence bundle transferred to the coordinator; SHA-256 64ea382572bd9014a0ce084124d4cc88ba182f36c2af920e14d95446fe1f0866. No source diff/commit exists to integrate. Tests/types/integration/CI were not run for nonexistent new code.
 
-Next action: resolve SBOM/authenticity/licence evidence and obtain explicit material-finding dispositions, or authorize a newly reviewed exact batch. Do not implement with held components. Amp-app Linear comment route is unavailable (app not installed); verified no duplicate before posting through connected Linear API. Graphify query reported not set up; Cloud memory/gateway discovery unavailable, so direct source/public registry evidence was used without modifying shared tooling.
+Next action: resolve SBOM/authenticity/licence evidence and obtain explicit material-finding dispositions, or authorize a newly reviewed exact batch. Do not implement with held components. Amp-app tracker comment route is unavailable (app not installed); verified no duplicate before posting through connected tracker API. Graphify query reported not set up; Cloud memory/gateway discovery unavailable, so direct source/public registry evidence was used without modifying shared tooling.
 
 
 ### Comment edf6f796-b86a-4865-b40a-73bf8a4e1cf1
 
-Author: jonathan@resnovas.com. Created: 2026-11-17T00:42:42.974Z; updated: 2026-11-17T00:42:42.905Z. [Live discussion source](https://linear.app/resnovas/issue/EVE-43/p14-build-identity-and-access-orgs-authorization-user-profiles-and) (comment ID above). Parent: None. Resolved: Not recorded.
+Author: jonathan@resnovas.com. Created: 2026-11-17T00:42:42.974Z; updated: 2026-11-17T00:42:42.905Z. Parent: None. Resolved: Not recorded.
 
 Technical component gate revalidation - 2026-11-17. AI level: autonomous. Tool: Amp with two read-only research subagents; current model identifier is not exposed in this session. This is an agent technical finding, not owner risk acceptance.
 
@@ -236,7 +236,7 @@ Updated per-ID evidence/report: https://ampcode.com/artifacts/eve-43-component-g
 
 ### Comment f95261be-6166-4781-8e5d-f8cbe2a9ec96
 
-Author: jonathan@resnovas.com. Created: 2026-11-17T07:22:23.589Z; updated: 2026-11-17T07:22:23.543Z. [Live discussion source](https://linear.app/resnovas/issue/EVE-43/p14-build-identity-and-access-orgs-authorization-user-profiles-and) (comment ID above). Parent: None. Resolved: Not recorded.
+Author: jonathan@resnovas.com. Created: 2026-11-17T07:22:23.589Z; updated: 2026-11-17T07:22:23.543Z. Parent: None. Resolved: Not recorded.
 
 AI-authored EVE-43 exact-component gate update, 2026-11-17. Gate remains technically BLOCKED; no risk acceptance or architecture change.
 
@@ -255,7 +255,7 @@ No clear exact published 26.8.2 alternative was found among four active names/th
 Verification: sha256sum -c SHA256SUMS from each evidence directory exited 0 for 1,824 RPM + 1,460 inventory + 75 library records = 3,359 checks. Independent integration checks reconcile signature records, signed-file matches, inventory counts, exact index digest and 48F/14N/6U arithmetic. No adapter/full-suite/typecheck/integration/CI execution is claimed because implementation remains held. Local source clean at 52424de633827bbfbfbe9a33d96de5299597ca32; remote HEAD observed 05e07b6dee66cddb594c089959df45bbd9a4c0aa.
 
 SessionId remains a non-secret correlation ID, never authentication proof. Future adapter must independently verify external credentials, fail closed without server-owned provider-session binding, deny copied/guessed IDs and expired/revoked proof, and leave tenant membership/action authorization/audit Eventiva-owned. Conditional five-file reservation remains untouched; EVE-251 is not implemented. Graphify Cloud/gateway memory and dedicated scanner/cosign/rpm/javap tools were unavailable; existing GPG/GitHub CLI and inert classfile/ELF readers supplied qualified evidence.
-<!-- linear:generated:end -->
+<!-- planning:generated:end -->
 
 ## Repository context (human-maintained)
 

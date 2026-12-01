@@ -110,8 +110,8 @@ generate deployment secrets, reuse keys or add a dependency.
 
 Jonathan's 2026-11-17T15:27:19.582Z confirmation and separate 15:27:26.780Z
 Puck relay select one-hour UTC-aligned epochs with automatic trusted-issuer
-refresh. [EVE-60's record](https://linear.app/resnovas/issue/EVE-60#comment-c07d8ede-14b4-49b1-bb83-0088bae5cd6e)
-and [EVE-19's record](https://linear.app/resnovas/issue/EVE-19#comment-f9740a5b-d126-4a55-8000-12bf9971a349)
+refresh. [EVE-60's record](https://app.plane.so/tgtgamer/browse/EVE-255/)
+and [EVE-19's record](https://app.plane.so/tgtgamer/browse/EVE-291/)
 supersede the older lifetime-pending proposal only. `correlationSession` is the
 portable scoped refresh model: immediate background issue, renewal at token
 expiry, 1000 ms issuance timeout/retry delay, and nonblocking
@@ -135,7 +135,7 @@ real web/native/authenticated-ingress execution, captured errors, replay/AI
 association, production key custody or release. Report aggregate checks and
 exact-head CI separately; keep EVE-60 open.
 
-The existing `TelemetrySink` remains the composition-only log/span port. `TelemetryExportProvider` is a replaceable, no-payload-queue transport below a separate runtime release boundary. The PostHog implementation sends minimized correlated diagnostic events, not native Logs or OTLP. See [the audit and runbook](../../../docs/telemetry-export.md) and [EVE-44](https://linear.app/resnovas/issue/EVE-44), [EVE-262](https://linear.app/resnovas/issue/EVE-262), [EVE-261](https://linear.app/resnovas/issue/EVE-261).
+The existing `TelemetrySink` remains the composition-only log/span port. `TelemetryExportProvider` is a replaceable, no-payload-queue transport below a separate runtime release boundary. The PostHog implementation sends minimized correlated diagnostic events, not native Logs or OTLP. See [the audit and runbook](../../../docs/telemetry-export.md) and [EVE-44](https://app.plane.so/tgtgamer/browse/EVE-266/), [EVE-262](https://app.plane.so/tgtgamer/browse/EVE-314/), [EVE-261](https://app.plane.so/tgtgamer/browse/EVE-245/).
 
 ## Frozen public API
 
@@ -180,4 +180,4 @@ This is scoped transport proof, not kernel-installed extension lifecycle, native
 
 ## Integrated verification
 
-Run the regular telemetry and PostHog server test projects with their actual package exports. Their coverage includes the new contract, governed sink and adapter. The delivering lane records aggregate verification, graph and exact-head CI separately from isolated transport proof. Context7 was quota-blocked during the original export implementation; installed pinned SDK source/declarations supplied that vendor contract. Graphify Cloud memory/gateway were unavailable; local graph/source and connected Linear issue reads supplied the audit evidence.
+Run the regular telemetry and PostHog server test projects with their actual package exports. Their coverage includes the new contract, governed sink and adapter. The delivering lane records aggregate verification, graph and exact-head CI separately from isolated transport proof. Context7 was quota-blocked during the original export implementation; installed pinned SDK source/declarations supplied that vendor contract. Graphify Cloud memory/gateway were unavailable; local graph/source and connected tracker issue reads supplied the audit evidence.

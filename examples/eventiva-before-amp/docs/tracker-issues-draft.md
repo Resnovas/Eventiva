@@ -1,12 +1,12 @@
-# Linear Issues Draft (Eventiva Rebuild)
+# Tracker Issues Draft (Eventiva Rebuild)
 
-**Note:** Linear MCP was not available in this workspace. This document provides the full specification for initiatives, projects, and buildable issues. When Linear MCP is available (or for manual creation), use Team **Eventiva** (resnovas workspace) and create the following. Each issue must include: Title, Description, Implementation notes, Dependencies, Context, and TDD (for feature/component).
+**Note:** The tracker MCP was not available in this workspace. This document provides the full specification for initiatives, projects, and buildable issues. When the tracker MCP is available (or for manual creation), use Team **Eventiva** (resnovas workspace) and create the following. Each issue must include: Title, Description, Implementation notes, Dependencies, Context, and TDD (for feature/component).
 
 ---
 
 ## Initiatives
 
-Create these initiatives (e.g. via `mcp_linear_save_initiative`):
+Create these initiatives (e.g. via the tracker MCP's save-initiative tool):
 
 1. **Eventiva Rebuild (Effect)** – Top-level rebuild initiative.
 2. **Cluster Manager and Cloud Services** – Central DB, Keygen, Neon, self-host registration.
@@ -112,8 +112,8 @@ Create these initiatives (e.g. via `mcp_linear_save_initiative`):
 ### 8. TDD – Test-creation and test-execution workflows (feature)
 
 - **Title:** Implement test-creation and test-execution CI workflows (two repos)
-- **Description:** Two repositories: main (code, .d.ts, API contracts) and test (test code). Workflow 1: test-creation – pull definition files from main, create new test files/suites on a branch named to correlate with main branch. Workflow 2: test-execution – pull test code from test repo, run tests against PR, report results to both repos via Linear issues and PR comments. Success: Both workflows run in CI; TDD loop operable.
-- **Implementation notes:** GitHub Actions; Nx for task orchestration; Linear API or MCP for creating bugs/tasks. See plan Part D (5.1, 5.2); docs/learnings/tdd-and-test-creation.md; docs/plans/2026-03-14-tests-repo-sync-and-tdd-ci.md.
+- **Description:** Two repositories: main (code, .d.ts, API contracts) and test (test code). Workflow 1: test-creation - pull definition files from main, create new test files/suites on a branch named to correlate with main branch. Workflow 2: test-execution - pull test code from test repo, run tests against PR, report results to both repos via tracker issues and PR comments. Success: Both workflows run in CI; TDD loop operable.
+- **Implementation notes:** GitHub Actions; Nx for task orchestration; the tracker API or MCP for creating bugs/tasks. See plan Part D (5.1, 5.2); docs/learnings/tdd-and-test-creation.md; docs/plans/2026-03-14-tests-repo-sync-and-tdd-ci.md.
 - **Dependencies:** Nx monorepo; second repo created/configured.
 - **Context:** docs/learnings/tdd-and-test-creation.md.
 - **TDD:** Schema for workflow inputs/outputs; implementer does not write tests for application code covered by these workflows.
@@ -160,7 +160,7 @@ Create these initiatives (e.g. via `mcp_linear_save_initiative`):
 7. Discord integration.
 8. Further extensions (Accounting, Calendar, etc.) per plan table.
 
-Use this draft with Linear MCP when available, or create issues manually from each section. Link to `docs/learnings/` and the plan where indicated.
+Use this draft with the tracker MCP when available, or create issues manually from each section. Link to `docs/learnings/` and the plan where indicated.
 
 ---
 

@@ -1,9 +1,9 @@
-<!-- linear:generated:start -->
+<!-- planning:generated:start -->
 # EVE-19: S6: Map PostHog and OpenTelemetry support across web, native and backend
 
-[Live Linear source](https://linear.app/resnovas/issue/EVE-19/s6-map-posthog-and-opentelemetry-support-across-web-native-and-backend) | [Issue index](README.md) | [Maintained timeline](../timeline.md)
+Plane work item: [EVE-291](https://app.plane.so/tgtgamer/browse/EVE-291/) | [Issue index](README.md) | [Maintained timeline](../timeline.md)
 
-Snapshot: 2026-11-17; Linear updated: 2026-11-15T22:28:59.126Z. Generated source mirror; edit Linear and refresh, not this region.
+Snapshot: 2026-11-17; source updated: 2026-11-15T22:28:59.126Z. Generated archive record; regenerate with node tools/documentation/issue-archive.mjs, do not edit this region.
 
 | Field | Value |
 | --- | --- |
@@ -21,11 +21,11 @@ Snapshot: 2026-11-17; Linear updated: 2026-11-15T22:28:59.126Z. Generated source
 
 ## Publication omissions and authority
 
-Enumerated visible EVE set: 259; mirrored: 258. Enumeration timestamp: 2026-11-17T07:42:41.684Z. EVE-10 is deliberately excluded under Jonathan's 2026-11-17 instruction because it belongs to a different repository; its Linear/GitHub records are not deleted by this tool. The identifier hash above, when shown, covers mirrored issues only.
+Enumerated visible EVE set: 259; archived: 258. Enumeration timestamp: 2026-11-17T07:42:41.684Z. EVE-10 is deliberately excluded under Jonathan's 2026-11-17 instruction because it belongs to a different repository; its tracker and GitHub records are not deleted by this tool. The identifier hash above, when shown, covers archived issues only.
 
-Descriptions and all returned comment pages are synchronized verbatim, except reserved generation-marker escaping. Acceptance criteria, prose blockers and decisions stay in their source context below; no approval is inferred from a label, status, author name or automated summary. The latest binding owner comment governs until the human timeline/decision index is updated. Missing authors are marked unavailable; no comments means a successfully enumerated empty connection. Attachment titles are retained when supplied by the acquisition service, but binary content and short-lived signed download URLs are not mirrored. Follow the live source to download attachments; linked external documents and deleted/inaccessible comments are not proven captured.
+Descriptions and all returned comment pages are archived as captured, except reserved generation-marker escaping and the 2026-12-01 rewrite of tracker links and names (Plane EVE-375). Acceptance criteria, prose blockers and decisions stay in their source context below; no approval is inferred from a label, status, author name or automated summary. The latest binding owner comment governs until the human timeline/decision index is updated. Missing authors are marked unavailable; no comments means a successfully enumerated empty connection. Attachment titles are kept where the capture supplied them. Attachment binaries and signed links were not archived. Linked external documents and deleted or inaccessible comments are not proven captured.
 
-## Linear description
+## Description
 
 ## Goal
 
@@ -33,7 +33,7 @@ A verified capability matrix of which PostHog tools and which OpenTelemetry sign
 
 ## Context
 
-* Spec: <issue id="5c7aeec2-d49c-4028-9eca-1bc641d3618c" label="EVE-13" href="https://linear.app/resnovas/issue/EVE-13/establish-modular-core-foundations-for-database-adapters-expo-and" /> OpenTelemetry and PostHog; D4 (remove Sentry, vendor-neutral, PostHog default).
+* Spec: [EVE-13](https://app.plane.so/tgtgamer/browse/EVE-46/) OpenTelemetry and PostHog; D4 (remove Sentry, vendor-neutral, PostHog default).
 * House: `.agents/skills/coding-preferences/references/telemetry.md` and the `feature-flags` skill (full required inventory, dedicated project per product, `telemetry: false`).
 * Repo: `packages/core/src/observability/` uses `@effect/opentelemetry` and Sentry.
 * No PostHog project creation or production change is authorized.
@@ -58,20 +58,20 @@ Comment with the matrix and contract sketch, and one action decision: accept the
 
 ## Escalation
 
-If a required signal has no PostHog path, bring the export choice back to <issue id="5c7aeec2-d49c-4028-9eca-1bc641d3618c" label="EVE-13" href="https://linear.app/resnovas/issue/EVE-13/establish-modular-core-foundations-for-database-adapters-expo-and" /> as a decision.
+If a required signal has no PostHog path, bring the export choice back to [EVE-13](https://app.plane.so/tgtgamer/browse/EVE-46/) as a decision.
 
-## Linear comments (4)
+## Comments (4)
 
 ### Comment b91fd779-1d52-4694-b137-900c607ad36c
 
-Author: GitHub. Created: 2026-10-31T21:49:02.131Z; updated: 2026-10-31T21:49:02.101Z. [Live discussion source](https://linear.app/resnovas/issue/EVE-19/s6-map-posthog-and-opentelemetry-support-across-web-native-and-backend) (comment ID above). Parent: None. Resolved: Not recorded.
+Author: GitHub. Created: 2026-10-31T21:49:02.131Z; updated: 2026-10-31T21:49:02.101Z. Parent: None. Resolved: Not recorded.
 
 This comment thread is synced to a corresponding [GitHub issue](https://github.com/Resnovas/Eventiva/issues/786). All replies are displayed in both locations.
 
 
 ### Comment 051ce0d2-313f-49ab-bfc8-fd27fbcb53fe
 
-Author: jonathan@resnovas.com. Created: 2026-10-31T21:55:24.140Z; updated: 2026-10-31T21:55:24.108Z. [Live discussion source](https://linear.app/resnovas/issue/EVE-19/s6-map-posthog-and-opentelemetry-support-across-web-native-and-backend) (comment ID above). Parent: None. Resolved: Not recorded.
+Author: jonathan@resnovas.com. Created: 2026-10-31T21:55:24.140Z; updated: 2026-10-31T21:55:24.108Z. Parent: None. Resolved: Not recorded.
 
 ## S6 findings: PostHog and OpenTelemetry capability matrix
 
@@ -186,7 +186,7 @@ Recorded by Claude (agent) for Jonathan.
 
 ### Comment 506c10de-16dd-4ad9-a934-76638463a4ac
 
-Author: jonathan@resnovas.com. Created: 2026-10-31T22:46:01.133Z; updated: 2026-10-31T22:46:01.088Z. [Live discussion source](https://linear.app/resnovas/issue/EVE-19/s6-map-posthog-and-opentelemetry-support-across-web-native-and-backend) (comment ID above). Parent: None. Resolved: Not recorded.
+Author: jonathan@resnovas.com. Created: 2026-10-31T22:46:01.133Z; updated: 2026-10-31T22:46:01.088Z. Parent: None. Resolved: Not recorded.
 
 Accepted by Jonathan 2026-10-31: direct OTLP to PostHog, no collector, contract as above. Follow-ups: EVE-57, EVE-58, EVE-59, EVE-60. Decision recorded on EVE-13.
 
@@ -195,7 +195,7 @@ Recorded by Claude (agent) for Jonathan.
 
 ### Comment f4163e14-2d1e-4ec3-b419-03748de66f00
 
-Author: jonathan@resnovas.com. Created: 2026-10-31T22:47:47.144Z; updated: 2026-10-31T22:47:47.104Z. [Live discussion source](https://linear.app/resnovas/issue/EVE-19/s6-map-posthog-and-opentelemetry-support-across-web-native-and-backend) (comment ID above). Parent: None. Resolved: Not recorded.
+Author: jonathan@resnovas.com. Created: 2026-10-31T22:47:47.144Z; updated: 2026-10-31T22:47:47.104Z. Parent: None. Resolved: Not recorded.
 
 ## Recheck 2026-10-31 (asked by Jonathan): native gaps
 
@@ -211,7 +211,7 @@ Rechecked the full `posthog-react-native@4.85.1` build (all JS, not only type fi
 Summary: the PostHog server side supports every signal; the gaps are in what the React Native SDK sends, and each has a route through OTLP or capture.
 
 Recorded by Claude (agent) for Jonathan.
-<!-- linear:generated:end -->
+<!-- planning:generated:end -->
 
 ## Repository context (human-maintained)
 

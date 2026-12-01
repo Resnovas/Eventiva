@@ -1,9 +1,9 @@
-<!-- linear:generated:start -->
+<!-- planning:generated:start -->
 # EVE-63: F6 Warehousing and inventory: equipment, stock, availability, purchasing and maintenance
 
-[Live Linear source](https://linear.app/resnovas/issue/EVE-63/f6-warehousing-and-inventory-equipment-stock-availability-purchasing) | [Issue index](README.md) | [Maintained timeline](../timeline.md)
+Plane work item: [EVE-43](https://app.plane.so/tgtgamer/browse/EVE-43/) | [Issue index](README.md) | [Maintained timeline](../timeline.md)
 
-Snapshot: 2026-11-17; Linear updated: 2026-11-15T22:28:43.352Z. Generated source mirror; edit Linear and refresh, not this region.
+Snapshot: 2026-11-17; source updated: 2026-11-15T22:28:43.352Z. Generated archive record; regenerate with node tools/documentation/issue-archive.mjs, do not edit this region.
 
 | Field | Value |
 | --- | --- |
@@ -21,13 +21,13 @@ Snapshot: 2026-11-17; Linear updated: 2026-11-15T22:28:43.352Z. Generated source
 
 ## Publication omissions and authority
 
-Enumerated visible EVE set: 259; mirrored: 258. Enumeration timestamp: 2026-11-17T07:42:41.684Z. EVE-10 is deliberately excluded under Jonathan's 2026-11-17 instruction because it belongs to a different repository; its Linear/GitHub records are not deleted by this tool. The identifier hash above, when shown, covers mirrored issues only.
+Enumerated visible EVE set: 259; archived: 258. Enumeration timestamp: 2026-11-17T07:42:41.684Z. EVE-10 is deliberately excluded under Jonathan's 2026-11-17 instruction because it belongs to a different repository; its tracker and GitHub records are not deleted by this tool. The identifier hash above, when shown, covers archived issues only.
 
-Descriptions and all returned comment pages are synchronized verbatim, except reserved generation-marker escaping. Acceptance criteria, prose blockers and decisions stay in their source context below; no approval is inferred from a label, status, author name or automated summary. The latest binding owner comment governs until the human timeline/decision index is updated. Missing authors are marked unavailable; no comments means a successfully enumerated empty connection. Attachment titles are retained when supplied by the acquisition service, but binary content and short-lived signed download URLs are not mirrored. Follow the live source to download attachments; linked external documents and deleted/inaccessible comments are not proven captured.
+Descriptions and all returned comment pages are archived as captured, except reserved generation-marker escaping and the 2026-12-01 rewrite of tracker links and names (Plane EVE-375). Acceptance criteria, prose blockers and decisions stay in their source context below; no approval is inferred from a label, status, author name or automated summary. The latest binding owner comment governs until the human timeline/decision index is updated. Missing authors are marked unavailable; no comments means a successfully enumerated empty connection. Attachment titles are kept where the capture supplied them. Attachment binaries and signed links were not archived. Linked external documents and deleted or inaccessible comments are not proven captured.
 
-## Linear description
+## Description
 
-Status: Approved (2026-11-08, Jonathan approved D1 to D6 as recommended). Planning only; no implementation until Jonathan asks. Follows the [Feature set spec template](<https://linear.app/resnovas/document/feature-set-spec-template-and-list-26b9f78cf17a>). F1 entities (Event, Phase, run of show, itinerary, venue or site) are referenced by name and owned by F1.
+Status: Approved (2026-11-08, Jonathan approved D1 to D6 as recommended). Planning only; no implementation until Jonathan asks. Follows the [Feature set spec template](<https://app.plane.so/tgtgamer/projects/967ce136-ec75-4efb-a687-7ad3f577c95a/pages/54001612-e8c8-4ffc-8ff0-47df0e391971/>). F1 entities (Event, Phase, run of show, itinerary, venue or site) are referenced by name and owned by F1.
 
 ## 1. Goal
 
@@ -59,7 +59,7 @@ From public product pages and listings (Current RMS, Flex Rental Solutions, Rent
 
 ## 4. Capabilities as actions
 
-Every operation is one inventory action (<issue id="dc89a6af-338c-417b-a352-80cbfb05ec1e" label="EVE-40" href="https://linear.app/resnovas/issue/EVE-40/p11-build-the-action-contract-and-inventory-in-effect-schema" />): Effect Schema input and output, typed errors, one permission, approval policy, side-effect class. Permission names use `inventory:` and `purchasing:` scopes.
+Every operation is one inventory action ([EVE-40](https://app.plane.so/tgtgamer/browse/EVE-270/)): Effect Schema input and output, typed errors, one permission, approval policy, side-effect class. Permission names use `inventory:` and `purchasing:` scopes.
 
 | Action | Input | Output | Permission | Approval | Class |
 | -- | -- | -- | -- | -- | -- |
@@ -102,11 +102,11 @@ Every operation is one inventory action (<issue id="dc89a6af-338c-417b-a352-80cb
 
 ## 5. Data model
 
-All tables carry `org_id` (tenant guard, <issue id="e4fa521d-c5d2-4f24-ab86-ed41def53953" label="EVE-42" href="https://linear.app/resnovas/issue/EVE-42/p13-build-the-storage-layer-drizzle-on-postgres-and-sqlite-state" />) and audit columns; ids are client-generated (UUIDv7) so offline writes are idempotent (<issue id="1b79a257-9ea0-40b5-a8f7-23e1c09221be" label="EVE-39" href="https://linear.app/resnovas/issue/EVE-39/make-every-entity-action-idempotent-and-persisted-by-default" />).
+All tables carry `org_id` (tenant guard, [EVE-42](https://app.plane.so/tgtgamer/browse/EVE-268/)) and audit columns; ids are client-generated (UUIDv7) so offline writes are idempotent ([EVE-39](https://app.plane.so/tgtgamer/browse/EVE-271/)).
 
 | Entity | Key fields | Relations | Offline sync | Conflict rule |
 | -- | -- | -- | -- | -- |
-| Product | name, sku, category, tracking (`serialised`, `bulk`, `consumable`), unit, weight, dimensions, power draw, replacement value, required inspection types | Kit components, SupplierProduct, images (<issue id="8d8d301b-d679-4dac-95bb-c24889179cd0" label="EVE-25" href="https://linear.app/resnovas/issue/EVE-25/port-files-private-attachments-artifacts-and-document-import" />) | Synced read to all warehouse devices; edits online or offline | Last writer wins per field, audit keeps both |
+| Product | name, sku, category, tracking (`serialised`, `bulk`, `consumable`), unit, weight, dimensions, power draw, replacement value, required inspection types | Kit components, SupplierProduct, images ([EVE-25](https://app.plane.so/tgtgamer/browse/EVE-285/)) | Synced read to all warehouse devices; edits online or offline | Last writer wins per field, audit keeps both |
 | Kit | kit product, component lines (product, qty, optional) | Product | Synced | Replace whole component list; later write wins, with a conflict note |
 | Asset | product, serial, tag code (barcode or QR), cost, purchase ref, in-service date, condition, quarantine flag, retired | Product, Location (derived), Movement | Synced for assets on the device's scopes | Per field last writer wins; quarantine set wins over release until an explicit online release |
 | Location | type (`warehouse`, `zone`, `bin`, `vehicle`, `event-site`, `supplier`, `repair`, `virtual`), parent, refs to F7 Vehicle or F1 Event | Tree | Synced | Last writer wins per field |
@@ -114,20 +114,20 @@ All tables carry `org_id` (tenant guard, <issue id="e4fa521d-c5d2-4f24-ab86-ed41
 | StockLevel | product, location, qty | derived from movements | Projection, rebuilt locally | Never written directly; negative levels raise a Discrepancy |
 | Reservation | F1 Event, Phase, window (out date, return due), lines (product qty or asset), status (`hold`, `confirmed`, `picking`, `out`, `returned`, `cancelled`), source (`manual`, `plan`, `sales`) | PickList | Synced to event crew and warehouse | Server re-checks availability on sync; an overbooked line becomes `conflict` and raises a shortage, never silently dropped |
 | PickList | reservation, assigned people (F2), lines with expected and scanned counts, status | Movements | Synced to assigned devices | Scans are movements, so they merge; line counts are derived |
-| Discrepancy | type (`missing`, `extra`, `damaged`, `wrong-item`, `double-checkout`, `negative-stock`), refs, notes (Yjs text, <issue id="a1348819-43cc-4005-8e8d-a896a761af03" label="EVE-51" href="https://linear.app/resnovas/issue/EVE-51/p112-build-collaboration-yjs-for-text-and-canvas-with-record-sync-and" />), photos, resolution | Asset, Movement | Synced | Notes merge as text; resolution is last writer wins with audit |
+| Discrepancy | type (`missing`, `extra`, `damaged`, `wrong-item`, `double-checkout`, `negative-stock`), refs, notes (Yjs text, [EVE-51](https://app.plane.so/tgtgamer/browse/EVE-259/)), photos, resolution | Asset, Movement | Synced | Notes merge as text; resolution is last writer wins with audit |
 | MaintenanceJob, Inspection | asset, type, due date, result, certificate file, inspector, next due | Asset | Synced | Append-only results; due date last writer wins |
 | SupplierProduct | F4 Organisation, product, supplier sku, price, currency, lead time | Product | Synced read | Last writer wins |
 | PurchaseRequest, PurchaseOrder, GoodsReceipt | lines, status, totals, refs to Event | Supplier, Movements, F11 bill | Drafts editable offline; approve, send and cancel need connectivity | Per line last writer wins on drafts; status changes are server-ordered |
 | SubHire | supplier, lines, window, event, PO ref, return state | Movements (into `supplier` location) | As PurchaseOrder | As PurchaseOrder |
 | StockCount | location, expected snapshot, counted lines, adjustments | Movements | Synced to counting devices | Counts are per device then summed; finalise is online only |
 
-Documents embedded in records: discrepancy and repair notes are Yjs text on the record (<issue id="a1348819-43cc-4005-8e8d-a896a761af03" label="EVE-51" href="https://linear.app/resnovas/issue/EVE-51/p112-build-collaboration-yjs-for-text-and-canvas-with-record-sync-and" />), permissioned and versioned with the record. Warehouse floor plans are F10 site maps, not F6.
+Documents embedded in records: discrepancy and repair notes are Yjs text on the record ([EVE-51](https://app.plane.so/tgtgamer/browse/EVE-259/)), permissioned and versioned with the record. Warehouse floor plans are F10 site maps, not F6.
 
 Sync scopes: a warehouse device gets its warehouse's catalogue, locations, levels and open pick lists; an event crew device gets only its event's reservation, pick lists and those assets; costs and supplier prices sync only to purchaser and finance roles.
 
 ## 6. Screens
 
-All from Rambo-UI; every control binds to the action named; each screen publishes its projection (<issue id="91297309-acc4-4bb9-ad68-33fbc2720e5a" label="EVE-50" href="https://linear.app/resnovas/issue/EVE-50/p111-build-screen-awareness-app-state-navigation-and-the-screen" />).
+All from Rambo-UI; every control binds to the action named; each screen publishes its projection ([EVE-50](https://app.plane.so/tgtgamer/browse/EVE-260/)).
 
 | Screen | Components | Projection | Controls and actions |
 | -- | -- | -- | -- |
@@ -139,7 +139,7 @@ All from Rambo-UI; every control binds to the action named; each screen publishe
 | Event equipment (tab on the F1 Event) | DataTable, Badge | reservation lines, status, shortages | From plan (`reservation.fromPlan`), Confirm, Sub-hire, Request purchase |
 | Prep and pick (scanner mode) | ScannerView, List, Counter | pick list, expected vs scanned, last scan, focus line | Scan (`prep.scanOut`), Manual qty, Report damage, Complete |
 | Check-in | ScannerView, List | pick list, returned vs out, missing | Scan (`prep.scanIn`), Mark missing (`discrepancy.raise`) |
-| Discrepancies | Inbox list, Detail | open items, selection | Resolve, Assign, Comment (<issue id="b7f17f15-c893-46e9-9b3b-2aefae473802" label="EVE-27" href="https://linear.app/resnovas/issue/EVE-27/port-comments-mentions-and-review-suggestions-on-any-resource" />) |
+| Discrepancies | Inbox list, Detail | open items, selection | Resolve, Assign, Comment ([EVE-27](https://app.plane.so/tgtgamer/browse/EVE-283/)) |
 | Maintenance | Calendar, DataTable, Form | due and overdue jobs, selected asset | Schedule, Log result, Record inspection, Upload certificate |
 | Suppliers and purchase orders | DataTable, Form | orders, status, selection | New request, Approve, Create order, Send, Receive |
 | Goods receipt | ScannerView, Form | order lines, received qty | Receive (`receipt.record`), Register assets on receipt |
@@ -168,9 +168,9 @@ Each behind a neutral Effect port in its own integration package; no vendor chos
 
 * Scanner port: camera barcode and QR (new dependency, approval on F6.5); hardware scanners in keyboard mode need no dependency; RFID is a later adapter.
 * Label printer port: PDF labels first (no vendor); networked label printer adapter later.
-* Supplier delivery port: send purchase orders and sub-hires by email through [EVE-24](<https://linear.app/resnovas/issue/EVE-24/port-notifications-messaging-channels-and-transactional-email>) with a PDF; supplier portal link for confirm. EDI and punchout out of scope.
-* Accounting (agreed with F11, <issue id="158ba369-976e-47ea-9f86-a8df608cb4d0" label="EVE-69" href="https://linear.app/resnovas/issue/EVE-69/f11-accounting-ledgers-invoices-bills-event-budgets-and-tax" />): each goods receipt emits `inventory:goods_received` on the change feed at the time (PO id, PO line ids, quantities, unit cost in integer minor units, currency, F1 Event id, supplier F4 Contact id) for three-way matching; `inventory.valuation.exportToAccounts` emits `inventory:valuation_exported` per period for depreciation, average-cost movements, asset additions and retirements, and write-offs. F6 stores F11 tax code ids, never its own rates.
-* Production plans (agreed with F1, <issue id="fbcff205-decd-464a-b8ab-a1278e71fbe4" label="EVE-73" href="https://linear.app/resnovas/issue/EVE-73/f1-events-and-production-planning-the-event-record-run-of-show" />): `inventory.reservation.fromPlan` reads F1 `EquipmentRequirement` rows (event_id, phase_id, department_id, catalogue_ref = F6 Product id, quantity, needed_from, needed_to), handed over by F1's `requirement.sendToWarehouse`. Event-site locations reference an F1 `Event` or `Space`.
+* Supplier delivery port: send purchase orders and sub-hires by email through [EVE-24](<https://app.plane.so/tgtgamer/browse/EVE-286/>) with a PDF; supplier portal link for confirm. EDI and punchout out of scope.
+* Accounting (agreed with F11, [EVE-69](https://app.plane.so/tgtgamer/browse/EVE-39/)): each goods receipt emits `inventory:goods_received` on the change feed at the time (PO id, PO line ids, quantities, unit cost in integer minor units, currency, F1 Event id, supplier F4 Contact id) for three-way matching; `inventory.valuation.exportToAccounts` emits `inventory:valuation_exported` per period for depreciation, average-cost movements, asset additions and retirements, and write-offs. F6 stores F11 tax code ids, never its own rates.
+* Production plans (agreed with F1, [EVE-73](https://app.plane.so/tgtgamer/browse/EVE-37/)): `inventory.reservation.fromPlan` reads F1 `EquipmentRequirement` rows (event_id, phase_id, department_id, catalogue_ref = F6 Product id, quantity, needed_from, needed_to), handed over by F1's `requirement.sendToWarehouse`. Event-site locations reference an F1 `Event` or `Space`.
 * Tax and currency: from F11 settings.
 
 Sales contract with F9 (agreed with the F9 thread, 2026-11-01): F9 registers line kind `stock` and calls `inventory.reservation.create` on add to cart (returns reservation id and expiry, keyed by an F6 Product and a Location such as a warehouse or an event booth), `commit` when the order is paid, and `release` on cart expiry, cancel or refund with restock. Holds from carts carry an expiry and source `sales`. Offline point of sale cannot reserve live: the device writes commutative sale movements, and an oversell shows as negative stock and a `negative-stock` Discrepancy on sync rather than rejecting the sale. An F9 sellable product links to an F6 Product by id and never redefines it.
@@ -195,7 +195,7 @@ Costs, supplier prices and valuation are masked in screen projections for roles 
 
 * Flag: `f6-inventory` (default off) gates the set; per-slice flags `f6-purchasing`, `f6-subhire`, `f6-maintenance`, `f6-valuation`.
 * Events: `inventory_reservation_created`, `inventory_shortage_detected`, `inventory_scan_recorded` (with offline true or false), `inventory_pick_completed` (variance count), `inventory_discrepancy_raised`, `inventory_inspection_recorded`, `purchasing_order_sent`, `inventory_agent_suggestion_accepted`.
-* Spans on every action (<issue id="a03acb76-125b-4ead-815e-10ec986d8413" label="EVE-44" href="https://linear.app/resnovas/issue/EVE-44/p15-build-telemetry-opentelemetry-spans-on-every-call-and-a-vendor" />); scan latency and offline queue depth as metrics.
+* Spans on every action ([EVE-44](https://app.plane.so/tgtgamer/browse/EVE-266/)); scan latency and offline queue depth as metrics.
 * Success metric: share of events whose kit goes out and returns with zero unresolved discrepancies after 7 days; target 95 percent. Guard metric: median scan-to-confirm under 300 ms on device.
 
 ## 11. Compliance
@@ -216,7 +216,7 @@ Rules are configuration per jurisdiction; the UK is the first set and is verifie
 * An overbooked reservation made offline is flagged as a shortage on sync with sub-hire and purchase options.
 * An asset with an overdue lifting examination cannot be scanned out; the agent cannot override it.
 * The agent completes "short for Saturday, hire it in" end to end through actions, stopping for approval before sending the sub-hire.
-* Every control on every F6 screen is bound to an action (<issue id="91297309-acc4-4bb9-ad68-33fbc2720e5a" label="EVE-50" href="https://linear.app/resnovas/issue/EVE-50/p111-build-screen-awareness-app-state-navigation-and-the-screen" /> check passes) and every action passes the <issue id="dc89a6af-338c-417b-a352-80cbfb05ec1e" label="EVE-40" href="https://linear.app/resnovas/issue/EVE-40/p11-build-the-action-contract-and-inventory-in-effect-schema" /> parity target.
+* Every control on every F6 screen is bound to an action ([EVE-50](https://app.plane.so/tgtgamer/browse/EVE-260/) check passes) and every action passes the [EVE-40](https://app.plane.so/tgtgamer/browse/EVE-270/) parity target.
 * Valuation export for a period balances against the movement ledger.
 
 ## 13. Out of scope
@@ -225,8 +225,8 @@ Selling or renting equipment to customers (quotes and prices are F9, invoices ar
 
 ## 14. Dependencies
 
-* Phase 1: <issue id="dc89a6af-338c-417b-a352-80cbfb05ec1e" label="EVE-40" href="https://linear.app/resnovas/issue/EVE-40/p11-build-the-action-contract-and-inventory-in-effect-schema" /> actions, <issue id="9d08c369-bac9-4eb7-b8a7-329b5ec9bff0" label="EVE-41" href="https://linear.app/resnovas/issue/EVE-41/p12-build-app-config-settings-secrets-and-credentials" /> settings (thresholds, jurisdictions), <issue id="e4fa521d-c5d2-4f24-ab86-ed41def53953" label="EVE-42" href="https://linear.app/resnovas/issue/EVE-42/p13-build-the-storage-layer-drizzle-on-postgres-and-sqlite-state" /> storage and tenant guards, <issue id="7f612e80-3332-4acf-a74c-d35db06fe4e8" label="EVE-43" href="https://linear.app/resnovas/issue/EVE-43/p14-build-identity-and-access-orgs-authorization-user-profiles-and" /> identity and audit, <issue id="a03acb76-125b-4ead-815e-10ec986d8413" label="EVE-44" href="https://linear.app/resnovas/issue/EVE-44/p15-build-telemetry-opentelemetry-spans-on-every-call-and-a-vendor" /> telemetry, <issue id="ee08644c-eb3c-4a46-aea7-745864ad4263" label="EVE-45" href="https://linear.app/resnovas/issue/EVE-45/p16-build-the-change-flow-domain-events-and-a-durable-resource-change" /> change feed (shortage triggers), <issue id="0ab161c4-ed9c-4581-86fe-91fa1f4216aa" label="EVE-46" href="https://linear.app/resnovas/issue/EVE-46/p17-build-the-http-api-streaming-and-the-typed-client-from-the-action" /> HTTP, <issue id="37c126a9-64e0-4235-88f0-494533c8e3a2" label="EVE-48" href="https://linear.app/resnovas/issue/EVE-48/p19-build-inbound-mcp-from-the-action-inventory" /> MCP, <issue id="91297309-acc4-4bb9-ad68-33fbc2720e5a" label="EVE-50" href="https://linear.app/resnovas/issue/EVE-50/p111-build-screen-awareness-app-state-navigation-and-the-screen" /> screen awareness, <issue id="a1348819-43cc-4005-8e8d-a896a761af03" label="EVE-51" href="https://linear.app/resnovas/issue/EVE-51/p112-build-collaboration-yjs-for-text-and-canvas-with-record-sync-and" /> sync, <issue id="3deaef52-8db8-490c-8143-b293ab5656a8" label="EVE-52" href="https://linear.app/resnovas/issue/EVE-52/p18a-build-the-agent-turn-loop-with-actions-as-tools" /> and <issue id="a626308a-598f-41ba-accd-4004cbbd9932" label="EVE-54" href="https://linear.app/resnovas/issue/EVE-54/p18c-build-durable-agent-runs-on-effect-cluster-and-workflow" /> agent loop and durable runs.
-* Port later: <issue id="9aae6a50-4a43-4327-ae6a-51d18bc69b35" label="EVE-24" href="https://linear.app/resnovas/issue/EVE-24/port-notifications-messaging-channels-and-transactional-email" /> notifications and email (supplier orders), <issue id="8d8d301b-d679-4dac-95bb-c24889179cd0" label="EVE-25" href="https://linear.app/resnovas/issue/EVE-25/port-files-private-attachments-artifacts-and-document-import" /> files (photos, certificates), <issue id="2cd1c920-450c-487e-b4c8-e860a382a6b0" label="EVE-26" href="https://linear.app/resnovas/issue/EVE-26/port-search-and-embeddings-across-every-resource" /> search, <issue id="b7f17f15-c893-46e9-9b3b-2aefae473802" label="EVE-27" href="https://linear.app/resnovas/issue/EVE-27/port-comments-mentions-and-review-suggestions-on-any-resource" /> comments, <issue id="97915f03-fb56-4efc-bb5a-15e8b62b96b2" label="EVE-33" href="https://linear.app/resnovas/issue/EVE-33/port-scheduling-primitives-for-availability-bookings-and-rosters" /> scheduling (time windows), <issue id="1b79a257-9ea0-40b5-a8f7-23e1c09221be" label="EVE-39" href="https://linear.app/resnovas/issue/EVE-39/make-every-entity-action-idempotent-and-persisted-by-default" /> idempotent actions.
+* Phase 1: [EVE-40](https://app.plane.so/tgtgamer/browse/EVE-270/) actions, [EVE-41](https://app.plane.so/tgtgamer/browse/EVE-269/) settings (thresholds, jurisdictions), [EVE-42](https://app.plane.so/tgtgamer/browse/EVE-268/) storage and tenant guards, [EVE-43](https://app.plane.so/tgtgamer/browse/EVE-267/) identity and audit, [EVE-44](https://app.plane.so/tgtgamer/browse/EVE-266/) telemetry, [EVE-45](https://app.plane.so/tgtgamer/browse/EVE-265/) change feed (shortage triggers), [EVE-46](https://app.plane.so/tgtgamer/browse/EVE-264/) HTTP, [EVE-48](https://app.plane.so/tgtgamer/browse/EVE-262/) MCP, [EVE-50](https://app.plane.so/tgtgamer/browse/EVE-260/) screen awareness, [EVE-51](https://app.plane.so/tgtgamer/browse/EVE-259/) sync, [EVE-52](https://app.plane.so/tgtgamer/browse/EVE-313/) and [EVE-54](https://app.plane.so/tgtgamer/browse/EVE-311/) agent loop and durable runs.
+* Port later: [EVE-24](https://app.plane.so/tgtgamer/browse/EVE-286/) notifications and email (supplier orders), [EVE-25](https://app.plane.so/tgtgamer/browse/EVE-285/) files (photos, certificates), [EVE-26](https://app.plane.so/tgtgamer/browse/EVE-284/) search, [EVE-27](https://app.plane.so/tgtgamer/browse/EVE-283/) comments, [EVE-33](https://app.plane.so/tgtgamer/browse/EVE-277/) scheduling (time windows), [EVE-39](https://app.plane.so/tgtgamer/browse/EVE-271/) idempotent actions.
 * Feature sets: F1 Event and Phase (reservations attach to them; production plans feed `fromPlan`), F2 rostered people (pick list assignees), F4 Organisations (suppliers), F7 Vehicles (vehicle locations), F9 sales (customer rental orders create reservations), F10 site maps (place assets on site), F11 accounting (valuation, bills), F13 qualifications (who can inspect).
 
 ## 15. Decisions for Jonathan
@@ -236,7 +236,7 @@ Decided 2026-11-08: Jonathan approved all six as recommended (option a for each)
 | \# | Decision | Options | Recommended |
 | -- | -- | -- | -- |
 | D1 | Stock model | (a) append-only movement ledger with derived levels; (b) editable quantity fields | (a): merges offline with no conflicts and gives accounting an audit trail |
-| D2 | Who owns renting equipment to customers | (a) F9 quotes and prices, F11 invoices, F6 owns availability and reservations; (b) F6 owns rental quotes too | (a): one sales path for tickets, products and hire (agreed with F9, <issue id="7d939472-20ba-4512-b231-c0f04c05574c" label="EVE-107" href="https://linear.app/resnovas/issue/EVE-107/f9-online-and-in-person-sales-storefront-point-of-sale-orders-payments" /> F9.14) |
+| D2 | Who owns renting equipment to customers | (a) F9 quotes and prices, F11 invoices, F6 owns availability and reservations; (b) F6 owns rental quotes too | (a): one sales path for tickets, products and hire (agreed with F9, [EVE-107](https://app.plane.so/tgtgamer/browse/EVE-34/) F9.14) |
 | D3 | Scanning in phase 1 | (a) camera barcode and QR plus hardware scanners in keyboard mode, RFID later; (b) include RFID now | (a): no hardware vendor needed to start |
 | D4 | Offline check-out of a serialised item already out | (a) accept and raise a discrepancy on sync; (b) block offline check-out of serialised items | (a): crews in basements and venues keep working; the ledger keeps both scans |
 | D5 | Purchasing scope | (a) F6 owns requests, orders, receiving and reorder points; supplier bills go to F11; (b) purchasing moves wholly to F11 | (a): receiving is a warehouse job |
@@ -246,18 +246,18 @@ Decided 2026-11-08: Jonathan approved all six as recommended (option a for each)
 
 In build order:
 
- 1. <issue id="eaa9fbf7-7a3c-4c1c-9470-a76edd5316ff" label="EVE-81" href="https://linear.app/resnovas/issue/EVE-81/f61-build-the-equipment-catalogue-products-tracking-modes-and-kits" /> F6.1 Equipment catalogue: products, tracking modes and kits
- 2. <issue id="606e799c-90cf-4e59-a1b8-77e6f0dad633" label="EVE-103" href="https://linear.app/resnovas/issue/EVE-103/f62-build-locations-and-the-append-only-stock-movement-ledger" /> F6.2 Locations and the append-only stock movement ledger
- 3. <issue id="cb4c273f-1a14-4e3d-a8de-fb3cf1afa4d7" label="EVE-118" href="https://linear.app/resnovas/issue/EVE-118/f63-build-the-serialised-asset-register-containers-and-labels" /> F6.3 Serialised asset register, containers and labels
- 4. <issue id="676ab6ef-a290-4e84-a999-c4b8975eeb89" label="EVE-123" href="https://linear.app/resnovas/issue/EVE-123/f64-build-availability-and-reservations-against-events-carts-and" /> F6.4 Availability and reservations against events, carts and production plans
- 5. <issue id="1796f4cf-9de8-49b9-962f-825f58d9adc7" label="EVE-149" href="https://linear.app/resnovas/issue/EVE-149/f65-build-prep-pick-lists-and-offline-scan-out-and-scan-in" /> F6.5 Prep, pick lists and offline scan out and scan in
- 6. <issue id="439edb35-70a7-4cfc-8ef2-d1999be94377" label="EVE-150" href="https://linear.app/resnovas/issue/EVE-150/f66-build-discrepancies-damage-reports-and-asset-quarantine" /> F6.6 Discrepancies, damage reports and asset quarantine
- 7. <issue id="a30ae0e7-1f07-450d-be07-f6951c016315" label="EVE-151" href="https://linear.app/resnovas/issue/EVE-151/f67-build-maintenance-repairs-and-safety-inspections-for-lifting-and" /> F6.7 Maintenance, repairs and safety inspections
- 8. <issue id="1399347c-26db-4939-8de9-b75f95a6c6bf" label="EVE-187" href="https://linear.app/resnovas/issue/EVE-187/f68-build-purchasing-supplier-products-requests-orders-receiving-and" /> F6.8 Purchasing: supplier products, requests, orders, receiving and reorder points
- 9. <issue id="68cc7f08-be03-4b3b-8533-13124aafab5a" label="EVE-188" href="https://linear.app/resnovas/issue/EVE-188/f69-build-sub-hire-renting-in-equipment-from-other-suppliers-for-an" /> F6.9 Sub-hire
-10. <issue id="e7a50ec7-4e4c-4031-ad8e-988787e6717a" label="EVE-189" href="https://linear.app/resnovas/issue/EVE-189/f610-build-stock-counts-and-cycle-counts-with-offline-counting" /> F6.10 Stock counts and cycle counts
-11. <issue id="34869faa-3669-491c-b2a0-f104a1be1812" label="EVE-190" href="https://linear.app/resnovas/issue/EVE-190/f611-build-stock-valuation-asset-depreciation-and-the-per-period" /> F6.11 Valuation, depreciation and export to accounting
-12. <issue id="12170955-2a99-42eb-b6a5-e460ad492a78" label="EVE-198" href="https://linear.app/resnovas/issue/EVE-198/f612-build-the-inventory-agent-behaviours-shortages-inspections-due" /> F6.12 Inventory agent behaviours
+ 1. [EVE-81](https://app.plane.so/tgtgamer/browse/EVE-210/) F6.1 Equipment catalogue: products, tracking modes and kits
+ 2. [EVE-103](https://app.plane.so/tgtgamer/browse/EVE-209/) F6.2 Locations and the append-only stock movement ledger
+ 3. [EVE-118](https://app.plane.so/tgtgamer/browse/EVE-208/) F6.3 Serialised asset register, containers and labels
+ 4. [EVE-123](https://app.plane.so/tgtgamer/browse/EVE-207/) F6.4 Availability and reservations against events, carts and production plans
+ 5. [EVE-149](https://app.plane.so/tgtgamer/browse/EVE-206/) F6.5 Prep, pick lists and offline scan out and scan in
+ 6. [EVE-150](https://app.plane.so/tgtgamer/browse/EVE-205/) F6.6 Discrepancies, damage reports and asset quarantine
+ 7. [EVE-151](https://app.plane.so/tgtgamer/browse/EVE-204/) F6.7 Maintenance, repairs and safety inspections
+ 8. [EVE-187](https://app.plane.so/tgtgamer/browse/EVE-203/) F6.8 Purchasing: supplier products, requests, orders, receiving and reorder points
+ 9. [EVE-188](https://app.plane.so/tgtgamer/browse/EVE-202/) F6.9 Sub-hire
+10. [EVE-189](https://app.plane.so/tgtgamer/browse/EVE-201/) F6.10 Stock counts and cycle counts
+11. [EVE-190](https://app.plane.so/tgtgamer/browse/EVE-200/) F6.11 Valuation, depreciation and export to accounting
+12. [EVE-198](https://app.plane.so/tgtgamer/browse/EVE-199/) F6.12 Inventory agent behaviours
 
 New dependencies to approve when their slice starts: a barcode and PDF label library (F6.3) and camera barcode reading on Expo (F6.5).
 
@@ -265,7 +265,7 @@ New dependencies to approve when their slice starts: a barcode and PDF label lib
 
 Keep tenant-owned inventory Product, Asset, Kit and stock ledger separate from a potentially shared manufacturer/model specification reference and supplier listing projections. A supplier can select a known model for a quotation or upload a new one and supporting datasheet; use structured category-specific fields (intended use, dimensions/weight, compatibility, interfaces, power/RF, kit contents), units, document provenance, revision and verification state. Detect duplicates before creating a new reference; incomplete/unverified data remains clearly indicated. Do not automatically promote a supplier statement or extracted document to a verified reference. Historical quotes point at the evidence version originally evaluated.
 
-F6 reservations/holds/hire-out, dispatch, returns and maintenance determine actual supplier stock state; F5 receives only permission-controlled, as-of availability/capacity projections for specific date/quantity requests. Avoid exposing other customers' jobs, serials, private counts or valuation across tenant boundaries. Procurement comparison owns context-specific equivalence results, not F6 master identity. Include explicit technical/availability freshness and test matching plus no cross-tenant leakage. See <issue id="f08bafe4-f32d-4906-9e87-5d69df56d6a0" label="EVE-124" href="https://linear.app/resnovas/issue/EVE-124/f58-build-quotes-quote-comparison-and-the-acceptance-handoff-to-the" /> D5-14. Planning only.
+F6 reservations/holds/hire-out, dispatch, returns and maintenance determine actual supplier stock state; F5 receives only permission-controlled, as-of availability/capacity projections for specific date/quantity requests. Avoid exposing other customers' jobs, serials, private counts or valuation across tenant boundaries. Procurement comparison owns context-specific equivalence results, not F6 master identity. Include explicit technical/availability freshness and test matching plus no cross-tenant leakage. See [EVE-124](https://app.plane.so/tgtgamer/browse/EVE-180/) D5-14. Planning only.
 
 ## Planning decision D6-8 - private-first supplier inventory capture and independent directory disclosure (2026-11-13; coordinates F5 D5-15)
 
@@ -309,14 +309,14 @@ The supplier may maintain full F6 stock records and configure what buyers see, w
 
 A supplier whose inventory indicates availability but whose public setting is hidden may be shown as a general service-area supplier, not as 'stock confirmed'. Switching to dates-only shows only permitted time windows, detailed shows only approved stock fields, and opting out ends inventory-derived cross-tenant matching even if the public supplier listing remains searchable. Synthetic repeated-query tests must fail to recover hidden quantities/date coverage. All paths (UI, API, MCP, external agent) agree. Planning only.
 
-## Linear comments (1)
+## Comments (1)
 
 ### Comment 5ef53096-fee6-44c5-a41d-7cb19bbeb076
 
-Author: GitHub. Created: 2026-11-01T13:05:50.435Z; updated: 2026-11-01T13:05:50.407Z. [Live discussion source](https://linear.app/resnovas/issue/EVE-63/f6-warehousing-and-inventory-equipment-stock-availability-purchasing) (comment ID above). Parent: None. Resolved: Not recorded.
+Author: GitHub. Created: 2026-11-01T13:05:50.435Z; updated: 2026-11-01T13:05:50.407Z. Parent: None. Resolved: Not recorded.
 
 This comment thread is synced to a corresponding [GitHub issue](https://github.com/Resnovas/Eventiva/issues/830). All replies are displayed in both locations.
-<!-- linear:generated:end -->
+<!-- planning:generated:end -->
 
 ## Repository context (human-maintained)
 

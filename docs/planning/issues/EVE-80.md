@@ -1,9 +1,9 @@
-<!-- linear:generated:start -->
+<!-- planning:generated:start -->
 # EVE-80: F13 Human resources: worker records, onboarding, qualifications and leave
 
-[Live Linear source](https://linear.app/resnovas/issue/EVE-80/f13-human-resources-worker-records-onboarding-qualifications-and-leave) | [Issue index](README.md) | [Maintained timeline](../timeline.md)
+Plane work item: [EVE-35](https://app.plane.so/tgtgamer/browse/EVE-35/) | [Issue index](README.md) | [Maintained timeline](../timeline.md)
 
-Snapshot: 2026-11-17; Linear updated: 2026-11-15T22:28:23.132Z. Generated source mirror; edit Linear and refresh, not this region.
+Snapshot: 2026-11-17; source updated: 2026-11-15T22:28:23.132Z. Generated archive record; regenerate with node tools/documentation/issue-archive.mjs, do not edit this region.
 
 | Field | Value |
 | --- | --- |
@@ -21,13 +21,13 @@ Snapshot: 2026-11-17; Linear updated: 2026-11-15T22:28:23.132Z. Generated source
 
 ## Publication omissions and authority
 
-Enumerated visible EVE set: 259; mirrored: 258. Enumeration timestamp: 2026-11-17T07:42:41.684Z. EVE-10 is deliberately excluded under Jonathan's 2026-11-17 instruction because it belongs to a different repository; its Linear/GitHub records are not deleted by this tool. The identifier hash above, when shown, covers mirrored issues only.
+Enumerated visible EVE set: 259; archived: 258. Enumeration timestamp: 2026-11-17T07:42:41.684Z. EVE-10 is deliberately excluded under Jonathan's 2026-11-17 instruction because it belongs to a different repository; its tracker and GitHub records are not deleted by this tool. The identifier hash above, when shown, covers archived issues only.
 
-Descriptions and all returned comment pages are synchronized verbatim, except reserved generation-marker escaping. Acceptance criteria, prose blockers and decisions stay in their source context below; no approval is inferred from a label, status, author name or automated summary. The latest binding owner comment governs until the human timeline/decision index is updated. Missing authors are marked unavailable; no comments means a successfully enumerated empty connection. Attachment titles are retained when supplied by the acquisition service, but binary content and short-lived signed download URLs are not mirrored. Follow the live source to download attachments; linked external documents and deleted/inaccessible comments are not proven captured.
+Descriptions and all returned comment pages are archived as captured, except reserved generation-marker escaping and the 2026-12-01 rewrite of tracker links and names (Plane EVE-375). Acceptance criteria, prose blockers and decisions stay in their source context below; no approval is inferred from a label, status, author name or automated summary. The latest binding owner comment governs until the human timeline/decision index is updated. Missing authors are marked unavailable; no comments means a successfully enumerated empty connection. Attachment titles are kept where the capture supplied them. Attachment binaries and signed links were not archived. Linked external documents and deleted or inaccessible comments are not proven captured.
 
-## Linear description
+## Description
 
-Status: Approved (2026-11-08, Jonathan chose decisions 1a, 2a, 3a, 4a, 5a, 6a and 7b on the decision card). Follows the [Feature set spec template](<https://linear.app/resnovas/document/feature-set-spec-template-and-list-26b9f78cf17a>). Planning only until Jonathan asks for implementation; no new dependency or vendor sign-up without approval on the child issue.
+Status: Approved (2026-11-08, Jonathan chose decisions 1a, 2a, 3a, 4a, 5a, 6a and 7b on the decision card). Follows the [Feature set spec template](<https://app.plane.so/tgtgamer/projects/967ce136-ec75-4efb-a687-7ad3f577c95a/pages/54001612-e8c8-4ffc-8ff0-47df0e391971/>). Planning only until Jonathan asks for implementation; no new dependency or vendor sign-up without approval on the child issue.
 
 ## 1. Goal
 
@@ -57,11 +57,11 @@ Names stay out of customer-facing copy.
 
 **Where Eventiva matches**: records, onboarding, documents, leave accrual and approvals, self-service, qualification expiry that gates rostering.
 
-**Where Eventiva differs**: one record type for employees, freelancers, volunteers and agency crew; qualifications checked against the actual role on an Event (F1) and roster (F2), including per-Event site inductions; offline eligibility checks at the venue; and every HR operation is an agent action with the same permissions, approvals and audit as the UI (<issue id="5c7aeec2-d49c-4028-9eca-1bc641d3618c" label="EVE-13" href="https://linear.app/resnovas/issue/EVE-13/establish-modular-core-foundations-for-database-adapters-expo-and" /> parity rule), so the agent can onboard a crew of 30 freelancers or chase every expiring certificate before a show.
+**Where Eventiva differs**: one record type for employees, freelancers, volunteers and agency crew; qualifications checked against the actual role on an Event (F1) and roster (F2), including per-Event site inductions; offline eligibility checks at the venue; and every HR operation is an agent action with the same permissions, approvals and audit as the UI ([EVE-13](https://app.plane.so/tgtgamer/browse/EVE-46/) parity rule), so the agent can onboard a crew of 30 freelancers or chase every expiring certificate before a show.
 
 ## 4. Capabilities as actions
 
-Every operation is one inventory action (<issue id="dc89a6af-338c-417b-a352-80cbfb05ec1e" label="EVE-40" href="https://linear.app/resnovas/issue/EVE-40/p11-build-the-action-contract-and-inventory-in-effect-schema" />): Effect Schema input and output, typed errors, one authorization check (<issue id="7f612e80-3332-4acf-a74c-d35db06fe4e8" label="EVE-43" href="https://linear.app/resnovas/issue/EVE-43/p14-build-identity-and-access-orgs-authorization-user-profiles-and" />), audit receipt, change record with undo where it mutates. Approval: none, confirm (user confirms on screen or protocol), always (named approver must approve). Permission names are the role grants in section 9.
+Every operation is one inventory action ([EVE-40](https://app.plane.so/tgtgamer/browse/EVE-270/)): Effect Schema input and output, typed errors, one authorization check ([EVE-43](https://app.plane.so/tgtgamer/browse/EVE-267/)), audit receipt, change record with undo where it mutates. Approval: none, confirm (user confirms on screen or protocol), always (named approver must approve). Permission names are the role grants in section 9.
 
 ### Workers and organisation
 
@@ -87,16 +87,16 @@ Every operation is one inventory action (<issue id="dc89a6af-338c-417b-a352-80cb
 | `hr.sensitive.get` | workerId, fields\[\], purpose | requested fields, decrypted | hr:sensitive:read, or self | none for self; confirm for HR (purpose recorded) |
 | `hr.sensitive.update` | workerId, patch | ack (no values echoed) | hr:sensitive:write, or self | none |
 | `hr.emergencyContacts.set` | workerId, contacts\[\] | contacts | self, hr:sensitive:write | none |
-| `hr.dataExport.subject` | workerId | file reference (<issue id="8d8d301b-d679-4dac-95bb-c24889179cd0" label="EVE-25" href="https://linear.app/resnovas/issue/EVE-25/port-files-private-attachments-artifacts-and-document-import" />) of all data held | hr:workers:admin, or self | always for HR-initiated; none for self |
+| `hr.dataExport.subject` | workerId | file reference ([EVE-25](https://app.plane.so/tgtgamer/browse/EVE-285/)) of all data held | hr:workers:admin, or self | always for HR-initiated; none for self |
 | `hr.retention.purge` | workerId or policy run id | purge report | hr:workers:admin | always |
 
 ### Documents and signatures
 
 | Action | Input | Output | Permission | Approval |
 | -- | -- | -- | -- | -- |
-| `hr.documentTemplates.create` / `.update` | name, kind, body (collaborative document, <issue id="a1348819-43cc-4005-8e8d-a896a761af03" label="EVE-51" href="https://linear.app/resnovas/issue/EVE-51/p112-build-collaboration-yjs-for-text-and-canvas-with-record-sync-and" />), merge fields | DocumentTemplate version | hr:documents:write | none |
+| `hr.documentTemplates.create` / `.update` | name, kind, body (collaborative document, [EVE-51](https://app.plane.so/tgtgamer/browse/EVE-259/)), merge fields | DocumentTemplate version | hr:documents:write | none |
 | `hr.documents.generate` | templateId, workerId, engagementId? | HrDocument (draft, merged) | hr:documents:write | none |
-| `hr.documents.upload` | workerId, kind, fileId (<issue id="8d8d301b-d679-4dac-95bb-c24889179cd0" label="EVE-25" href="https://linear.app/resnovas/issue/EVE-25/port-files-private-attachments-artifacts-and-document-import" />), expires? | HrDocument | hr:documents:write, self for own kinds | none |
+| `hr.documents.upload` | workerId, kind, fileId ([EVE-25](https://app.plane.so/tgtgamer/browse/EVE-285/)), expires? | HrDocument | hr:documents:write, self for own kinds | none |
 | `hr.signatures.request` | documentId, signers\[\] (worker, company signatory), dueDate | SignatureRequest | hr:documents:write | confirm |
 | `hr.signatures.sign` | requestId, signerId, consentText hash | SignatureEvent with evidence | the named signer only (agent cannot sign) | always (human, in person) |
 | `hr.signatures.decline` / `.void` | requestId, reason | SignatureRequest | signer / hr:documents:write | none / confirm |
@@ -111,7 +111,7 @@ Every operation is one inventory action (<issue id="dc89a6af-338c-417b-a352-80cb
 | `hr.onboarding.start` | workerId, templateId, startDate | OnboardingRun with steps | hr:onboarding:write | confirm |
 | `hr.onboarding.completeStep` | runId, stepId, evidence? | step | step owner (worker, manager, HR) | per step kind |
 | `hr.onboarding.cancel` | runId, reason | run | hr:onboarding:write | confirm |
-| `hr.invites.send` | workerId, channel | invite (<issue id="7f612e80-3332-4acf-a74c-d35db06fe4e8" label="EVE-43" href="https://linear.app/resnovas/issue/EVE-43/p14-build-identity-and-access-orgs-authorization-user-profiles-and" /> membership) | hr:onboarding:write | confirm |
+| `hr.invites.send` | workerId, channel | invite ([EVE-43](https://app.plane.so/tgtgamer/browse/EVE-267/) membership) | hr:onboarding:write | confirm |
 | `hr.offboarding.start` | workerId, leaveDate, reason, templateId | OffboardingRun (access removal, kit return F6, final pay flag F12) | hr:onboarding:write | always |
 | `hr.access.revoke` | workerId, at | revocation receipt | hr:workers:admin | always |
 
@@ -145,7 +145,7 @@ Every operation is one inventory action (<issue id="dc89a6af-338c-417b-a352-80cb
 | `hr.leavePolicies.assign` | policyId, workerIds or position | assignments | hr:leave:admin | none |
 | `hr.leave.balance` | workerId, asOf | balances per type (ledger sum) | self, line manager, hr:leave:read | none |
 | `hr.leave.request` | workerId, type, start, end, partial days, note | LeaveRequest (pending), clash report with F2 rosters | self, or manager on behalf | none |
-| `hr.leave.approve` / `.reject` | requestId, note | LeaveRequest and ledger entry; availability block in <issue id="97915f03-fb56-4efc-bb5a-15e8b62b96b2" label="EVE-33" href="https://linear.app/resnovas/issue/EVE-33/port-scheduling-primitives-for-availability-bookings-and-rosters" /> | line manager, hr:leave:approve | always (named approver; agent can prepare, human approves unless an auto-approve rule exists) |
+| `hr.leave.approve` / `.reject` | requestId, note | LeaveRequest and ledger entry; availability block in [EVE-33](https://app.plane.so/tgtgamer/browse/EVE-277/) | line manager, hr:leave:approve | always (named approver; agent can prepare, human approves unless an auto-approve rule exists) |
 | `hr.leave.cancel` | requestId | LeaveRequest and reversing ledger entry | requester, approver | confirm |
 | `hr.leave.adjust` | workerId, type, amount, reason | ledger entry | hr:leave:admin | confirm |
 | `hr.absence.record` | workerId, type (sickness, unpaid, other), start, end?, fitNoteFileId? | AbsenceRecord | line manager, hr:leave:write; self for self-reported sickness | none |
@@ -160,11 +160,11 @@ Every operation is one inventory action (<issue id="dc89a6af-338c-417b-a352-80cb
 | `hr.reports.compliance` | asOf | onboarding incomplete, unsigned documents, expired qualifications, right-to-work follow-ups | hr:reports:read | none |
 | `hr.reports.leave` | range | taken, booked, liability | hr:reports:read, finance | none |
 
-Navigation actions (`nav.open` with screen ids in section 6) come from <issue id="91297309-acc4-4bb9-ad68-33fbc2720e5a" label="EVE-50" href="https://linear.app/resnovas/issue/EVE-50/p111-build-screen-awareness-app-state-navigation-and-the-screen" />.
+Navigation actions (`nav.open` with screen ids in section 6) come from [EVE-50](https://app.plane.so/tgtgamer/browse/EVE-260/).
 
 ## 5. Data model
 
-All tables live in an `hr` extension through the shared schema package (<issue id="c31b6b08-1532-4a7a-945f-24a70bbab765" label="EVE-23" href="https://linear.app/resnovas/issue/EVE-23/split-core-into-portable-contracts-and-backend-runtime-with-a-shared" />), tenant-scoped with the <issue id="e4fa521d-c5d2-4f24-ab86-ed41def53953" label="EVE-42" href="https://linear.app/resnovas/issue/EVE-42/p13-build-the-storage-layer-drizzle-on-postgres-and-sqlite-state" /> tenant guard on every row. Identity of the human comes from F4 (Person); a Worker is the HR view of a Person within one tenant, so a freelancer who works for two tenants has two Worker rows and one Person per tenant, never a shared record across tenants.
+All tables live in an `hr` extension through the shared schema package ([EVE-23](https://app.plane.so/tgtgamer/browse/EVE-287/)), tenant-scoped with the [EVE-42](https://app.plane.so/tgtgamer/browse/EVE-268/) tenant guard on every row. Identity of the human comes from F4 (Person); a Worker is the HR view of a Person within one tenant, so a freelancer who works for two tenants has two Worker rows and one Person per tenant, never a shared record across tenants.
 
 | Entity | Key fields | Relations | Offline sync | Conflict rule |
 | -- | -- | -- | -- | -- |
@@ -173,8 +173,8 @@ All tables live in an `hr` extension through the shared schema package (<issue i
 | Department, Position, ReportingLine | names, parent, head; required qualification types; effective-dated lines | tree | Yes, read-only for members | Last writer wins; cycles rejected by the action |
 | SensitiveProfile | legal name, date of birth, national insurance or tax id, home address, bank details, nationality, health and access needs, diversity data (optional, consented) | Worker 1:1 | Never synced to any device except the worker's own record on their own device | Server-authoritative; offline edits by self queue and apply online |
 | EmergencyContact | name, relation, phones | Worker | Self and HR; site supervisors receive name and phone for workers rostered on their Event (F1) on the day | Last writer wins |
-| DocumentTemplate | kind, body as a collaborative document ([EVE-51](<https://linear.app/resnovas/issue/EVE-51/p112-build-collaboration-yjs-for-text-and-canvas-with-record-sync-and>) Yjs), merge fields, version |  | Yes for HR | Yjs merge; publishing a version is an online action |
-| HrDocument | kind, fileId ([EVE-25](<https://linear.app/resnovas/issue/EVE-25/port-files-private-attachments-artifacts-and-document-import>)), status (draft, sent, signed, declined, void, expired), expiresAt | Worker, Engagement?, template version | Metadata yes; file bytes on demand and cached for self | Status server-authoritative |
+| DocumentTemplate | kind, body as a collaborative document ([EVE-51](<https://app.plane.so/tgtgamer/browse/EVE-259/>) Yjs), merge fields, version |  | Yes for HR | Yjs merge; publishing a version is an online action |
+| HrDocument | kind, fileId ([EVE-25](<https://app.plane.so/tgtgamer/browse/EVE-285/>)), status (draft, sent, signed, declined, void, expired), expiresAt | Worker, Engagement?, template version | Metadata yes; file bytes on demand and cached for self | Status server-authoritative |
 | SignatureRequest, SignatureEvent | signers, order, evidence (signer identity, timestamp, IP or device id, consent text hash, document hash before and after) | HrDocument | Request metadata yes; signing needs connectivity | Signing is online-only; evidence is immutable |
 | Policy, Acknowledgement | document, audience, acknowledgedAt | Worker | Yes | Immutable once recorded |
 | OnboardingTemplate, OnboardingRun, OnboardingStep | steps with kind, owner, due offset, dependency | Worker; steps may create F3 tasks | Yes | Step completion is a set-once field; the first completion wins and later ones are recorded as no-ops |
@@ -185,14 +185,14 @@ All tables live in an `hr` extension through the shared schema package (<issue i
 | RightToWorkCheck | method, checkedAt, checker, outcome, followUpDate, documents | Worker | Status flag only to coordinators; full record HR only, not offline | Immutable; corrections are new checks |
 | LeavePolicy | type, jurisdictionRule, accrual method, carry-over, year start, version |  | Yes for HR | Versions |
 | LeaveLedgerEntry | workerId, type, amount (hours or days), reason (accrual, taken, adjustment, carry-over, expiry), sourceId |  | Self and manager read | Append-only ledger; balance is always a sum, never a stored number |
-| LeaveRequest | type, start, end, partial days, status (pending, approved, rejected, cancelled) | Worker; creates [EVE-33](<https://linear.app/resnovas/issue/EVE-33/port-scheduling-primitives-for-availability-bookings-and-rosters>) availability block when approved | Yes | Requests can be created offline; approval is online and re-checks balance and clashes |
+| LeaveRequest | type, start, end, partial days, status (pending, approved, rejected, cancelled) | Worker; creates [EVE-33](<https://app.plane.so/tgtgamer/browse/EVE-277/>) availability block when approved | Yes | Requests can be created offline; approval is online and re-checks balance and clashes |
 | AbsenceRecord | type, start, end, fit note fileId | Worker | HR and manager | Last writer wins on open records |
 
-Documents embedded in records: DocumentTemplate bodies and onboarding notes are Yjs documents attached to their record (<issue id="a1348819-43cc-4005-8e8d-a896a761af03" label="EVE-51" href="https://linear.app/resnovas/issue/EVE-51/p112-build-collaboration-yjs-for-text-and-canvas-with-record-sync-and" />), versioned with the record and permissioned by the record's permission. Custom fields on Worker come from F14.
+Documents embedded in records: DocumentTemplate bodies and onboarding notes are Yjs documents attached to their record ([EVE-51](https://app.plane.so/tgtgamer/browse/EVE-259/)), versioned with the record and permissioned by the record's permission. Custom fields on Worker come from F14.
 
 ## 6. Screens
 
-Components come from Rambo-UI (names are the generic component kinds Rambo-UI must provide). Each screen declares an Effect Schema screen-context projection (<issue id="91297309-acc4-4bb9-ad68-33fbc2720e5a" label="EVE-50" href="https://linear.app/resnovas/issue/EVE-50/p111-build-screen-awareness-app-state-navigation-and-the-screen" />) filtered by permission and masking; every control is bound to the action listed.
+Components come from Rambo-UI (names are the generic component kinds Rambo-UI must provide). Each screen declares an Effect Schema screen-context projection ([EVE-50](https://app.plane.so/tgtgamer/browse/EVE-260/)) filtered by permission and masking; every control is bound to the action listed.
 
 | Screen id | Components | Projection (what the agent sees) | Controls and actions |
 | -- | -- | -- | -- |
@@ -200,13 +200,13 @@ Components come from Rambo-UI (names are the generic component kinds Rambo-UI mu
 | `hr.worker` | Header, Tabs, Form, Timeline, Badge | worker summary, active tab, engagements, compliance summary; sensitive fields as masked placeholders unless revealed | Edit `hr.workers.update`; add engagement `hr.engagements.create`; reveal sensitive `hr.sensitive.get`; archive `hr.workers.archive`; end engagement `hr.engagements.end` |
 | `hr.orgChart` | Tree, Card | visible nodes, focused node | Move `hr.reportingLines.set`; add department `hr.departments.create` |
 | `hr.onboarding` | Kanban board, ProgressBar, Checklist | runs by stage, overdue steps | Start `hr.onboarding.start`; complete step `hr.onboarding.completeStep`; cancel `hr.onboarding.cancel` |
-| `hr.templates` | List, collaborative Editor (<issue id="a1348819-43cc-4005-8e8d-a896a761af03" label="EVE-51" href="https://linear.app/resnovas/issue/EVE-51/p112-build-collaboration-yjs-for-text-and-canvas-with-record-sync-and" />), MergeFieldPicker | template, version, cursor selection | Save `hr.documentTemplates.update`; generate `hr.documents.generate` |
+| `hr.templates` | List, collaborative Editor ([EVE-51](https://app.plane.so/tgtgamer/browse/EVE-259/)), MergeFieldPicker | template, version, cursor selection | Save `hr.documentTemplates.update`; generate `hr.documents.generate` |
 | `hr.sign` | DocumentViewer, SignaturePad, Checkbox | document title, pages viewed, consent state | Sign `hr.signatures.sign`; decline `hr.signatures.decline` |
 | `hr.qualifications` | Matrix (workers by qualification types), Badge, DatePicker, FileDropzone | visible matrix cells with status, filters | Add `hr.qualifications.add`; verify `hr.qualifications.verify`; set requirement `hr.requirements.set` |
 | `hr.eligibility` (panel inside F2 roster screens and F1 Event crew view) | List, Badge, Tooltip | candidates with eligible flag and reasons | Check `hr.eligibility.check`; override `hr.eligibility.override` |
 | `hr.siteCheck` (works offline) | Scanner, Card, Badge | scanned worker, Event, qualifications and induction status as of now | Scan or search `hr.eligibility.check`; record induction `hr.inductions.record` |
 | `hr.leave` | Calendar, Form, BalanceCard | visible range, requests, balances shown | Request `hr.leave.request`; approve `hr.leave.approve`; reject `hr.leave.reject`; cancel `hr.leave.cancel` |
-| `hr.compliance` | Dashboard of widgets (<issue id="1d65d374-8d06-4d69-a9c6-f3b66d565b47" label="EVE-30" href="https://linear.app/resnovas/issue/EVE-30/port-data-widgets-saved-dashboards-and-brand-kits" />), DataTable | counts and lists per issue | Drill down via `nav.open`; chase via `hr.signatures.request` or notifications |
+| `hr.compliance` | Dashboard of widgets ([EVE-30](https://app.plane.so/tgtgamer/browse/EVE-280/)), DataTable | counts and lists per issue | Drill down via `nav.open`; chase via `hr.signatures.request` or notifications |
 | `me.profile`, `me.documents`, `me.qualifications`, `me.leave` | Form, List, FileDropzone, BalanceCard | the user's own record | `hr.workers.update` (self fields), `hr.sensitive.update`, `hr.qualifications.add`, `hr.leave.request`, `hr.policies.acknowledge` |
 
 All screens are the same app on web, desktop and mobile; there is no separate HR or crew app.
@@ -217,13 +217,13 @@ When asked, the agent can do anything the user can through the actions above, fo
 
 Proactive (each behind its own flag, results go to a review queue, never silent changes):
 
-* Expiry watch: a durable scheduled run (<issue id="a626308a-598f-41ba-accd-4004cbbd9932" label="EVE-54" href="https://linear.app/resnovas/issue/EVE-54/p18c-build-durable-agent-runs-on-effect-cluster-and-workflow" />) lists qualifications and right-to-work follow-ups expiring within 60 days and before any rostered Event date, drafts reminders to the worker (<issue id="9aae6a50-4a43-4327-ae6a-51d18bc69b35" label="EVE-24" href="https://linear.app/resnovas/issue/EVE-24/port-notifications-messaging-channels-and-transactional-email" />) and flags affected F2 roster slots.
+* Expiry watch: a durable scheduled run ([EVE-54](https://app.plane.so/tgtgamer/browse/EVE-311/)) lists qualifications and right-to-work follow-ups expiring within 60 days and before any rostered Event date, drafts reminders to the worker ([EVE-24](https://app.plane.so/tgtgamer/browse/EVE-286/)) and flags affected F2 roster slots.
 * Roster guard: when someone is put on a role, the agent runs `hr.eligibility.check` and explains any failure in plain words with the fix (upload certificate, verify, override request).
 * Onboarding chase: overdue steps produce a suggested reminder and a summary for HR each morning.
 * Leave clash: on `hr.leave.request`, report clashes with F2 rosters and F1 Event dates to the approver.
 * Evidence reading: when a certificate image or PDF is uploaded, the agent proposes issuer, reference and dates for a person to confirm; it never verifies its own extraction.
 
-Always needs a human: signing, acknowledging policies, verifying a qualification the agent extracted, approving leave (unless the tenant sets an auto-approve rule), ending an engagement, offboarding, revoking access, eligibility overrides, data subject exports started by HR, and purges. The agent never reads sensitive fields unless the user it acts for could and the purpose is recorded; sensitive values are excluded from prompts, telemetry and agent memory by default (<issue id="e00f04b6-a68b-41ed-8aa3-263fb8721b32" label="EVE-56" href="https://linear.app/resnovas/issue/EVE-56/p18e-build-the-agent-harness-outbound-acp-agent-memory-and-context" />).
+Always needs a human: signing, acknowledging policies, verifying a qualification the agent extracted, approving leave (unless the tenant sets an auto-approve rule), ending an engagement, offboarding, revoking access, eligibility overrides, data subject exports started by HR, and purges. The agent never reads sensitive fields unless the user it acts for could and the purpose is recorded; sensitive values are excluded from prompts, telemetry and agent memory by default ([EVE-56](https://app.plane.so/tgtgamer/browse/EVE-309/)).
 
 ## 8. Integrations
 
@@ -235,14 +235,14 @@ Each behind a neutral Effect port in its own integration package; switching vend
 | `IdentityCheck` | Manual check with document capture | A certified identity service provider for digital right-to-work checks |
 | `BackgroundCheck` | Manual record of check type, reference and date | A background check provider (for example criminal record checks for work with children) |
 | `PublicHolidays` | A public open-data bank holiday feed per region, cached | Other regions |
-| `Calendar` | From <issue id="97915f03-fb56-4efc-bb5a-15e8b62b96b2" label="EVE-33" href="https://linear.app/resnovas/issue/EVE-33/port-scheduling-primitives-for-availability-bookings-and-rosters" /> |  |
+| `Calendar` | From [EVE-33](https://app.plane.so/tgtgamer/browse/EVE-277/) |  |
 | `HrImport` | CSV import and export of workers and qualifications | Connectors to common HR platforms |
-| `Notifications` | <issue id="9aae6a50-4a43-4327-ae6a-51d18bc69b35" label="EVE-24" href="https://linear.app/resnovas/issue/EVE-24/port-notifications-messaging-channels-and-transactional-email" /> |  |
-| `Files` | <issue id="8d8d301b-d679-4dac-95bb-c24889179cd0" label="EVE-25" href="https://linear.app/resnovas/issue/EVE-25/port-files-private-attachments-artifacts-and-document-import" /> (private, encrypted at rest) |  |
+| `Notifications` | [EVE-24](https://app.plane.so/tgtgamer/browse/EVE-286/) |  |
+| `Files` | [EVE-25](https://app.plane.so/tgtgamer/browse/EVE-285/) (private, encrypted at rest) |  |
 
 ## 9. Permissions and roles
 
-Default role grants per tenant (editable in F14 customisation, enforced by <issue id="7f612e80-3332-4acf-a74c-d35db06fe4e8" label="EVE-43" href="https://linear.app/resnovas/issue/EVE-43/p14-build-identity-and-access-orgs-authorization-user-profiles-and" />):
+Default role grants per tenant (editable in F14 customisation, enforced by [EVE-43](https://app.plane.so/tgtgamer/browse/EVE-267/)):
 
 | Role | Grants |
 | -- | -- |
@@ -262,7 +262,7 @@ Field masking: SensitiveProfile fields are masked in every projection unless the
 
 * Feature flag: `hr-module` (default off in code), with child flags `hr-agent-expiry-watch`, `hr-agent-roster-guard`, `hr-agent-evidence-reading` (default off).
 * PostHog events (no personal values, ids pseudonymous): `hr_worker_created`, `hr_onboarding_started`, `hr_onboarding_completed` (with duration), `hr_document_signed`, `hr_qualification_added`, `hr_qualification_verified`, `hr_eligibility_checked` (outcome, reason codes), `hr_eligibility_overridden`, `hr_leave_requested`, `hr_leave_decided`, `hr_site_check_offline`.
-* Spans on every action from <issue id="a03acb76-125b-4ead-815e-10ec986d8413" label="EVE-44" href="https://linear.app/resnovas/issue/EVE-44/p15-build-telemetry-opentelemetry-spans-on-every-call-and-a-vendor" />; sensitive fields marked secret are never attributes.
+* Spans on every action from [EVE-44](https://app.plane.so/tgtgamer/browse/EVE-266/); sensitive fields marked secret are never attributes.
 * Success metrics: share of rostered people with all required qualifications valid at call time (target 100 percent, overrides counted separately); median days from `hr.onboarding.start` to completion; share of leave requests decided within 2 working days.
 
 ## 11. Compliance
@@ -284,7 +284,7 @@ Requirements to validate with a qualified adviser before launch; the rules below
 * A freelancer, an employee and a volunteer are each created, onboarded from a template with a signed document and an uploaded certificate, and appear as active, by a person in the UI and separately by the agent, with identical audit rows.
 * Rostering a worker with an expired or unverified required qualification onto an F2 role for an F1 Event fails with a reason; an override requires approval and is audited.
 * A site supervisor's phone, offline, shows the correct eligibility and induction status for every worker rostered on that Event that day, and records an induction that syncs on reconnect.
-* A leave request offline is accepted locally, approved online with balance and roster clash re-checked, writes a ledger entry and blocks availability in <issue id="97915f03-fb56-4efc-bb5a-15e8b62b96b2" label="EVE-33" href="https://linear.app/resnovas/issue/EVE-33/port-scheduling-primitives-for-availability-bookings-and-rosters" />.
+* A leave request offline is accepted locally, approved online with balance and roster clash re-checked, writes a ledger entry and blocks availability in [EVE-33](https://app.plane.so/tgtgamer/browse/EVE-277/).
 * A crew coordinator and the agent acting for them can never read any SensitiveProfile field (negative tests across UI, HTTP, MCP and ACP).
 * A data subject export contains every HR record for the worker; a purge removes right-to-work copies after the retention date.
 * The parity gate passes for every action and every screen control in this set.
@@ -294,19 +294,19 @@ Requirements to validate with a qualified adviser before launch; the rules below
 * Pay runs, payslips, tax and pension calculations, timesheets and expenses (F12 and F11).
 * Shift building, availability requests and call sheets (F2), beyond the eligibility check and leave block this set provides.
 * Recruitment and applicant tracking (job adverts, candidate pipelines); a Worker starts at candidate status when hiring is decided.
-* Engagement surveys and compensation planning. Performance reviews, goals and feedback are in scope (decision 7b, <issue id="17b3f12a-4684-475c-8204-fb320edf05fe" label="EVE-239" href="https://linear.app/resnovas/issue/EVE-239/f1310-build-performance-reviews-goals-and-feedback" />).
+* Engagement surveys and compensation planning. Performance reviews, goals and feedback are in scope (decision 7b, [EVE-239](https://app.plane.so/tgtgamer/browse/EVE-102/)).
 * Health and safety incident reporting (belongs with live operations).
 * Deciding employment status or giving legal advice.
 
 ## 14. Dependencies
 
-* Phase one: <issue id="dc89a6af-338c-417b-a352-80cbfb05ec1e" label="EVE-40" href="https://linear.app/resnovas/issue/EVE-40/p11-build-the-action-contract-and-inventory-in-effect-schema" /> (actions), <issue id="9d08c369-bac9-4eb7-b8a7-329b5ec9bff0" label="EVE-41" href="https://linear.app/resnovas/issue/EVE-41/p12-build-app-config-settings-secrets-and-credentials" /> (settings, secrets, encryption keys), <issue id="e4fa521d-c5d2-4f24-ab86-ed41def53953" label="EVE-42" href="https://linear.app/resnovas/issue/EVE-42/p13-build-the-storage-layer-drizzle-on-postgres-and-sqlite-state" /> (storage, tenant guards), <issue id="7f612e80-3332-4acf-a74c-d35db06fe4e8" label="EVE-43" href="https://linear.app/resnovas/issue/EVE-43/p14-build-identity-and-access-orgs-authorization-user-profiles-and" /> (identity, approvals, audit), <issue id="a03acb76-125b-4ead-815e-10ec986d8413" label="EVE-44" href="https://linear.app/resnovas/issue/EVE-44/p15-build-telemetry-opentelemetry-spans-on-every-call-and-a-vendor" /> (telemetry), <issue id="ee08644c-eb3c-4a46-aea7-745864ad4263" label="EVE-45" href="https://linear.app/resnovas/issue/EVE-45/p16-build-the-change-flow-domain-events-and-a-durable-resource-change" /> (change feed for expiry and status events), <issue id="0ab161c4-ed9c-4581-86fe-91fa1f4216aa" label="EVE-46" href="https://linear.app/resnovas/issue/EVE-46/p17-build-the-http-api-streaming-and-the-typed-client-from-the-action" /> (HTTP), <issue id="37c126a9-64e0-4235-88f0-494533c8e3a2" label="EVE-48" href="https://linear.app/resnovas/issue/EVE-48/p19-build-inbound-mcp-from-the-action-inventory" /> (MCP), <issue id="937d4311-ff71-4bd1-b167-846d08afc64f" label="EVE-49" href="https://linear.app/resnovas/issue/EVE-49/p110-build-inbound-acp-so-editors-can-drive-eventivas-agent" /> (inbound ACP), <issue id="91297309-acc4-4bb9-ad68-33fbc2720e5a" label="EVE-50" href="https://linear.app/resnovas/issue/EVE-50/p111-build-screen-awareness-app-state-navigation-and-the-screen" /> (screen awareness), <issue id="a1348819-43cc-4005-8e8d-a896a761af03" label="EVE-51" href="https://linear.app/resnovas/issue/EVE-51/p112-build-collaboration-yjs-for-text-and-canvas-with-record-sync-and" /> (collaborative templates and record sync), <issue id="3deaef52-8db8-490c-8143-b293ab5656a8" label="EVE-52" href="https://linear.app/resnovas/issue/EVE-52/p18a-build-the-agent-turn-loop-with-actions-as-tools" /> and <issue id="a626308a-598f-41ba-accd-4004cbbd9932" label="EVE-54" href="https://linear.app/resnovas/issue/EVE-54/p18c-build-durable-agent-runs-on-effect-cluster-and-workflow" /> (agent loop and durable scheduled runs), <issue id="e00f04b6-a68b-41ed-8aa3-263fb8721b32" label="EVE-56" href="https://linear.app/resnovas/issue/EVE-56/p18e-build-the-agent-harness-outbound-acp-agent-memory-and-context" /> (agent memory exclusions), <issue id="60101c56-d4e4-4e4f-b7c8-b4c40f44ada0" label="EVE-17" href="https://linear.app/resnovas/issue/EVE-17/s4-choose-the-offline-sync-engine-for-record-edits-and-live-text-and" /> (sync engine choice).
-* Port-later: <issue id="9aae6a50-4a43-4327-ae6a-51d18bc69b35" label="EVE-24" href="https://linear.app/resnovas/issue/EVE-24/port-notifications-messaging-channels-and-transactional-email" /> (notifications), <issue id="8d8d301b-d679-4dac-95bb-c24889179cd0" label="EVE-25" href="https://linear.app/resnovas/issue/EVE-25/port-files-private-attachments-artifacts-and-document-import" /> (private files), <issue id="2cd1c920-450c-487e-b4c8-e860a382a6b0" label="EVE-26" href="https://linear.app/resnovas/issue/EVE-26/port-search-and-embeddings-across-every-resource" /> (search), <issue id="b7f17f15-c893-46e9-9b3b-2aefae473802" label="EVE-27" href="https://linear.app/resnovas/issue/EVE-27/port-comments-mentions-and-review-suggestions-on-any-resource" /> (comments), <issue id="338aae77-d10e-4f8a-9189-fe3655bd3572" label="EVE-28" href="https://linear.app/resnovas/issue/EVE-28/port-localization-for-people-and-for-the-agent" /> (localisation), <issue id="1d65d374-8d06-4d69-a9c6-f3b66d565b47" label="EVE-30" href="https://linear.app/resnovas/issue/EVE-30/port-data-widgets-saved-dashboards-and-brand-kits" /> (dashboard widgets), <issue id="62f3bba8-9275-4ff1-98bf-62b95f432b37" label="EVE-32" href="https://linear.app/resnovas/issue/EVE-32/port-settings-profiles-navigation-command-menu-and-onboarding" /> (settings and onboarding shell), <issue id="97915f03-fb56-4efc-bb5a-15e8b62b96b2" label="EVE-33" href="https://linear.app/resnovas/issue/EVE-33/port-scheduling-primitives-for-availability-bookings-and-rosters" /> (scheduling: availability blocks and roster roles).
+* Phase one: [EVE-40](https://app.plane.so/tgtgamer/browse/EVE-270/) (actions), [EVE-41](https://app.plane.so/tgtgamer/browse/EVE-269/) (settings, secrets, encryption keys), [EVE-42](https://app.plane.so/tgtgamer/browse/EVE-268/) (storage, tenant guards), [EVE-43](https://app.plane.so/tgtgamer/browse/EVE-267/) (identity, approvals, audit), [EVE-44](https://app.plane.so/tgtgamer/browse/EVE-266/) (telemetry), [EVE-45](https://app.plane.so/tgtgamer/browse/EVE-265/) (change feed for expiry and status events), [EVE-46](https://app.plane.so/tgtgamer/browse/EVE-264/) (HTTP), [EVE-48](https://app.plane.so/tgtgamer/browse/EVE-262/) (MCP), [EVE-49](https://app.plane.so/tgtgamer/browse/EVE-261/) (inbound ACP), [EVE-50](https://app.plane.so/tgtgamer/browse/EVE-260/) (screen awareness), [EVE-51](https://app.plane.so/tgtgamer/browse/EVE-259/) (collaborative templates and record sync), [EVE-52](https://app.plane.so/tgtgamer/browse/EVE-313/) and [EVE-54](https://app.plane.so/tgtgamer/browse/EVE-311/) (agent loop and durable scheduled runs), [EVE-56](https://app.plane.so/tgtgamer/browse/EVE-309/) (agent memory exclusions), [EVE-17](https://app.plane.so/tgtgamer/browse/EVE-293/) (sync engine choice).
+* Port-later: [EVE-24](https://app.plane.so/tgtgamer/browse/EVE-286/) (notifications), [EVE-25](https://app.plane.so/tgtgamer/browse/EVE-285/) (private files), [EVE-26](https://app.plane.so/tgtgamer/browse/EVE-284/) (search), [EVE-27](https://app.plane.so/tgtgamer/browse/EVE-283/) (comments), [EVE-28](https://app.plane.so/tgtgamer/browse/EVE-282/) (localisation), [EVE-30](https://app.plane.so/tgtgamer/browse/EVE-280/) (dashboard widgets), [EVE-32](https://app.plane.so/tgtgamer/browse/EVE-278/) (settings and onboarding shell), [EVE-33](https://app.plane.so/tgtgamer/browse/EVE-277/) (scheduling: availability blocks and roster roles).
 * Feature sets: F1 (Event as requirement and induction scope), F2 (roster roles and eligibility gate), F3 (onboarding tasks), F4 (Person and Organisation identity, supplying agencies), F6 (kit return at offboarding), F7 (driving licence qualifications for vehicle allocation), F12 (engagement terms and absence feed pay runs), F14 (custom fields and role editing).
 
 ## 15. Decisions for Jonathan
 
-Decided 2026-11-08 by Jonathan: 1a, 2a, 3a, 4a, 5a, 6a, 7b (reviews added as F13.10, <issue id="17b3f12a-4684-475c-8204-fb320edf05fe" label="EVE-239" href="https://linear.app/resnovas/issue/EVE-239/f1310-build-performance-reviews-goals-and-feedback" />).
+Decided 2026-11-08 by Jonathan: 1a, 2a, 3a, 4a, 5a, 6a, 7b (reviews added as F13.10, [EVE-239](https://app.plane.so/tgtgamer/browse/EVE-102/)).
 
 1. **Who has an HR record**: (a) one Worker record for employees, freelancers, volunteers and agency crew, recommended, because event crews are mostly freelance; (b) employees only, freelancers stay contacts in F4.
 2. **Identity**: (a) Worker extends the F4 Person per tenant, recommended, one human one contact record; (b) a separate HR person record.
@@ -318,38 +318,38 @@ Decided 2026-11-08 by Jonathan: 1a, 2a, 3a, 4a, 5a, 6a, 7b (reviews added as F13
 
 ## 16. Child issues (build order)
 
- 1. <issue id="7cc5c061-dd2d-4963-8e03-f0175a4f12b9" label="EVE-98" href="https://linear.app/resnovas/issue/EVE-98/f131-build-worker-records-engagements-and-organisation-structure" /> F13.1 Build worker records, engagements and organisation structure
- 2. <issue id="636f7592-553b-41f2-adb0-9a336d0188e3" label="EVE-116" href="https://linear.app/resnovas/issue/EVE-116/f132-build-the-sensitive-profile-with-field-masking-reveal-audit-and" /> F13.2 Build the sensitive profile with field masking, reveal audit and retention
- 3. <issue id="dfa50522-8aa1-4d6a-af8b-1dbed0edcb47" label="EVE-121" href="https://linear.app/resnovas/issue/EVE-121/f133-build-hr-documents-templates-and-built-in-e-signature" /> F13.3 Build HR documents, templates and built-in e-signature
- 4. <issue id="576185f3-f438-43c7-b694-e5afff0605e7" label="EVE-153" href="https://linear.app/resnovas/issue/EVE-153/f134-build-onboarding-and-offboarding-runs" /> F13.4 Build onboarding and offboarding runs
- 5. <issue id="9f305527-7de1-436f-89bd-27341f70624e" label="EVE-154" href="https://linear.app/resnovas/issue/EVE-154/f135-build-qualifications-requirements-and-the-eligibility-check" /> F13.5 Build qualifications, requirements and the eligibility check
- 6. <issue id="d9da9830-5771-4e7c-85be-f3c99aed92e6" label="EVE-156" href="https://linear.app/resnovas/issue/EVE-156/f136-build-right-to-work-and-background-check-records" /> F13.6 Build right-to-work and background check records
- 7. <issue id="5ca54321-0f0a-461c-ade1-89cf3197dc48" label="EVE-179" href="https://linear.app/resnovas/issue/EVE-179/f137-build-leave-policies-the-leave-ledger-requests-and-absence" /> F13.7 Build leave policies, the leave ledger, requests and absence
- 8. <issue id="1f0f3874-a7da-4e7b-8a25-bdc506c85747" label="EVE-182" href="https://linear.app/resnovas/issue/EVE-182/f138-build-self-service-and-the-offline-site-check-screens" /> F13.8 Build self-service and the offline site check screens
- 9. <issue id="37316972-9790-4c12-99e4-ce65c0d8f9d7" label="EVE-196" href="https://linear.app/resnovas/issue/EVE-196/f139-build-hr-agent-playbooks-and-compliance-reports" /> F13.9 Build HR agent playbooks and compliance reports
-10. <issue id="17b3f12a-4684-475c-8204-fb320edf05fe" label="EVE-239" href="https://linear.app/resnovas/issue/EVE-239/f1310-build-performance-reviews-goals-and-feedback" /> F13.10 Build performance reviews, goals and feedback
+ 1. [EVE-98](https://app.plane.so/tgtgamer/browse/EVE-111/) F13.1 Build worker records, engagements and organisation structure
+ 2. [EVE-116](https://app.plane.so/tgtgamer/browse/EVE-110/) F13.2 Build the sensitive profile with field masking, reveal audit and retention
+ 3. [EVE-121](https://app.plane.so/tgtgamer/browse/EVE-109/) F13.3 Build HR documents, templates and built-in e-signature
+ 4. [EVE-153](https://app.plane.so/tgtgamer/browse/EVE-108/) F13.4 Build onboarding and offboarding runs
+ 5. [EVE-154](https://app.plane.so/tgtgamer/browse/EVE-107/) F13.5 Build qualifications, requirements and the eligibility check
+ 6. [EVE-156](https://app.plane.so/tgtgamer/browse/EVE-106/) F13.6 Build right-to-work and background check records
+ 7. [EVE-179](https://app.plane.so/tgtgamer/browse/EVE-105/) F13.7 Build leave policies, the leave ledger, requests and absence
+ 8. [EVE-182](https://app.plane.so/tgtgamer/browse/EVE-104/) F13.8 Build self-service and the offline site check screens
+ 9. [EVE-196](https://app.plane.so/tgtgamer/browse/EVE-103/) F13.9 Build HR agent playbooks and compliance reports
+10. [EVE-239](https://app.plane.so/tgtgamer/browse/EVE-102/) F13.10 Build performance reviews, goals and feedback
 
 ## 17. Alignment with other feature sets (2026-11-01)
 
-* **F1 (**[EVE-73](<https://linear.app/resnovas/issue/EVE-73/f1-events-and-production-planning-the-event-record-run-of-show>)**)**: people on an event are F1 TeamMember (event_id, contact_ref to F4, role, departments, external flag). F13 exposes `hr.qualifications.holds` (personRef, qualificationTypeKey, at) returning holds, expiry, verified and a reason, so F1 can gate `rigging.signOff` (f1:rigging:certify) on the seeded `rigging-competent-person` qualification. Built in [EVE-154](<https://linear.app/resnovas/issue/EVE-154/f135-build-qualifications-requirements-and-the-eligibility-check>). Requirement targets use F1 Event and Space.
-* **F4 (**[EVE-65](<https://linear.app/resnovas/issue/EVE-65/f4-contacts-and-crm-people-organisations-relationships-and-history>)**)**: every human is one F4 Person (Party, typeid), separate from the login User in [EVE-43](<https://linear.app/resnovas/issue/EVE-43/p14-build-identity-and-access-orgs-authorization-user-profiles-and>). A Worker references the Person by party id and holds employment data only; special category data stays in F13 SensitiveProfile, never in F4. F13 registers as a PartyReferenceOwner ([EVE-99](<https://linear.app/resnovas/issue/EVE-99/f44-find-and-merge-duplicate-contacts-and-import-and-export-them>)) so Person merges rewrite Worker references. Built in [EVE-98](<https://linear.app/resnovas/issue/EVE-98/f131-build-worker-records-engagements-and-organisation-structure>).
-* **F2 (**[EVE-67](<https://linear.app/resnovas/issue/EVE-67/f2-scheduling-and-rosters-crew-availability-shifts-offers-call-sheets>)**)**: F2 reads F13 only through a QualificationReader port (qualifications, age band derived from date of birth without exposing it, contract type) and treats approved leave as an availability exception of kind unavailable ([EVE-128](<https://linear.app/resnovas/issue/EVE-128/f21-build-crew-profiles-roles-and-availability>), [EVE-130](<https://linear.app/resnovas/issue/EVE-130/f23-build-working-time-rules-and-conflict-checks>)). F2 stores no right-to-work documents. Working-time rule packs (UK first) live in F2 and read contract type from F13. F13 implements QualificationReader in [EVE-154](<https://linear.app/resnovas/issue/EVE-154/f135-build-qualifications-requirements-and-the-eligibility-check>) and the leave exception in [EVE-179](<https://linear.app/resnovas/issue/EVE-179/f137-build-leave-policies-the-leave-ledger-requests-and-absence>).
-* **F7 (**[EVE-71](<https://linear.app/resnovas/issue/EVE-71/f7-fleet-and-live-operations-vehicles-maintenance-units-dispatch-and>)**)**: driving licences live in F13 as Qualifications; F7 reads them through the same QualificationReader port for driver eligibility ([EVE-97](<https://linear.app/resnovas/issue/EVE-97/f72-build-driver-eligibility-checks-from-staff-qualifications>)). Each Qualification carries category key (for example UK licence categories B, C1, D1 and extras such as 4x4 or forklift as their own types), validFrom, expiresAt (valid to) and restrictions (list of codes and free text). Built in [EVE-154](<https://linear.app/resnovas/issue/EVE-154/f135-build-qualifications-requirements-and-the-eligibility-check>).
-* **F12 payroll (**<issue id="1eff75a6-04b4-446b-a29c-816c50dd169f" label="EVE-92" href="https://linear.app/resnovas/issue/EVE-92/f126-build-freelancer-self-billing-and-worker-status-records" />, <issue id="dd0fdf5c-47be-46e5-a9ac-ba072c3a43a5" label="EVE-88" href="https://linear.app/resnovas/issue/EVE-88/f125-build-the-payroll-provider-port-and-the-first-adapter" />, <issue id="a060ed52-422b-4a20-ba8e-cc47ca2a79de" label="EVE-96" href="https://linear.app/resnovas/issue/EVE-96/f127-build-the-payments-file-and-the-pay-run-events-for-accounting" />): the individual rate stays on Engagement and overrides the F12 rate card (role and event rates, overtime, allowances) for that worker. F12 reads engagement type and offPayrollStatus from Engagement and keeps no status record of its own. F12 reads bank details and tax and NI ids from SensitiveProfile only when building a provider submission or payment file, and never stores them. F12 calculates holiday pay from approved leave (<issue id="5ca54321-0f0a-461c-ade1-89cf3197dc48" label="EVE-179" href="https://linear.app/resnovas/issue/EVE-179/f137-build-leave-policies-the-leave-ledger-requests-and-absence" />). The final-pay flag from offboarding (<issue id="576185f3-f438-43c7-b694-e5afff0605e7" label="EVE-153" href="https://linear.app/resnovas/issue/EVE-153/f134-build-onboarding-and-offboarding-runs" />) becomes an F12 pay run exception.
+* **F1 (**[EVE-73](<https://app.plane.so/tgtgamer/browse/EVE-37/>)**)**: people on an event are F1 TeamMember (event_id, contact_ref to F4, role, departments, external flag). F13 exposes `hr.qualifications.holds` (personRef, qualificationTypeKey, at) returning holds, expiry, verified and a reason, so F1 can gate `rigging.signOff` (f1:rigging:certify) on the seeded `rigging-competent-person` qualification. Built in [EVE-154](<https://app.plane.so/tgtgamer/browse/EVE-107/>). Requirement targets use F1 Event and Space.
+* **F4 (**[EVE-65](<https://app.plane.so/tgtgamer/browse/EVE-42/>)**)**: every human is one F4 Person (Party, typeid), separate from the login User in [EVE-43](<https://app.plane.so/tgtgamer/browse/EVE-267/>). A Worker references the Person by party id and holds employment data only; special category data stays in F13 SensitiveProfile, never in F4. F13 registers as a PartyReferenceOwner ([EVE-99](<https://app.plane.so/tgtgamer/browse/EVE-195/>)) so Person merges rewrite Worker references. Built in [EVE-98](<https://app.plane.so/tgtgamer/browse/EVE-111/>).
+* **F2 (**[EVE-67](<https://app.plane.so/tgtgamer/browse/EVE-40/>)**)**: F2 reads F13 only through a QualificationReader port (qualifications, age band derived from date of birth without exposing it, contract type) and treats approved leave as an availability exception of kind unavailable ([EVE-128](<https://app.plane.so/tgtgamer/browse/EVE-172/>), [EVE-130](<https://app.plane.so/tgtgamer/browse/EVE-170/>)). F2 stores no right-to-work documents. Working-time rule packs (UK first) live in F2 and read contract type from F13. F13 implements QualificationReader in [EVE-154](<https://app.plane.so/tgtgamer/browse/EVE-107/>) and the leave exception in [EVE-179](<https://app.plane.so/tgtgamer/browse/EVE-105/>).
+* **F7 (**[EVE-71](<https://app.plane.so/tgtgamer/browse/EVE-38/>)**)**: driving licences live in F13 as Qualifications; F7 reads them through the same QualificationReader port for driver eligibility ([EVE-97](<https://app.plane.so/tgtgamer/browse/EVE-151/>)). Each Qualification carries category key (for example UK licence categories B, C1, D1 and extras such as 4x4 or forklift as their own types), validFrom, expiresAt (valid to) and restrictions (list of codes and free text). Built in [EVE-154](<https://app.plane.so/tgtgamer/browse/EVE-107/>).
+* **F12 payroll (**[EVE-92](https://app.plane.so/tgtgamer/browse/EVE-225/), [EVE-88](https://app.plane.so/tgtgamer/browse/EVE-226/), [EVE-96](https://app.plane.so/tgtgamer/browse/EVE-224/)): the individual rate stays on Engagement and overrides the F12 rate card (role and event rates, overtime, allowances) for that worker. F12 reads engagement type and offPayrollStatus from Engagement and keeps no status record of its own. F12 reads bank details and tax and NI ids from SensitiveProfile only when building a provider submission or payment file, and never stores them. F12 calculates holiday pay from approved leave ([EVE-179](https://app.plane.so/tgtgamer/browse/EVE-105/)). The final-pay flag from offboarding ([EVE-153](https://app.plane.so/tgtgamer/browse/EVE-108/)) becomes an F12 pay run exception.
 * Naming: the HR record is **Worker** (not Staff); certificates, licences, trainings and inductions are all **Qualification** of a **QualificationType**.
 
-## Linear comments (4)
+## Comments (4)
 
 ### Comment a2d00fbc-9574-472c-9f73-c8e350147d17
 
-Author: GitHub. Created: 2026-11-01T13:06:59.938Z; updated: 2026-11-01T13:06:59.902Z. [Live discussion source](https://linear.app/resnovas/issue/EVE-80/f13-human-resources-worker-records-onboarding-qualifications-and-leave) (comment ID above). Parent: None. Resolved: Not recorded.
+Author: GitHub. Created: 2026-11-01T13:06:59.938Z; updated: 2026-11-01T13:06:59.902Z. Parent: None. Resolved: Not recorded.
 
 This comment thread is synced to a corresponding [GitHub issue](https://github.com/Resnovas/Eventiva/issues/847). All replies are displayed in both locations.
 
 
 ### Comment 0ba7fcad-6e45-4dbd-8e9e-664d82a8b46b
 
-Author: jonathan@resnovas.com. Created: 2026-11-11T19:41:09.453Z; updated: 2026-11-11T19:41:09.424Z. [Live discussion source](https://linear.app/resnovas/issue/EVE-80/f13-human-resources-worker-records-onboarding-qualifications-and-leave) (comment ID above). Parent: None. Resolved: Not recorded.
+Author: jonathan@resnovas.com. Created: 2026-11-11T19:41:09.453Z; updated: 2026-11-11T19:41:09.424Z. Parent: None. Resolved: Not recorded.
 
 Training, competency and permission decision confirmed by Jonathan:
 
@@ -383,7 +383,7 @@ This is a core EVE-13 authorisation requirement; direct EVE-245 training and EVE
 
 ### Comment f1b09e07-29d3-4ede-bce1-8c7845b78d87
 
-Author: jonathan@resnovas.com. Created: 2026-11-11T19:44:42.688Z; updated: 2026-11-11T19:44:42.622Z. [Live discussion source](https://linear.app/resnovas/issue/EVE-80/f13-human-resources-worker-records-onboarding-qualifications-and-leave) (comment ID above). Parent: None. Resolved: Not recorded.
+Author: jonathan@resnovas.com. Created: 2026-11-11T19:44:42.688Z; updated: 2026-11-11T19:44:42.622Z. Parent: None. Resolved: Not recorded.
 
 External qualification verification decision confirmed by Jonathan:
 
@@ -417,7 +417,7 @@ This is a direct EVE-154 qualification/eligibility and EVE-245 training requirem
 
 ### Comment 2270be42-1fc6-4e2e-bec1-ad709eb02a44
 
-Author: jonathan@resnovas.com. Created: 2026-11-11T19:51:43.742Z; updated: 2026-11-11T19:51:43.702Z. [Live discussion source](https://linear.app/resnovas/issue/EVE-80/f13-human-resources-worker-records-onboarding-qualifications-and-leave) (comment ID above). Parent: None. Resolved: Not recorded.
+Author: jonathan@resnovas.com. Created: 2026-11-11T19:51:43.742Z; updated: 2026-11-11T19:51:43.702Z. Parent: None. Resolved: Not recorded.
 
 Training content versioning/retraining decision confirmed by Jonathan:
 
@@ -450,7 +450,7 @@ Governance:
 - Agents explain why retraining/access changed using the course diff and canonical policy evidence.
 
 This is a direct EVE-245 requirement and refines EVE-154 live competency, EVE-80 HR and EVE-13 authorisation/audit contracts.
-<!-- linear:generated:end -->
+<!-- planning:generated:end -->
 
 ## Repository context (human-maintained)
 

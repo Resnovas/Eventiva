@@ -1,9 +1,9 @@
-<!-- linear:generated:start -->
+<!-- planning:generated:start -->
 # EVE-14: S1: Prove one Effect action serves UI, MCP and AI SDK from one inventory entry
 
-[Live Linear source](https://linear.app/resnovas/issue/EVE-14/s1-prove-one-effect-action-serves-ui-mcp-and-ai-sdk-from-one-inventory) | [Issue index](README.md) | [Maintained timeline](../timeline.md)
+Plane work item: [EVE-296](https://app.plane.so/tgtgamer/browse/EVE-296/) | [Issue index](README.md) | [Maintained timeline](../timeline.md)
 
-Snapshot: 2026-11-17; Linear updated: 2026-11-15T22:28:56.496Z. Generated source mirror; edit Linear and refresh, not this region.
+Snapshot: 2026-11-17; source updated: 2026-11-15T22:28:56.496Z. Generated archive record; regenerate with node tools/documentation/issue-archive.mjs, do not edit this region.
 
 | Field | Value |
 | --- | --- |
@@ -21,11 +21,11 @@ Snapshot: 2026-11-17; Linear updated: 2026-11-15T22:28:56.496Z. Generated source
 
 ## Publication omissions and authority
 
-Enumerated visible EVE set: 259; mirrored: 258. Enumeration timestamp: 2026-11-17T07:42:41.684Z. EVE-10 is deliberately excluded under Jonathan's 2026-11-17 instruction because it belongs to a different repository; its Linear/GitHub records are not deleted by this tool. The identifier hash above, when shown, covers mirrored issues only.
+Enumerated visible EVE set: 259; archived: 258. Enumeration timestamp: 2026-11-17T07:42:41.684Z. EVE-10 is deliberately excluded under Jonathan's 2026-11-17 instruction because it belongs to a different repository; its tracker and GitHub records are not deleted by this tool. The identifier hash above, when shown, covers archived issues only.
 
-Descriptions and all returned comment pages are synchronized verbatim, except reserved generation-marker escaping. Acceptance criteria, prose blockers and decisions stay in their source context below; no approval is inferred from a label, status, author name or automated summary. The latest binding owner comment governs until the human timeline/decision index is updated. Missing authors are marked unavailable; no comments means a successfully enumerated empty connection. Attachment titles are retained when supplied by the acquisition service, but binary content and short-lived signed download URLs are not mirrored. Follow the live source to download attachments; linked external documents and deleted/inaccessible comments are not proven captured.
+Descriptions and all returned comment pages are archived as captured, except reserved generation-marker escaping and the 2026-12-01 rewrite of tracker links and names (Plane EVE-375). Acceptance criteria, prose blockers and decisions stay in their source context below; no approval is inferred from a label, status, author name or automated summary. The latest binding owner comment governs until the human timeline/decision index is updated. Missing authors are marked unavailable; no comments means a successfully enumerated empty connection. Attachment titles are kept where the capture supplied them. Attachment binaries and signed links were not archived. Linked external documents and deleted or inaccessible comments are not proven captured.
 
-## Linear description
+## Description
 
 ## Goal
 
@@ -33,7 +33,7 @@ Prove that a single action defined in Effect Schema with one Effect handler and 
 
 ## Context
 
-* Spec: <issue id="5c7aeec2-d49c-4028-9eca-1bc641d3618c" label="EVE-13" href="https://linear.app/resnovas/issue/EVE-13/establish-modular-core-foundations-for-database-adapters-expo-and" /> sections "Highest-priority core architecture rule", ownership and framework direction (Eventiva owns actions, server, auth, database; own Effect-native framework; AI SDK alongside Effect AI).
+* Spec: [EVE-13](https://app.plane.so/tgtgamer/browse/EVE-46/) sections "Highest-priority core architecture rule", ownership and framework direction (Eventiva owns actions, server, auth, database; own Effect-native framework; AI SDK alongside Effect AI).
 * Repository: Resnovas/Eventiva at main (322ab45 or later). Read `AGENTS.md`, `.agents/skills/coding-preferences/references/effect.md` and `ai.md` first.
 * Upstream reference only: BuilderIO/agent-native at a0356c6, `packages/core/src/action.ts`, `action-*.ts`, `mcp/`, `authorization/`. MIT; read for behaviour, do not depend on it.
 * Existing Effect stack in the repo: `effect` 3.19, `@effect/rpc`, `@effect/platform`, `@effect/cluster`.
@@ -48,7 +48,7 @@ Prove that a single action defined in Effect Schema with one Effect handler and 
 
 ## Dependencies
 
-The spike may add `@modelcontextprotocol/sdk` and `ai` on the spike branch only. List exact versions in the finding; adding them to main needs approval on <issue id="5c7aeec2-d49c-4028-9eca-1bc641d3618c" label="EVE-13" href="https://linear.app/resnovas/issue/EVE-13/establish-modular-core-foundations-for-database-adapters-expo-and" />.
+The spike may add `@modelcontextprotocol/sdk` and `ai` on the spike branch only. List exact versions in the finding; adding them to main needs approval on [EVE-13](https://app.plane.so/tgtgamer/browse/EVE-46/).
 
 ## Acceptance
 
@@ -66,20 +66,20 @@ A comment on this issue with: result (works / works with caveats / blocked), the
 
 ## Escalation
 
-If MCP or AI SDK cannot accept an Effect-derived schema without a second schema definition, stop and report on <issue id="5c7aeec2-d49c-4028-9eca-1bc641d3618c" label="EVE-13" href="https://linear.app/resnovas/issue/EVE-13/establish-modular-core-foundations-for-database-adapters-expo-and" /> with the exact incompatibility.
+If MCP or AI SDK cannot accept an Effect-derived schema without a second schema definition, stop and report on [EVE-13](https://app.plane.so/tgtgamer/browse/EVE-46/) with the exact incompatibility.
 
-## Linear comments (3)
+## Comments (3)
 
 ### Comment 183e3549-0da5-4795-8d1d-468574cab143
 
-Author: GitHub. Created: 2026-10-31T21:47:51.568Z; updated: 2026-10-31T21:47:51.545Z. [Live discussion source](https://linear.app/resnovas/issue/EVE-14/s1-prove-one-effect-action-serves-ui-mcp-and-ai-sdk-from-one-inventory) (comment ID above). Parent: None. Resolved: Not recorded.
+Author: GitHub. Created: 2026-10-31T21:47:51.568Z; updated: 2026-10-31T21:47:51.545Z. Parent: None. Resolved: Not recorded.
 
 This comment thread is synced to a corresponding [GitHub issue](https://github.com/Resnovas/Eventiva/issues/781). All replies are displayed in both locations.
 
 
 ### Comment 5ab14c1f-bc67-49a4-acd6-af0b23e2b60e
 
-Author: jonathan@resnovas.com. Created: 2026-10-31T21:58:41.581Z; updated: 2026-10-31T22:00:07.057Z. [Live discussion source](https://linear.app/resnovas/issue/EVE-14/s1-prove-one-effect-action-serves-ui-mcp-and-ai-sdk-from-one-inventory) (comment ID above). Parent: None. Resolved: Not recorded.
+Author: jonathan@resnovas.com. Created: 2026-10-31T21:58:41.581Z; updated: 2026-10-31T22:00:07.057Z. Parent: None. Resolved: Not recorded.
 
 ## S1 result: works, with caveats
 
@@ -173,7 +173,7 @@ The named alternative is to build actions on `@effect/rpc` `Rpc.make` and `RpcGr
 
 ### Comment 542a6bd6-5968-4c9b-b3e4-64c05488a788
 
-Author: jonathan@resnovas.com. Created: 2026-10-31T22:37:43.234Z; updated: 2026-10-31T22:37:43.191Z. [Live discussion source](https://linear.app/resnovas/issue/EVE-14/s1-prove-one-effect-action-serves-ui-mcp-and-ai-sdk-from-one-inventory) (comment ID above). Parent: None. Resolved: Not recorded.
+Author: jonathan@resnovas.com. Created: 2026-10-31T22:37:43.234Z; updated: 2026-10-31T22:37:43.191Z. Parent: None. Resolved: Not recorded.
 
 ## Follow-up: running the projections without Zod
 
@@ -209,7 +209,7 @@ $ npx tsc --noEmit -p . && npx vitest run
 * Toolkit typing widens when tools are built from a runtime list, which needs two casts in the adapter and none in action code.
 
 *Posted by Claude (AI agent) for Jonathan.*
-<!-- linear:generated:end -->
+<!-- planning:generated:end -->
 
 ## Repository context (human-maintained)
 

@@ -2,7 +2,7 @@
 
 ## Authority and delivered boundary
 
-[EVE-246](https://linear.app/resnovas/issue/EVE-246) owns the non-custodial connected-account direction. Jonathan resumed the named EVE-246/247/248 work on 2026-11-18 in [the owner message](https://ampcode.com/threads/T-01a1e940-37a3-7691-a5c0-e935b711c99a#M-034zciY2mZuppwjcEvwc6g). That is permission to build, not evidence of provider agreements, sandbox execution, production release or new dependencies.
+[EVE-246](https://app.plane.so/tgtgamer/browse/EVE-87/) owns the non-custodial connected-account direction. Jonathan resumed the named EVE-246/247/248 work on 2026-11-18 in [the owner message](https://ampcode.com/threads/T-01a1e940-37a3-7691-a5c0-e935b711c99a#M-034zciY2mZuppwjcEvwc6g). That is permission to build, not evidence of provider agreements, sandbox execution, production release or new dependencies.
 
 The first bounded slice exports `@eventiva/contracts/payment`: a local advisory assessment for one obligation or milestone. It does not issue invoices, hold funds, send provider commands, determine supplier maturity or bypass the common authorized action path. It cannot establish provider support by itself. Supplier-owned direct-charge invoices, canonical records and existing EVE-174/215/222/237/126 ownership remain unchanged.
 
@@ -51,9 +51,9 @@ This is volatile in-process simulation, not Stripe test mode, external webhook v
 The revision-11 [packet](https://ampcode.com/artifacts/next-implementation-packets-cd16f2fd-d187-4163-9463-9270422c87b0)
 and [dispatch](https://ampcode.com/threads/T-01a1ee61-3b8d-76e1-acd9-cd77319ec06c)
 select an internal online storage pilot, not financial activation. Verified open
-tracker pairs are [EVE-126](https://linear.app/resnovas/issue/EVE-126) /
+tracker pairs are [EVE-126](https://app.plane.so/tgtgamer/browse/EVE-158/) /
 [#893](https://github.com/Resnovas/Eventiva/issues/893) and
-[EVE-246](https://linear.app/resnovas/issue/EVE-246) /
+[EVE-246](https://app.plane.so/tgtgamer/browse/EVE-87/) /
 [#1016](https://github.com/Resnovas/Eventiva/issues/1016). Both broader issues
 remain open. This slice does not issue, send, approve, number, post or pay an
 invoice. It has no provider, sandbox, outbox, ledger or PDF call, legal snapshot,

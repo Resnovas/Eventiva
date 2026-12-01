@@ -1,9 +1,9 @@
-<!-- linear:generated:start -->
+<!-- planning:generated:start -->
 # EVE-45: P1.6 Build the change flow: domain events and a durable resource change feed
 
-[Live Linear source](https://linear.app/resnovas/issue/EVE-45/p16-build-the-change-flow-domain-events-and-a-durable-resource-change) | [Issue index](README.md) | [Maintained timeline](../timeline.md)
+Plane work item: [EVE-265](https://app.plane.so/tgtgamer/browse/EVE-265/) | [Issue index](README.md) | [Maintained timeline](../timeline.md)
 
-Snapshot: 2026-11-17; Linear updated: 2026-11-17T07:01:07.416Z. Generated source mirror; edit Linear and refresh, not this region.
+Snapshot: 2026-11-17; source updated: 2026-11-17T07:01:07.416Z. Generated archive record; regenerate with node tools/documentation/issue-archive.mjs, do not edit this region.
 
 | Field | Value |
 | --- | --- |
@@ -21,13 +21,13 @@ Snapshot: 2026-11-17; Linear updated: 2026-11-17T07:01:07.416Z. Generated source
 
 ## Publication omissions and authority
 
-Enumerated visible EVE set: 259; mirrored: 258. Enumeration timestamp: 2026-11-17T07:42:41.684Z. EVE-10 is deliberately excluded under Jonathan's 2026-11-17 instruction because it belongs to a different repository; its Linear/GitHub records are not deleted by this tool. The identifier hash above, when shown, covers mirrored issues only.
+Enumerated visible EVE set: 259; archived: 258. Enumeration timestamp: 2026-11-17T07:42:41.684Z. EVE-10 is deliberately excluded under Jonathan's 2026-11-17 instruction because it belongs to a different repository; its tracker and GitHub records are not deleted by this tool. The identifier hash above, when shown, covers archived issues only.
 
-Descriptions and all returned comment pages are synchronized verbatim, except reserved generation-marker escaping. Acceptance criteria, prose blockers and decisions stay in their source context below; no approval is inferred from a label, status, author name or automated summary. The latest binding owner comment governs until the human timeline/decision index is updated. Missing authors are marked unavailable; no comments means a successfully enumerated empty connection. Attachment titles are retained when supplied by the acquisition service, but binary content and short-lived signed download URLs are not mirrored. Follow the live source to download attachments; linked external documents and deleted/inaccessible comments are not proven captured.
+Descriptions and all returned comment pages are archived as captured, except reserved generation-marker escaping and the 2026-12-01 rewrite of tracker links and names (Plane EVE-375). Acceptance criteria, prose blockers and decisions stay in their source context below; no approval is inferred from a label, status, author name or automated summary. The latest binding owner comment governs until the human timeline/decision index is updated. Missing authors are marked unavailable; no comments means a successfully enumerated empty connection. Attachment titles are kept where the capture supplied them. Attachment binaries and signed links were not archived. Linked external documents and deleted or inaccessible comments are not proven captured.
 
-## Linear description
+## Description
 
-## Binding <issue id="ee08644c-eb3c-4a46-aea7-745864ad4263" label="EVE-45" href="https://linear.app/resnovas/issue/EVE-45/p16-build-the-change-flow-domain-events-and-a-durable-resource-change" /> producer decisions — 2026-11-17
+## Binding [EVE-45](https://app.plane.so/tgtgamer/browse/EVE-265/) producer decisions — 2026-11-17
 
 Jonathan approved all three producer semantics:
 
@@ -73,39 +73,39 @@ Owned active paths: packages/contracts/src/hook.ts, packages/runtime/src/hook.ts
 
 Observer/subscription lifecycle must explicitly register/validate/activate/pause-or-drain/deactivate/unregister with Scope cleanup and no duplicate registration; retries have independent idempotency, bounded backpressure, per-resource ordering, dead-letter/quarantine and operator replay. Pinned module/version/generation persists across retry; revocation is rechecked at delivery. platform.ready is produced once per runtime generation durably and repeated ready returns emitted:false; observer delivery may repeat, durable consumer dedup proves one applied banner effect. Keep registration of observers before ready; word-art work starts only after verified ready.
 
-Security: registration grants no decrypt access. Protected profiles/assurance floors from <issue id="5c7aeec2-d49c-4028-9eca-1bc641d3618c" label="EVE-13" href="https://linear.app/resnovas/issue/EVE-13/establish-modular-core-foundations-for-database-adapters-expo-and" />/251 apply. Sensitive metadata is minimized; Restricted/Vault arbitrary third-party subscriptions default deny, never raw payload/reference enabling unauthorized reads. No untrusted callbacks inside decrypting transaction or emergency/live-control path. <issue id="5beffe53-7de1-44a4-9d23-3166327dc2b1" label="EVE-253" href="https://linear.app/resnovas/issue/EVE-253/build-shared-guided-sop-procedures-and-governed-step-execution" /> forbids autonomous incident/alarm actuation of dispatch/audio/lights/PA/emergency; observer may notify/propose only, separately approved human action is required.
+Security: registration grants no decrypt access. Protected profiles/assurance floors from [EVE-13](https://app.plane.so/tgtgamer/browse/EVE-46/)/251 apply. Sensitive metadata is minimized; Restricted/Vault arbitrary third-party subscriptions default deny, never raw payload/reference enabling unauthorized reads. No untrusted callbacks inside decrypting transaction or emergency/live-control path. [EVE-253](https://app.plane.so/tgtgamer/browse/EVE-28/) forbids autonomous incident/alarm actuation of dispatch/audio/lights/PA/emergency; observer may notify/propose only, separately approved human action is required.
 
-Acceptance: crash after commit/before delivery, crash after side effect/before ack, multi-runner claim/fence/replay and backpressure/revocation tests prove at-least-once delivery plus idempotent effects, tenant cursor isolation and no source rerun; lifecycle removal drains safely; redaction tests cover hook/outbox/error/dead-letter/log/projection. Durable outbox binding and authorized production release fail closed until supplied. <issue id="b025ea11-9298-48b2-9bd4-d44decabcab4" label="EVE-261" href="https://linear.app/resnovas/issue/EVE-261/integrate-the-modular-platform-and-prove-every-owner-required" /> remains open until these run. AI-authored planning addition; no package/provisioning approval.
+Acceptance: crash after commit/before delivery, crash after side effect/before ack, multi-runner claim/fence/replay and backpressure/revocation tests prove at-least-once delivery plus idempotent effects, tenant cursor isolation and no source rerun; lifecycle removal drains safely; redaction tests cover hook/outbox/error/dead-letter/log/projection. Durable outbox binding and authorized production release fail closed until supplied. [EVE-261](https://app.plane.so/tgtgamer/browse/EVE-245/) remains open until these run. AI-authored planning addition; no package/provisioning approval.
 
 ## Explicit hook-delivery dependency and protected event gate (2026-11-15)
 
-<issue id="afb95d96-359d-4c0f-a462-a7ce41e2c988" label="EVE-262" href="https://linear.app/resnovas/issue/EVE-262/implement-governed-observation-only-execution-and-lifecycle-hooks-with" /> owns typed observation-only hook enrollment/dispatch policy; this issue owns atomic domain-state/outbox commit, durable event/version record, per-tenant cursors, subscription-specific idempotent worker retries, bounded queue/backpressure, poison-message dead letter, safe checkpoint/cancel/replay and multi-runner lease/fencing integration. Subscriber execution always after authoritative commit, never blocking original transaction, and failed observer never re-executes original operation. Check latest grant/revocation and data-classified redaction at delivery; event metadata itself may be protected. Test crash before/after enqueue, duplicate delivery, loss/recovery, disabled subscription, worker redeploy, critical emergency timing and protected-data non-disclosure. Process-local PubSub delivery alone does NOT pass readiness.
+[EVE-262](https://app.plane.so/tgtgamer/browse/EVE-314/) owns typed observation-only hook enrollment/dispatch policy; this issue owns atomic domain-state/outbox commit, durable event/version record, per-tenant cursors, subscription-specific idempotent worker retries, bounded queue/backpressure, poison-message dead letter, safe checkpoint/cancel/replay and multi-runner lease/fencing integration. Subscriber execution always after authoritative commit, never blocking original transaction, and failed observer never re-executes original operation. Check latest grant/revocation and data-classified redaction at delivery; event metadata itself may be protected. Test crash before/after enqueue, duplicate delivery, loss/recovery, disabled subscription, worker redeploy, critical emergency timing and protected-data non-disclosure. Process-local PubSub delivery alone does NOT pass readiness.
 
 ## Nonduplicating hook issue split and written API
 
-Coordinator created <issue id="afb95d96-359d-4c0f-a462-a7ce41e2c988" label="EVE-262" href="https://linear.app/resnovas/issue/EVE-262/implement-governed-observation-only-execution-and-lifecycle-hooks-with" /> for governed subscription/dispatcher/protected gateway implementation; this issue retains durable producer/outbox/change-feed storage and recovery. One shared engine, no duplicate registry. <issue id="afb95d96-359d-4c0f-a462-a7ce41e2c988" label="EVE-262" href="https://linear.app/resnovas/issue/EVE-262/implement-governed-observation-only-execution-and-lifecycle-hooks-with" /> tentative HookDefinition/HookSubscription prose maps to actual HookDeclaration/HookPin/HookEvent contracts; do not create duplicate API names. The active hook lane paths are implemented under that increment; durable SQL adapter still belongs this issue's coordinated integration.
+Coordinator created [EVE-262](https://app.plane.so/tgtgamer/browse/EVE-314/) for governed subscription/dispatcher/protected gateway implementation; this issue retains durable producer/outbox/change-feed storage and recovery. One shared engine, no duplicate registry. [EVE-262](https://app.plane.so/tgtgamer/browse/EVE-314/) tentative HookDefinition/HookSubscription prose maps to actual HookDeclaration/HookPin/HookEvent contracts; do not create duplicate API names. The active hook lane paths are implemented under that increment; durable SQL adapter still belongs this issue's coordinated integration.
 
 Written API: HookPin/HookObservation/HookEvent/HookDeclaration/HookClaim/HookSettlement; HookModuleIdentity/HookCapability/HookDeliveryState; HookDenied/HookOutboxFailure/HookObserverFailure; HookReleasePolicy.authorize, HookOutbox.stage/claim/settle, fail-closed HookReleaseDeny/HookOutboxUnavailable, hookReleaseRequirements/hookFlag default false. Runtime HookSink.deliver, HookSinkUnavailable, HookDispatcher.register scoped -> dispatch/drain, HookDispatcherLive. Pin {tenant,owner:{module,version,generation},hook,revision}; nonnegative observation generation uses actual kernel snapshot (register normally advances first module from0 to1), never blanket preactivation0. Serving/workflow pins need verified ready generation. Production durable stage/fencing/reclaim/capacity/dedup/CAS/dead-letter remain adapter obligations, not volatile model proof.
 
-## Linear comments (10)
+## Comments (10)
 
 ### Comment c6ad40a3-c6aa-4eb5-9b58-8ddf9c3ce87e
 
-Author: GitHub. Created: 2026-10-31T22:31:33.093Z; updated: 2026-10-31T22:31:33.052Z. [Live discussion source](https://linear.app/resnovas/issue/EVE-45/p16-build-the-change-flow-domain-events-and-a-durable-resource-change) (comment ID above). Parent: None. Resolved: Not recorded.
+Author: GitHub. Created: 2026-10-31T22:31:33.093Z; updated: 2026-10-31T22:31:33.052Z. Parent: None. Resolved: Not recorded.
 
 This comment thread is synced to a corresponding [GitHub issue](https://github.com/Resnovas/Eventiva/issues/812). All replies are displayed in both locations.
 
 
 ### Comment 140f657f-2f59-4d8c-a16d-ff92551b8b4c
 
-Author: jonathan@resnovas.com. Created: 2026-11-16T10:41:00.050Z; updated: 2026-11-16T10:41:00.005Z. [Live discussion source](https://linear.app/resnovas/issue/EVE-45/p16-build-the-change-flow-domain-events-and-a-durable-resource-change) (comment ID above). Parent: None. Resolved: Not recorded.
+Author: jonathan@resnovas.com. Created: 2026-11-16T10:41:00.050Z; updated: 2026-11-16T10:41:00.005Z. Parent: None. Resolved: Not recorded.
 
 Amp (OpenAI GPT-6.1 Sol), autonomous implementation checkpoint. Remote main read-back is 8334eaba15e687d8756e232de4a952182622790b after the owner-prioritized source-reference prerequisite. Live roadmap read-back confirms EVE-243/244 Done; EVE-261 and EVE-260 remain acceptance-blocked. This unblocked EVE-45 slice adds tenant-local committed change-feed cursors to the existing paired SQL outbox, independently of subscriptions, with additive migration 0004 for PostgreSQL/SQLite. Verification will cover commit visibility/order, rollback, dedup, tenant isolation, reconnect and malformed reads. No production release policy, sink, credentials, flag enablement, deployment or remote migration is included. Broader durable lifecycle publication and EVE-261 acceptance remain open.
 
 
 ### Comment dd3713c0-548e-4ad6-8353-ee6caf6da2e0
 
-Author: jonathan@resnovas.com. Created: 2026-11-16T10:56:26.399Z; updated: 2026-11-16T10:56:26.335Z. [Live discussion source](https://linear.app/resnovas/issue/EVE-45/p16-build-the-change-flow-domain-events-and-a-durable-resource-change) (comment ID above). Parent: None. Resolved: Not recorded.
+Author: jonathan@resnovas.com. Created: 2026-11-16T10:56:26.399Z; updated: 2026-11-16T10:56:26.335Z. Parent: None. Resolved: Not recorded.
 
 Amp (OpenAI GPT-6.1 Sol), autonomous verified EVE-45 checkpoint, ready for authorized direct-main push.
 
@@ -120,7 +120,7 @@ EVE-45 remains open for automatic receipt/lifecycle producers and authorized con
 
 ### Comment 63302120-c578-4578-9e51-f9e9abe881d3
 
-Author: jonathan@resnovas.com. Created: 2026-11-16T10:59:54.485Z; updated: 2026-11-16T10:59:54.354Z. [Live discussion source](https://linear.app/resnovas/issue/EVE-45/p16-build-the-change-flow-domain-events-and-a-durable-resource-change) (comment ID above). Parent: None. Resolved: Not recorded.
+Author: jonathan@resnovas.com. Created: 2026-11-16T10:59:54.485Z; updated: 2026-11-16T10:59:54.354Z. Parent: None. Resolved: Not recorded.
 
 Amp agent delivery update: pushed signed code https://github.com/Resnovas/Eventiva/commit/73d081298204d4e1ffb33b8db6ebd4e6993f6805 and separate graph https://github.com/Resnovas/Eventiva/commit/382de8523ad786cdaf602b5503d2c852177b1e43 directly to main under standing authorization. Independent git ls-remote matched exact head 382de8523ad786cdaf602b5503d2c852177b1e43; clean worktree.
 
@@ -133,7 +133,7 @@ Remote smoke and house CodeQL passed; application verify remains running at read
 
 ### Comment 67bfd22d-8bec-4df3-8b51-11b2f586637d
 
-Author: jonathan@resnovas.com. Created: 2026-11-16T13:53:53.258Z; updated: 2026-11-16T13:53:53.202Z. [Live discussion source](https://linear.app/resnovas/issue/EVE-45/p16-build-the-change-flow-domain-events-and-a-durable-resource-change) (comment ID above). Parent: None. Resolved: Not recorded.
+Author: jonathan@resnovas.com. Created: 2026-11-16T13:53:53.258Z; updated: 2026-11-16T13:53:53.202Z. Parent: None. Resolved: Not recorded.
 
 Amp agent (OpenAI GPT-6.1 Sol), 2026-11-16: delivered the safe unblocked EVE-45 recovery checkpoint directly to main under the owner's standing authorization.
 
@@ -164,21 +164,21 @@ Full evidence and review limitations: https://ampcode.com/artifacts/durable-chan
 
 ### Comment 16dcbe3e-6920-4f40-9804-51f986e03494
 
-Author: jonathan@resnovas.com. Created: 2026-11-16T13:57:22.582Z; updated: 2026-11-16T13:57:22.555Z. [Live discussion source](https://linear.app/resnovas/issue/EVE-45/p16-build-the-change-flow-domain-events-and-a-durable-resource-change) (comment ID above). Parent: 67bfd22d-8bec-4df3-8b51-11b2f586637d. Resolved: Not recorded.
+Author: jonathan@resnovas.com. Created: 2026-11-16T13:57:22.582Z; updated: 2026-11-16T13:57:22.555Z. Parent: 67bfd22d-8bec-4df3-8b51-11b2f586637d. Resolved: Not recorded.
 
 Amp CI follow-up for exact main head 52424de633827bbfbfbe9a33d96de5299597ca32: application CI completed successfully (verify, smoke, application check), https://github.com/Resnovas/Eventiva/actions/runs/43879973536 ; gh run watch --exit-status exited 0. House CodeQL also passed: https://github.com/Resnovas/Eventiva/actions/runs/43879973753 . Smartcloud, Graphify, workflow lint, Scorecard and release configuration completed successfully. The separate Code Quality workflow remains running: https://github.com/Resnovas/Eventiva/actions/runs/43879972511 . Exact-head monitoring continues; not claiming every remote workflow green yet. Independent final git ls-remote still matches the signed graph head; worktree clean. Producer/ready/native/production blockers from the parent comment remain unchanged.
 
 
 ### Comment d5a6ad7f-1dca-4314-9223-f29180efbb7a
 
-Author: jonathan@resnovas.com. Created: 2026-11-16T14:08:29.611Z; updated: 2026-11-16T14:08:29.553Z. [Live discussion source](https://linear.app/resnovas/issue/EVE-45/p16-build-the-change-flow-domain-events-and-a-durable-resource-change) (comment ID above). Parent: 67bfd22d-8bec-4df3-8b51-11b2f586637d. Resolved: Not recorded.
+Author: jonathan@resnovas.com. Created: 2026-11-16T14:08:29.611Z; updated: 2026-11-16T14:08:29.553Z. Parent: 67bfd22d-8bec-4df3-8b51-11b2f586637d. Resolved: Not recorded.
 
 Amp final CI update: GitHub's final exact-head event for 52424de633827bbfbfbe9a33d96de5299597ca32 confirms all executed checks passed. Previously pending Code Quality analysis succeeded at 2026-11-16T14:07:19Z: https://github.com/Resnovas/Eventiva/actions/runs/43879972511 . Application verify/smoke/aggregate, house CodeQL, Smartcloud and remaining executed house checks all succeeded; only normally inactive release/branch-specific jobs were skipped. No failure or corrective code change is needed. EVE-45/EVE-261 remain open for the previously recorded automatic-producer/lifecycle contracts and native/production evidence; CI success does not resolve them. Evidence ledger updated: https://ampcode.com/artifacts/durable-change-feed-delivery-8219b3a6-b1d3-4f5b-b221-9aba60bae596
 
 
 ### Comment 87a83e28-c28e-4cf3-b685-00a1d4ce419c
 
-Author: jonathan@resnovas.com. Created: 2026-11-16T19:29:52.490Z; updated: 2026-11-16T19:29:52.435Z. [Live discussion source](https://linear.app/resnovas/issue/EVE-45/p16-build-the-change-flow-domain-events-and-a-durable-resource-change) (comment ID above). Parent: None. Resolved: Not recorded.
+Author: jonathan@resnovas.com. Created: 2026-11-16T19:29:52.490Z; updated: 2026-11-16T19:29:52.435Z. Parent: None. Resolved: Not recorded.
 
 Amp (OpenAI GPT-6.1 Sol), autonomous implementation evidence - 2026-11-16.
 
@@ -195,19 +195,19 @@ No new dependency/image use, deployment, production migration/consumer activatio
 
 ### Comment f5134f37-6be2-4b6e-82a6-6d564e205b4b
 
-Author: jonathan@resnovas.com. Created: 2026-11-16T19:33:43.918Z; updated: 2026-11-16T19:33:43.898Z. [Live discussion source](https://linear.app/resnovas/issue/EVE-45/p16-build-the-change-flow-domain-events-and-a-durable-resource-change) (comment ID above). Parent: 87a83e28-c28e-4cf3-b685-00a1d4ce419c. Resolved: Not recorded.
+Author: jonathan@resnovas.com. Created: 2026-11-16T19:33:43.918Z; updated: 2026-11-16T19:33:43.898Z. Parent: 87a83e28-c28e-4cf3-b685-00a1d4ce419c. Resolved: Not recorded.
 
 Amp (OpenAI GPT-6.1 Sol), exact-head CI follow-up: [application CI](https://github.com/Resnovas/Eventiva/actions/runs/43939734542) completed successfully for [b951a5ab](https://github.com/Resnovas/Eventiva/commit/b951a5abf445d957251214e4f14630867b20ef53), including verify, smoke and application check; gh run watch --exit-status exited 0. House CodeQL, Smartcloud, Graphify, workflow lint, Scorecard and release configuration also completed successfully. The separate [Code Quality scan](https://github.com/Resnovas/Eventiva/actions/runs/43939733486) remains in progress, NOT yet green; exact-head subscription a845e5f9-bbc9-4afe-b3d7-15e3f9030220 remains active. Independent ls-remote still matches the signed head and the worktree is clean. No workflow rerun, deployment, setting or production action was triggered.
 
 
 ### Comment 2beb8288-c096-488d-80cd-a87f132bb8d5
 
-Author: Amp. Created: 2026-11-17T01:11:54.570Z; updated: 2026-11-17T01:11:54.497Z. [Live discussion source](https://linear.app/resnovas/issue/EVE-45/p16-build-the-change-flow-domain-events-and-a-durable-resource-change) (comment ID above). Parent: None. Resolved: Not recorded.
+Author: Amp. Created: 2026-11-17T01:11:54.570Z; updated: 2026-11-17T01:11:54.497Z. Parent: None. Resolved: Not recorded.
 
 Agent delivery evidence, 2026-11-17 01:12 UTC. 9cf1ebde proves a trusted synthetic consumer atomically commits metadata sink markers and cursor, loses an acknowledgement after SIGKILL, resumes without duplicates, and rolls back both before commit. Both dialects finish cursor2/applied2/duplicates0 across three processes. Does not establish native consumer acceptance, automatic producer semantics, arbitrary exactly-once or production release. Three producer decisions remain open.
 
 Delivered directly to main under the owner's standing authorization. Exact independently confirmed remote head: https://github.com/Resnovas/Eventiva/commit/7aeaa8dcb1cab1b63a6bab5421fe7e3ef56ebbc0 . All five signatures read G. Central combined command (approved disposable loopback PostgreSQL17.12 fixture): bash .amp/in/orb-backup/run-storage.sh bash -c 'pnpm exec vitest run --config tests/storage/vitest.config.mts && node --run verify' exited0: storage155/155, unchanged coverage96.45% lines/92.85% branches/93.15% functions;85 Nx lint/typecheck/test/build/parity tasks and smoke passed. Exact committed clean clone node --run check and clean-source sh tools/graphify/graphify check passed. A working-tree root rerun correctly reported next-lane LLMS drift; it was not suppressed or included in the pushed snapshot. Exact-head CI subscription is active, remote CI pending. No production migration/deployment, component/dependency adoption or external release occurred.
-<!-- linear:generated:end -->
+<!-- planning:generated:end -->
 
 ## Repository context (human-maintained)
 

@@ -32,7 +32,7 @@ Versions below identify published releases through their upstream tags or npm `g
 
 ### EVE-308 full-batch qualification
 
-Jonathan selected full remediation on 2026-11-27: [EVE-308](https://linear.app/resnovas/issue/EVE-308#comment-f4a6f24d) / [Eventiva#1128](https://github.com/Resnovas/Eventiva/issues/1128). The 26 candidate upgrades above also include `oauth4webapi` 3.8.9, `eslint-plugin-jsdoc` 65.5.0 and OpenTelemetry API 1.10.0. The one additional compatible pin is shared Effect 3.22.5, satisfying Platform 0.97.4 and Experimental 0.61.3's `^3.22.5` peers. The main research snapshot and unrelated source pins stay unchanged.
+Jonathan selected full remediation on 2026-11-27: [EVE-308](https://app.plane.so/tgtgamer/browse/EVE-59/) / [Eventiva#1128](https://github.com/Resnovas/Eventiva/issues/1128). The 26 candidate upgrades above also include `oauth4webapi` 3.8.9, `eslint-plugin-jsdoc` 65.5.0 and OpenTelemetry API 1.10.0. The one additional compatible pin is shared Effect 3.22.5, satisfying Platform 0.97.4 and Experimental 0.61.3's `^3.22.5` peers. The main research snapshot and unrelated source pins stay unchanged.
 
 Fifteen release entries are refreshed using peeled immutable tags, with original source paths, bytes, modes and notices. Prettier 3.10.1 uses its peeled release tag `deda65fd47c285b974e2a4397f26a33cfc1746b8`, distinct from npm's pre-publication `gitHead`; this is release-tag provenance, not an assertion those commits are identical. At the time a copied aggregate bundle with a byte-identity check and a 350 MiB limit held these trees; HOUSERULES-3 replaced it with the same 45 commits as pinned submodules, and every recorded tree identity matched.
 

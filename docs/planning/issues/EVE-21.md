@@ -1,9 +1,9 @@
-<!-- linear:generated:start -->
+<!-- planning:generated:start -->
 # EVE-21: Remove Sentry from core and make telemetry export vendor-neutral
 
-[Live Linear source](https://linear.app/resnovas/issue/EVE-21/remove-sentry-from-core-and-make-telemetry-export-vendor-neutral) | [Issue index](README.md) | [Maintained timeline](../timeline.md)
+Plane work item: [EVE-289](https://app.plane.so/tgtgamer/browse/EVE-289/) | [Issue index](README.md) | [Maintained timeline](../timeline.md)
 
-Snapshot: 2026-11-17; Linear updated: 2026-11-15T22:30:56.786Z. Generated source mirror; edit Linear and refresh, not this region.
+Snapshot: 2026-11-17; source updated: 2026-11-15T22:30:56.786Z. Generated archive record; regenerate with node tools/documentation/issue-archive.mjs, do not edit this region.
 
 | Field | Value |
 | --- | --- |
@@ -21,11 +21,11 @@ Snapshot: 2026-11-17; Linear updated: 2026-11-15T22:30:56.786Z. Generated source
 
 ## Publication omissions and authority
 
-Enumerated visible EVE set: 259; mirrored: 258. Enumeration timestamp: 2026-11-17T07:42:41.684Z. EVE-10 is deliberately excluded under Jonathan's 2026-11-17 instruction because it belongs to a different repository; its Linear/GitHub records are not deleted by this tool. The identifier hash above, when shown, covers mirrored issues only.
+Enumerated visible EVE set: 259; archived: 258. Enumeration timestamp: 2026-11-17T07:42:41.684Z. EVE-10 is deliberately excluded under Jonathan's 2026-11-17 instruction because it belongs to a different repository; its tracker and GitHub records are not deleted by this tool. The identifier hash above, when shown, covers archived issues only.
 
-Descriptions and all returned comment pages are synchronized verbatim, except reserved generation-marker escaping. Acceptance criteria, prose blockers and decisions stay in their source context below; no approval is inferred from a label, status, author name or automated summary. The latest binding owner comment governs until the human timeline/decision index is updated. Missing authors are marked unavailable; no comments means a successfully enumerated empty connection. Attachment titles are retained when supplied by the acquisition service, but binary content and short-lived signed download URLs are not mirrored. Follow the live source to download attachments; linked external documents and deleted/inaccessible comments are not proven captured.
+Descriptions and all returned comment pages are archived as captured, except reserved generation-marker escaping and the 2026-12-01 rewrite of tracker links and names (Plane EVE-375). Acceptance criteria, prose blockers and decisions stay in their source context below; no approval is inferred from a label, status, author name or automated summary. The latest binding owner comment governs until the human timeline/decision index is updated. Missing authors are marked unavailable; no comments means a successfully enumerated empty connection. Attachment titles are kept where the capture supplied them. Attachment binaries and signed links were not archived. Linked external documents and deleted or inaccessible comments are not proven captured.
 
-## Linear description
+## Description
 
 ## Goal
 
@@ -33,7 +33,7 @@ Core has no vendor dependency for telemetry: it emits OpenTelemetry through `@ef
 
 ## Context
 
-* Decision D4 on <issue id="5c7aeec2-d49c-4028-9eca-1bc641d3618c" label="EVE-13" href="https://linear.app/resnovas/issue/EVE-13/establish-modular-core-foundations-for-database-adapters-expo-and" /> (2026-10-31): remove Sentry, vendor-neutral, easy to switch, PostHog default per house.
+* Decision D4 on [EVE-13](https://app.plane.so/tgtgamer/browse/EVE-46/) (2026-10-31): remove Sentry, vendor-neutral, easy to switch, PostHog default per house.
 * `packages/core/src/observability/tracing.ts` imports `@sentry/node` and `@sentry/opentelemetry` and inits Sentry when `SENTRY_DSN` is set; `packages/core/package.json` lists both.
 * Follow `AGENTS.md` (Effect rules, docs twice, tests, graph refresh) and `.agents/skills/coding-preferences/references/telemetry.md`.
 
@@ -51,20 +51,20 @@ Core has no vendor dependency for telemetry: it emits OpenTelemetry through `@ef
 
 ## Out of scope
 
-The PostHog integration package itself (follows S6 / <issue id="a5a3ce16-9f4f-484c-9a58-4562bfc9e5b3" label="EVE-19" href="https://linear.app/resnovas/issue/EVE-19/s6-map-posthog-and-opentelemetry-support-across-web-native-and-backend" />).
+The PostHog integration package itself (follows S6 / [EVE-19](https://app.plane.so/tgtgamer/browse/EVE-291/)).
 
 ## Done signal
 
-Commit landed per the repository's delivery rule (see <issue id="5c7aeec2-d49c-4028-9eca-1bc641d3618c" label="EVE-13" href="https://linear.app/resnovas/issue/EVE-13/establish-modular-core-foundations-for-database-adapters-expo-and" /> item 12), comment with commands and output.
+Commit landed per the repository's delivery rule (see [EVE-13](https://app.plane.so/tgtgamer/browse/EVE-46/) item 12), comment with commands and output.
 
-## Linear comments (1)
+## Comments (1)
 
 ### Comment 0d826030-8813-4fdf-b904-f29d68ad5312
 
-Author: GitHub. Created: 2026-10-31T21:49:35.682Z; updated: 2026-10-31T21:49:35.659Z. [Live discussion source](https://linear.app/resnovas/issue/EVE-21/remove-sentry-from-core-and-make-telemetry-export-vendor-neutral) (comment ID above). Parent: None. Resolved: Not recorded.
+Author: GitHub. Created: 2026-10-31T21:49:35.682Z; updated: 2026-10-31T21:49:35.659Z. Parent: None. Resolved: Not recorded.
 
 This comment thread is synced to a corresponding [GitHub issue](https://github.com/Resnovas/Eventiva/issues/788). All replies are displayed in both locations.
-<!-- linear:generated:end -->
+<!-- planning:generated:end -->
 
 ## Repository context (human-maintained)
 

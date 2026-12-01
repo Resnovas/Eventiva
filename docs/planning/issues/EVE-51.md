@@ -1,9 +1,9 @@
-<!-- linear:generated:start -->
+<!-- planning:generated:start -->
 # EVE-51: P1.12 Build collaboration: Yjs for text and canvas with record sync and authorization at sync
 
-[Live Linear source](https://linear.app/resnovas/issue/EVE-51/p112-build-collaboration-yjs-for-text-and-canvas-with-record-sync-and) | [Issue index](README.md) | [Maintained timeline](../timeline.md)
+Plane work item: [EVE-259](https://app.plane.so/tgtgamer/browse/EVE-259/) | [Issue index](README.md) | [Maintained timeline](../timeline.md)
 
-Snapshot: 2026-11-17; Linear updated: 2026-11-15T22:28:48.829Z. Generated source mirror; edit Linear and refresh, not this region.
+Snapshot: 2026-11-17; source updated: 2026-11-15T22:28:48.829Z. Generated archive record; regenerate with node tools/documentation/issue-archive.mjs, do not edit this region.
 
 | Field | Value |
 | --- | --- |
@@ -21,11 +21,11 @@ Snapshot: 2026-11-17; Linear updated: 2026-11-15T22:28:48.829Z. Generated source
 
 ## Publication omissions and authority
 
-Enumerated visible EVE set: 259; mirrored: 258. Enumeration timestamp: 2026-11-17T07:42:41.684Z. EVE-10 is deliberately excluded under Jonathan's 2026-11-17 instruction because it belongs to a different repository; its Linear/GitHub records are not deleted by this tool. The identifier hash above, when shown, covers mirrored issues only.
+Enumerated visible EVE set: 259; archived: 258. Enumeration timestamp: 2026-11-17T07:42:41.684Z. EVE-10 is deliberately excluded under Jonathan's 2026-11-17 instruction because it belongs to a different repository; its tracker and GitHub records are not deleted by this tool. The identifier hash above, when shown, covers archived issues only.
 
-Descriptions and all returned comment pages are synchronized verbatim, except reserved generation-marker escaping. Acceptance criteria, prose blockers and decisions stay in their source context below; no approval is inferred from a label, status, author name or automated summary. The latest binding owner comment governs until the human timeline/decision index is updated. Missing authors are marked unavailable; no comments means a successfully enumerated empty connection. Attachment titles are retained when supplied by the acquisition service, but binary content and short-lived signed download URLs are not mirrored. Follow the live source to download attachments; linked external documents and deleted/inaccessible comments are not proven captured.
+Descriptions and all returned comment pages are archived as captured, except reserved generation-marker escaping and the 2026-12-01 rewrite of tracker links and names (Plane EVE-375). Acceptance criteria, prose blockers and decisions stay in their source context below; no approval is inferred from a label, status, author name or automated summary. The latest binding owner comment governs until the human timeline/decision index is updated. Missing authors are marked unavailable; no comments means a successfully enumerated empty connection. Attachment titles are kept where the capture supplied them. Attachment binaries and signed links were not archived. Linked external documents and deleted or inaccessible comments are not proven captured.
 
-## Linear description
+## Description
 
 ## Goal
 
@@ -34,7 +34,7 @@ People and agents edit the same records and the same text or canvas together, of
 ## Context
 
 * Phase-1 step 12 of the S2 capability map. Upstream reference at 6b5cf68: `collab/` (Yjs, y-protocols, diff-match-patch; Wrap). D1: both editing models, designed together.
-* <issue id="60101c56-d4e4-4e4f-b7c8-b4c40f44ada0" label="EVE-17" href="https://linear.app/resnovas/issue/EVE-17/s4-choose-the-offline-sync-engine-for-record-edits-and-live-text-and" /> (S4, Done 2026-11-09) chose PowerSync (self-hosted Open Edition, Postgres bucket storage) for records and Yjs for text and canvas, with Yjs updates sent as rows through PowerSync. This issue implements that choice. Spike code and gotchas: <issue id="60101c56-d4e4-4e4f-b7c8-b4c40f44ada0" label="EVE-17" href="https://linear.app/resnovas/issue/EVE-17/s4-choose-the-offline-sync-engine-for-record-edits-and-live-text-and" /> comments and project files `eve-s4-sync/`.
+* [EVE-17](https://app.plane.so/tgtgamer/browse/EVE-293/) (S4, Done 2026-11-09) chose PowerSync (self-hosted Open Edition, Postgres bucket storage) for records and Yjs for text and canvas, with Yjs updates sent as rows through PowerSync. This issue implements that choice. Spike code and gotchas: [EVE-17](https://app.plane.so/tgtgamer/browse/EVE-293/) comments and project files `eve-s4-sync/`.
 
 ## Scope
 
@@ -45,7 +45,7 @@ People and agents edit the same records and the same text or canvas together, of
 
 ## Conflict rules
 
-From the <issue id="60101c56-d4e4-4e4f-b7c8-b4c40f44ada0" label="EVE-17" href="https://linear.app/resnovas/issue/EVE-17/s4-choose-the-offline-sync-engine-for-record-edits-and-live-text-and" /> conflict policy, which this issue implements as written:
+From the [EVE-17](https://app.plane.so/tgtgamer/browse/EVE-293/) conflict policy, which this issue implements as written:
 
 | Data kind | Rule |
 | -- | -- |
@@ -83,18 +83,18 @@ Effect-TS v3; no new dependency without approval here; ship to main with check r
 
 Merged with the convergence and revocation tests green.
 
-## Linear comments (4)
+## Comments (4)
 
 ### Comment 0867ee4f-7ea4-43ad-ba76-3d3663bd4e92
 
-Author: GitHub. Created: 2026-10-31T22:31:41.473Z; updated: 2026-10-31T22:31:41.448Z. [Live discussion source](https://linear.app/resnovas/issue/EVE-51/p112-build-collaboration-yjs-for-text-and-canvas-with-record-sync-and) (comment ID above). Parent: None. Resolved: Not recorded.
+Author: GitHub. Created: 2026-10-31T22:31:41.473Z; updated: 2026-10-31T22:31:41.448Z. Parent: None. Resolved: Not recorded.
 
 This comment thread is synced to a corresponding [GitHub issue](https://github.com/Resnovas/Eventiva/issues/818). All replies are displayed in both locations.
 
 
 ### Comment 6326f24f-c1ea-4835-a39e-96ceeaf2b1cc
 
-Author: jonathan@resnovas.com. Created: 2026-11-15T03:47:31.237Z; updated: 2026-11-15T03:47:31.209Z. [Live discussion source](https://linear.app/resnovas/issue/EVE-51/p112-build-collaboration-yjs-for-text-and-canvas-with-record-sync-and) (comment ID above). Parent: None. Resolved: Not recorded.
+Author: jonathan@resnovas.com. Created: 2026-11-15T03:47:31.237Z; updated: 2026-11-15T03:47:31.209Z. Parent: None. Resolved: Not recorded.
 
 ## BINDING Neon CDC / PowerSync cost and compatibility gate — 2026-11-15
 
@@ -113,7 +113,7 @@ Do not silently discard the approved PowerSync design if economics or scaling fa
 
 ### Comment 0fb5beb4-3d90-4a1b-a5b7-761193106735
 
-Author: jonathan@resnovas.com. Created: 2026-11-15T03:58:42.859Z; updated: 2026-11-15T03:58:42.836Z. [Live discussion source](https://linear.app/resnovas/issue/EVE-51/p112-build-collaboration-yjs-for-text-and-canvas-with-record-sync-and) (comment ID above). Parent: None. Resolved: Not recorded.
+Author: jonathan@resnovas.com. Created: 2026-11-15T03:58:42.859Z; updated: 2026-11-15T03:58:42.836Z. Parent: None. Resolved: Not recorded.
 
 ## AUTHORIZED Neon development database — created 2026-11-15
 
@@ -136,12 +136,12 @@ The legacy Frankfurt PG16 project `cool-unit-72575963` remains untouched and mus
 
 ### Comment a1d0023c-fff0-45ca-8253-882fe9c2f4d7
 
-Author: jonathan@resnovas.com. Created: 2026-11-15T10:48:24.873Z; updated: 2026-11-15T10:48:24.847Z. [Live discussion source](https://linear.app/resnovas/issue/EVE-51/p112-build-collaboration-yjs-for-text-and-canvas-with-record-sync-and) (comment ID above). Parent: None. Resolved: Not recorded.
+Author: jonathan@resnovas.com. Created: 2026-11-15T10:48:24.873Z; updated: 2026-11-15T10:48:24.847Z. Parent: None. Resolved: Not recorded.
 
 ## Neon inventory correction — legacy project removed
 
 Supersedes the earlier instruction to preserve the Frankfurt PG16 project: current verified inventory reports legacy project `cool-unit-72575963` has been deleted. Do not rely on it or attempt to recreate it. The authorized synthetic London PG17 project `icy-band-49524350` remains the only Eventiva Neon test target. Logical replication stays disabled and separately gated.
-<!-- linear:generated:end -->
+<!-- planning:generated:end -->
 
 ## Repository context (human-maintained)
 

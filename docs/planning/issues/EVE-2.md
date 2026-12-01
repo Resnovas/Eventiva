@@ -1,9 +1,9 @@
-<!-- linear:generated:start -->
+<!-- planning:generated:start -->
 # EVE-2: 🐛 bug(projects\workflows\environments\discord\bot):  'module' must be set to 'NodeNext'
 
-[Live Linear source](https://linear.app/resnovas/issue/EVE-2/bugprojectsworkflowsenvironmentsdiscordbot-module-must-be-set-to) | [Issue index](README.md) | [Maintained timeline](../timeline.md)
+Plane work item: none | [Issue index](README.md) | [Maintained timeline](../timeline.md)
 
-Snapshot: 2026-11-17; Linear updated: 2026-09-20T22:42:14.244Z. Generated source mirror; edit Linear and refresh, not this region.
+Snapshot: 2026-11-17; source updated: 2026-09-20T22:42:14.244Z. Generated archive record; regenerate with node tools/documentation/issue-archive.mjs, do not edit this region.
 
 | Field | Value |
 | --- | --- |
@@ -21,11 +21,11 @@ Snapshot: 2026-11-17; Linear updated: 2026-09-20T22:42:14.244Z. Generated source
 
 ## Publication omissions and authority
 
-Enumerated visible EVE set: 259; mirrored: 258. Enumeration timestamp: 2026-11-17T07:42:41.684Z. EVE-10 is deliberately excluded under Jonathan's 2026-11-17 instruction because it belongs to a different repository; its Linear/GitHub records are not deleted by this tool. The identifier hash above, when shown, covers mirrored issues only.
+Enumerated visible EVE set: 259; archived: 258. Enumeration timestamp: 2026-11-17T07:42:41.684Z. EVE-10 is deliberately excluded under Jonathan's 2026-11-17 instruction because it belongs to a different repository; its tracker and GitHub records are not deleted by this tool. The identifier hash above, when shown, covers archived issues only.
 
-Descriptions and all returned comment pages are synchronized verbatim, except reserved generation-marker escaping. Acceptance criteria, prose blockers and decisions stay in their source context below; no approval is inferred from a label, status, author name or automated summary. The latest binding owner comment governs until the human timeline/decision index is updated. Missing authors are marked unavailable; no comments means a successfully enumerated empty connection. Attachment titles are retained when supplied by the acquisition service, but binary content and short-lived signed download URLs are not mirrored. Follow the live source to download attachments; linked external documents and deleted/inaccessible comments are not proven captured.
+Descriptions and all returned comment pages are archived as captured, except reserved generation-marker escaping and the 2026-12-01 rewrite of tracker links and names (Plane EVE-375). Acceptance criteria, prose blockers and decisions stay in their source context below; no approval is inferred from a label, status, author name or automated summary. The latest binding owner comment governs until the human timeline/decision index is updated. Missing authors are marked unavailable; no comments means a successfully enumerated empty connection. Attachment titles are kept where the capture supplied them. Attachment binaries and signed links were not archived. Linked external documents and deleted or inaccessible comments are not proven captured.
 
-## Linear description
+## Description
 
 ### Features
 
@@ -84,13 +84,13 @@ Windows
 - [X] Modify `projects/workflows/environments/discord/bot/config/tsconfig.json` ✓ [https://github.com/Eventiva/Eventiva/commit/bae1512cbb61371eda88f9aca33d36ffa534c2b6](<https://github.com/Eventiva/Eventiva/commit/bae1512cbb61371eda88f9aca33d36ffa534c2b6>) [Edit](<https://github.com/Eventiva/Eventiva/edit/sweep/typescript-config-discord-bot/projects/workflows/environments/discord/bot/config/tsconfig.json>)
 - [X] Running GitHub Actions for `projects/workflows/environments/discord/bot/config/tsconfig.json` ✓  [Edit](<https://github.com/Eventiva/Eventiva/edit/sweep/typescript-config-discord-bot/projects/workflows/environments/discord/bot/config/tsconfig.json>)
 
-<linear-image>{"type":"image","attrs":{"src":"https://uploads.linear.app/3ee3e7b9-ce9b-4696-b275-99779a5e25ee/15f1ddb1-45c3-4bdf-8fb7-b6558ba11fd7/2bcd5a8c-ee96-41e4-9e04-0932c48b0924?signature=eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJwYXRoIjoiLzNlZTNlN2I5LWNlOWItNDY5Ni1iMjc1LTk5Nzc5YTVlMjVlZS8xNWYxZGRiMS00NWMzLTRiZGYtOGZiNy1iNjU1OGJhMTFmZDcvMmJjZDVhOGMtZWU5Ni00MWU0LTllMDQtMDkzMmM0OGIwOTI0IiwiaWF0IjoxNzk0OTAwMjQxLCJleHAiOjE3OTQ5MDA1NDF9.t8FsAjsv2CsJOLiYIIleI1mm0m20X3jDH9RU9gKxTts","alt":"Flowchart"}}</linear-image>
+(image not retained: Flowchart)
 
-## Linear comments (2)
+## Comments (2)
 
 ### Comment d216166f-e32e-43a8-8d9d-0fbfb54014b2
 
-Author: GitHub import. Created: 2023-12-12T02:10:05.000Z; updated: 2025-05-28T11:28:23.531Z. [Live discussion source](https://linear.app/resnovas/issue/EVE-2/bugprojectsworkflowsenvironmentsdiscordbot-module-must-be-set-to) (comment ID above). Parent: 4b3cadf0-6ad3-4194-83d5-911256e45d02. Resolved: Not recorded.
+Author: GitHub import. Created: 2023-12-12T02:10:05.000Z; updated: 2025-05-28T11:28:23.531Z. Parent: 4b3cadf0-6ad3-4194-83d5-911256e45d02. Resolved: Not recorded.
 
 ## Here's the PR! [https://github.com/Eventiva/Eventiva/pull/35](https://github.com/Eventiva/Eventiva/pull/35). See Sweep's process at [dashboard](https://progress.sweep.dev/issues/55ec259b87).
 
@@ -206,10 +206,10 @@ I have finished reviewing the code for completeness. I did not find errors for  
 
 ### Comment 4b3cadf0-6ad3-4194-83d5-911256e45d02
 
-Author: GitHub. Created: 2025-05-28T11:28:23.461Z; updated: 2025-05-28T11:28:23.491Z. [Live discussion source](https://linear.app/resnovas/issue/EVE-2/bugprojectsworkflowsenvironmentsdiscordbot-module-must-be-set-to) (comment ID above). Parent: None. Resolved: Not recorded.
+Author: GitHub. Created: 2025-05-28T11:28:23.461Z; updated: 2025-05-28T11:28:23.491Z. Parent: None. Resolved: Not recorded.
 
 This comment thread is synced to a corresponding [GitHub issue](https://github.com/Eventiva/Eventiva/issues/32). All replies are displayed in both locations.
-<!-- linear:generated:end -->
+<!-- planning:generated:end -->
 
 ## Repository context (human-maintained)
 

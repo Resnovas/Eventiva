@@ -1,6 +1,6 @@
 # Application foundation
 
-The foundation from [EVE-244](https://linear.app/resnovas/issue/EVE-244) is the starting point for every Eventiva feature: one PNPM and Nx workspace with a Node backend shell, an Expo client for Android, iOS and the web, and three platform packages that feature modules build on. It holds no product features yet. It exists so the first feature issue, [EVE-23](https://linear.app/resnovas/issue/EVE-23), starts from checked boundaries, tests and smoke runs instead of from nothing.
+The foundation from [EVE-244](https://app.plane.so/tgtgamer/browse/EVE-251/) is the starting point for every Eventiva feature: one PNPM and Nx workspace with a Node backend shell, an Expo client for Android, iOS and the web, and three platform packages that feature modules build on. It holds no product features yet. It exists so the first feature issue, [EVE-23](https://app.plane.so/tgtgamer/browse/EVE-287/), starts from checked boundaries, tests and smoke runs instead of from nothing.
 
 [Back to the README](../README.md)
 

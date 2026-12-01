@@ -1,6 +1,6 @@
 # Declared non-secret settings
 
-[EVE-41](https://linear.app/resnovas/issue/EVE-41) packet 3 adds durable user and tenant preferences through `settings.read` and `settings.write`. Deployment configuration still uses Effect Config. Preferences do not grant permissions, select unrestricted providers or replace feature flags. This slice does not implement secrets, credential handles, encryption, rotation, UI or production activation.
+[EVE-41](https://app.plane.so/tgtgamer/browse/EVE-269/) packet 3 adds durable user and tenant preferences through `settings.read` and `settings.write`. Deployment configuration still uses Effect Config. Preferences do not grant permissions, select unrestricted providers or replace feature flags. This slice does not implement secrets, credential handles, encryption, rotation, UI or production activation.
 
 ## Compose and use settings
 

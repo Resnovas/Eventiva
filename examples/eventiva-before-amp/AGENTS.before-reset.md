@@ -176,18 +176,18 @@ The MCP gateway the host connects (Mem0 Gateway, rayrun or similar) is the front
 | Need | Route | When unreachable |
 | --- | --- | --- |
 | Library, framework or SDK behaviour | Context7 through the gateway, before coding against the API; never invent SDK call shapes, flags or config keys | Read `externals/` or `node_modules`; name what you used from memory in the final message |
-| Our products' issues | Linear through the gateway | Give a ready-to-paste issue body in the final message |
+| Our products' issues | The tracker through the gateway | Give a ready-to-paste issue body in the final message |
 | Upstream and third-party bugs | A GitHub issue on that project's repository, through the gateway | Same |
 | Secrets | The project's secret store, or credentials the gateway injects; never in chat, code or an issue | Ask the human to export the variable |
 | Office and PDF documents | `npx -y @firecrawl/anydoc` | Say the document could not be converted |
 
 ## Issues and handoff
 
-A defect or a gap is filed where its owner works: a Linear issue for our products and internal tools, a GitHub issue on the upstream repository for third-party bugs, never a silent local patch unless the human asks for a workaround. Every issue states the problem (observed and expected), how to reproduce it (steps, versions, environment class, no machine paths) and a high-level fix direction, and holds no secrets or PII.
+A defect or a gap is filed where its owner works: a tracker issue for our products and internal tools, a GitHub issue on the upstream repository for third-party bugs, never a silent local patch unless the human asks for a workaround. Every issue states the problem (observed and expected), how to reproduce it (steps, versions, environment class, no machine paths) and a high-level fix direction, and holds no secrets or PII.
 
-Linear is the durable bus between product teammates and coding agents. The labels exist already:
+The tracker is the durable bus between product teammates and coding agents. The labels exist already:
 
-- **Agent** (single-select): `Triage` for new or unclear ownership, `Product` for non-code work owned by product teammates, `Code` for implementation, paired with the Linear **Delegate** (`Cursor`, `Codex` or `GitHub Copilot`) when it is ready to build.
+- **Agent** (single-select): `Triage` for new or unclear ownership, `Product` for non-code work owned by product teammates, `Code` for implementation, paired with the tracker **Delegate** (`Cursor`, `Codex` or `GitHub Copilot`) when it is ready to build.
 - **Handoff** (single-select): `Needed` while waiting on another lane, `Blocked` until a named blocker clears.
 
 Every issue that leaves Triage carries a packet: goal (one sentence), context (links), acceptance criteria a stranger can verify, constraints (secrets out; cite Pass or secure input), and the done signal. A coding agent that opens or claims an issue sets the team and `Agent` = `Code` (or `Triage`), fills the packet, and on needing product input sets `Handoff` = `Needed`, `Agent` = `Product` and comments the exact question. Multi-angle work is one parent with child issues, conclusions on the parent. Durable decisions land on the issue, never only in chat.
@@ -212,7 +212,7 @@ A repository's own instructions after the `house:local` line win for that reposi
 These apply only when the human asks for them or the host provides them; do not install or start them on your own.
 
 - **Compound Engineering.** When the plugin's skills are on the host, use `lfg` for an autonomous ship (plan, work, simplify, review and fix, commit, pull request, bounded CI repair) and the staged `ce-*` skills when the human wants to approve stages. When they are not installed, follow the same order by hand and say the plugin was missing.
-- **Orca.** Load the `orchestration`, `orca-cli`, `orca-linear` and `orca-per-workspace-env` skills only for supervised multi-agent work, Orca worktree hand-offs or per-workspace environments.
+- **Orca.** Load the `orchestration`, `orca-cli`, Orca tracker and `orca-per-workspace-env` skills only for supervised multi-agent work, Orca worktree hand-offs or per-workspace environments.
 
 ## Final message
 
@@ -256,11 +256,11 @@ End every task with a message a reader who did not watch you work can act on: wh
 
 # Delivery exception: ship straight to main
 
-The owner of Eventiva (Jonathan, GitHub `TGTGamer`) set this exception on 2026-10-31 for this repository only, recorded on Linear EVE-13 item 12. It overrides, for Eventiva, the `Before a pull request` rules in this file and these AI_POLICY.md rules: AI-20 (drafts), AI-21 (leaving draft), AI-31 (agents open drafts and stop) and, for sign-off only, AI-03. Every other rule still applies.
+The owner of Eventiva (Jonathan, GitHub `TGTGamer`) set this exception on 2026-10-31 for this repository only, recorded on tracker issue EVE-13 item 12. It overrides, for Eventiva, the `Before a pull request` rules in this file and these AI_POLICY.md rules: AI-20 (drafts), AI-21 (leaving draft), AI-31 (agents open drafts and stop) and, for sign-off only, AI-03. Every other rule still applies.
 
 - Agents commit and push straight to `main`. No pull request, no draft, no waiting on review. Break fast, fix faster: a broken `main` is fixed forward by the next commit.
 - Author every agent commit as `Jonathan <11413796+TGTGamer@users.noreply.github.com>` and add `Signed-off-by` with the same identity. The owner set up this standing sign-off for agent commits in this repository; it is his DCO certification, given in advance.
 - Keep the AI credit: one `Co-authored-by: <Tool Model> <address>` trailer per AI tool (AI-02), conventional subjects, ASCII only.
-- Run `node --run check` (or the affected Nx targets) before each push and put the commands and results in the Linear issue, because the `smartcloud` pull request check does not run on a direct push.
+- Run `node --run check` (or the affected Nx targets) before each push and put the commands and results in the tracker issue, because the `smartcloud` pull request check does not run on a direct push.
 - Throwaway spikes still live on `spike/*` branches and never merge.
 - Production changes, provisioning and anything outside this repository still need the owner's explicit go-ahead.

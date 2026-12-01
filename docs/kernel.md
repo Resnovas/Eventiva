@@ -189,7 +189,7 @@ precede the platform-ready fact; the latter uses the persisted incarnation UUID
 and generation. Repeating ready without a change emits no second fact.
 
 Jonathan chose mandatory-disposal option A on 2026-11-17, recorded on
-[EVE-45](https://linear.app/resnovas/issue/EVE-45/p16-build-the-change-flow-domain-events-and-a-durable-resource-change#comment-2ef327d5).
+[EVE-45](https://app.plane.so/tgtgamer/browse/EVE-265/).
 If intent cannot be persisted during mandatory teardown, run resource finalizers,
 remove the disposed scopes, expose `recovery-required`, and emit no fabricated
 fact for the unadmitted transition. Ordinary requested mutations still fail

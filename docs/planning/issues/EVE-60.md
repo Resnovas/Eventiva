@@ -1,9 +1,9 @@
-<!-- linear:generated:start -->
+<!-- planning:generated:start -->
 # EVE-60: Telemetry F4: Propagate session and person context from clients into server spans, logs, errors and AI spans
 
-[Live Linear source](https://linear.app/resnovas/issue/EVE-60/telemetry-f4-propagate-session-and-person-context-from-clients-into) | [Issue index](README.md) | [Maintained timeline](../timeline.md)
+Plane work item: [EVE-255](https://app.plane.so/tgtgamer/browse/EVE-255/) | [Issue index](README.md) | [Maintained timeline](../timeline.md)
 
-Snapshot: 2026-11-17; Linear updated: 2026-11-17T13:23:55.589Z. Generated source mirror; edit Linear and refresh, not this region.
+Snapshot: 2026-11-17; source updated: 2026-11-17T13:23:55.589Z. Generated archive record; regenerate with node tools/documentation/issue-archive.mjs, do not edit this region.
 
 | Field | Value |
 | --- | --- |
@@ -21,11 +21,11 @@ Snapshot: 2026-11-17; Linear updated: 2026-11-17T13:23:55.589Z. Generated source
 
 ## Publication omissions and authority
 
-Enumerated visible EVE set: 259; mirrored: 258. Enumeration timestamp: 2026-11-17T07:42:41.684Z. EVE-10 is deliberately excluded under Jonathan's 2026-11-17 instruction because it belongs to a different repository; its Linear/GitHub records are not deleted by this tool. The identifier hash above, when shown, covers mirrored issues only.
+Enumerated visible EVE set: 259; archived: 258. Enumeration timestamp: 2026-11-17T07:42:41.684Z. EVE-10 is deliberately excluded under Jonathan's 2026-11-17 instruction because it belongs to a different repository; its tracker and GitHub records are not deleted by this tool. The identifier hash above, when shown, covers archived issues only.
 
-Descriptions and all returned comment pages are synchronized verbatim, except reserved generation-marker escaping. Acceptance criteria, prose blockers and decisions stay in their source context below; no approval is inferred from a label, status, author name or automated summary. The latest binding owner comment governs until the human timeline/decision index is updated. Missing authors are marked unavailable; no comments means a successfully enumerated empty connection. Attachment titles are retained when supplied by the acquisition service, but binary content and short-lived signed download URLs are not mirrored. Follow the live source to download attachments; linked external documents and deleted/inaccessible comments are not proven captured.
+Descriptions and all returned comment pages are archived as captured, except reserved generation-marker escaping and the 2026-12-01 rewrite of tracker links and names (Plane EVE-375). Acceptance criteria, prose blockers and decisions stay in their source context below; no approval is inferred from a label, status, author name or automated summary. The latest binding owner comment governs until the human timeline/decision index is updated. Missing authors are marked unavailable; no comments means a successfully enumerated empty connection. Attachment titles are kept where the capture supplied them. Attachment binaries and signed links were not archived. Linked external documents and deleted or inaccessible comments are not proven captured.
 
-## Linear description
+## Description
 
 ## Goal
 
@@ -33,8 +33,8 @@ Every server-side span, log line, captured error and AI span carries the caller'
 
 ## Context
 
-* Decided contract: [EVE-19](<https://linear.app/resnovas/issue/EVE-19/s6-map-posthog-and-opentelemetry-support-across-web-native-and-backend>) comment "S6 findings" (accepted 2026-10-31).
-* posthog-js has a `tracingHeaders` extension that adds session id and distinct id headers to fetch/XHR (`lib/src/extensions/tracing-headers.d.ts`, posthog-js 1.444.0). posthog-react-native 4.85.1 has the same option, `addTracingHeaders` (adds `X-POSTHOG-DISTINCT-ID` and `X-POSTHOG-SESSION-ID` to matching fetch requests; corrected 2026-10-31, see <issue id="a5a3ce16-9f4f-484c-9a58-4562bfc9e5b3" label="EVE-19" href="https://linear.app/resnovas/issue/EVE-19/s6-map-posthog-and-opentelemetry-support-across-web-native-and-backend" /> recheck comment).
+* Decided contract: [EVE-19](<https://app.plane.so/tgtgamer/browse/EVE-291/>) comment "S6 findings" (accepted 2026-10-31).
+* posthog-js has a `tracingHeaders` extension that adds session id and distinct id headers to fetch/XHR (`lib/src/extensions/tracing-headers.d.ts`, posthog-js 1.444.0). posthog-react-native 4.85.1 has the same option, `addTracingHeaders` (adds `X-POSTHOG-DISTINCT-ID` and `X-POSTHOG-SESSION-ID` to matching fetch requests; corrected 2026-10-31, see [EVE-19](https://app.plane.so/tgtgamer/browse/EVE-291/) recheck comment).
 * posthog-node has no log API, so server logs go out as OTLP via Effect and need these attributes to link.
 
 ## Work
@@ -55,18 +55,18 @@ A request from web and from native produces a server span, a log line and an err
 
 Merged to main with tests and docs (people docs and ai-docs).
 
-## Linear comments (5)
+## Comments (5)
 
 ### Comment 7f7ecc12-701e-425c-86c4-d949875c97eb
 
-Author: GitHub. Created: 2026-10-31T22:45:49.160Z; updated: 2026-10-31T22:45:49.130Z. [Live discussion source](https://linear.app/resnovas/issue/EVE-60/telemetry-f4-propagate-session-and-person-context-from-clients-into) (comment ID above). Parent: None. Resolved: Not recorded.
+Author: GitHub. Created: 2026-10-31T22:45:49.160Z; updated: 2026-10-31T22:45:49.130Z. Parent: None. Resolved: Not recorded.
 
 This comment thread is synced to a corresponding [GitHub issue](https://github.com/Resnovas/Eventiva/issues/827). All replies are displayed in both locations.
 
 
 ### Comment ed4d2185-de8f-48cf-bd7d-ec3741619162
 
-Author: Amp. Created: 2026-11-17T13:06:36.910Z; updated: 2026-11-17T13:06:36.883Z. [Live discussion source](https://linear.app/resnovas/issue/EVE-60/telemetry-f4-propagate-session-and-person-context-from-clients-into) (comment ID above). Parent: None. Resolved: Not recorded.
+Author: Amp. Created: 2026-11-17T13:06:36.910Z; updated: 2026-11-17T13:06:36.883Z. Parent: None. Resolved: Not recorded.
 
 ## EVE-60 readiness evidence - synthetic local-only checkpoint (2026-11-17)
 
@@ -112,7 +112,7 @@ Current source: contracts/observability.ts:52-54 rejects $ in attribute keys and
 
 Unproven/out of scope: real authenticated HTTP/RPC ingress and trusted identity reconciliation; real web SDK/client composition, CORS/hostname/redirect/opt-out/fetch timing; iOS/Android devices or Hermes/replay lifecycle; captured errors, AI generations and agent-run/delegating-user fallback; actual PostHog association/OTLP log or identity export; production release/provisioning. SDK-shaped Node fixture requests are NOT web/native execution. A failed span is NOT a captured error event.
 
-Read-only git status remained empty and git diff --quiet returned zero. No tests were rerun. Graphify query returned not set up; direct scoped source inspection substituted without setup/writes. Graphify Cloud and gateway tools were unavailable; connected Linear reads succeeded. Repository mirrors intentionally remain unchanged under the no-files instruction and need coordinator synchronization at implementation handback.
+Read-only git status remained empty and git diff --quiet returned zero. No tests were rerun. Graphify query returned not set up; direct scoped source inspection substituted without setup/writes. Graphify Cloud and gateway tools were unavailable; connected tracker reads succeeded. Repository mirrors intentionally remain unchanged under the no-files instruction and need coordinator synchronization at implementation handback.
 
 Full packet: https://ampcode.com/artifacts/eve-60-local-correlation-492fa4b8-fe37-4f55-970d-25284b885113
 Analysis thread: https://ampcode.com/threads/T-4be99227-4a2c-4631-8695-0c0b97c802f0
@@ -120,7 +120,7 @@ Analysis thread: https://ampcode.com/threads/T-4be99227-4a2c-4631-8695-0c0b97c80
 
 ### Comment 55507185-3858-42e4-b1f9-e868357b54f7
 
-Author: Amp. Created: 2026-11-17T13:17:48.704Z; updated: 2026-11-17T13:17:48.683Z. [Live discussion source](https://linear.app/resnovas/issue/EVE-60/telemetry-f4-propagate-session-and-person-context-from-clients-into) (comment ID above). Parent: None. Resolved: Not recorded.
+Author: Amp. Created: 2026-11-17T13:17:48.704Z; updated: 2026-11-17T13:17:48.683Z. Parent: None. Resolved: Not recorded.
 
 ## Binding EVE-60 identifier decision - Jonathan, 2026-11-17
 
@@ -143,7 +143,7 @@ Repository files remain unchanged under this analysis-only task. The canonical r
 
 ### Comment f1fbb53f-8bc1-433b-abbe-679e8419dfc2
 
-Author: Amp. Created: 2026-11-17T13:23:55.634Z; updated: 2026-11-17T13:23:55.589Z. [Live discussion source](https://linear.app/resnovas/issue/EVE-60/telemetry-f4-propagate-session-and-person-context-from-clients-into) (comment ID above). Parent: None. Resolved: Not recorded.
+Author: Amp. Created: 2026-11-17T13:23:55.634Z; updated: 2026-11-17T13:23:55.589Z. Parent: None. Resolved: Not recorded.
 
 ## Synthetic local-only checkpoint implemented, not whole-issue acceptance
 
@@ -157,7 +157,7 @@ Executed on this base plus the source patch:
 - pnpm exec tsc -b apps/server/tsconfig.spec.json --pretty false: exit 0, no diagnostics.
 - NX_DAEMON=false pnpm nx run @eventiva/server:lint: Successfully ran target lint, exit 0.
 - pnpm exec vitest run --config tests/telemetry/vitest.config.mts: 4 files/43 tests passed; aggregate statements 96.21%, branches 94.88%, functions 92.79%, lines 96.67%, existing gate retained. Existing diagnostic/bootstrap/audit tests unchanged.
-- node --run documentation: 89 fixtures passed; offline mirror/planning 0 stale outputs; ratchet 0 violations. This is not live Linear freshness or resolution of the 2 pre-existing unresolved decision sources.
+- node --run documentation: 89 fixtures passed; offline mirror/planning 0 stale outputs; ratchet 0 violations. This is not live tracker freshness or resolution of the 2 pre-existing unresolved decision sources.
 - Four-path prettier check, licence-header check, git diff --check and reverse patch check passed. Both new guide examples typecheck against installed sources. Useful JSDoc/semantic review completed: production module has zero documentation findings; test source has no missing/prose debt and 3 reviewed rationale-only assertion/registration candidates, no checker exemptions.
 
 The six groups cover real ephemeral loopback HTTP with pinned FetchHttpClient/Node server and two asymmetric pairs; exact log/span/error metadata and parentage; barrier interleaving/no mixtures, following headerless/outside logs and cleanup/restoration on all exits; header shape/duplicate/control/96-vs-97/allowlist boundaries; independent annotation probes for both opt-outs; protected/invalid profiles, actual Caller/CurrentTenant preservation and payload/credential/error canaries; lossy sink rejection/outage without business failure or added retries/backlog. HTTP-invalid bytes are tested at the wrapper boundary, not falsely claimed as transmitted. First-run fixture ConfigProvider delimiter and child-start race were corrected without weakening tests.
@@ -166,14 +166,14 @@ Patch SHA-256 f8d22db23299ad3ad71e0e8163685ce7b548db390ddff7e6c9cc3ff4521ef24c. 
 
 Real identifiers remain held pending Jonathan's decision. posthog.session_id is only a local alias, not verified $session_id association. SDK-shaped synthetic fixtures do not prove actual web/native/device SDK propagation. ERROR log plus failed span is not a captured exception event. Production ingress, AI/agent-run fallback, PostHog association, real identifier/OTLP log export and release remain out of scope.
 
-Graphify query was unavailable (not set up); scoped source inspection substituted. Graphify Cloud/gateway discovery were not connected; used connected Linear, Context7 pinned Effect docs and installed source/declarations. Shared setup/regeneration was left with its reserved owner.
+Graphify query was unavailable (not set up); scoped source inspection substituted. Graphify Cloud/gateway discovery were not connected; used the connected tracker, Context7 pinned Effect docs and installed source/declarations. Shared setup/regeneration was left with its reserved owner.
 
 Implementation thread: https://ampcode.com/threads/T-9ac7101a-b703-4cc7-ba70-a5532abd4cdd
 
 
 ### Comment 9cb2d84b-90b0-41b8-aeb9-1253346d5f39
 
-Author: Amp. Created: 2026-11-17T13:23:58.129Z; updated: 2026-11-17T13:23:58.114Z. [Live discussion source](https://linear.app/resnovas/issue/EVE-60/telemetry-f4-propagate-session-and-person-context-from-clients-into) (comment ID above). Parent: None. Resolved: Not recorded.
+Author: Amp. Created: 2026-11-17T13:23:58.129Z; updated: 2026-11-17T13:23:58.114Z. Parent: None. Resolved: Not recorded.
 
 ## EVE-60 key-design authorization and follow-up packet - 2026-11-17
 
@@ -205,7 +205,7 @@ Tests cover independent HMAC vectors/framing/domain separation, multi-runner det
 Production ingress/issuer/current-consent providers, native devices, actual replay/session namespace compatibility, captured errors/AI and OTLP log delivery remain unproven. Do not enable raw SDK tracing headers or assume a server-side hash automatically links to existing replay. Production stays denied. EVE-60 remains open; EVE-19's historical completion is not implementation acceptance.
 
 No repository files or secrets changed; no dependencies or tests added/executed. The new decisions await coordinator synchronization into canonical repository mirrors in its reserved window; this comment and the cited human selections govern in the meantime.
-<!-- linear:generated:end -->
+<!-- planning:generated:end -->
 
 ## Repository context (human-maintained)
 
