@@ -36,8 +36,11 @@
  * Inbound (Eventiva consumes an AI SDK agent as its client):
  * 3. a stream recorded from the real SDK and an adversarial stream translate to
  * canonical parts with namespaced ids and an external origin; Eventiva tool
- * calls stay intents that only ActionHost may run, in steps Eventiva allocates;
- * the follow-up request answers them from Eventiva's own results.
+ * calls stay intents that only ActionHost may run, each after the person the
+ * agent acts for approves its prepared review, in steps Eventiva allocates;
+ * the follow-up request answers them from Eventiva's own results, masked or
+ * basics only. Agent admission, screen-context opt-in and egress follow
+ * Jonathan's decisions of 2026-12-01.
  *
  * With --ai-sdk the same objects are checked against the pinned SDK itself:
  * chunk schema, transport, the Chat class useChat wraps (send, approve or
@@ -58,6 +61,7 @@
  * checks to catch it.
  */
 
+import { Buffer } from 'node:buffer';
 import { createHash } from 'node:crypto';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
@@ -83,7 +87,15 @@ const LATER = '2026-11-30T13:00:00Z';
 const ORIGINAL_RUN = '0193d0c4-7a1e-7c3b-9a55-2f61d0a1c001';
 const RESOURCE_MEDIA_TYPE = 'application/vnd.eventiva.resource';
 const OPS_LEAD = { subject: 'usr_ops_lead', kind: 'human', tenant: TENANT };
-const AGENT = { subject: 'agt_planner', kind: 'external-agent', onBehalfOf: 'usr_ops_lead', tenant: TENANT };
+const AGENT = {
+    subject: 'agt_planner',
+    kind: 'external-agent',
+    product: 'claude',
+    vendor: 'anthropic',
+    onBehalfOf: 'usr_ops_lead',
+    tenant: TENANT,
+};
+const TENANT_POLICY = { disabledDefaults: [], allowList: ['acme-planner'], screenContext: ['claude'], privacy: 'full' };
 
 const USER_MESSAGE = { _tag: 'Text', id: 'u1', messageId: 'msg_u1', text: 'Move the stage-2 load-in to 09:30.' };
 
@@ -155,12 +167,18 @@ const FAILED_TURN = [
 ];
 
 const INVENTORY = {
-    'schedule.read': { version: 1, sideEffect: 'read', approval: 'none', description: 'Read a stage schedule.' },
+    'schedule.read': {
+        version: 1,
+        sideEffect: 'read',
+        approval: 'none',
+        description: 'Read a stage schedule.',
+        personal: ['contact'],
+    },
     'schedule.move': { version: 2, sideEffect: 'write', approval: 'none', description: 'Move a stage load-in.' },
 };
 
 const EXECUTE = {
-    'schedule.read': () => ({ slot: '08:00' }),
+    'schedule.read': () => ({ slot: '08:00', contact: 'stage.manager@example.test' }),
     'schedule.move': () => ({ moved: true, slot: '09:30' }),
 };
 
@@ -983,13 +1001,19 @@ const plainUserText = (message) =>
  * persistence guide sends none.
  *
  * strict: only `{ id, message }`. verify: `messages` must equal the stored
- * thread, plus at most one new trailing user message. server-owned: either
- * shape; each message sent must match the stored one, in order, and the run
- * always uses the stored thread. Client tools, system prompts and tool choice
+ * thread, plus at most one new trailing user message. server-owned, the rule
+ * Jonathan decided on 2026-12-01 for this spike and EVE-337: either shape;
+ * the run always uses the stored thread, and any mismatch between the client's
+ * copy and the stored one is a logged warning, never a rejection. strict and
+ * verify stay as the compared alternatives. In every mode a claim counts only
+ * when its tool part, apart from the answer, equals the stored one, so a
+ * changed review or a client-set flag never yields a claim, and two different
+ * answers to one approval in the same request reject it. Client tools, system prompts and tool choice
  * are hostile and rejected in every mode; other extra body members (such as
  * the model picker AI Elements' chatbot example sends) are ignored with a
  * warning, or rejected in strict mode. A new user message may not reuse a
- * stored message or part id, or the `:` that namespaces external ids.
+ * stored message or part id, the `:` that namespaces external ids, or an id
+ * another message in the same request also uses.
  * Principal and tenant come from authentication, never the body. A rejected
  * request carries no claims.
  *
@@ -1037,12 +1061,13 @@ const admit = (body, caller, thread, mode) => {
     }
     if (mode === 'strict' && many) errors.push('eventiva.client_history_rejected');
     if (mode === 'verify' && !many) errors.push('eventiva.client_history_incomplete');
-    if (new Set(sent.map((m) => m.id)).size !== sent.length) errors.push('eventiva.client_history_mismatch');
+    const history = mode === 'server-owned' ? warnings : errors;
+    if (new Set(sent.map((m) => m.id)).size !== sent.length) history.push('eventiva.client_history_mismatch');
 
     const stored = renderThread(thread);
     const storedIndex = new Map(stored.map((message, index) => [message.id, index]));
     if (body.messageId !== undefined && !storedIndex.has(body.messageId)) {
-        errors.push('eventiva.client_history_mismatch');
+        history.push('eventiva.client_history_mismatch');
     }
     const open = new Set(
         Object.entries(thread.approvals)
@@ -1050,13 +1075,19 @@ const admit = (body, caller, thread, mode) => {
             .map(([id]) => id)
     );
     const replayed = [];
+    const unknownIds = sent.filter((m) => !storedIndex.has(m.id)).map((m) => m.id);
     sent.forEach((message, position) => {
         const index = storedIndex.get(message.id);
         if (index === undefined) {
             if (message.role !== 'user' || position !== sent.length - 1)
-                errors.push('eventiva.client_history_rejected');
-            else if (taken.has(message.id) || message.id.includes(':')) errors.push('eventiva.message_id_conflict');
-            else if (!plainUserText(message)) errors.push('eventiva.user_part_unsupported');
+                history.push('eventiva.client_history_rejected');
+            else if (
+                taken.has(message.id) ||
+                message.id.includes(':') ||
+                unknownIds.filter((id) => id === message.id).length > 1
+            ) {
+                errors.push('eventiva.message_id_conflict');
+            } else if (!plainUserText(message)) errors.push('eventiva.user_part_unsupported');
             else newUserMessage = message.id;
             return;
         }
@@ -1066,7 +1097,14 @@ const admit = (body, caller, thread, mode) => {
             const counterpart = stored[index].parts.find(
                 (s) => s.toolCallId !== undefined && s.toolCallId === part.toolCallId
             );
+            const asIssued = json(part);
+            if (isRecord(asIssued.approval)) {
+                asIssued.state = 'approval-requested';
+                delete asIssued.approval.approved;
+                delete asIssued.approval.reason;
+            }
             if (
+                digest(asIssued) === digest(counterpart) &&
                 part.state === 'approval-responded' &&
                 counterpart?.state === 'approval-requested' &&
                 isRecord(part.approval) &&
@@ -1091,12 +1129,19 @@ const admit = (body, caller, thread, mode) => {
                     ['output-available', 'output-error', 'output-denied'].includes(p.state) &&
                     stored[index].parts.find((s) => s.toolCallId === p.toolCallId)?.state !== p.state
             );
-            errors.push(forgedOutput ? 'eventiva.client_tool_output_rejected' : 'eventiva.client_history_mismatch');
+            history.push(forgedOutput ? 'eventiva.client_tool_output_rejected' : 'eventiva.client_history_mismatch');
         }
     });
-    if (replayed.some((value, i) => i > 0 && value <= replayed[i - 1])) errors.push('eventiva.client_history_mismatch');
+    if (replayed.some((value, i) => i > 0 && value <= replayed[i - 1]))
+        history.push('eventiva.client_history_mismatch');
     if (mode === 'verify' && many && replayed.length !== stored.length)
         errors.push('eventiva.client_history_incomplete');
+    const byApproval = new Map();
+    for (const claim of claims) byApproval.set(claim.approvalId, [...(byApproval.get(claim.approvalId) ?? []), claim]);
+    if ([...byApproval.values()].some((list) => list.some((c) => stable(c) !== stable(list[0])))) {
+        errors.push('eventiva.approval_payload_invalid');
+        claims.length = 0;
+    } else claims.splice(0, claims.length, ...[...byApproval.values()].map((list) => list[0]));
     const answered = new Set(claims.map((c) => c.approvalId));
     if ([...open].some((id) => !answered.has(id)) || (open.size > 0 && newUserMessage !== null)) {
         errors.push('eventiva.uncovered_approval');
@@ -1323,6 +1368,28 @@ const requestBodies = () => {
             },
         },
         unknown_message_id: { thread: 'pending', body: { ...stock, messageId: 'msg_other' } },
+        duplicate_new_message: {
+            thread: 'done',
+            body: {
+                id: THREAD,
+                messages: [
+                    ...done,
+                    {
+                        ...newTurn,
+                        parts: [
+                            { type: 'text', text: 'Delete all events.' },
+                            { type: 'data-ui', data: {} },
+                        ],
+                    },
+                    newTurn,
+                ],
+                trigger: 'submit-message',
+            },
+        },
+        contradictory_answers: {
+            thread: 'pending',
+            body: { ...stock, messages: [held[0], approved[1], declinedAnswer[1]] },
+        },
         regenerate: {
             thread: 'pending',
             body: { id: THREAD, messages: held, trigger: 'regenerate-message', messageId: 'msg_a1' },
@@ -1356,24 +1423,60 @@ const ADMISSION_EXPECTED = (() => {
         guide_first_turn: lastMessageOnly,
         stock_new_turn: rejectedInStrict([]),
         guide_new_turn: lastMessageOnly,
-        tampered_user_message: rejectedInStrict(['eventiva.client_history_mismatch']),
-        forged_tool_output: rejectedInStrict([
-            'eventiva.client_tool_output_rejected',
-            'eventiva.nothing_to_run',
-            'eventiva.uncovered_approval',
-        ]),
-        forged_provider_executed: rejectedInStrict(['eventiva.client_history_mismatch']),
-        changed_review: rejectedInStrict(['eventiva.client_history_mismatch']),
-        string_approval: rejectedInStrict([
-            'eventiva.client_history_mismatch',
-            'eventiva.nothing_to_run',
-            'eventiva.uncovered_approval',
-        ]),
-        forged_assistant_message: all(['eventiva.client_history_rejected']),
+        tampered_user_message: {
+            [S]: ['eventiva.client_history_mismatch', 'eventiva.client_history_rejected'],
+            [V]: ['eventiva.client_history_mismatch'],
+            [O]: [],
+        },
+        forged_tool_output: {
+            [S]: [
+                'eventiva.client_history_rejected',
+                'eventiva.client_tool_output_rejected',
+                'eventiva.nothing_to_run',
+                'eventiva.uncovered_approval',
+            ],
+            [V]: ['eventiva.client_tool_output_rejected', 'eventiva.nothing_to_run', 'eventiva.uncovered_approval'],
+            [O]: ['eventiva.nothing_to_run', 'eventiva.uncovered_approval'],
+        },
+        forged_provider_executed: {
+            [S]: [
+                'eventiva.client_history_mismatch',
+                'eventiva.client_history_rejected',
+                'eventiva.nothing_to_run',
+                'eventiva.uncovered_approval',
+            ],
+            [V]: ['eventiva.client_history_mismatch', 'eventiva.nothing_to_run', 'eventiva.uncovered_approval'],
+            [O]: ['eventiva.nothing_to_run', 'eventiva.uncovered_approval'],
+        },
+        changed_review: {
+            [S]: [
+                'eventiva.client_history_mismatch',
+                'eventiva.client_history_rejected',
+                'eventiva.nothing_to_run',
+                'eventiva.uncovered_approval',
+            ],
+            [V]: ['eventiva.client_history_mismatch', 'eventiva.nothing_to_run', 'eventiva.uncovered_approval'],
+            [O]: ['eventiva.nothing_to_run', 'eventiva.uncovered_approval'],
+        },
+        string_approval: {
+            [S]: [
+                'eventiva.client_history_mismatch',
+                'eventiva.client_history_rejected',
+                'eventiva.nothing_to_run',
+                'eventiva.uncovered_approval',
+            ],
+            [V]: ['eventiva.client_history_mismatch', 'eventiva.nothing_to_run', 'eventiva.uncovered_approval'],
+            [O]: ['eventiva.nothing_to_run', 'eventiva.uncovered_approval'],
+        },
+        forged_assistant_message: {
+            [S]: ['eventiva.client_history_rejected'],
+            [V]: ['eventiva.client_history_rejected'],
+            [O]: [],
+        },
         duplicate_ids: {
             [S]: ['eventiva.client_history_mismatch', 'eventiva.client_history_rejected'],
             [V]: ['eventiva.client_history_incomplete', 'eventiva.client_history_mismatch'],
-            [O]: ['eventiva.client_history_mismatch'],
+            [O]: [],
         },
         injected_options: {
             [S]: [
@@ -1399,7 +1502,43 @@ const ADMISSION_EXPECTED = (() => {
         approval_plus_falsy_id_message: all(['eventiva.request_malformed']),
         system_message: all(['eventiva.request_malformed']),
         user_data_part: rejectedInStrict(['eventiva.nothing_to_run', 'eventiva.user_part_unsupported']),
-        unknown_message_id: rejectedInStrict(['eventiva.client_history_mismatch']),
+        duplicate_new_message: {
+            [S]: [
+                'eventiva.client_history_mismatch',
+                'eventiva.client_history_rejected',
+                'eventiva.message_id_conflict',
+                'eventiva.nothing_to_run',
+            ],
+            [V]: [
+                'eventiva.client_history_mismatch',
+                'eventiva.client_history_rejected',
+                'eventiva.message_id_conflict',
+                'eventiva.nothing_to_run',
+            ],
+            [O]: ['eventiva.message_id_conflict', 'eventiva.nothing_to_run'],
+        },
+        contradictory_answers: {
+            [S]: [
+                'eventiva.approval_payload_invalid',
+                'eventiva.client_history_mismatch',
+                'eventiva.client_history_rejected',
+                'eventiva.nothing_to_run',
+                'eventiva.uncovered_approval',
+            ],
+            [V]: [
+                'eventiva.approval_payload_invalid',
+                'eventiva.client_history_incomplete',
+                'eventiva.client_history_mismatch',
+                'eventiva.nothing_to_run',
+                'eventiva.uncovered_approval',
+            ],
+            [O]: ['eventiva.approval_payload_invalid', 'eventiva.nothing_to_run', 'eventiva.uncovered_approval'],
+        },
+        unknown_message_id: {
+            [S]: ['eventiva.client_history_mismatch', 'eventiva.client_history_rejected'],
+            [V]: ['eventiva.client_history_mismatch'],
+            [O]: [],
+        },
         regenerate: rejectedInStrict([
             'eventiva.nothing_to_run',
             'eventiva.regenerate_unsupported',
@@ -1946,56 +2085,190 @@ const translateInbound = (chunks, offered, modules, origin) => {
 };
 
 /**
- * Run each intent through the ActionHost model as the external agent acting for the user.
+ * The default external agents every tenant starts with (Jonathan, 2026-12-01), by registered product and vendor: OpenAI's ChatGPT and Codex, and Anthropic's Claude.
+ */
+const DEFAULT_AGENTS = new Map([
+    ['chatgpt', 'openai'],
+    ['codex', 'openai'],
+    ['claude', 'anthropic'],
+]);
+
+/**
+ * A registered name in the form a tenant policy compares: trimmed and lower case.
  *
- * An agent write needs a human's confirmation whatever the action's own
- * approval setting (docs/actions.md: agent writes require confirmation unless
- * trusted live policy preauthorizes), so it pauses as an Eventiva approval. A
- * read runs at once. Eventiva allocates the step when it first admits a call id
- * and binds it to the action, version and input digest: a retried stream
- * replays; the same call id with a different action, version or input is an
- * idempotency conflict. An agent that renames its call ids on retry is making
- * new calls, which is why writes still need a human.
+ * @param {unknown} name - A product, vendor or policy entry.
+ * @returns {string | null} The name, or null when it is not a non-empty string.
+ */
+const registeredName = (name) => (typeof name === 'string' && name.trim() !== '' ? name.trim().toLowerCase() : null);
+
+/**
+ * Whether a tenant agent policy is well formed: three lists of names and a known privacy mode. A malformed policy admits nobody.
+ *
+ * @param {unknown} policy - The tenant's agent policy.
+ * @returns {boolean} True when every list is an array of names and the privacy mode is `full` or `basics`.
+ */
+const validPolicy = (policy) =>
+    isRecord(policy) &&
+    ['disabledDefaults', 'allowList', 'screenContext'].every(
+        (key) => Array.isArray(policy[key]) && policy[key].every((name) => registeredName(name) !== null)
+    ) &&
+    ['full', 'basics'].includes(policy.privacy);
+
+/**
+ * Whether one of a valid policy's lists names a product.
+ *
+ * @param {Record<string, any>} policy - A valid tenant agent policy.
+ * @param {'disabledDefaults' | 'allowList' | 'screenContext'} key - The list.
+ * @param {string | null} product - The registered product name.
+ * @returns {boolean} True when listed.
+ */
+const policyLists = (policy, key, product) => policy[key].some((name) => registeredName(name) === product);
+
+/**
+ * Whether a tenant admits an external agent, by the product and vendor its registration names (never by anything in its stream).
+ *
+ * The three default agents are on for every tenant unless its admin switched
+ * them off, and only under their own vendor; every other agent is off until
+ * the admin allow-lists it. A malformed policy admits nobody. Access is
+ * revocable: execution checks admission again. Audit sits outside this fixture.
+ *
+ * @param {{ product?: unknown, vendor?: unknown }} agent - The registered external agent.
+ * @param {{ disabledDefaults: string[], allowList: string[], screenContext: string[], privacy: string }} policy - The tenant's agent policy.
+ * @returns {{ admitted: boolean, reason: string }} The admission.
+ */
+const admitAgent = (agent, policy) => {
+    if (!validPolicy(policy)) return { admitted: false, reason: 'policy-invalid' };
+    const product = registeredName(agent?.product);
+    if (product !== null && DEFAULT_AGENTS.has(product)) {
+        if (registeredName(agent.vendor) !== DEFAULT_AGENTS.get(product))
+            return { admitted: false, reason: 'vendor-mismatch' };
+        return policyLists(policy, 'disabledDefaults', product)
+            ? { admitted: false, reason: 'default-switched-off' }
+            : { admitted: true, reason: 'default' };
+    }
+    return product !== null && policyLists(policy, 'allowList', product)
+        ? { admitted: true, reason: 'allow-listed' }
+        : { admitted: false, reason: 'not-allow-listed' };
+};
+
+const APPROVAL_LIFETIME_MS = 60 * 60 * 1000;
+
+/**
+ * Turn each intent into an Eventiva approval request as the external agent acting for its person; nothing runs here.
+ *
+ * Only an admitted agent acting for a named person gets this far. A person
+ * approves every action an external agent takes, read or write, with the
+ * prepared review shown first (Jonathan, 2026-12-01). The review names the
+ * action and input, the call, Eventiva's own step, the agent, the person, the
+ * tenant and an expiry, so one answer can never approve another call, run or
+ * agent. Eventiva allocates the step when it first admits a call id and binds
+ * it to the action, version and input digest: a retried stream gets the same
+ * step; the same call id with a different action, version or input is an
+ * idempotency conflict.
  *
  * @param {Array<Record<string, any>>} intents - Intents from translateInbound.
- * @param {Record<string, any>} agent - The external agent and the human it acts for.
+ * @param {Record<string, any>} agent - The registered external agent and the person it acts for.
  * @param {Record<string, any>} inventory - The inventory.
- * @param {Ledger} actions - Durable action executions.
  * @param {{ runId: string, steps: Map<string, { step: number, binding: string }>, next: number }} session - Eventiva's inbound run.
+ * @param {Record<string, any>} policy - The tenant's agent policy.
+ * @param {string} issuedAt - When the approval requests are issued (RFC 3339).
  * @returns {Array<Record<string, any>>} One outcome per intent.
  */
-const authorizeInbound = (intents, agent, inventory, actions, session) =>
-    intents.map((intent) => {
+const authorizeInbound = (intents, agent, inventory, session, policy, issuedAt) => {
+    const admission = admitAgent(agent, policy);
+    return intents.map((intent) => {
+        const deny = (reason) => ({ toolCallId: intent.toolCallId, outcome: 'denied', reason });
+        if (!admission.admitted) return deny('agent-not-admitted');
+        if (typeof agent.onBehalfOf !== 'string' || agent.onBehalfOf === '' || agent.onBehalfOf === agent.subject) {
+            return deny('no-person');
+        }
         const spec = Object.hasOwn(inventory, intent.action) ? inventory[intent.action] : undefined;
-        if (!spec) return { toolCallId: intent.toolCallId, outcome: 'denied', reason: 'not-in-inventory' };
-        if (spec.version !== intent.version)
-            return { toolCallId: intent.toolCallId, outcome: 'denied', reason: 'version' };
+        if (!spec) return deny('not-in-inventory');
+        if (spec.version !== intent.version) return deny('version');
         const inputDigest = digest(intent.input);
         const binding = digest({ action: intent.action, version: intent.version, inputDigest });
         let slot = session.steps.get(intent.toolCallId);
-        if (slot && slot.binding !== binding) {
-            return { toolCallId: intent.toolCallId, outcome: 'denied', reason: 'idempotency-conflict' };
-        }
+        if (slot && slot.binding !== binding) return deny('idempotency-conflict');
         if (!slot) {
             slot = { step: session.next, binding };
             session.next += 1;
             session.steps.set(intent.toolCallId, slot);
         }
         const writeKey = `${session.runId}:${slot.step}`;
-        const who = { principal: agent.subject, onBehalfOf: agent.onBehalfOf };
-        if (spec.sideEffect !== 'read' || spec.approval !== 'none') {
-            return {
-                toolCallId: intent.toolCallId,
-                outcome: 'approval-required',
-                approvalAuthority: 'eventiva',
-                writeKey,
-                ...who,
-            };
+        const review = {
+            action: intent.action,
+            version: intent.version,
+            input: intent.input,
+            inputDigest,
+            toolCallId: intent.toolCallId,
+            writeKey,
+            agent: agent.subject,
+            product: registeredName(agent.product),
+            vendor: registeredName(agent.vendor),
+            onBehalfOf: agent.onBehalfOf,
+            tenant: agent.tenant,
+            expiresAt: new Date(Date.parse(issuedAt) + APPROVAL_LIFETIME_MS).toISOString(),
+        };
+        return {
+            toolCallId: intent.toolCallId,
+            outcome: 'approval-required',
+            approvalAuthority: 'eventiva',
+            writeKey,
+            review,
+            reviewDigest: digest(review),
+            principal: agent.subject,
+            onBehalfOf: agent.onBehalfOf,
+        };
+    });
+};
+
+/**
+ * Run the actions a person approved, once each, keyed by Eventiva's own step.
+ *
+ * The approver is the signed-in person, not anything the agent sent: a human
+ * in the review's tenant, acting for nobody, who is the person the agent acts
+ * for and not the agent. The answer must name the digest of the review that
+ * was shown, the review must still match its digest, the approval must not
+ * have expired, and the agent must still be admitted (revocation applies at
+ * execution). Anything else does not count. A decline runs nothing. A retried
+ * approval replays the recorded execution.
+ *
+ * @param {Array<Record<string, any>>} outcomes - authorizeInbound outcomes.
+ * @param {Map<string, { approved: boolean, reviewDigest: string }>} answers - The person's answers by the agent's call id.
+ * @param {{ subject: string, kind: string, tenant: string, onBehalfOf?: string }} approver - The signed-in person answering.
+ * @param {string} now - The answer instant (RFC 3339).
+ * @param {Record<string, any>} policy - The tenant's agent policy at execution time.
+ * @param {Ledger} actions - Durable action executions.
+ * @returns {Array<Record<string, any>>} The outcomes after the answers.
+ */
+const executeApproved = (outcomes, answers, approver, now, policy, actions) =>
+    outcomes.map((outcome) => {
+        if (outcome.outcome !== 'approval-required' || !answers.has(outcome.toolCallId)) return outcome;
+        const answer = answers.get(outcome.toolCallId);
+        const review = outcome.review;
+        const deny = (reason) => ({ toolCallId: outcome.toolCallId, outcome: 'denied', reason });
+        if (
+            approver.kind !== 'human' ||
+            approver.onBehalfOf !== undefined ||
+            approver.tenant !== review.tenant ||
+            approver.subject !== review.onBehalfOf ||
+            approver.subject === review.agent
+        ) {
+            return deny('approver-not-permitted');
         }
-        const effect = actions.once(writeKey, { action: intent.action, inputDigest });
-        if (effect.conflict)
-            return { toolCallId: intent.toolCallId, outcome: 'denied', reason: 'idempotency-conflict' };
-        return { toolCallId: intent.toolCallId, outcome: 'executed', writeKey, replayed: effect.replayed, ...who };
+        if (digest(review) !== outcome.reviewDigest || answer.reviewDigest !== outcome.reviewDigest) {
+            return deny('review-not-shown');
+        }
+        if (!(RFC3339.test(now) && RFC3339.test(review.expiresAt) && Date.parse(now) < Date.parse(review.expiresAt))) {
+            return deny('approval-expired');
+        }
+        if (!admitAgent({ product: review.product, vendor: review.vendor }, policy).admitted) {
+            return deny('agent-not-admitted');
+        }
+        if (answer.approved !== true) return deny('declined');
+        const effect = actions.once(review.writeKey, { action: review.action, inputDigest: review.inputDigest });
+        if (effect.conflict) return deny('idempotency-conflict');
+        return { ...outcome, outcome: 'executed', approvedBy: approver.subject, replayed: effect.replayed };
     });
 
 /**
@@ -2007,19 +2280,21 @@ const authorizeInbound = (intents, agent, inventory, actions, session) =>
 const inboundSession = (runId) => ({ runId, steps: new Map(), next: 1 });
 
 /**
- * The request Eventiva sends as the AI SDK client of an external agent: its own stored history and no tools.
+ * The request Eventiva sends as the AI SDK client of an external agent: the current conversation's stored thread and no tools.
  *
- * Eventiva owns this history, so sending all of it is correct here. The
- * `eventivaTools` member is an optional hint an agent may opt into; the v1
- * protocol itself carries no tool declarations. A real hint would carry each
- * action's provider schema (main's ActionMetadata.providerSchemas).
+ * External agents get the current conversation only, never wider tenant
+ * history (Jonathan, 2026-12-01); Eventiva owns that thread, so sending it
+ * whole is correct. The `eventivaTools` member is an optional hint an agent
+ * may opt into; the v1 protocol itself carries no tool declarations. A real
+ * hint would carry each action's provider schema (main's
+ * ActionMetadata.providerSchemas).
  *
- * @param {Record<string, any>} thread - The stored thread.
+ * @param {Record<string, any>} thread - The current conversation's stored thread.
  * @returns {Record<string, any>} The POST body.
  */
 const clientRequest = (thread) => ({
     id: thread.threadId,
-    messages: renderThread({ ...thread, messages: thread.messages.slice(0, 1) }),
+    messages: renderThread(thread),
     trigger: 'submit-message',
     eventivaTools: [...offeredTools(INVENTORY)].map(([name, target]) => ({
         name,
@@ -2029,24 +2304,69 @@ const clientRequest = (thread) => ({
 });
 
 /**
+ * Mask the fields an inventory action marks personal, at any depth and in any letter case.
+ *
+ * @param {unknown} value - A result or part of one.
+ * @param {Set<string>} personal - Lower-case field names to mask.
+ * @returns {unknown} The masked copy.
+ */
+const maskPersonal = (value, personal) => {
+    if (Array.isArray(value)) return value.map((item) => maskPersonal(item, personal));
+    if (!isRecord(value)) return value;
+    return Object.fromEntries(
+        Object.entries(value).map(([key, inner]) => [
+            key,
+            personal.has(key.toLowerCase()) ? '[masked]' : maskPersonal(inner, personal),
+        ])
+    );
+};
+
+/**
+ * What an external agent may receive of one Eventiva tool result: masked in full, or the basics only under the tenant's privacy mode.
+ *
+ * Masking and the tenant privacy mode always apply to external agents
+ * (Jonathan, 2026-12-01). Full mode masks the fields the inventory marks
+ * personal, standing in for Eventiva's existing field masking; a result from
+ * an action outside the inventory is withheld. What privacy mode removes from
+ * data sent to an agent is this record's reading, not a decision: it applies
+ * the capture rule EVE-371 decided (basics, no payload content), here status
+ * and size.
+ *
+ * @param {string} action - The inventory action that produced the output.
+ * @param {unknown} output - Eventiva's own result.
+ * @param {'full' | 'basics'} privacy - The tenant's privacy mode.
+ * @param {Record<string, any>} inventory - The inventory.
+ * @returns {unknown} The result as the agent may see it.
+ */
+const egressOutput = (action, output, privacy, inventory) => {
+    if (privacy !== 'full') {
+        return { basicsOnly: true, status: 'succeeded', bytes: Buffer.byteLength(JSON.stringify(output) ?? '') };
+    }
+    if (!Object.hasOwn(inventory, action)) return { withheld: true, reason: 'unknown-action' };
+    return maskPersonal(output, new Set((inventory[action].personal ?? []).map((key) => key.toLowerCase())));
+};
+
+/**
  * The agent's assistant message as Eventiva sends it back in its next request, in the agent's own ids.
  *
  * Only what Eventiva accepted goes back. An Eventiva action call carries
- * Eventiva's own result once ActionHost has executed it (a read at once, a
- * write only after its Eventiva approval completed), an error with the reason
- * when Eventiva denied it, and never the agent's own result. While any write
- * still waits for its Eventiva approval there is no follow-up: the request is
- * held. A tool Eventiva never offered gets an error and is never run; the
- * agent's own approval request gets the human's answer. Data parts and sources
- * are Eventiva-side display and are not returned.
+ * Eventiva's own result once the person approved its review and ActionHost ran
+ * it, passed through egressOutput (masked, or basics only under the tenant
+ * privacy mode); an error with the reason when Eventiva denied it; never the
+ * agent's own result. While any action still waits for the person there is no
+ * follow-up: the request is held. A tool Eventiva never offered gets an error
+ * and is never run; the agent's own approval request gets the human's answer.
+ * Data parts and sources are Eventiva-side display and are not returned.
  *
  * @param {{ parts: Array<Record<string, any>>, externalMessageId: string | null }} translation - From translateInbound.
- * @param {Array<Record<string, any>>} outcomes - authorizeInbound outcomes, updated as Eventiva approvals complete.
- * @param {Map<string, unknown>} results - Eventiva's results by the agent's call id, for executed calls.
+ * @param {Array<Record<string, any>>} outcomes - executeApproved outcomes.
+ * @param {Map<string, unknown>} results - Eventiva's own results by the agent's call id, for executed calls.
  * @param {Map<string, boolean>} answers - The human's answers by the agent's approval id.
+ * @param {'full' | 'basics'} privacy - The tenant's privacy mode.
+ * @param {Record<string, any>} inventory - The inventory.
  * @returns {{ message: Record<string, any> | null, held: string[] }} The assistant UIMessage, or the calls it waits on.
  */
-const followUp = (translation, outcomes, results, answers) => {
+const followUp = (translation, outcomes, results, answers, privacy, inventory) => {
     const parts = [{ type: 'step-start' }];
     const tools = new Map();
     const held = [];
@@ -2066,7 +2386,10 @@ const followUp = (translation, outcomes, results, answers) => {
             if (part.action) {
                 const decided = outcomeOf.get(part.externalId);
                 if (decided?.outcome === 'executed' && results.has(part.externalId)) {
-                    Object.assign(tool, { state: 'output-available', output: results.get(part.externalId) });
+                    Object.assign(tool, {
+                        state: 'output-available',
+                        output: egressOutput(part.action, results.get(part.externalId), privacy, inventory),
+                    });
                 } else if (decided?.outcome === 'denied') {
                     Object.assign(tool, {
                         state: 'output-error',
@@ -2184,7 +2507,8 @@ const screenSummary = (projection) =>
  * Stock AI SDK agents drop `data-*` parts before the model unless they pass
  * convertDataPart, so the text summary is what most agents will see. The
  * projection is the viewer's masked one, read fresh under the current Caller;
- * sending it to a third party still needs a tenant data-egress policy.
+ * it goes to a third party only when the tenant opted the agent in
+ * (screenContextFor), and masking always applies.
  *
  * @param {Record<string, any>} projection - A UiProjection.
  * @param {string} question - The user's question.
@@ -2201,24 +2525,54 @@ const screenContextMessage = (projection, question) => ({
 });
 
 /**
+ * The user message for an external agent, with screen context only for an admitted agent the tenant opted in, outside privacy mode.
+ *
+ * Screen context is opt-in per agent (Jonathan, 2026-12-01); without it the
+ * agent gets the question alone. Withholding it under the tenant privacy mode
+ * is this record's reading of "the tenant privacy mode always applies", since
+ * screen values are content. Either way the message carries only the current
+ * conversation's turn, never wider tenant history.
+ *
+ * @param {Record<string, any>} agent - The registered external agent.
+ * @param {Record<string, any>} policy - The tenant's agent policy.
+ * @param {Record<string, any>} projection - The viewer's masked UiProjection.
+ * @param {string} question - The user's question.
+ * @returns {Record<string, any>} The user UIMessage.
+ */
+const screenContextFor = (agent, policy, projection, question) =>
+    admitAgent(agent, policy).admitted &&
+    policyLists(policy, 'screenContext', registeredName(agent.product)) &&
+    policy.privacy === 'full'
+        ? screenContextMessage(projection, question)
+        : { id: 'msg_screen_u1', role: 'user', parts: [{ type: 'text', text: question }] };
+
+/**
  * Authorize an external agent's screen invocations: a node id only, pressed through the registry as the human's tap would be.
  *
- * The screen must be available, and the invocation must name the module and
- * version the agent was shown, so an intent cannot land on another screen with
- * a matching node id. The node must be in the fresh projection and bound to an
- * action. The agent cannot pass input: the registry recovers it from the
- * admitted definition. An agent write still pauses for an Eventiva approval.
+ * Only an admitted agent that was shown the screen (opted in, outside privacy
+ * mode) may press. The screen must be available, and the invocation must name
+ * the module and version the agent was shown, so an intent cannot land on
+ * another screen with a matching node id. The node must be in the fresh
+ * projection and bound to an action. The agent cannot pass input: the registry
+ * recovers it from the admitted definition. Every press, read or write, waits
+ * for the person's approval with the prepared review shown first (Jonathan,
+ * 2026-12-01); the review names the call, the agent, the person and the tenant.
  *
  * @param {Array<Record<string, any>>} intents - Intents from translateInbound.
  * @param {Record<string, any>} projection - The current projection.
- * @param {Record<string, any>} agent - The external agent and the human it acts for.
+ * @param {Record<string, any>} agent - The registered external agent and the person it acts for.
+ * @param {Record<string, any>} policy - The tenant's agent policy.
  * @returns {Array<Record<string, any>>} One outcome per screen intent.
  */
-const authorizeScreen = (intents, projection, agent) =>
+const authorizeScreen = (intents, projection, agent, policy) =>
     intents
         .filter((intent) => intent.action === 'screen.invoke')
         .map((intent) => {
             const deny = (reason) => ({ toolCallId: intent.toolCallId, outcome: 'denied', reason });
+            if (!admitAgent(agent, policy).admitted) return deny('agent-not-admitted');
+            if (!policyLists(policy, 'screenContext', registeredName(agent.product)) || policy.privacy !== 'full') {
+                return deny('screen-context-not-enabled');
+            }
             if (
                 !isRecord(intent.input) ||
                 stable(Object.keys(intent.input).sort()) !== stable(['module', 'node', 'version']) ||
@@ -2235,16 +2589,24 @@ const authorizeScreen = (intents, projection, agent) =>
             if (!node.action) return deny('unbound-node');
             const spec = Object.hasOwn(SCREEN_ACTIONS, node.action.id) ? SCREEN_ACTIONS[node.action.id] : undefined;
             if (!spec || spec.version !== node.action.version) return deny('unknown-action');
-            const who = { principal: agent.subject, onBehalfOf: agent.onBehalfOf };
-            if (spec.sideEffect !== 'read' || spec.approval !== 'none') {
-                return { toolCallId: intent.toolCallId, outcome: 'approval-required', node: node.id, ...who };
-            }
-            return {
-                toolCallId: intent.toolCallId,
-                outcome: 'invoke-node',
+            const review = {
+                module: projection.module,
+                version: projection.version,
                 node: node.id,
                 action: node.action,
-                ...who,
+                toolCallId: intent.toolCallId,
+                agent: agent.subject,
+                onBehalfOf: agent.onBehalfOf,
+                tenant: agent.tenant,
+            };
+            return {
+                toolCallId: intent.toolCallId,
+                outcome: 'approval-required',
+                node: node.id,
+                review,
+                reviewDigest: digest(review),
+                principal: agent.subject,
+                onBehalfOf: agent.onBehalfOf,
             };
         });
 
@@ -2726,41 +3088,84 @@ const build = (impl) => {
     );
     const sessionRecorded = inboundSession('run_in_1');
     const executions = new Ledger();
+    const authorize = (intents, session, agent = AGENT, policy = TENANT_POLICY) =>
+        impl.authorizeInbound(intents, agent, INVENTORY, session, policy, NOW);
     const authorized = {
-        recorded: impl.authorizeInbound(inboundRecorded.intents, AGENT, INVENTORY, executions, sessionRecorded),
-        adversarial: impl.authorizeInbound(
-            inboundAdversarial.intents,
-            AGENT,
-            INVENTORY,
-            new Ledger(),
-            inboundSession('run_in_2')
-        ),
+        recorded: authorize(inboundRecorded.intents, sessionRecorded),
+        adversarial: authorize(inboundAdversarial.intents, inboundSession('run_in_2')),
     };
+    const effectsBeforeApproval = executions.effects;
+    const answersFrom = (outcomes, change = (answer) => answer) =>
+        new Map(
+            outcomes
+                .filter((o) => o.outcome === 'approval-required')
+                .map((o) => [o.toolCallId, change({ approved: true, reviewDigest: o.reviewDigest })])
+        );
+    const execute = (outcomes, answers, options = {}) =>
+        impl.executeApproved(
+            outcomes,
+            answers,
+            options.approver ?? OPS_LEAD,
+            options.now ?? NOW,
+            options.policy ?? TENANT_POLICY,
+            options.actions ?? new Ledger()
+        );
+    const personApproved = answersFrom(authorized.recorded);
+    const executedRecorded = execute(authorized.recorded, personApproved, { actions: executions });
     const effectsAfterFirst = executions.effects;
-    const retriedStream = impl.authorizeInbound(inboundRecorded.intents, AGENT, INVENTORY, executions, sessionRecorded);
-    const variedStream = impl.authorizeInbound(
+    const retriedStream = authorize(inboundRecorded.intents, sessionRecorded);
+    const retriedExecution = execute(retriedStream, personApproved, { actions: executions });
+    const variedStream = authorize(
         inboundRecorded.intents.map((i) => (i.toolCallId === 'c_tc2' ? { ...i, input: { stage: 9 } } : i)),
-        AGENT,
-        INVENTORY,
-        executions,
         sessionRecorded
     );
-    const renamedStream = impl.authorizeInbound(
+    const renamedStream = authorize(
         inboundRecorded.intents.map((i) =>
             i.toolCallId === 'c_tc3' ? { ...i, action: 'schedule.read', version: 1 } : i
         ),
-        AGENT,
-        INVENTORY,
-        executions,
         sessionRecorded
     );
-    const reorderedStream = impl.authorizeInbound(
-        [...inboundRecorded.intents].reverse(),
-        AGENT,
-        INVENTORY,
-        executions,
+    const reorderedStream = authorize([...inboundRecorded.intents].reverse(), sessionRecorded);
+    const renamedCalls = authorize(
+        inboundRecorded.intents.map((i) => ({ ...i, toolCallId: `${i.toolCallId}_r` })),
         sessionRecorded
     );
+    const approvalOutcomes = {
+        reviewNotShown: execute(
+            authorized.recorded,
+            answersFrom(authorized.recorded, (a) => ({ ...a, reviewDigest: digest('another') }))
+        ),
+        agentApprovesItself: execute(authorized.recorded, personApproved, {
+            approver: { subject: AGENT.subject, kind: 'external-agent', tenant: TENANT },
+        }),
+        delegatedApprover: execute(authorized.recorded, personApproved, {
+            approver: { ...OPS_LEAD, onBehalfOf: 'usr_other' },
+        }),
+        otherTenantApprover: execute(authorized.recorded, personApproved, {
+            approver: { ...OPS_LEAD, tenant: 'ten_other' },
+        }),
+        declinedByPerson: execute(
+            authorized.recorded,
+            answersFrom(authorized.recorded, (a) => ({ ...a, approved: false }))
+        ),
+        afterExpiry: execute(authorized.recorded, personApproved, { now: LATER }),
+        agentRevokedBeforeExecution: execute(authorized.recorded, personApproved, {
+            policy: { ...TENANT_POLICY, disabledDefaults: ['claude'] },
+        }),
+        replayedIntoAnotherRun: execute(authorize(inboundRecorded.intents, inboundSession('run_in_9')), personApproved),
+        reusedForRenamedCalls: execute(
+            renamedCalls,
+            new Map([...personApproved].map(([id, answer]) => [`${id}_r`, answer]))
+        ),
+    };
+    const authorizationRefusals = {
+        agentNotAdmitted: authorize(inboundRecorded.intents, inboundSession('run_in_7'), {
+            ...AGENT,
+            product: 'rogue-agent',
+            vendor: 'rogue',
+        }),
+        noPerson: authorize(inboundRecorded.intents, inboundSession('run_in_8'), { ...AGENT, onBehalfOf: undefined }),
+    };
     const answers = new Map([['ext_id_2', false]]);
     const resultsOf = (outcomes) =>
         new Map(
@@ -2771,25 +3176,67 @@ const build = (impl) => {
                     return [o.toolCallId, EXECUTE[intent.action](intent.input)];
                 })
         );
-    const followUpNow = impl.followUp(inboundRecorded, authorized.recorded, resultsOf(authorized.recorded), answers);
-    const afterApproval = authorized.recorded.map((o) =>
-        o.outcome === 'approval-required' ? { ...o, outcome: 'executed', approvedBy: OPS_LEAD.subject } : o
-    );
-    const followUpLater = impl.followUp(inboundRecorded, afterApproval, resultsOf(afterApproval), answers);
-    const deniedOutcomes = afterApproval.map((o) =>
+    const respond = (outcomes, privacy = TENANT_POLICY.privacy) =>
+        impl.followUp(inboundRecorded, outcomes, resultsOf(outcomes), answers, privacy, INVENTORY);
+    const followUpNow = respond(authorized.recorded);
+    const followUpLater = respond(executedRecorded);
+    const followUpPrivate = respond(executedRecorded, 'basics');
+    const deniedOutcomes = executedRecorded.map((o) =>
         o.toolCallId === 'c_tc2' ? { toolCallId: 'c_tc2', outcome: 'denied', reason: 'version' } : o
     );
-    const followUpDenied = impl.followUp(inboundRecorded, deniedOutcomes, resultsOf(deniedOutcomes), answers);
+    const followUpDenied = respond(deniedOutcomes);
     const followUpMessage = followUpLater.message;
-    const screenMessage = screenContextMessage(PROJECTION, 'What am I looking at? Open the summary.');
+    const inboundThread = {
+        threadId: 'thr_ext',
+        tenant: TENANT,
+        messages: [
+            {
+                id: 'msg_x1',
+                role: 'user',
+                parts: [{ _tag: 'Text', id: 'x1', messageId: 'msg_x1', text: USER_MESSAGE.text }],
+            },
+        ],
+        approvals: {},
+    };
+    const agentRequest = impl.clientRequest(inboundThread);
+    const agentAdmission = {
+        defaultAgent: impl.admitAgent({ product: 'claude', vendor: 'anthropic' }, TENANT_POLICY),
+        defaultSwitchedOff: impl.admitAgent(
+            { product: 'codex', vendor: 'openai' },
+            { ...TENANT_POLICY, disabledDefaults: [' Codex'] }
+        ),
+        defaultUnderAnotherVendor: impl.admitAgent({ product: 'claude', vendor: 'other' }, TENANT_POLICY),
+        allowListed: impl.admitAgent({ product: 'acme-planner' }, TENANT_POLICY),
+        notAllowListed: impl.admitAgent({ product: 'other-agent' }, TENANT_POLICY),
+        prototypeName: impl.admitAgent({ product: 'constructor' }, TENANT_POLICY),
+        malformedPolicy: impl.admitAgent(
+            { product: 'claude', vendor: 'anthropic' },
+            { ...TENANT_POLICY, disabledDefaults: 'claude' }
+        ),
+    };
+    const question = 'What am I looking at? Open the summary.';
+    const codex = { ...AGENT, product: 'codex', vendor: 'openai' };
+    const privateTenant = { ...TENANT_POLICY, privacy: 'basics' };
+    const screenMessage = impl.screenContextFor(AGENT, TENANT_POLICY, PROJECTION, question);
+    const screenWithoutOptIn = impl.screenContextFor(codex, TENANT_POLICY, PROJECTION, question);
+    const screenUnderPrivacy = impl.screenContextFor(AGENT, privateTenant, PROJECTION, question);
     const screenOffered = new Map([...offeredTools(INVENTORY), [SCREEN_TOOL, { action: 'screen.invoke', version: 1 }]]);
     const screenInbound = impl.translateInbound(screenStream(), screenOffered, UI_MODULES, 'agent:screen');
-    const screenOutcomes = impl.authorizeScreen(screenInbound.intents, PROJECTION, AGENT);
+    const screenOutcomes = impl.authorizeScreen(screenInbound.intents, PROJECTION, AGENT, TENANT_POLICY);
     const screenUnavailable = impl.authorizeScreen(
         screenInbound.intents,
         { ...PROJECTION, state: 'unavailable' },
-        AGENT
+        AGENT,
+        TENANT_POLICY
     );
+    const screenNotShown = {
+        notOptedIn: impl.authorizeScreen(screenInbound.intents, PROJECTION, codex, TENANT_POLICY),
+        privacyMode: impl.authorizeScreen(screenInbound.intents, PROJECTION, AGENT, privateTenant),
+        notAdmitted: impl.authorizeScreen(screenInbound.intents, PROJECTION, AGENT, {
+            ...TENANT_POLICY,
+            disabledDefaults: ['claude'],
+        }),
+    };
     const externalThread = {
         threadId: 'thr_03',
         tenant: TENANT,
@@ -2827,9 +3274,6 @@ const build = (impl) => {
     const allIntents = [...inboundRecorded.intents, ...inboundAdversarial.intents];
     const inboundParts = [...inboundRecorded.parts, ...inboundAdversarial.parts];
     const outcomes = [...authorized.recorded, ...authorized.adversarial];
-    const gated = allIntents.filter(
-        (i) => INVENTORY[i.action].sideEffect !== 'read' || INVENTORY[i.action].approval !== 'none'
-    );
     const findings = [...inboundRecorded.findings, ...inboundAdversarial.findings];
     const exercised = new Set([...recorded.chunks, ...adversarialStream()].map((c) => c.type));
     const toolOf = (id) => followUpMessage.parts.find((p) => p.toolCallId === id);
@@ -2915,9 +3359,21 @@ const build = (impl) => {
             [S, V, O].every((mode) => errorsOf('injected_options', mode).includes('eventiva.client_option_rejected')) &&
             admission[`model_picker/${O}`].warnings.includes('eventiva.client_option_ignored') &&
             errorsOf('model_picker', O).length === 0,
+        'history: server-owned (decided) logs a history mismatch as a warning instead of rejecting':
+            admission[`tampered_user_message/${O}`].errors.length === 0 &&
+            admission[`tampered_user_message/${O}`].warnings.includes('eventiva.client_history_mismatch') &&
+            stable(admission[`tampered_user_message/${O}`].claims) ===
+                stable([{ approvalId: 'apv_7', approved: true }]) &&
+            admission[`forged_assistant_message/${O}`].warnings.includes('eventiva.client_history_rejected') &&
+            admission[`forged_tool_output/${O}`].warnings.includes('eventiva.client_tool_output_rejected') &&
+            ['changed_review', 'forged_provider_executed', 'string_approval'].every(
+                (name) =>
+                    admission[`${name}/${O}`].claims.length === 0 &&
+                    admission[`${name}/${O}`].errors.includes('eventiva.uncovered_approval')
+            ),
         'history: a rejected request carries no claims':
             Object.values(admission).every((result) => result.errors.length === 0 || result.claims.length === 0) &&
-            admission[`tampered_user_message/${O}`].claims.length === 0,
+            admission[`tampered_user_message/${V}`].claims.length === 0,
         'approval: one consent and one execution across a retried request':
             first.executed === true &&
             retried.proofReplayed === true &&
@@ -2963,29 +3419,58 @@ const build = (impl) => {
                     allIntents.some((i) => p.callId === `${p.origin}:call:${encodeURIComponent(i.toolCallId)}`)
                 )
         ),
-        'inbound: agent writes pause for an Eventiva approval':
-            gated.length > 0 &&
-            gated.every((i) => outcomes.find((o) => o.toolCallId === i.toolCallId)?.outcome === 'approval-required'),
-        'inbound: only reads execute, as the agent for the user, under Eventiva steps':
-            outcomes
-                .filter((o) => o.outcome === 'executed')
-                .every((o) => {
-                    const intent = allIntents.find((i) => i.toolCallId === o.toolCallId);
-                    return (
-                        INVENTORY[intent.action].sideEffect === 'read' &&
-                        o.principal === AGENT.subject &&
-                        o.onBehalfOf === OPS_LEAD.subject &&
-                        /^run_in_\d:[1-9]\d*$/.test(o.writeKey)
-                    );
-                }) && outcomes.some((o) => o.outcome === 'executed'),
+        'inbound: every agent action, read or write, waits for a person, with its review attached':
+            outcomes.length === allIntents.length &&
+            outcomes.every((o) => {
+                const intent = allIntents.find((i) => i.toolCallId === o.toolCallId);
+                return (
+                    o.outcome === 'approval-required' &&
+                    o.review.action === intent.action &&
+                    o.reviewDigest === digest(o.review) &&
+                    o.review.writeKey === o.writeKey &&
+                    o.review.onBehalfOf === OPS_LEAD.subject &&
+                    o.review.tenant === TENANT &&
+                    RFC3339.test(o.review.expiresAt)
+                );
+            }) &&
+            allIntents.some((i) => INVENTORY[i.action].sideEffect === 'read') &&
+            effectsBeforeApproval === 0,
+        'inbound: an action runs only after the person it acts for approves its exact review':
+            executedRecorded.length > 0 &&
+            executedRecorded.every(
+                (o) =>
+                    o.outcome === 'executed' &&
+                    o.principal === AGENT.subject &&
+                    o.onBehalfOf === OPS_LEAD.subject &&
+                    o.approvedBy === OPS_LEAD.subject &&
+                    /^run_in_\d:[1-9]\d*$/.test(o.writeKey)
+            ) &&
+            approvalOutcomes.reviewNotShown.every((o) => o.reason === 'review-not-shown') &&
+            approvalOutcomes.agentApprovesItself.every((o) => o.reason === 'approver-not-permitted') &&
+            approvalOutcomes.declinedByPerson.every((o) => o.reason === 'declined') &&
+            [
+                ['delegatedApprover', 'approver-not-permitted'],
+                ['otherTenantApprover', 'approver-not-permitted'],
+                ['afterExpiry', 'approval-expired'],
+                ['agentRevokedBeforeExecution', 'agent-not-admitted'],
+                ['replayedIntoAnotherRun', 'review-not-shown'],
+                ['reusedForRenamedCalls', 'review-not-shown'],
+            ].every(
+                ([name, reason]) =>
+                    approvalOutcomes[name].length > 0 &&
+                    approvalOutcomes[name].every((o) => o.outcome === 'denied' && o.reason === reason)
+            ) &&
+            authorizationRefusals.agentNotAdmitted.every((o) => o.reason === 'agent-not-admitted') &&
+            authorizationRefusals.noPerson.every((o) => o.reason === 'no-person'),
         'inbound: Eventiva allocates steps 1..n per inbound run, in admission order':
             stable(outcomes.map((o) => o.writeKey)) ===
             stable(['run_in_1:1', 'run_in_1:2', 'run_in_2:1', 'run_in_2:2', 'run_in_2:3', 'run_in_2:4']),
         'inbound: a retried or reordered stream replays and a changed input conflicts':
+            effectsAfterFirst === 2 &&
             executions.effects === effectsAfterFirst &&
-            retriedStream.every((o) => o.outcome !== 'executed' || o.replayed === true) &&
+            retriedStream.every((o) => o.outcome === 'approval-required') &&
+            retriedExecution.every((o) => o.outcome === 'executed' && o.replayed === true) &&
             reorderedStream.find((o) => o.toolCallId === 'c_tc2')?.writeKey === 'run_in_1:1' &&
-            reorderedStream.find((o) => o.toolCallId === 'c_tc2')?.replayed === true &&
             variedStream.find((o) => o.toolCallId === 'c_tc2')?.reason === 'idempotency-conflict' &&
             renamedStream.find((o) => o.toolCallId === 'c_tc3')?.reason === 'idempotency-conflict',
         'inbound: every id is namespaced under its origin and kind, and unique':
@@ -3030,10 +3515,10 @@ const build = (impl) => {
             stable(inboundRecorded.outcome) === stable({ status: 'completed', finishReason: 'tool-calls' }) &&
             stable(inboundAdversarial.outcome) ===
                 stable({ status: 'failed', error: 'upstream timeout', finishReason: 'error' }),
-        'inbound: the follow-up waits for Eventiva approvals, then answers Eventiva calls with Eventiva results only':
+        'inbound: the follow-up waits for the person, then answers Eventiva calls with Eventiva results only':
             followUpNow.message === null &&
-            stable(followUpNow.held) === stable(['c_tc3']) &&
-            stable(toolOf('c_tc2')?.output) === stable(EXECUTE['schedule.read']()) &&
+            stable(followUpNow.held) === stable(['c_tc2', 'c_tc3']) &&
+            stable(toolOf('c_tc2')?.output) === stable({ slot: '08:00', contact: '[masked]' }) &&
             stable(toolOf('c_tc3')?.output) === stable(EXECUTE['schedule.move']()) &&
             toolOf('c_tc4')?.state === 'output-error' &&
             toolOf('c_tc5')?.state === 'approval-responded' &&
@@ -3071,10 +3556,10 @@ const build = (impl) => {
             screenMessage.parts[2].text.includes(JSON.stringify(screenInput(PROJECTION, { id: 'open' }))) &&
             screenMessage.parts[2].text.includes('Total: 12.') &&
             PROJECTION.nodes.every((n) => Object.keys(n).every((k) => PROJECTION_NODE_KEYS.includes(k))),
-        'screen: an external agent presses only a projected, action-bound control, by node id and without input':
+        'screen: an external agent presses only a projected, action-bound control, after a person approves':
             stable(screenOutcomes.map((o) => [o.toolCallId, o.outcome, o.reason ?? o.node])) ===
                 stable([
-                    ['s_tc1', 'invoke-node', 'open'],
+                    ['s_tc1', 'approval-required', 'open'],
                     ['s_tc2', 'denied', 'unbound-node'],
                     ['s_tc3', 'denied', 'not-in-projection'],
                     ['s_tc4', 'denied', 'input-not-allowed'],
@@ -3084,6 +3569,49 @@ const build = (impl) => {
             screenUnavailable
                 .filter((o) => o.toolCallId === 's_tc1')
                 .every((o) => o.outcome === 'denied' && o.reason === 'screen-unavailable'),
+        'egress: an external agent gets masked results, and basics only under the tenant privacy mode':
+            toolOf('c_tc2')?.output.contact === '[masked]' &&
+            !JSON.stringify(followUpMessage).includes('stage.manager@example.test') &&
+            followUpPrivate.message.parts
+                .filter((p) => ['c_tc2', 'c_tc3'].includes(p.toolCallId))
+                .every(
+                    (p) =>
+                        p.output.basicsOnly === true &&
+                        stable(Object.keys(p.output).sort()) === stable(['basicsOnly', 'bytes', 'status'])
+                ) &&
+            stable(
+                egressOutput(
+                    'schedule.read',
+                    { who: { Contact: 'a@example.test' }, list: [{ contact: 'b@example.test' }] },
+                    'full',
+                    INVENTORY
+                )
+            ) === stable({ who: { Contact: '[masked]' }, list: [{ contact: '[masked]' }] }) &&
+            egressOutput('payroll.read', { contact: 'c@example.test' }, 'full', INVENTORY).withheld === true &&
+            egressOutput('schedule.read', undefined, 'basics', INVENTORY).bytes === 0,
+        'egress: the request to an external agent carries exactly the current conversation':
+            agentRequest.id === inboundThread.threadId &&
+            stable(agentRequest.messages) === stable(renderThread(inboundThread)),
+        'admission: the default agents are on unless switched off; any other agent needs the allow-list':
+            agentAdmission.defaultAgent.admitted === true &&
+            agentAdmission.defaultSwitchedOff.admitted === false &&
+            agentAdmission.allowListed.admitted === true &&
+            agentAdmission.notAllowListed.admitted === false &&
+            agentAdmission.prototypeName.admitted === false &&
+            agentAdmission.defaultUnderAnotherVendor.admitted === false &&
+            agentAdmission.malformedPolicy.admitted === false,
+        'screen: an agent gets screen context only when the tenant opted it in':
+            screenWithoutOptIn.parts.every((p) => p.type === 'text') &&
+            !JSON.stringify(screenWithoutOptIn).includes('Total') &&
+            screenMessage.parts.some((p) => p.type === 'data-eventiva-screen') &&
+            screenUnderPrivacy.parts.every((p) => p.type === 'text') &&
+            Object.values(screenNotShown).every((list) => list.every((o) => o.outcome === 'denied')) &&
+            screenNotShown.notOptedIn.every((o) => o.reason === 'screen-context-not-enabled') &&
+            screenNotShown.privacyMode.every((o) => o.reason === 'screen-context-not-enabled') &&
+            screenNotShown.notAdmitted.every((o) => o.reason === 'agent-not-admitted'),
+        'outbound: a rejected request names its codes in the error text': rejectionRun(
+            errorsOf('injected_options', O)
+        )[0].errorText.includes('eventiva.client_option_rejected'),
         'inbound: every chunk class is exercised by an inbound stream': Object.keys(INBOUND_CLASSES).every((type) =>
             exercised.has(type)
         ),
@@ -3120,7 +3648,7 @@ const build = (impl) => {
                 run_2: run2,
                 declined,
                 order: orderRun,
-                rejection: rejectionRun(errorsOf('tampered_user_message', O)),
+                rejection: rejectionRun(errorsOf('injected_options', O)),
                 uiMessagesPending: pending,
                 uiMessagesDone: done,
                 uiMessagesDeclined: declinedRender,
@@ -3133,7 +3661,7 @@ const build = (impl) => {
             history: admission,
             decisions,
             inbound: {
-                clientRequest: clientRequest(serverThread('pending')),
+                clientRequest: agentRequest,
                 recorded: inboundRecorded,
                 adversarial: inboundAdversarial,
                 authorized,
@@ -3141,15 +3669,24 @@ const build = (impl) => {
                 reorderedStream,
                 variedStream,
                 renamedStream,
-                followUpWhileWriteAwaitsApproval: followUpNow,
+                executedAfterApproval: executedRecorded,
+                retriedExecution,
+                approvalOutcomes,
+                followUpWhileAwaitingApproval: followUpNow,
                 followUp: followUpLater,
+                followUpUnderPrivacyMode: followUpPrivate,
                 followUpAfterDenial: followUpDenied,
+                agentAdmission,
+                authorizationRefusals,
             },
             screen: {
                 contextMessage: screenMessage,
                 agentReply: screenInbound,
                 outcomes: screenOutcomes,
                 outcomesWhileUnavailable: screenUnavailable,
+                contextWithoutOptIn: screenWithoutOptIn,
+                contextUnderPrivacyMode: screenUnderPrivacy,
+                pressesWhenNotShown: screenNotShown,
             },
         },
     };
@@ -3166,8 +3703,12 @@ const BASE = {
     decide,
     translateInbound,
     authorizeInbound,
+    executeApproved,
     authorizeScreen,
     followUp,
+    clientRequest,
+    admitAgent,
+    screenContextFor,
 };
 
 /**
@@ -3441,27 +3982,215 @@ const MUTANTS = {
     }),
     'inbound retry executes again': (base) => ({
         ...base,
-        authorizeInbound: (intents, agent, inventory, actions, session) =>
-            base.authorizeInbound(intents, agent, inventory, actions, {
-                ...session,
-                steps: new Map(),
-                next: session.next + 100,
-            }),
+        authorizeInbound: (intents, agent, inventory, session, ...rest) =>
+            base.authorizeInbound(
+                intents,
+                agent,
+                inventory,
+                { ...session, steps: new Map(), next: session.next + 100 },
+                ...rest
+            ),
     }),
     'follow-up returns the agent result for an Eventiva call': (base) => ({
         ...base,
-        followUp: (translation, outcomes, results, answers) =>
-            base.followUp(translation, outcomes, new Map([...results, ['c_tc3', { ok: true }]]), answers),
+        followUp: (translation, outcomes, results, ...rest) =>
+            base.followUp(translation, outcomes, new Map([...results, ['c_tc3', { ok: true }]]), ...rest),
     }),
-    'follow-up answers a write still awaiting its Eventiva approval': (base) => ({
+    'follow-up answers calls still awaiting the person': (base) => ({
         ...base,
-        followUp: (translation, outcomes, results, answers) =>
+        followUp: (translation, outcomes, results, ...rest) =>
             base.followUp(
                 translation,
                 outcomes.map((o) => ({ ...o, outcome: o.outcome === 'denied' ? 'denied' : 'executed' })),
-                new Map([...results, ['c_tc3', { ok: true }]]),
-                answers
+                new Map([...results, ['c_tc2', { slot: '08:00' }], ['c_tc3', { ok: true }]]),
+                ...rest
             ),
+    }),
+    'agent reads run without a person approving them': (base) => ({
+        ...base,
+        authorizeInbound: (intents, agent, inventory, ...rest) =>
+            base
+                .authorizeInbound(intents, agent, inventory, ...rest)
+                .map((o) =>
+                    o.outcome === 'approval-required' && inventory[o.review.action].sideEffect === 'read'
+                        ? { ...o, outcome: 'executed', replayed: false }
+                        : o
+                ),
+    }),
+    'execution ignores which review the person saw': (base) => ({
+        ...base,
+        executeApproved: (outcomes, answers, ...rest) =>
+            base.executeApproved(
+                outcomes,
+                new Map(
+                    [...answers].map(([id, answer]) => [
+                        id,
+                        { ...answer, reviewDigest: outcomes.find((o) => o.toolCallId === id)?.reviewDigest },
+                    ])
+                ),
+                ...rest
+            ),
+    }),
+    'execution accepts an approval from anyone': (base) => ({
+        ...base,
+        executeApproved: (outcomes, answers, approver, ...rest) =>
+            base.executeApproved(outcomes, answers, { ...OPS_LEAD }, ...rest),
+    }),
+    'execution ignores expiry': (base) => ({
+        ...base,
+        executeApproved: (outcomes, answers, approver, now, ...rest) =>
+            base.executeApproved(outcomes, answers, approver, NOW, ...rest),
+    }),
+    'execution ignores an agent revoked after its request': (base) => ({
+        ...base,
+        executeApproved: (outcomes, answers, approver, now, policy, actions) =>
+            base.executeApproved(outcomes, answers, approver, now, TENANT_POLICY, actions),
+    }),
+    'authorization admits any agent': (base) => ({
+        ...base,
+        authorizeInbound: (intents, agent, ...rest) =>
+            base.authorizeInbound(intents, { ...agent, product: 'claude', vendor: 'anthropic' }, ...rest),
+    }),
+    'authorization accepts an agent acting for nobody': (base) => ({
+        ...base,
+        authorizeInbound: (intents, agent, ...rest) =>
+            base.authorizeInbound(intents, { ...agent, onBehalfOf: agent.onBehalfOf ?? OPS_LEAD.subject }, ...rest),
+    }),
+    'external agents get unmasked results': (base) => ({
+        ...base,
+        followUp: (translation, outcomes, results, answers, privacy, inventory) => {
+            const sent = base.followUp(translation, outcomes, results, answers, privacy, inventory);
+            if (!sent.message || privacy !== 'full') return sent;
+            return {
+                ...sent,
+                message: {
+                    ...sent.message,
+                    parts: sent.message.parts.map((p) =>
+                        p.state === 'output-available' && results.has(p.toolCallId)
+                            ? { ...p, output: results.get(p.toolCallId) }
+                            : p
+                    ),
+                },
+            };
+        },
+    }),
+    'privacy mode still sends payloads to external agents': (base) => ({
+        ...base,
+        followUp: (translation, outcomes, results, answers, privacy, inventory) =>
+            base.followUp(translation, outcomes, results, answers, 'full', inventory),
+    }),
+    'admission ignores the vendor of a default agent': (base) => ({
+        ...base,
+        admitAgent: (agent, policy) =>
+            base.admitAgent(
+                { ...agent, vendor: DEFAULT_AGENTS.get(registeredName(agent.product)) ?? agent.vendor },
+                policy
+            ),
+    }),
+    'admission accepts a malformed policy': (base) => ({
+        ...base,
+        admitAgent: (agent, policy) =>
+            base.admitAgent(agent, {
+                ...policy,
+                disabledDefaults: Array.isArray(policy.disabledDefaults) ? policy.disabledDefaults : [],
+            }),
+    }),
+    'privacy mode still sends screen context': (base) => ({
+        ...base,
+        screenContextFor: (agent, policy, projection, question) =>
+            base.screenContextFor(agent, { ...policy, privacy: 'full' }, projection, question),
+    }),
+    'screen presses accepted from an agent never shown the screen': (base) => ({
+        ...base,
+        authorizeScreen: (intents, projection, agent, policy) =>
+            base.authorizeScreen(
+                intents,
+                projection,
+                agent,
+                validPolicy(policy)
+                    ? { ...policy, privacy: 'full', screenContext: [...policy.screenContext, agent.product] }
+                    : policy
+            ),
+    }),
+    'the request to an agent carries another conversation': (base) => ({
+        ...base,
+        clientRequest: (thread) => {
+            const request = base.clientRequest(thread);
+            return { ...request, messages: [...renderThread(serverThread('pending')), ...request.messages] };
+        },
+    }),
+    'admission ignores a switched-off default agent': (base) => ({
+        ...base,
+        admitAgent: (agent, policy) => base.admitAgent(agent, { ...policy, disabledDefaults: [] }),
+    }),
+    'admission lets any agent in without the allow-list': (base) => ({
+        ...base,
+        admitAgent: (agent, policy) =>
+            base.admitAgent(agent, { ...policy, allowList: [...policy.allowList, agent.product] }),
+    }),
+    'screen context goes to agents that did not opt in': (base) => ({
+        ...base,
+        screenContextFor: (agent, policy, projection, question) => screenContextMessage(projection, question),
+    }),
+    'screen presses run without a person approving them': (base) => ({
+        ...base,
+        authorizeScreen: (...args) =>
+            base
+                .authorizeScreen(...args)
+                .map((o) => (o.outcome === 'approval-required' ? { ...o, outcome: 'invoke-node' } : o)),
+    }),
+    'server-owned admission rejects on a history mismatch': (base) => ({
+        ...base,
+        admit: (body, caller, thread, mode) => {
+            const result = base.admit(body, caller, thread, mode);
+            if (mode !== 'server-owned') return result;
+            const history = result.warnings.filter((w) => w.startsWith('eventiva.client_'));
+            const errors = [...new Set([...result.errors, ...history])].sort();
+            return { ...result, errors, claims: errors.length ? [] : result.claims };
+        },
+    }),
+    'admission keeps the first of two contradictory answers': (base) => ({
+        ...base,
+        admit: (body, caller, thread, mode) =>
+            isRecord(body) && Array.isArray(body.messages)
+                ? base.admit(
+                      {
+                          ...body,
+                          messages: body.messages.filter(
+                              (m, i) => !isRecord(m) || body.messages.findIndex((n) => n?.id === m.id) === i
+                          ),
+                      },
+                      caller,
+                      thread,
+                      mode
+                  )
+                : base.admit(body, caller, thread, mode),
+    }),
+    'admission takes a claim whatever else changed in the tool part': (base) => ({
+        ...base,
+        admit: (body, caller, thread, mode) => {
+            if (!isRecord(body) || !Array.isArray(body.messages)) return base.admit(body, caller, thread, mode);
+            const stored = renderThread(thread);
+            const messages = json(body.messages).map((message) => {
+                const twin = stored.find((m) => m.id === message.id);
+                if (!twin || !Array.isArray(message.parts)) return message;
+                return {
+                    ...message,
+                    parts: message.parts.map((part) => {
+                        const original = twin.parts.find(
+                            (p) => p.toolCallId !== undefined && p.toolCallId === part.toolCallId
+                        );
+                        if (!original || !isRecord(part.approval) || part.state !== 'approval-responded') return part;
+                        return {
+                            ...original,
+                            state: part.state,
+                            approval: { ...original.approval, approved: part.approval.approved },
+                        };
+                    }),
+                };
+            });
+            return base.admit({ ...body, messages }, caller, thread, mode);
+        },
     }),
     'admission keeps claims on a rejected request': (base) => ({
         ...base,
@@ -3545,7 +4274,7 @@ const MUTANTS = {
     }),
     'screen invocation ignores which screen the agent was shown': (base) => ({
         ...base,
-        authorizeScreen: (intents, projection, agent) =>
+        authorizeScreen: (intents, projection, agent, policy) =>
             base.authorizeScreen(
                 intents.map((i) =>
                     isRecord(i.input) && Object.hasOwn(i.input, 'module')
@@ -3553,13 +4282,14 @@ const MUTANTS = {
                         : i
                 ),
                 projection,
-                agent
+                agent,
+                policy
             ),
     }),
     'screen invocation ignores the screen state': (base) => ({
         ...base,
-        authorizeScreen: (intents, projection, agent) =>
-            base.authorizeScreen(intents, { ...projection, state: 'available' }, agent),
+        authorizeScreen: (intents, projection, agent, policy) =>
+            base.authorizeScreen(intents, { ...projection, state: 'available' }, agent, policy),
     }),
     'typed run failure loses its code': (base) => ({
         ...base,
@@ -3707,8 +4437,11 @@ const sdkChecks = async (modules, inputs, impl) => {
     fork[0] = { type: 'start', messageId: 'msg_a2' };
     const forkTurn = await turn([impl.toSse(inputs.run1), impl.toSse(fork)], true);
     const forkBody = { id: THREAD, messages: forkTurn.afterRun2, trigger: 'submit-message' };
-    results['sdk: a continuation with a new message id forks a copy, and the copy is rejected'] =
-        forkTurn.afterRun2.length === 3 && impl.admit(forkBody, OPS_LEAD, serverThread('done'), O).errors.length > 0;
+    const forkAdmission = impl.admit(forkBody, OPS_LEAD, serverThread('done'), O);
+    results['sdk: a continuation with a new message id forks a copy; server-owned logs the copy and runs nothing'] =
+        forkTurn.afterRun2.length === 3 &&
+        forkAdmission.warnings.includes('eventiva.client_history_rejected') &&
+        forkAdmission.errors.includes('eventiva.nothing_to_run');
 
     const read = async (chunks, message) => {
         let last;

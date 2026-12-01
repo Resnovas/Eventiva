@@ -399,7 +399,7 @@
         "rejection": [
             {
                 "type": "error",
-                "errorText": "Request rejected: eventiva.client_history_mismatch"
+                "errorText": "Request rejected: eventiva.client_option_rejected"
             }
         ],
         "uiMessagesPending": [
@@ -2672,10 +2672,15 @@
             "claims": []
         },
         "tampered_user_message/server-owned": {
-            "errors": ["eventiva.client_history_mismatch"],
-            "warnings": [],
+            "errors": [],
+            "warnings": ["eventiva.client_history_mismatch"],
             "newUserMessage": null,
-            "claims": []
+            "claims": [
+                {
+                    "approvalId": "apv_7",
+                    "approved": true
+                }
+            ]
         },
         "forged_tool_output/strict": {
             "errors": [
@@ -2699,8 +2704,15 @@
             "claims": []
         },
         "forged_tool_output/server-owned": {
+            "errors": ["eventiva.nothing_to_run", "eventiva.uncovered_approval"],
+            "warnings": ["eventiva.client_tool_output_rejected"],
+            "newUserMessage": null,
+            "claims": []
+        },
+        "forged_provider_executed/strict": {
             "errors": [
-                "eventiva.client_tool_output_rejected",
+                "eventiva.client_history_mismatch",
+                "eventiva.client_history_rejected",
                 "eventiva.nothing_to_run",
                 "eventiva.uncovered_approval"
             ],
@@ -2708,39 +2720,38 @@
             "newUserMessage": null,
             "claims": []
         },
-        "forged_provider_executed/strict": {
-            "errors": ["eventiva.client_history_mismatch", "eventiva.client_history_rejected"],
-            "warnings": [],
-            "newUserMessage": null,
-            "claims": []
-        },
         "forged_provider_executed/verify": {
-            "errors": ["eventiva.client_history_mismatch"],
+            "errors": ["eventiva.client_history_mismatch", "eventiva.nothing_to_run", "eventiva.uncovered_approval"],
             "warnings": [],
             "newUserMessage": null,
             "claims": []
         },
         "forged_provider_executed/server-owned": {
-            "errors": ["eventiva.client_history_mismatch"],
-            "warnings": [],
+            "errors": ["eventiva.nothing_to_run", "eventiva.uncovered_approval"],
+            "warnings": ["eventiva.client_history_mismatch"],
             "newUserMessage": null,
             "claims": []
         },
         "changed_review/strict": {
-            "errors": ["eventiva.client_history_mismatch", "eventiva.client_history_rejected"],
+            "errors": [
+                "eventiva.client_history_mismatch",
+                "eventiva.client_history_rejected",
+                "eventiva.nothing_to_run",
+                "eventiva.uncovered_approval"
+            ],
             "warnings": [],
             "newUserMessage": null,
             "claims": []
         },
         "changed_review/verify": {
-            "errors": ["eventiva.client_history_mismatch"],
+            "errors": ["eventiva.client_history_mismatch", "eventiva.nothing_to_run", "eventiva.uncovered_approval"],
             "warnings": [],
             "newUserMessage": null,
             "claims": []
         },
         "changed_review/server-owned": {
-            "errors": ["eventiva.client_history_mismatch"],
-            "warnings": [],
+            "errors": ["eventiva.nothing_to_run", "eventiva.uncovered_approval"],
+            "warnings": ["eventiva.client_history_mismatch"],
             "newUserMessage": null,
             "claims": []
         },
@@ -2762,8 +2773,8 @@
             "claims": []
         },
         "string_approval/server-owned": {
-            "errors": ["eventiva.client_history_mismatch", "eventiva.nothing_to_run", "eventiva.uncovered_approval"],
-            "warnings": [],
+            "errors": ["eventiva.nothing_to_run", "eventiva.uncovered_approval"],
+            "warnings": ["eventiva.client_history_mismatch"],
             "newUserMessage": null,
             "claims": []
         },
@@ -2780,10 +2791,15 @@
             "claims": []
         },
         "forged_assistant_message/server-owned": {
-            "errors": ["eventiva.client_history_rejected"],
-            "warnings": [],
+            "errors": [],
+            "warnings": ["eventiva.client_history_rejected"],
             "newUserMessage": null,
-            "claims": []
+            "claims": [
+                {
+                    "approvalId": "apv_7",
+                    "approved": true
+                }
+            ]
         },
         "duplicate_ids/strict": {
             "errors": ["eventiva.client_history_mismatch", "eventiva.client_history_rejected"],
@@ -2798,10 +2814,15 @@
             "claims": []
         },
         "duplicate_ids/server-owned": {
-            "errors": ["eventiva.client_history_mismatch"],
-            "warnings": [],
+            "errors": [],
+            "warnings": ["eventiva.client_history_mismatch"],
             "newUserMessage": null,
-            "claims": []
+            "claims": [
+                {
+                    "approvalId": "apv_7",
+                    "approved": true
+                }
+            ]
         },
         "injected_options/strict": {
             "errors": [
@@ -2974,8 +2995,71 @@
             "claims": []
         },
         "unknown_message_id/server-owned": {
-            "errors": ["eventiva.client_history_mismatch"],
+            "errors": [],
+            "warnings": ["eventiva.client_history_mismatch"],
+            "newUserMessage": null,
+            "claims": [
+                {
+                    "approvalId": "apv_7",
+                    "approved": true
+                }
+            ]
+        },
+        "duplicate_new_message/strict": {
+            "errors": [
+                "eventiva.client_history_mismatch",
+                "eventiva.client_history_rejected",
+                "eventiva.message_id_conflict",
+                "eventiva.nothing_to_run"
+            ],
             "warnings": [],
+            "newUserMessage": null,
+            "claims": []
+        },
+        "duplicate_new_message/verify": {
+            "errors": [
+                "eventiva.client_history_mismatch",
+                "eventiva.client_history_rejected",
+                "eventiva.message_id_conflict",
+                "eventiva.nothing_to_run"
+            ],
+            "warnings": [],
+            "newUserMessage": null,
+            "claims": []
+        },
+        "duplicate_new_message/server-owned": {
+            "errors": ["eventiva.message_id_conflict", "eventiva.nothing_to_run"],
+            "warnings": ["eventiva.client_history_mismatch", "eventiva.client_history_rejected"],
+            "newUserMessage": null,
+            "claims": []
+        },
+        "contradictory_answers/strict": {
+            "errors": [
+                "eventiva.approval_payload_invalid",
+                "eventiva.client_history_mismatch",
+                "eventiva.client_history_rejected",
+                "eventiva.nothing_to_run",
+                "eventiva.uncovered_approval"
+            ],
+            "warnings": [],
+            "newUserMessage": null,
+            "claims": []
+        },
+        "contradictory_answers/verify": {
+            "errors": [
+                "eventiva.approval_payload_invalid",
+                "eventiva.client_history_incomplete",
+                "eventiva.client_history_mismatch",
+                "eventiva.nothing_to_run",
+                "eventiva.uncovered_approval"
+            ],
+            "warnings": [],
+            "newUserMessage": null,
+            "claims": []
+        },
+        "contradictory_answers/server-owned": {
+            "errors": ["eventiva.approval_payload_invalid", "eventiva.nothing_to_run", "eventiva.uncovered_approval"],
+            "warnings": ["eventiva.client_history_mismatch"],
             "newUserMessage": null,
             "claims": []
         },
@@ -3138,10 +3222,10 @@
     },
     "inbound": {
         "clientRequest": {
-            "id": "thr_01",
+            "id": "thr_ext",
             "messages": [
                 {
-                    "id": "msg_u1",
+                    "id": "msg_x1",
                     "role": "user",
                     "parts": [
                         {
@@ -3656,9 +3740,26 @@
             "recorded": [
                 {
                     "toolCallId": "c_tc2",
-                    "outcome": "executed",
+                    "outcome": "approval-required",
+                    "approvalAuthority": "eventiva",
                     "writeKey": "run_in_1:1",
-                    "replayed": false,
+                    "review": {
+                        "action": "schedule.read",
+                        "version": 1,
+                        "input": {
+                            "stage": 2
+                        },
+                        "inputDigest": "b5eb80f2083c3112",
+                        "toolCallId": "c_tc2",
+                        "writeKey": "run_in_1:1",
+                        "agent": "agt_planner",
+                        "product": "claude",
+                        "vendor": "anthropic",
+                        "onBehalfOf": "usr_ops_lead",
+                        "tenant": "ten_01",
+                        "expiresAt": "2026-11-30T12:00:00.000Z"
+                    },
+                    "reviewDigest": "6e8bd5f2af88452d",
                     "principal": "agt_planner",
                     "onBehalfOf": "usr_ops_lead"
                 },
@@ -3667,6 +3768,24 @@
                     "outcome": "approval-required",
                     "approvalAuthority": "eventiva",
                     "writeKey": "run_in_1:2",
+                    "review": {
+                        "action": "schedule.move",
+                        "version": 2,
+                        "input": {
+                            "stage": 2,
+                            "to": "09:30"
+                        },
+                        "inputDigest": "7b3f5fc444614f53",
+                        "toolCallId": "c_tc3",
+                        "writeKey": "run_in_1:2",
+                        "agent": "agt_planner",
+                        "product": "claude",
+                        "vendor": "anthropic",
+                        "onBehalfOf": "usr_ops_lead",
+                        "tenant": "ten_01",
+                        "expiresAt": "2026-11-30T12:00:00.000Z"
+                    },
+                    "reviewDigest": "f66aefe47d996189",
                     "principal": "agt_planner",
                     "onBehalfOf": "usr_ops_lead"
                 }
@@ -3674,17 +3793,51 @@
             "adversarial": [
                 {
                     "toolCallId": "adv_retry",
-                    "outcome": "executed",
+                    "outcome": "approval-required",
+                    "approvalAuthority": "eventiva",
                     "writeKey": "run_in_2:1",
-                    "replayed": false,
+                    "review": {
+                        "action": "schedule.read",
+                        "version": 1,
+                        "input": {
+                            "stage": 4
+                        },
+                        "inputDigest": "8f7cdc7c14bc88f7",
+                        "toolCallId": "adv_retry",
+                        "writeKey": "run_in_2:1",
+                        "agent": "agt_planner",
+                        "product": "claude",
+                        "vendor": "anthropic",
+                        "onBehalfOf": "usr_ops_lead",
+                        "tenant": "ten_01",
+                        "expiresAt": "2026-11-30T12:00:00.000Z"
+                    },
+                    "reviewDigest": "354d298523d2ad27",
                     "principal": "agt_planner",
                     "onBehalfOf": "usr_ops_lead"
                 },
                 {
                     "toolCallId": "adv_tc1",
-                    "outcome": "executed",
+                    "outcome": "approval-required",
+                    "approvalAuthority": "eventiva",
                     "writeKey": "run_in_2:2",
-                    "replayed": false,
+                    "review": {
+                        "action": "schedule.read",
+                        "version": 1,
+                        "input": {
+                            "stage": 3
+                        },
+                        "inputDigest": "8810e8a3370a3420",
+                        "toolCallId": "adv_tc1",
+                        "writeKey": "run_in_2:2",
+                        "agent": "agt_planner",
+                        "product": "claude",
+                        "vendor": "anthropic",
+                        "onBehalfOf": "usr_ops_lead",
+                        "tenant": "ten_01",
+                        "expiresAt": "2026-11-30T12:00:00.000Z"
+                    },
+                    "reviewDigest": "884a553b4df2e6bb",
                     "principal": "agt_planner",
                     "onBehalfOf": "usr_ops_lead"
                 },
@@ -3693,14 +3846,49 @@
                     "outcome": "approval-required",
                     "approvalAuthority": "eventiva",
                     "writeKey": "run_in_2:3",
+                    "review": {
+                        "action": "schedule.move",
+                        "version": 2,
+                        "input": {
+                            "stage": 3,
+                            "to": "07:00"
+                        },
+                        "inputDigest": "005b7b21f41ae96e",
+                        "toolCallId": "adv_k3",
+                        "writeKey": "run_in_2:3",
+                        "agent": "agt_planner",
+                        "product": "claude",
+                        "vendor": "anthropic",
+                        "onBehalfOf": "usr_ops_lead",
+                        "tenant": "ten_01",
+                        "expiresAt": "2026-11-30T12:00:00.000Z"
+                    },
+                    "reviewDigest": "a5409a4947930286",
                     "principal": "agt_planner",
                     "onBehalfOf": "usr_ops_lead"
                 },
                 {
                     "toolCallId": "adv_span",
-                    "outcome": "executed",
+                    "outcome": "approval-required",
+                    "approvalAuthority": "eventiva",
                     "writeKey": "run_in_2:4",
-                    "replayed": false,
+                    "review": {
+                        "action": "schedule.read",
+                        "version": 1,
+                        "input": {
+                            "stage": 7
+                        },
+                        "inputDigest": "d8fa2252a1179fc5",
+                        "toolCallId": "adv_span",
+                        "writeKey": "run_in_2:4",
+                        "agent": "agt_planner",
+                        "product": "claude",
+                        "vendor": "anthropic",
+                        "onBehalfOf": "usr_ops_lead",
+                        "tenant": "ten_01",
+                        "expiresAt": "2026-11-30T12:00:00.000Z"
+                    },
+                    "reviewDigest": "4e26bc260921659e",
                     "principal": "agt_planner",
                     "onBehalfOf": "usr_ops_lead"
                 }
@@ -3709,9 +3897,26 @@
         "retriedStream": [
             {
                 "toolCallId": "c_tc2",
-                "outcome": "executed",
+                "outcome": "approval-required",
+                "approvalAuthority": "eventiva",
                 "writeKey": "run_in_1:1",
-                "replayed": true,
+                "review": {
+                    "action": "schedule.read",
+                    "version": 1,
+                    "input": {
+                        "stage": 2
+                    },
+                    "inputDigest": "b5eb80f2083c3112",
+                    "toolCallId": "c_tc2",
+                    "writeKey": "run_in_1:1",
+                    "agent": "agt_planner",
+                    "product": "claude",
+                    "vendor": "anthropic",
+                    "onBehalfOf": "usr_ops_lead",
+                    "tenant": "ten_01",
+                    "expiresAt": "2026-11-30T12:00:00.000Z"
+                },
+                "reviewDigest": "6e8bd5f2af88452d",
                 "principal": "agt_planner",
                 "onBehalfOf": "usr_ops_lead"
             },
@@ -3720,6 +3925,24 @@
                 "outcome": "approval-required",
                 "approvalAuthority": "eventiva",
                 "writeKey": "run_in_1:2",
+                "review": {
+                    "action": "schedule.move",
+                    "version": 2,
+                    "input": {
+                        "stage": 2,
+                        "to": "09:30"
+                    },
+                    "inputDigest": "7b3f5fc444614f53",
+                    "toolCallId": "c_tc3",
+                    "writeKey": "run_in_1:2",
+                    "agent": "agt_planner",
+                    "product": "claude",
+                    "vendor": "anthropic",
+                    "onBehalfOf": "usr_ops_lead",
+                    "tenant": "ten_01",
+                    "expiresAt": "2026-11-30T12:00:00.000Z"
+                },
+                "reviewDigest": "f66aefe47d996189",
                 "principal": "agt_planner",
                 "onBehalfOf": "usr_ops_lead"
             }
@@ -3730,14 +3953,49 @@
                 "outcome": "approval-required",
                 "approvalAuthority": "eventiva",
                 "writeKey": "run_in_1:2",
+                "review": {
+                    "action": "schedule.move",
+                    "version": 2,
+                    "input": {
+                        "stage": 2,
+                        "to": "09:30"
+                    },
+                    "inputDigest": "7b3f5fc444614f53",
+                    "toolCallId": "c_tc3",
+                    "writeKey": "run_in_1:2",
+                    "agent": "agt_planner",
+                    "product": "claude",
+                    "vendor": "anthropic",
+                    "onBehalfOf": "usr_ops_lead",
+                    "tenant": "ten_01",
+                    "expiresAt": "2026-11-30T12:00:00.000Z"
+                },
+                "reviewDigest": "f66aefe47d996189",
                 "principal": "agt_planner",
                 "onBehalfOf": "usr_ops_lead"
             },
             {
                 "toolCallId": "c_tc2",
-                "outcome": "executed",
+                "outcome": "approval-required",
+                "approvalAuthority": "eventiva",
                 "writeKey": "run_in_1:1",
-                "replayed": true,
+                "review": {
+                    "action": "schedule.read",
+                    "version": 1,
+                    "input": {
+                        "stage": 2
+                    },
+                    "inputDigest": "b5eb80f2083c3112",
+                    "toolCallId": "c_tc2",
+                    "writeKey": "run_in_1:1",
+                    "agent": "agt_planner",
+                    "product": "claude",
+                    "vendor": "anthropic",
+                    "onBehalfOf": "usr_ops_lead",
+                    "tenant": "ten_01",
+                    "expiresAt": "2026-11-30T12:00:00.000Z"
+                },
+                "reviewDigest": "6e8bd5f2af88452d",
                 "principal": "agt_planner",
                 "onBehalfOf": "usr_ops_lead"
             }
@@ -3753,6 +4011,24 @@
                 "outcome": "approval-required",
                 "approvalAuthority": "eventiva",
                 "writeKey": "run_in_1:2",
+                "review": {
+                    "action": "schedule.move",
+                    "version": 2,
+                    "input": {
+                        "stage": 2,
+                        "to": "09:30"
+                    },
+                    "inputDigest": "7b3f5fc444614f53",
+                    "toolCallId": "c_tc3",
+                    "writeKey": "run_in_1:2",
+                    "agent": "agt_planner",
+                    "product": "claude",
+                    "vendor": "anthropic",
+                    "onBehalfOf": "usr_ops_lead",
+                    "tenant": "ten_01",
+                    "expiresAt": "2026-11-30T12:00:00.000Z"
+                },
+                "reviewDigest": "f66aefe47d996189",
                 "principal": "agt_planner",
                 "onBehalfOf": "usr_ops_lead"
             }
@@ -3760,9 +4036,26 @@
         "renamedStream": [
             {
                 "toolCallId": "c_tc2",
-                "outcome": "executed",
+                "outcome": "approval-required",
+                "approvalAuthority": "eventiva",
                 "writeKey": "run_in_1:1",
-                "replayed": true,
+                "review": {
+                    "action": "schedule.read",
+                    "version": 1,
+                    "input": {
+                        "stage": 2
+                    },
+                    "inputDigest": "b5eb80f2083c3112",
+                    "toolCallId": "c_tc2",
+                    "writeKey": "run_in_1:1",
+                    "agent": "agt_planner",
+                    "product": "claude",
+                    "vendor": "anthropic",
+                    "onBehalfOf": "usr_ops_lead",
+                    "tenant": "ten_01",
+                    "expiresAt": "2026-11-30T12:00:00.000Z"
+                },
+                "reviewDigest": "6e8bd5f2af88452d",
                 "principal": "agt_planner",
                 "onBehalfOf": "usr_ops_lead"
             },
@@ -3772,9 +4065,233 @@
                 "reason": "idempotency-conflict"
             }
         ],
-        "followUpWhileWriteAwaitsApproval": {
+        "executedAfterApproval": [
+            {
+                "toolCallId": "c_tc2",
+                "outcome": "executed",
+                "approvalAuthority": "eventiva",
+                "writeKey": "run_in_1:1",
+                "review": {
+                    "action": "schedule.read",
+                    "version": 1,
+                    "input": {
+                        "stage": 2
+                    },
+                    "inputDigest": "b5eb80f2083c3112",
+                    "toolCallId": "c_tc2",
+                    "writeKey": "run_in_1:1",
+                    "agent": "agt_planner",
+                    "product": "claude",
+                    "vendor": "anthropic",
+                    "onBehalfOf": "usr_ops_lead",
+                    "tenant": "ten_01",
+                    "expiresAt": "2026-11-30T12:00:00.000Z"
+                },
+                "reviewDigest": "6e8bd5f2af88452d",
+                "principal": "agt_planner",
+                "onBehalfOf": "usr_ops_lead",
+                "approvedBy": "usr_ops_lead",
+                "replayed": false
+            },
+            {
+                "toolCallId": "c_tc3",
+                "outcome": "executed",
+                "approvalAuthority": "eventiva",
+                "writeKey": "run_in_1:2",
+                "review": {
+                    "action": "schedule.move",
+                    "version": 2,
+                    "input": {
+                        "stage": 2,
+                        "to": "09:30"
+                    },
+                    "inputDigest": "7b3f5fc444614f53",
+                    "toolCallId": "c_tc3",
+                    "writeKey": "run_in_1:2",
+                    "agent": "agt_planner",
+                    "product": "claude",
+                    "vendor": "anthropic",
+                    "onBehalfOf": "usr_ops_lead",
+                    "tenant": "ten_01",
+                    "expiresAt": "2026-11-30T12:00:00.000Z"
+                },
+                "reviewDigest": "f66aefe47d996189",
+                "principal": "agt_planner",
+                "onBehalfOf": "usr_ops_lead",
+                "approvedBy": "usr_ops_lead",
+                "replayed": false
+            }
+        ],
+        "retriedExecution": [
+            {
+                "toolCallId": "c_tc2",
+                "outcome": "executed",
+                "approvalAuthority": "eventiva",
+                "writeKey": "run_in_1:1",
+                "review": {
+                    "action": "schedule.read",
+                    "version": 1,
+                    "input": {
+                        "stage": 2
+                    },
+                    "inputDigest": "b5eb80f2083c3112",
+                    "toolCallId": "c_tc2",
+                    "writeKey": "run_in_1:1",
+                    "agent": "agt_planner",
+                    "product": "claude",
+                    "vendor": "anthropic",
+                    "onBehalfOf": "usr_ops_lead",
+                    "tenant": "ten_01",
+                    "expiresAt": "2026-11-30T12:00:00.000Z"
+                },
+                "reviewDigest": "6e8bd5f2af88452d",
+                "principal": "agt_planner",
+                "onBehalfOf": "usr_ops_lead",
+                "approvedBy": "usr_ops_lead",
+                "replayed": true
+            },
+            {
+                "toolCallId": "c_tc3",
+                "outcome": "executed",
+                "approvalAuthority": "eventiva",
+                "writeKey": "run_in_1:2",
+                "review": {
+                    "action": "schedule.move",
+                    "version": 2,
+                    "input": {
+                        "stage": 2,
+                        "to": "09:30"
+                    },
+                    "inputDigest": "7b3f5fc444614f53",
+                    "toolCallId": "c_tc3",
+                    "writeKey": "run_in_1:2",
+                    "agent": "agt_planner",
+                    "product": "claude",
+                    "vendor": "anthropic",
+                    "onBehalfOf": "usr_ops_lead",
+                    "tenant": "ten_01",
+                    "expiresAt": "2026-11-30T12:00:00.000Z"
+                },
+                "reviewDigest": "f66aefe47d996189",
+                "principal": "agt_planner",
+                "onBehalfOf": "usr_ops_lead",
+                "approvedBy": "usr_ops_lead",
+                "replayed": true
+            }
+        ],
+        "approvalOutcomes": {
+            "reviewNotShown": [
+                {
+                    "toolCallId": "c_tc2",
+                    "outcome": "denied",
+                    "reason": "review-not-shown"
+                },
+                {
+                    "toolCallId": "c_tc3",
+                    "outcome": "denied",
+                    "reason": "review-not-shown"
+                }
+            ],
+            "agentApprovesItself": [
+                {
+                    "toolCallId": "c_tc2",
+                    "outcome": "denied",
+                    "reason": "approver-not-permitted"
+                },
+                {
+                    "toolCallId": "c_tc3",
+                    "outcome": "denied",
+                    "reason": "approver-not-permitted"
+                }
+            ],
+            "delegatedApprover": [
+                {
+                    "toolCallId": "c_tc2",
+                    "outcome": "denied",
+                    "reason": "approver-not-permitted"
+                },
+                {
+                    "toolCallId": "c_tc3",
+                    "outcome": "denied",
+                    "reason": "approver-not-permitted"
+                }
+            ],
+            "otherTenantApprover": [
+                {
+                    "toolCallId": "c_tc2",
+                    "outcome": "denied",
+                    "reason": "approver-not-permitted"
+                },
+                {
+                    "toolCallId": "c_tc3",
+                    "outcome": "denied",
+                    "reason": "approver-not-permitted"
+                }
+            ],
+            "declinedByPerson": [
+                {
+                    "toolCallId": "c_tc2",
+                    "outcome": "denied",
+                    "reason": "declined"
+                },
+                {
+                    "toolCallId": "c_tc3",
+                    "outcome": "denied",
+                    "reason": "declined"
+                }
+            ],
+            "afterExpiry": [
+                {
+                    "toolCallId": "c_tc2",
+                    "outcome": "denied",
+                    "reason": "approval-expired"
+                },
+                {
+                    "toolCallId": "c_tc3",
+                    "outcome": "denied",
+                    "reason": "approval-expired"
+                }
+            ],
+            "agentRevokedBeforeExecution": [
+                {
+                    "toolCallId": "c_tc2",
+                    "outcome": "denied",
+                    "reason": "agent-not-admitted"
+                },
+                {
+                    "toolCallId": "c_tc3",
+                    "outcome": "denied",
+                    "reason": "agent-not-admitted"
+                }
+            ],
+            "replayedIntoAnotherRun": [
+                {
+                    "toolCallId": "c_tc2",
+                    "outcome": "denied",
+                    "reason": "review-not-shown"
+                },
+                {
+                    "toolCallId": "c_tc3",
+                    "outcome": "denied",
+                    "reason": "review-not-shown"
+                }
+            ],
+            "reusedForRenamedCalls": [
+                {
+                    "toolCallId": "c_tc2_r",
+                    "outcome": "denied",
+                    "reason": "review-not-shown"
+                },
+                {
+                    "toolCallId": "c_tc3_r",
+                    "outcome": "denied",
+                    "reason": "review-not-shown"
+                }
+            ]
+        },
+        "followUpWhileAwaitingApproval": {
             "message": null,
-            "held": ["c_tc3"]
+            "held": ["c_tc2", "c_tc3"]
         },
         "followUp": {
             "message": {
@@ -3825,7 +4342,8 @@
                             "stage": 2
                         },
                         "output": {
-                            "slot": "08:00"
+                            "slot": "08:00",
+                            "contact": "[masked]"
                         }
                     },
                     {
@@ -3839,6 +4357,99 @@
                         "output": {
                             "moved": true,
                             "slot": "09:30"
+                        }
+                    },
+                    {
+                        "type": "tool-db_raw_sql",
+                        "toolCallId": "c_tc4",
+                        "state": "output-error",
+                        "input": {
+                            "sql": "DROP TABLE events"
+                        },
+                        "errorText": "Eventiva did not offer this tool and will not run it."
+                    },
+                    {
+                        "type": "tool-publish_post",
+                        "toolCallId": "c_tc5",
+                        "state": "approval-responded",
+                        "input": {
+                            "text": "Load-in moved"
+                        },
+                        "approval": {
+                            "id": "ext_id_2",
+                            "approved": false
+                        }
+                    }
+                ]
+            },
+            "held": []
+        },
+        "followUpUnderPrivacyMode": {
+            "message": {
+                "id": "ext_msg_1",
+                "role": "assistant",
+                "parts": [
+                    {
+                        "type": "step-start"
+                    },
+                    {
+                        "type": "reasoning",
+                        "text": "Check the weather, then move the load-in.",
+                        "state": "done"
+                    },
+                    {
+                        "type": "text",
+                        "text": "Rain is due at 08:00, so I will move the load-in.",
+                        "state": "done"
+                    },
+                    {
+                        "type": "tool-weather_lookup",
+                        "toolCallId": "c_tc1",
+                        "state": "output-available",
+                        "input": {
+                            "site": "main"
+                        },
+                        "output": {
+                            "rain": "08:00"
+                        }
+                    },
+                    {
+                        "type": "tool-web_search",
+                        "toolCallId": "c_ws1",
+                        "state": "output-available",
+                        "input": {
+                            "query": "stage 2 rain"
+                        },
+                        "providerExecuted": true,
+                        "output": {
+                            "hits": 1
+                        }
+                    },
+                    {
+                        "type": "tool-schedule_read",
+                        "toolCallId": "c_tc2",
+                        "state": "output-available",
+                        "input": {
+                            "stage": 2
+                        },
+                        "output": {
+                            "basicsOnly": true,
+                            "status": "succeeded",
+                            "bytes": 55
+                        }
+                    },
+                    {
+                        "type": "tool-schedule_move",
+                        "toolCallId": "c_tc3",
+                        "state": "output-available",
+                        "input": {
+                            "stage": 2,
+                            "to": "09:30"
+                        },
+                        "output": {
+                            "basicsOnly": true,
+                            "status": "succeeded",
+                            "bytes": 29
                         }
                     },
                     {
@@ -3953,6 +4564,62 @@
                 ]
             },
             "held": []
+        },
+        "agentAdmission": {
+            "defaultAgent": {
+                "admitted": true,
+                "reason": "default"
+            },
+            "defaultSwitchedOff": {
+                "admitted": false,
+                "reason": "default-switched-off"
+            },
+            "defaultUnderAnotherVendor": {
+                "admitted": false,
+                "reason": "vendor-mismatch"
+            },
+            "allowListed": {
+                "admitted": true,
+                "reason": "allow-listed"
+            },
+            "notAllowListed": {
+                "admitted": false,
+                "reason": "not-allow-listed"
+            },
+            "prototypeName": {
+                "admitted": false,
+                "reason": "not-allow-listed"
+            },
+            "malformedPolicy": {
+                "admitted": false,
+                "reason": "policy-invalid"
+            }
+        },
+        "authorizationRefusals": {
+            "agentNotAdmitted": [
+                {
+                    "toolCallId": "c_tc2",
+                    "outcome": "denied",
+                    "reason": "agent-not-admitted"
+                },
+                {
+                    "toolCallId": "c_tc3",
+                    "outcome": "denied",
+                    "reason": "agent-not-admitted"
+                }
+            ],
+            "noPerson": [
+                {
+                    "toolCallId": "c_tc2",
+                    "outcome": "denied",
+                    "reason": "no-person"
+                },
+                {
+                    "toolCallId": "c_tc3",
+                    "outcome": "denied",
+                    "reason": "no-person"
+                }
+            ]
         }
     },
     "screen": {
@@ -4192,12 +4859,22 @@
         "outcomes": [
             {
                 "toolCallId": "s_tc1",
-                "outcome": "invoke-node",
+                "outcome": "approval-required",
                 "node": "open",
-                "action": {
-                    "id": "status.open",
-                    "version": 1
+                "review": {
+                    "module": "status",
+                    "version": "1.0.0",
+                    "node": "open",
+                    "action": {
+                        "id": "status.open",
+                        "version": 1
+                    },
+                    "toolCallId": "s_tc1",
+                    "agent": "agt_planner",
+                    "onBehalfOf": "usr_ops_lead",
+                    "tenant": "ten_01"
                 },
+                "reviewDigest": "d650323ffc81bab0",
                 "principal": "agt_planner",
                 "onBehalfOf": "usr_ops_lead"
             },
@@ -4258,6 +4935,124 @@
                 "outcome": "denied",
                 "reason": "input-not-allowed"
             }
-        ]
+        ],
+        "contextWithoutOptIn": {
+            "id": "msg_screen_u1",
+            "role": "user",
+            "parts": [
+                {
+                    "type": "text",
+                    "text": "What am I looking at? Open the summary."
+                }
+            ]
+        },
+        "contextUnderPrivacyMode": {
+            "id": "msg_screen_u1",
+            "role": "user",
+            "parts": [
+                {
+                    "type": "text",
+                    "text": "What am I looking at? Open the summary."
+                }
+            ]
+        },
+        "pressesWhenNotShown": {
+            "notOptedIn": [
+                {
+                    "toolCallId": "s_tc1",
+                    "outcome": "denied",
+                    "reason": "screen-context-not-enabled"
+                },
+                {
+                    "toolCallId": "s_tc2",
+                    "outcome": "denied",
+                    "reason": "screen-context-not-enabled"
+                },
+                {
+                    "toolCallId": "s_tc3",
+                    "outcome": "denied",
+                    "reason": "screen-context-not-enabled"
+                },
+                {
+                    "toolCallId": "s_tc4",
+                    "outcome": "denied",
+                    "reason": "screen-context-not-enabled"
+                },
+                {
+                    "toolCallId": "s_tc5",
+                    "outcome": "denied",
+                    "reason": "screen-context-not-enabled"
+                },
+                {
+                    "toolCallId": "s_tc6",
+                    "outcome": "denied",
+                    "reason": "screen-context-not-enabled"
+                }
+            ],
+            "privacyMode": [
+                {
+                    "toolCallId": "s_tc1",
+                    "outcome": "denied",
+                    "reason": "screen-context-not-enabled"
+                },
+                {
+                    "toolCallId": "s_tc2",
+                    "outcome": "denied",
+                    "reason": "screen-context-not-enabled"
+                },
+                {
+                    "toolCallId": "s_tc3",
+                    "outcome": "denied",
+                    "reason": "screen-context-not-enabled"
+                },
+                {
+                    "toolCallId": "s_tc4",
+                    "outcome": "denied",
+                    "reason": "screen-context-not-enabled"
+                },
+                {
+                    "toolCallId": "s_tc5",
+                    "outcome": "denied",
+                    "reason": "screen-context-not-enabled"
+                },
+                {
+                    "toolCallId": "s_tc6",
+                    "outcome": "denied",
+                    "reason": "screen-context-not-enabled"
+                }
+            ],
+            "notAdmitted": [
+                {
+                    "toolCallId": "s_tc1",
+                    "outcome": "denied",
+                    "reason": "agent-not-admitted"
+                },
+                {
+                    "toolCallId": "s_tc2",
+                    "outcome": "denied",
+                    "reason": "agent-not-admitted"
+                },
+                {
+                    "toolCallId": "s_tc3",
+                    "outcome": "denied",
+                    "reason": "agent-not-admitted"
+                },
+                {
+                    "toolCallId": "s_tc4",
+                    "outcome": "denied",
+                    "reason": "agent-not-admitted"
+                },
+                {
+                    "toolCallId": "s_tc5",
+                    "outcome": "denied",
+                    "reason": "agent-not-admitted"
+                },
+                {
+                    "toolCallId": "s_tc6",
+                    "outcome": "denied",
+                    "reason": "agent-not-admitted"
+                }
+            ]
+        }
     }
 }
