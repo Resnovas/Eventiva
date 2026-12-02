@@ -41,7 +41,7 @@ A local copy at the pinned commit lives in the repository under `.agents/skills/
 1. **Wrapper**: every command through `sh tools/graphify/graphify`; see `help` for supported operations. Do not install upstream hooks or use raw commands to bypass freshness and storage ownership.
 2. **Backends**: `--backend ollama` only, through the wrapper's `semantic`. Never `claude`, `openai`, `gemini`, `kimi`, `deepseek` or `bedrock` over a repository, and never the assistant-subagent extraction path.
 3. **Install**: never `graphify install`, `graphify <platform> install`, `graphify global add` or `extract --global`; they write outside the repository or pool graphs into a shared global graph.
-4. **Output ownership**: local graphs, caches and exports stay ignored. Daily main automation alone updates the separate tracked snapshot through a signed PR and retains revision-labelled artifacts. Preserve existing semantic caches; see `docs/graphify.md` before migration.
+4. **Output ownership**: local graphs, caches and exports stay ignored. Daily main automation keeps a revision-labelled snapshot as an Actions artifact only; nothing commits graphs or opens graph pull requests. Preserve existing semantic caches; see `docs/graphify.md` before migration.
 5. **MCP**: stdio through `sh tools/graphify/graphify mcp`. Shared HTTP serving is for the maintainer's private Graphify Cloud, not a repository.
 
 ## Companions

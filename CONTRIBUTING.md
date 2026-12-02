@@ -212,7 +212,7 @@ This installs Graphify if missing and composes post-event hooks. Tool upgrades a
 1. Ask questions with `sh tools/graphify/graphify query "<question>"`.
 1. After changing code, run `sh tools/graphify/graphify update`. Never stage, commit or push generated output.
 
-A stale graph never blocks a pull request. PR workflows neither generate nor publish graphs. Daily main automation updates the separate tracked snapshot through a signed PR with normal checks and retains revision-labelled artifacts. The commit-msg guard rejects manual generated-output changes while preserving source/config commits and removal of legacy tracked local output; see [local navigation and migration](docs/graphify.md).
+A stale graph never blocks a pull request. PR workflows neither generate nor publish graphs. Daily main automation keeps a revision-labelled snapshot as an Actions artifact and never commits it or opens a pull request. The commit-msg guard rejects added or changed generated output while preserving source/config commits and removal of legacy tracked local output; see [local navigation and migration](docs/graphify.md).
 AI agents find the full instructions in `.agents/skills/graphify/SKILL.md`.
 
 ## <a id="MinorContributions"></a>Minor contributions

@@ -1,7 +1,7 @@
 <!-- Synced from Resnovas/.github templates/docs/graphify.md. -->
 # Local graph navigation
 
-Graphify is a navigation aid, not a merge gate. `graphify-out/graph.json` and caches are ignored local build products. Never stage, commit, force-add or push local regenerated output. Only repository automation updates the separate tracked `graphify-snapshot/` navigation files. Source architecture checks remain independently required.
+Graphify is a navigation aid, not a merge gate. `graphify-out/graph.json` and caches are ignored local build products. Never stage, commit, force-add or push local regenerated output. No graph file is tracked; the shared main copy is an Actions artifact. Source architecture checks remain independently required.
 
 ## Setup and freshness
 
@@ -21,7 +21,7 @@ Before merging the migration, preserve source work and back up any local `graphi
 
 Run setup after migration. The installer backs up existing post-event hooks, replaces only bounded Graphify-owned marker blocks, and preserves foreign shell commands and their exit statuses. It refuses ambiguous markers, symlinks and non-shell hooks for manual composition. Pre-commit and commit-msg are never replaced by Graphify. If setup reports a pre-commit ownership mismatch, integrate the existing repository verification runner explicitly rather than deleting or bypassing it.
 
-The existing house commit-msg check rejects force-added local output and manual snapshot changes because committing them causes merge conflicts; graph updates are handled only by repository automation. Normal source/configuration changes and removal of formerly tracked local output remain allowed. Message-only or emergency-check switches do not bypass this guard. Local hook/context checks are accident prevention, not authentication or a replacement for GitHub protections.
+The existing house commit-msg check rejects force-added local output and any added or changed `graphify-snapshot/` file, because committing graphs causes merge conflicts; no automation commits them either. Normal source/configuration changes and removal of formerly tracked local output remain allowed. Message-only or emergency-check switches do not bypass this guard. Local hook/context checks are accident prevention, not authentication or a replacement for GitHub protections.
 
 The output attributes no longer select the legacy merge driver. Its local Git configuration is deliberately retained because linked worktrees may still need it. Once every sibling worktree has migrated, inspect `git config --get-regexp '^merge\.graphify\.'` and remove only the known upstream Graphify entries if desired; do not remove custom configuration or edit a shared config blindly.
 
@@ -29,8 +29,8 @@ Owners of in-flight branches should remove only obsolete generated graph changes
 
 ## Shared daily snapshots
 
-The migrated `house-graphify.yml` calls `graphify-snapshot.yml` at 04:23 UTC daily and on manual dispatch from `main`. It captures the event's main SHA, generates locally without model credentials, then proposes only `graphify-snapshot/graph.json` and `graphify-snapshot/provenance.json` on the dedicated `house/graphify-navigation` automation branch. The existing repository-scoped App token creates signed commits and triggers normal PR checks. No direct-main push, automatic merge or protection bypass occurs. This replaces the earlier artifact-only proposal; it does not allow graph generation in PR workflows or generated changes on feature/fix branches.
+`house-graphify.yml` calls `graphify-snapshot.yml` at 04:23 UTC daily and on manual dispatch from `main`. It captures the event's main SHA, generates locally without model credentials, and uploads `graph.json` and `provenance.json` as a revision-labelled Actions artifact kept for seven days. That is the only publication: the job is read-only, holds no App token, and never commits, pushes or opens a pull request. PR workflows neither generate nor publish graphs.
 
-The same run retains revision-labelled graph/provenance artifacts for seven days. A snapshot may be over a day old after a failed run or pending publication PR. Inspect `source_sha`, `generator_version`, `fingerprint` and `configuration_sha256`; a snapshot is not evidence of current main or PR correctness. Local regeneration always writes ignored `graphify-out/`, never the tracked snapshot, and excludes the snapshot from its source fingerprint. Rebase source branches onto new main snapshots without regenerating or editing the tracked files.
+Download the artifact from the run when a shared copy helps; otherwise build locally. Inspect `source_sha`, `generator_version`, `fingerprint` and `configuration_sha256`; a snapshot is not evidence of current main or PR correctness. Repositories that tracked `graphify-snapshot/` under the retired pull-request publisher remove it with an ordinary commit; the guard allows the deletion.
 
-The approved initial publisher rollout is only Resnovas/Eventiva and Resnovas/.github. The legacy reusable `graphify.yml` is retained for unmigrated callers so publishing this source does not change other repositories live. Do not merge Graphify-related house-sync proposals elsewhere until their owners approve migration, untracking and setup integration. Other repositories are not accepted adopters merely because templates were published.
+The approved rollout is only Resnovas/Eventiva and Resnovas/.github; other repositories that receive the caller skip the job. The legacy reusable `graphify.yml`, which opened refresh pull requests, is removed. Do not merge Graphify-related house-sync proposals elsewhere until their owners approve migration, untracking and setup integration. Other repositories are not accepted adopters merely because templates were published.

@@ -18,7 +18,7 @@ Query before broad searching:
 
 Queries refresh first, including dirty edits, deletions and branch changes. Open the referenced source before changing it: a graph is a map, not proof. Use `mcp --print-config` for a stdio endpoint that refreshes before each read. If navigation is unavailable, report it and use text search.
 
-After edits, `update` refreshes atomically using local parsers only. `check` diagnoses local freshness, not merge readiness. Never stage, commit, force-add or push local generated output. Only daily main automation updates the separate tracked `graphify-snapshot/` files through a signed PR. The commit-msg guard rejects manual graph changes; source/config changes and legacy output removals remain allowed. PR workflows neither generate nor publish graphs.
+After edits, `update` refreshes atomically using local parsers only. `check` diagnoses local freshness, not merge readiness. Never stage, commit, force-add or push local generated output. Daily main automation publishes the shared copy only as an Actions artifact; nothing commits graph files or opens graph pull requests. The commit-msg guard rejects added or changed graph files; source/config changes and legacy output removals remain allowed. PR workflows neither generate nor publish graphs.
 
 Read `docs/graphify.md` before migration or cache handling. Preserve semantic caches before untracking; never delete them or rewrite another owner's branch. Historical examples remain untouched. The migrated attributes do not select a merge driver; retain dormant shared Git configuration while sibling worktrees still use it.
 
