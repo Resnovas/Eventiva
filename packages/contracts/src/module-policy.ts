@@ -23,6 +23,8 @@ interface KernelErrorFields {
     readonly module: string;
     /** Closed dependency path, present only for cycle failures. */
     readonly cycle?: ReadonlyArray<ModuleId>;
+    /** Required capability not bound to a listed provider, present only on `provider-unavailable` failures naming it. */
+    readonly capability?: ModuleId;
     readonly reason:
         | 'invalid-contract'
         | 'duplicate'
@@ -56,12 +58,32 @@ const KernelErrorBase: new (
 /**
  * Report a closed lifecycle/admission failure without leaking module configuration or arbitrary causes.
  * `module` is the module ID concerned, or a bracketed scope such as `<platform>` when no single module is at fault.
+ * A `provider-unavailable` failure that names its `capability` also explains how to fix it in `message`.
  *
  * @since 0.0.1
  * @example
  * const error = new KernelError({ module: 'feature', reason: 'assurance-unmet' });
  */
-export class KernelError extends KernelErrorBase {}
+export class KernelError extends KernelErrorBase {
+    /**
+     * Keep the closed failure fields. When a `provider-unavailable` failure names the missing `capability`, set a
+     * fixed operator message built only from the module and capability identifiers; every other failure keeps an
+     * empty message. The message is not enumerable, so equality, keys and JSON still hold the fields alone.
+     *
+     * @param fields - The closed failure fields; never configuration, secrets or raw causes.
+     * @example
+     * const unbound = new KernelError({ module: 'ecommerce', reason: 'provider-unavailable', capability: 'records' });
+     */
+    constructor(fields: KernelErrorFields) {
+        super(fields);
+        if (fields.reason === 'provider-unavailable' && fields.capability !== undefined)
+            Object.defineProperty(this, 'message', {
+                configurable: true,
+                writable: true,
+                value: `Module ${fields.module} requires capability ${fields.capability}, but it is not bound to a provider in the module list. List a provider module for ${fields.capability} and bind it explicitly.`,
+            });
+    }
+}
 
 /**
  * No permissive default. Admission verifies provenance, not just the manifest's self-assertion.

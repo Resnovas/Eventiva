@@ -77,6 +77,11 @@
             "types": "./dist/kernel-runtime.d.ts",
             "default": "./dist/kernel-runtime.js"
         },
+        "./module-catalogue": {
+            "@eventiva/source": "./src/module-catalogue.ts",
+            "types": "./dist/module-catalogue.d.ts",
+            "default": "./dist/module-catalogue.js"
+        },
         "./resource": {
             "@eventiva/source": "./src/resource.ts",
             "types": "./dist/resource.d.ts",
