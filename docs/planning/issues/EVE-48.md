@@ -68,3 +68,7 @@ This comment thread is synced to a corresponding [GitHub issue](https://github.c
 ## Repository context (human-maintained)
 
 Add implementation notes here, with source links. This section never grants owner approval.
+
+### Decision INT-1 keeps the official SDK out of runtime source - 2026-11-30
+
+Owner decision INT-1 ([ADR-0009](../../adr/0009-first-party-effect-native-interop-integrations.md), section 2.5) keeps the official MCP SDK, which depends on zod, out of first-party runtime source, so this page's "Effect service wrapping the official MCP server SDK in one integration module" is superseded and no SDK version is approved for runtime use. Plane EVE-368 applies section 2.5 before this work starts: rewrite in Effect on Effect Schema MCP protocol models in `@eventiva/contracts`, question the need, or only then wrap it as a `capability:interop` integration. Whether the conformance tests may drive the official SDK client is not settled: ask on the work item, and treat it as not allowed until the owner answers.

@@ -2,6 +2,10 @@
 
 Last checked: 2026-11-17. This is an index, not a new approval register. The owning Linear decision governs; detailed contracts stay in the linked architecture/feature document. `Approved direction` does not mean every implementation or target is accepted.
 
+## Decision INT-1: first-party code stays Effect-native; other ecosystems only through optional interop integrations - 2026-11-30
+
+Jonathan recorded owner decision INT-1 on the Plane Eventiva project page of that name and revised it at 12:10 and 12:12 the same day (in force; Plane EVE-367 brings it into the repository). [ADR-0009](../adr/0009-first-party-effect-native-interop-integrations.md) holds the full record and [AGENTS.md](../../AGENTS.md#first-party-code-and-interop-integrations-decision-int-1) the agent summary. First-party code, meaning every project except interop integrations (the existing `packages/integrations/*` vendor adapters included), never imports (type-only imports included), declares, re-exports or names the types of a restricted library (an illustrative, non-exhaustive list including Zod, the AI SDK and AG-UI), and its runtime source never reaches one even indirectly, so the official MCP and ACP SDKs, which depend on zod, stay out; Plane EVE-368 handles those protocols in Effect first. First-party code calls models only through Effect AI or plain HTTP on `@effect/platform`. Interop integrations are projects at `packages/integrations/<ecosystem>` (published as `@eventiva/integrations.<name>`, tagged `type:integration` and `capability:interop`, tested in `tests/integrations/<name>`) whose only job is converting between one canonical format and one external ecosystem's format; only `apps/server` and `apps/client` compose them, behind default-off flags. INT-1 keeps [effect-ai-only](#effect-ai-only) and the boundary rules in [foundation.md](../foundation.md#boundaries) and `eslint.config.mjs`. Anything it does not explicitly allow is not allowed; unclear cases go to the owner on the work item. It supersedes the 2026-10-31 AI SDK sentences on Plane EVE-46 ([Linear EVE-13](issues/EVE-13.md) here, including "AI SDK" in its D3 house AI reference list), Plane EVE-263's "Decided: AI SDK alongside Effect AI for models (D2)" ([Linear EVE-47](issues/EVE-47.md) here) and, for Eventiva only, every AI SDK recommendation in the house AI reference. Its Plane item numbers are not the Linear issues of the same numbers. This entry adds no dependency, project, tag or lint; Plane EVE-357 owns the lint and the `capability:interop` tag.
+
 ## Nx Cloud remote cache and Nx agent integration - 2026-11-28
 
 Jonathan connected Nx Cloud workspace `6b0b555e63e0c9c562b7cc69` in [Resnovas/Eventiva#1171](https://github.com/Resnovas/Eventiva/pull/1171) (merged 22:34 UTC) and scoped the follow-up in Plane EVE-334 (Nx agent integration and per-machine remote cache) and Plane EVE-333 (CI wiring and self-healing). Those Plane numbers are not the Linear issues of the same numbers. [docs/nx-cloud.md](../nx-cloud.md) records the setup. On 2026-11-29, in the agent session that delivered [Resnovas/Eventiva#1188](https://github.com/Resnovas/Eventiva/pull/1188) (not a PR comment), Jonathan decided: "the env setup can write, the prs can read when authenticated." Asked whether "the env" meant CI's `nx-cloud-write` environment, so that machines stay read-only, he answered: "thats what i meant". Only the static and test jobs of a CI push to `main` write, as since Plane EVE-333 ([Resnovas/Eventiva#1180](https://github.com/Resnovas/Eventiva/pull/1180)). Machines set up by the guide and authenticated pull requests read. He reports Nx Cloud's Default access level set to `none` and Logged in users to `read-only` ("default set to no-cache and logged in is read only default"). Not yet accepted, and waiting on Jonathan's review: the unpinned `nx-mcp@latest` that `nx mcp` runs and the unpinned Nx Claude Code plugin.
@@ -540,7 +544,7 @@ provisioning, new dependency or production activation;
 | [no-agent-sql](#no-agent-sql) | Agents use canonical actions rather than SQL tools; the accepted capability-map exclusions remain excluded until the owner changes them. | 2026-10-31T22:08:17.505Z | recorded-owner-direction |
 | [phase-one-original-proposal](#phase-one-original-proposal) | The original phase-one issue filing proposes actions, config, storage, identity, telemetry, events, HTTP, agent, inbound protocols, screens and collaboration as individual work packets. | 2026-10-31T22:32:36.606Z | proposal |
 | [vendor-neutral-telemetry](#vendor-neutral-telemetry) | Keep Effect spans/logs/metrics protocol-neutral, export OTLP directly without a collector, and provide product events/flags/error/LLM services behind replaceable integration layers and an off/no-op mode. | 2026-10-31T22:46:00.372Z | recorded-owner-direction |
-| [effect-ai-only](#effect-ai-only) | Eventiva uses Effect AI and Effect Schema through one authorized Action invocation path, without Zod, the AI SDK or the MCP SDK on main. The recorded Eventiva override sets aside the house AI-SDK-alongside-Effect rule. | 2026-10-31T22:47:42.062Z | recorded-owner-direction |
+| [effect-ai-only](#effect-ai-only) | Eventiva uses Effect AI and Effect Schema through one authorized Action invocation path, without Zod, the AI SDK or the MCP SDK on main. The recorded Eventiva override sets aside the house AI-SDK-alongside-Effect rule. Kept and refined by owner decision INT-1 (2026-11-30): optional capability:interop integrations are added, and no first-party runtime source may reach a restricted library, even through a protocol SDK; in that sense &quot;on main&quot; now means in first-party code. | 2026-10-31T22:47:42.062Z | recorded-owner-direction |
 | [effect-ai-upgrade-proposals](#effect-ai-upgrade-proposals) | The same agent-stack decision proposes a later Effect upgrade, chat UI, provider selection and import enforcement; these follow-ups are not approved by the accepted Effect-AI-only boundary. | 2026-10-31T22:47:42.062Z | proposal |
 | [posthog-preferred-platform](#posthog-preferred-platform) | PostHog is the preferred telemetry/analytics/flags/replay/error/AI platform through Eventiva-owned neutral contracts, not embedded domain dependencies. | 2026-10-31T22:49:39.693Z | recorded-owner-direction |
 | [cluster-base-and-order](#cluster-base-and-order) | Retain Effect Cluster as the server sharding/load-distribution base, addressing platform gaps before dependent agent-run work. | 2026-10-31T22:55:45.695Z | recorded-owner-direction |
@@ -1668,7 +1672,7 @@ Keep Effect spans/logs/metrics protocol-neutral, export OTLP directly without a 
 
 ### effect-ai-only
 
-Eventiva uses Effect AI and Effect Schema through one authorized Action invocation path, without Zod, the AI SDK or the MCP SDK on main. The recorded Eventiva override sets aside the house AI-SDK-alongside-Effect rule.
+Eventiva uses Effect AI and Effect Schema through one authorized Action invocation path, without Zod, the AI SDK or the MCP SDK on main. The recorded Eventiva override sets aside the house AI-SDK-alongside-Effect rule. Kept and refined by owner decision INT-1 (2026-11-30): optional capability:interop integrations are added, and no first-party runtime source may reach a restricted library, even through a protocol SDK; in that sense "on main" now means in first-party code.
 
 - Authority: **recorded-owner-direction**. This records evidence, not a new approval.
 - Source timestamp: 2026-10-31T22:47:42.062Z. Comment creation time is evidence time, not necessarily the time of the owner's instruction.
@@ -1676,7 +1680,7 @@ Eventiva uses Effect AI and Effect Schema through one authorized Action invocati
 - Evidence: [EVE-13/1c50bea8-cbf2-4cff-b089-ddaee70739a1](https://linear.app/resnovas/issue/EVE-13/establish-modular-core-foundations-for-database-adapters-expo-and#comment-1c50bea8-cbf2-4cff-b089-ddaee70739a1).
 - Implementation: Recorded policy direction; whole-issue implementation and acceptance are not independently established by this source review.
 - Concrete outstanding parameters: Exact current dependency pins must come from the accepted foundation matrix; old0.33.x approval does not approve the later proposed upgrades/providers.
-- Superseded by: None explicitly established in this record. No whole-record replacement established; subsequent refinements retain their own cited scope.
+- Superseded by: None explicitly established in this record. Not replaced. Kept by owner decision INT-1 (Jonathan, 2026-11-30, revised 12:10 and 12:12, Plane decision page; full record docs/adr/0009-first-party-effect-native-interop-integrations.md). First-party code, meaning every project except interop integrations as INT-1 section 1 defines them (packages/integrations/<ecosystem>, tagged type:integration and capability:interop, conversion as the only job), stays Effect AI and Effect Schema only: no Zod, no AI SDK and no other restricted library, and no dependency on an interop integration except where the apps' composition roots compose one behind a default-off flag. INT-1 adds only that interop exception. Its section 2.5 keeps restricted libraries out of first-party runtime source even indirectly, so the official MCP and ACP SDKs, which depend on zod, stay out of first-party runtime source, and because INT-1 keeps this decision they stay out of first-party tests, scripts and generators too unless the owner decides otherwise; Plane EVE-368 applies the section 2.5 order (rewrite in Effect, question the need, or as a last resort an optional, default-off interop integration). INT-1 also allows restricted libraries (such as zod in schema-zod, ai in ai-sdk-ui and @ag-ui/* in ag-ui), each for its own ecosystem, only inside capability:interop projects. Plane dates effect-ai-only 2026-11-26; this record cites its 2026-10-31 Linear EVE-13 source.
 
 ### effect-ai-upgrade-proposals
 
@@ -2191,7 +2195,7 @@ Eventiva owns its Effect-native action/server/auth/data framework; map upstream 
 - Scope: [EVE-13](issues/EVE-13.md), [EVE-15](issues/EVE-15.md).
 - Evidence: [EVE-13/description](https://linear.app/resnovas/issue/EVE-13/establish-modular-core-foundations-for-database-adapters-expo-and).
 - Implementation: The description explicitly reports the refined owner choice; historical upstream observations and spike outcomes are not fresh implementation proof.
-- Concrete outstanding parameters: Read pinned upstream source, retain MIT attribution, prioritize capability ports and keep vendor boundaries in integration modules. House AI libraries complement Effect; every additional dependency still needs approval.
+- Concrete outstanding parameters: Read pinned upstream source, retain MIT attribution, prioritize capability ports and keep vendor boundaries in integration modules. The house AI libraries no longer complement Effect here: under owner decision INT-1 (2026-11-30, docs/adr/0009-first-party-effect-native-interop-integrations.md) first-party code calls models only through Effect AI or plain HTTP, and restricted libraries such as the AI SDK appear only in optional capability:interop integrations in packages/integrations/, composed by the apps behind default-off flags. Every additional dependency still needs approval.
 - Superseded by: None explicitly established in this record. The later framework-ownership paragraph expressly supersedes the earlier thin-adapter/as-is upstream-runtime interpretation, not architecture-01 capability parity.
 
 ### screen-awareness-and-action-registration
@@ -4496,7 +4500,7 @@ Expose the authorized action inventory through MCP with permission-preserving id
 - Evidence: [EVE-48/description](https://linear.app/resnovas/issue/EVE-48/p19-build-inbound-mcp-from-the-action-inventory).
 - Implementation: No HTTP/stdio SDK conformance or live client verified.
 - Concrete outstanding parameters: Approve exact MCP SDK version; test tool parity, denied calls, cancellation and approval elicitation versus pending-link fallback on both supported transports.
-- Superseded by: None explicitly established in this record. Mentioned candidate SDK version is not a dependency approval.
+- Superseded by: None explicitly established in this record. Mentioned candidate SDK version is not a dependency approval. Owner decision INT-1 (2026-11-30, section 2.5) keeps the official MCP SDK, which depends on zod, out of first-party runtime source, so this item's "Effect service wrapping the official MCP server SDK" approach is superseded: Plane EVE-368 applies the section 2.5 order (rewrite in Effect on Effect Schema protocol models, question the need, or only then an interop integration) before this work starts.
 
 ### platform-inbound-acp-spec
 
@@ -4508,7 +4512,7 @@ Expose Eventiva's agent over authenticated inbound ACP stdio with durable sessio
 - Evidence: [EVE-49/description](https://linear.app/resnovas/issue/EVE-49/p110-build-inbound-acp-so-editors-can-drive-eventivas-agent).
 - Implementation: No SDK transport test or editor/version check verified.
 - Concrete outstanding parameters: Approve exact ACP SDK; prove initialize/new/load/prompt/permission/cancel, and one real editor. Keep experimental network transports disabled until separately stable/approved.
-- Superseded by: None explicitly established in this record. No explicit replacement established.
+- Superseded by: None explicitly established in this record. No explicit replacement established. Owner decision INT-1 (2026-11-30, section 2.5) keeps the official ACP SDK, which depends on zod, out of first-party runtime source; Plane EVE-368 decides the approach before this work starts, so no ACP SDK version is to be approved for runtime use.
 
 ### platform-screen-awareness-spec
 
@@ -4543,8 +4547,8 @@ Run turns through inventory-derived tools, approval pause/resume, redacted error
 - Scope: [EVE-52](issues/EVE-52.md).
 - Evidence: [EVE-52/description](https://linear.app/resnovas/issue/EVE-52/p18a-build-the-agent-turn-loop-with-actions-as-tools).
 - Implementation: No scripted-model or 200-action tool-search tests verified.
-- Concrete outstanding parameters: Approve exact AI dependencies, tool-search selection semantics and persisted pause boundaries; test read/approved write/denial/error cases without secrets in prompts.
-- Superseded by: None explicitly established in this record. Relative latest-major discussion is not an exact approved dependency set.
+- Concrete outstanding parameters: Approve exact Effect AI provider packages, tool-search selection semantics and persisted pause boundaries; test read/approved write/denial/error cases without secrets in prompts.
+- Superseded by: None explicitly established in this record. Relative latest-major discussion is not an exact approved dependency set. Owner decision INT-1 (2026-11-30) supersedes the source's AI SDK wording (streamText, the AI SDK mock provider and the AI SDK version): the turn loop calls models only through Effect AI or plain HTTP.
 
 ### platform-model-provider-launch-direction
 
@@ -4568,7 +4572,7 @@ Use one tenant-scoped persisted conversation model across surfaces, with bounded
 - Evidence: [EVE-55/description](https://linear.app/resnovas/issue/EVE-55/p18d-build-chat-threads-and-message-projections).
 - Implementation: No persisted stream/HTTP/projection roundtrip executed.
 - Concrete outstanding parameters: Define exact message-format compatibility, sharing authority, trimming limits and change-feed cursor behavior; preserve permission filtering across cached/offline projections.
-- Superseded by: None explicitly established in this record. No explicit replacement established.
+- Superseded by: None explicitly established in this record. No explicit replacement established. Under owner decision INT-1 (2026-11-30), first-party threads use the canonical agent message parts, not the source's AI SDK UI message format; that format appears only in the optional @eventiva/integrations.ai-sdk-ui interop integration (capability:interop).
 
 ### platform-outbound-harness-memory-spec
 
@@ -4580,7 +4584,7 @@ Support outbound ACP under the same permission policy, user/tenant-editable agen
 - Evidence: [EVE-56/description](https://linear.app/resnovas/issue/EVE-56/p18e-build-the-agent-harness-outbound-acp-agent-memory-and-context).
 - Implementation: No outbound transport/resume or memory deletion tests inspected.
 - Concrete outstanding parameters: Approve exact nondeprecated ACP SDK and external process boundary, map permissions/cancel/loadSession, and test memory tenancy, deletion and secret-redacted context reconstruction.
-- Superseded by: None explicitly established in this record. No external-agent unrestricted authority is granted.
+- Superseded by: None explicitly established in this record. No external-agent unrestricted authority is granted. Owner decision INT-1 (2026-11-30, section 2.5) keeps the official ACP SDK, which depends on zod, out of first-party runtime source; Plane EVE-368 decides the approach before this work starts.
 
 ### platform-native-otlp-spike-spec
 
@@ -4866,8 +4870,8 @@ Avoid Zod in the action-projection spike while preserving a single Effect Schema
 - Source timestamp: 2026-10-31T22:37:43.234Z. Comment creation time is evidence time, not necessarily the time of the owner's instruction.
 - Scope: [EVE-14](issues/EVE-14.md).
 - Evidence: [EVE-14/542a6bd6-5968-4c9b-b3e4-64c05488a788](https://linear.app/resnovas/issue/EVE-14/s1-prove-one-effect-action-serves-ui-mcp-and-ai-sdk-from-one-inventory#comment-542a6bd6-5968-4c9b-b3e4-64c05488a788).
-- Implementation: Agent explicitly reports owner request and ten Effect-only tests; no owner override dropping AI SDK is recorded.
-- Concrete outstanding parameters: Resolve any AI SDK/Effect AI coexistence conflict explicitly before production adoption; do not infer approval of removing the mandated SDK.
+- Implementation: Agent explicitly reports owner request and ten Effect-only tests; this source records no owner override dropping the AI SDK, which effect-ai-only records later the same day.
+- Concrete outstanding parameters: The AI SDK question is settled: effect-ai-only set the house AI SDK rule aside, and owner decision INT-1 (2026-11-30) keeps first-party code on Effect AI or plain HTTP, with the AI SDK only in optional capability:interop integrations. Production adoption of the spike still needs normal review.
 - Superseded by: None explicitly established in this record. Supersedes incompatible Zod-based spike approach only.
 
 ### platform-capability-matrix-spec
