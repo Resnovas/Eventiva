@@ -81,7 +81,7 @@ Each has one job, so a pull request gets one summary and each finding comes from
 | GitHub Copilot code review | The security and permissions pass: workflow permissions, tokens and secrets, injection, and the least-privilege fallbacks for forks, Dependabot and other outside triggers. No style comments and no summary. The house ruleset requests it on every pull request, drafts included, and again on each push. | `.github/copilot-instructions.md`, `.github/instructions/*.instructions.md` |
 | Qodo Merge | Checks the change against its ticket, and reviews its tests and edge cases. A few findings at most; no description and no style comments. | `.pr_agent.toml` |
 | Cursor Bugbot | Logic bugs. No summary. | `.cursor/BUGBOT.md` |
-| Graphify | Navigation from ignored local graphs or automation-owned main snapshots; not PR acceptance. Daily snapshot PRs retain normal required checks and reviews. | `.graphifyignore`, the daily Graphify snapshot workflow |
+| Graphify | Navigation from ignored local graphs or daily main snapshot artifacts; not PR acceptance. No automation commits graphs or opens graph pull requests. | `.graphifyignore`, the daily Graphify snapshot workflow |
 | Cursor approval agent | Approves low-risk pull requests under the [Approval Policy](APPROVAL_POLICY.md). | `APPROVAL_POLICY.md` |
 
 Every bot reads the repository's `AGENTS.md` and this repository's policies, and skips the same files: vendored source under `externals/`, the code graph, build output, generated schemas and reference pages, lockfiles and changelogs.

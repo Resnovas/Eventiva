@@ -1,5 +1,6 @@
 # house:managed:begin - synced from Resnovas/.github templates/.github/workflows/house-graphify.yml. Edits inside this block are overwritten.
-# Navigation only. No PR trigger or freshness gate.
+# Navigation only: a daily or manual Actions artifact built from main.
+# No PR trigger, no generated commits or pull requests, no freshness gate.
 name: House graphify
 
 on:
@@ -13,13 +14,9 @@ jobs:
   house-graphify:
     # Initial rollout is explicitly limited to these two repositories.
     if: (github.repository == 'Resnovas/Eventiva' || github.repository == 'Resnovas/.github') && github.ref == 'refs/heads/main'
-    uses: Resnovas/.github/.github/workflows/graphify-snapshot.yml@e0eaf130aec53f396067b148696ca9d62b03edc9
+    # Read-only and credential-free, so it follows main like the other house callers.
+    uses: Resnovas/.github/.github/workflows/graphify-snapshot.yml@main
     permissions:
       contents: read
-    with:
-      publication-message: 'chore(graphify): publish scheduled navigation snapshot'
-      app-id: ${{ vars.RESNOVAS_BOT_APP_ID }}
-    secrets:
-      private-key: ${{ secrets.RESNOVAS_BOT_PRIVATE_KEY }}
 # house:managed:end
 # house:local - add further jobs below, indented under jobs.

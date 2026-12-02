@@ -292,44 +292,22 @@ export const checkStagedText = (diff) => {
 const git = (...args) => execFileSync('git', args, { encoding: 'utf8', maxBuffer: 512 * 1024 * 1024 })
 
 /**
- * Reject generated content before message exemptions or staged-text switches.
- * Only legacy local-output deletions and its two configuration files are ordinary changes.
- * Workflow context is an accident guard, not authentication; GitHub permissions,
- * signed automation PRs and required reviews/checks remain the security boundary.
+ * Reject generated graph content before message exemptions or staged-text switches.
+ * Graphify output is never committed: local graphs are ignored build products and
+ * main navigation is published only as an Actions artifact. Deleting formerly
+ * tracked output, and the two graphify-out configuration files, stay ordinary changes.
+ * This is an accident guard, not authentication.
  *
- * @param {string} message - Complete proposed commit message.
- * @returns {{ problems: string[], automation: boolean }} Guard decision without publishing its configured value.
+ * @returns {string[]} Problems to report; empty when the staged change carries no graph output.
  */
-const checkGeneratedGraph = (message) => {
+const checkGeneratedGraph = () => {
   const fields = git('diff', '--cached', '--name-status', '--no-renames', '-z').split('\0')
   const changes = []
   for (let i = 0; i + 1 < fields.length; i += 2) changes.push({ status: fields[i], path: fields[i + 1] })
-  const generated = changes.filter(({ status, path }) => path.startsWith('graphify-snapshot/') ||
-    (path.startsWith('graphify-out/') && !['graphify-out/.gitignore', 'graphify-out/.gitattributes'].includes(path) && status !== 'D'))
-  if (generated.length === 0) return { problems: [], automation: false }
-  const denied = { problems: ['Generated graph commits cause merge conflicts; graph updates are handled only by repository automation. Unstage generated output and commit source/configuration changes instead.'], automation: false }
-  // No cache, local graph, source change, rename or deletion can ride the publisher exception.
-  const outputs = ['graphify-snapshot/graph.json', 'graphify-snapshot/provenance.json']
-  if (!changes.every(({ status, path }) => ['A', 'M'].includes(status) && outputs.includes(path))) return denied
-  const env = process.env
-  if (env.GITHUB_ACTIONS !== 'true' || !['schedule', 'workflow_dispatch'].includes(env.GITHUB_EVENT_NAME) ||
-    !['Resnovas/Eventiva', 'Resnovas/.github'].includes(env.GITHUB_REPOSITORY) || env.GITHUB_REF !== 'refs/heads/main' ||
-    env.GITHUB_WORKFLOW_REF !== `${env.GITHUB_REPOSITORY}/.github/workflows/house-graphify.yml@refs/heads/main`) return denied
-  try {
-    const event = JSON.parse(readFileSync(env.GITHUB_EVENT_PATH, 'utf8'))
-    if (event.repository?.full_name !== env.GITHUB_REPOSITORY || event.repository?.default_branch !== 'main' ||
-      git('symbolic-ref', '--short', 'HEAD').trim() !== 'main' || git('rev-parse', 'HEAD').trim() !== env.GITHUB_SHA) return denied
-    // Read committed workflow configuration; an unstaged/staged edit cannot grant an exception.
-    const workflow = git('show', 'HEAD:.github/workflows/house-graphify.yml')
-    const values = [...workflow.matchAll(/^      publication-message: '([^'\r\n]+)'$/gm)]
-    if (values.length !== 1 || message.replace(/\r?\n$/, '') !== values[0][1]) return denied
-    const modes = git('ls-files', '--stage', '--', ...outputs).trim().split('\n')
-    if (modes.length !== outputs.length || modes.some((entry) => !entry.startsWith('100644 ') || !/ 0\t/.test(entry))) return denied
-    return { problems: [], automation: true }
-  } catch {
-    // Missing/malformed workflow evidence denies publication without leaking message or event data.
-    return denied
-  }
+  const generated = changes.filter(({ status, path }) => status !== 'D' && (path.startsWith('graphify-snapshot/') ||
+    (path.startsWith('graphify-out/') && !['graphify-out/.gitignore', 'graphify-out/.gitattributes'].includes(path))))
+  if (generated.length === 0) return []
+  return ['Generated graph commits cause merge conflicts and are never committed; graph navigation is rebuilt locally and published by repository automation as a workflow artifact. Unstage generated output and commit source/configuration changes instead.']
 }
 
 const main = () => {
@@ -349,12 +327,12 @@ const main = () => {
     console.error('usage: node tools/dev/commit-check.mjs <message-file> | --message "<text>" [--author "Name <email>"] [--no-diff]')
     return 2
   }
-  const graph = checkGeneratedGraph(message)
-  if (graph.problems.length > 0) {
-    for (const problem of graph.problems) console.error(`commit-check: ${problem}`)
+  const graphProblems = checkGeneratedGraph()
+  if (graphProblems.length > 0) {
+    for (const problem of graphProblems) console.error(`commit-check: ${problem}`)
     return 1
   }
-  if (graph.automation || process.env['HOUSE_SKIP_COMMIT_CHECK'] === '1') return 0
+  if (process.env['HOUSE_SKIP_COMMIT_CHECK'] === '1') return 0
   if (author === undefined) {
     // "Name <email> 1700000000 +0000"
     const ident = git('var', 'GIT_AUTHOR_IDENT').trim().replace(/\s+\d+\s+[+-]\d{4}$/, '')
