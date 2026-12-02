@@ -1,9 +1,9 @@
-<!-- linear:generated:start -->
+<!-- planning:generated:start -->
 # EVE-23: Split core into portable contracts and backend runtime, with a shared schema package
 
-[Live Linear source](https://linear.app/resnovas/issue/EVE-23/split-core-into-portable-contracts-and-backend-runtime-with-a-shared) | [Issue index](README.md) | [Maintained timeline](../timeline.md)
+Plane work item: [EVE-287](https://app.plane.so/tgtgamer/browse/EVE-287/) | [Issue index](README.md) | [Maintained timeline](../timeline.md)
 
-Snapshot: 2026-11-17; Linear updated: 2026-11-15T22:28:43.113Z. Generated source mirror; edit Linear and refresh, not this region.
+Snapshot: 2026-11-17; source updated: 2026-11-15T22:28:43.113Z. Generated archive record; regenerate with node tools/documentation/issue-archive.mjs, do not edit this region.
 
 | Field | Value |
 | --- | --- |
@@ -21,15 +21,15 @@ Snapshot: 2026-11-17; Linear updated: 2026-11-15T22:28:43.113Z. Generated source
 
 ## Publication omissions and authority
 
-Enumerated visible EVE set: 259; mirrored: 258. Enumeration timestamp: 2026-11-17T07:42:41.684Z. EVE-10 is deliberately excluded under Jonathan's 2026-11-17 instruction because it belongs to a different repository; its Linear/GitHub records are not deleted by this tool. The identifier hash above, when shown, covers mirrored issues only.
+Enumerated visible EVE set: 259; archived: 258. Enumeration timestamp: 2026-11-17T07:42:41.684Z. EVE-10 is deliberately excluded under Jonathan's 2026-11-17 instruction because it belongs to a different repository; its tracker and GitHub records are not deleted by this tool. The identifier hash above, when shown, covers archived issues only.
 
-Descriptions and all returned comment pages are synchronized verbatim, except reserved generation-marker escaping. Acceptance criteria, prose blockers and decisions stay in their source context below; no approval is inferred from a label, status, author name or automated summary. The latest binding owner comment governs until the human timeline/decision index is updated. Missing authors are marked unavailable; no comments means a successfully enumerated empty connection. Attachment titles are retained when supplied by the acquisition service, but binary content and short-lived signed download URLs are not mirrored. Follow the live source to download attachments; linked external documents and deleted/inaccessible comments are not proven captured.
+Descriptions and all returned comment pages are archived as captured, except reserved generation-marker escaping and the 2026-12-01 rewrite of tracker links and names (Plane EVE-375). Acceptance criteria, prose blockers and decisions stay in their source context below; no approval is inferred from a label, status, author name or automated summary. The latest binding owner comment governs until the human timeline/decision index is updated. Missing authors are marked unavailable; no comments means a successfully enumerated empty connection. Attachment titles are kept where the capture supplied them. Attachment binaries and signed links were not archived. Linked external documents and deleted or inaccessible comments are not proven captured.
 
-## Linear description
+## Description
 
 ## Binding architecture approval — 2026-11-14
 
-Jonathan approved this architecture on 2026-11-14 after the <issue id="c31b6b08-1532-4a7a-945f-24a70bbab765" label="EVE-23" href="https://linear.app/resnovas/issue/EVE-23/split-core-into-portable-contracts-and-backend-runtime-with-a-shared" />, <issue id="dc89a6af-338c-417b-a352-80cbfb05ec1e" label="EVE-40" href="https://linear.app/resnovas/issue/EVE-40/p11-build-the-action-contract-and-inventory-in-effect-schema" />, <issue id="e4fa521d-c5d2-4f24-ab86-ed41def53953" label="EVE-42" href="https://linear.app/resnovas/issue/EVE-42/p13-build-the-storage-layer-drizzle-on-postgres-and-sqlite-state" /> and <issue id="57425d1f-fae5-49c9-af1e-51cd26f64d20" label="EVE-244" href="https://linear.app/resnovas/issue/EVE-244/scaffold-the-fresh-nx-expo-effect-and-testing-foundation" /> research review. This is architecture approval only: it does not start implementation, approve unlisted dependencies, provision services, change spending limits, or re-enable paid AI gates.
+Jonathan approved this architecture on 2026-11-14 after the [EVE-23](https://app.plane.so/tgtgamer/browse/EVE-287/), [EVE-40](https://app.plane.so/tgtgamer/browse/EVE-270/), [EVE-42](https://app.plane.so/tgtgamer/browse/EVE-268/) and [EVE-244](https://app.plane.so/tgtgamer/browse/EVE-251/) research review. This is architecture approval only: it does not start implementation, approve unlisted dependencies, provision services, change spending limits, or re-enable paid AI gates.
 
 This issue now implements a clean three-package boundary rather than extracting or preserving the archived core:
 
@@ -49,7 +49,7 @@ Decision recorded 2026-11-10: the current implementations under packages/cluster
 
 Do not land the behavior-preserving package extraction attempted before this clarification. No commit-hook exception is approved or needed for relocating its legacy internals into new production packages. Stop before commit or push, preserve the uncommitted work only long enough to report/recover any useful inventory, then revert it safely. Before moving the current package tree, resolve the archive destination because Examples/packages-old already exists; do not overwrite or merge two legacy snapshots silently.
 
-<issue id="c31b6b08-1532-4a7a-945f-24a70bbab765" label="EVE-23" href="https://linear.app/resnovas/issue/EVE-23/split-core-into-portable-contracts-and-backend-runtime-with-a-shared" /> must be re-scoped after the archive/reset to create new portable contracts, runtime and schema package boundaries from scratch. Legacy code is evidence and may inform tests/contracts, but is not copied by default. Behavior that remains required must be justified by the approved product specification rather than preserved solely because the old code implemented it.
+[EVE-23](https://app.plane.so/tgtgamer/browse/EVE-287/) must be re-scoped after the archive/reset to create new portable contracts, runtime and schema package boundaries from scratch. Legacy code is evidence and may inform tests/contracts, but is not copied by default. Behavior that remains required must be justified by the approved product specification rather than preserved solely because the old code implemented it.
 
 ## Goal
 
@@ -57,10 +57,10 @@ Web and native code can import Eventiva's core contracts without pulling in driv
 
 ## Context
 
-* Decisions D5 and D6 on <issue id="5c7aeec2-d49c-4028-9eca-1bc641d3618c" label="EVE-13" href="https://linear.app/resnovas/issue/EVE-13/establish-modular-core-foundations-for-database-adapters-expo-and" /> (2026-10-31).
+* Decisions D5 and D6 on [EVE-13](https://app.plane.so/tgtgamer/browse/EVE-46/) (2026-10-31).
 * At 322ab45 `packages/core` is tagged `type:core`, `layer:backend` and depends on `@effect/cluster`, `@effect/sql-pg`, `@effect/sql-mysql2`, `@effect/platform-node`, `drizzle-orm` beta and more. Its `src/` mixes contracts (config schemas, hook types, typeid) with runtime (cluster platform, SQL layers, observability).
 * Extensions import `type:database` for helpers like `defineExtensionTable`.
-* Packaging rule from <issue id="5c7aeec2-d49c-4028-9eca-1bc641d3618c" label="EVE-13" href="https://linear.app/resnovas/issue/EVE-13/establish-modular-core-foundations-for-database-adapters-expo-and" />: one entry point per module, `sideEffects: false`, no barrels that pull drivers or vendors.
+* Packaging rule from [EVE-13](https://app.plane.so/tgtgamer/browse/EVE-46/): one entry point per module, `sideEffects: false`, no barrels that pull drivers or vendors.
 
 ## Work
 
@@ -76,20 +76,20 @@ Web and native code can import Eventiva's core contracts without pulling in driv
 
 ## Done signal
 
-Landed per the delivery rule (<issue id="5c7aeec2-d49c-4028-9eca-1bc641d3618c" label="EVE-13" href="https://linear.app/resnovas/issue/EVE-13/establish-modular-core-foundations-for-database-adapters-expo-and" /> item 12); comment with evidence.
+Landed per the delivery rule ([EVE-13](https://app.plane.so/tgtgamer/browse/EVE-46/) item 12); comment with evidence.
 
-## Linear comments (4)
+## Comments (4)
 
 ### Comment 635b4fa7-b65c-4473-8848-1bd576b64f69
 
-Author: GitHub. Created: 2026-10-31T21:49:38.427Z; updated: 2026-10-31T21:49:38.397Z. [Live discussion source](https://linear.app/resnovas/issue/EVE-23/split-core-into-portable-contracts-and-backend-runtime-with-a-shared) (comment ID above). Parent: None. Resolved: Not recorded.
+Author: GitHub. Created: 2026-10-31T21:49:38.427Z; updated: 2026-10-31T21:49:38.397Z. Parent: None. Resolved: Not recorded.
 
 This comment thread is synced to a corresponding [GitHub issue](https://github.com/Resnovas/Eventiva/issues/790). All replies are displayed in both locations.
 
 
 ### Comment dbdb9164-6a6c-40c0-a60f-e4d6c4ccecb4
 
-Author: jonathan@resnovas.com. Created: 2026-11-10T23:51:45.962Z; updated: 2026-11-10T23:51:45.896Z. [Live discussion source](https://linear.app/resnovas/issue/EVE-23/split-core-into-portable-contracts-and-backend-runtime-with-a-shared) (comment ID above). Parent: None. Resolved: Not recorded.
+Author: jonathan@resnovas.com. Created: 2026-11-10T23:51:45.962Z; updated: 2026-11-10T23:51:45.896Z. Parent: None. Resolved: Not recorded.
 
 Implementation update from Amp (autonomous). Scope clarification received from the originating thread: EVE-23 extracts driver-free schema building and preserves existing synchronous Drizzle/PostgreSQL behavior. This does not claim full ORM or dialect neutrality. Adapter injection and genuine dialect-neutral generalization remain in EVE-42, with compatibility imports documented. No new third-party dependency is required.
 
@@ -98,7 +98,7 @@ Baseline at ae54174aa209be4c21f00226eebae8a01ed04df6: the exact acceptance comma
 
 ### Comment b1fe4860-87ea-4daf-aa73-c0a7a41eb70f
 
-Author: jonathan@resnovas.com. Created: 2026-11-11T00:12:47.327Z; updated: 2026-11-11T00:12:47.277Z. [Live discussion source](https://linear.app/resnovas/issue/EVE-23/split-core-into-portable-contracts-and-backend-runtime-with-a-shared) (comment ID above). Parent: None. Resolved: Not recorded.
+Author: jonathan@resnovas.com. Created: 2026-11-11T00:12:47.327Z; updated: 2026-11-11T00:12:47.277Z. Parent: None. Resolved: Not recorded.
 
 Amp update (autonomous agent): followed Jonathan's prepended scope correction and stopped the extraction. No commit, push, deployment or commit-hook bypass occurred. The earlier request for a legacy relocation exception is withdrawn; no exception is needed for this abandoned approach.
 
@@ -122,7 +122,7 @@ Safest next step: Jonathan chooses a new, non-colliding archive destination, for
 
 ### Comment 394d211c-7824-41d7-a30d-6b6777d3c5ce
 
-Author: jonathan@resnovas.com. Created: 2026-11-15T03:23:58.855Z; updated: 2026-11-15T03:23:58.532Z. [Live discussion source](https://linear.app/resnovas/issue/EVE-23/split-core-into-portable-contracts-and-backend-runtime-with-a-shared) (comment ID above). Parent: None. Resolved: Not recorded.
+Author: jonathan@resnovas.com. Created: 2026-11-15T03:23:58.855Z; updated: 2026-11-15T03:23:58.532Z. Parent: None. Resolved: Not recorded.
 
 Amp update (autonomous agent): EVE-23 implementation landed on main by direct push under the Eventiva delivery exception. No PR, no new dependency, no change to Smartcloud safeguards or AI-overage controls. docs/architecture/eventiva-platform-and-marketplace.md was not touched.
 
@@ -179,7 +179,7 @@ A CI subscription is watching 7df4217.
 **Left out of EVE-23, by design:** action inventory, JSON Schema, receipts and audit observer (EVE-40); storage adapters that compile `compose` output into tables (EVE-42); real authorisation policy; Cluster dispatch.
 
 **Found, not fixed here:** the test projects' Nx `typecheck` target is an echo placeholder, because their tsconfig sets `noEmit`. For this change I ran `tsc -p tests/<project>/tsconfig.json --noEmit` for runtime, contracts, schema and boundaries, and all were clean.
-<!-- linear:generated:end -->
+<!-- planning:generated:end -->
 
 ## Repository context (human-maintained)
 

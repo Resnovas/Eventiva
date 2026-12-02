@@ -2,7 +2,7 @@
 
 ## Current published state - Gate 1 qualification, 2026-11-29
 
-Refs: Plane EVE-298, Linear [EVE-278](https://linear.app/resnovas/issue/EVE-278), [GitHub #1066](https://github.com/Resnovas/Eventiva/issues/1066). Parent: Plane EVE-244 / Linear [EVE-263](https://linear.app/resnovas/issue/EVE-263) / [GitHub #1037](https://github.com/Resnovas/Eventiva/issues/1037).
+Refs: Plane EVE-298 (archive record [EVE-278](https://app.plane.so/tgtgamer/browse/EVE-298/)), [GitHub #1066](https://github.com/Resnovas/Eventiva/issues/1066). Parent: Plane EVE-244 (archive record [EVE-263](https://app.plane.so/tgtgamer/browse/EVE-244/)) / [GitHub #1037](https://github.com/Resnovas/Eventiva/issues/1037).
 
 This dated reconciliation refreshes core exact-type and acyclic-boundary qualification evidence on `origin/main` `ab6249745` (Node 24.22.3) and closes the bounded fixture gaps identified for Gate 1 without weakening any gate, adding dependencies or changing production runtime code.
 
@@ -35,7 +35,7 @@ This dated reconciliation refreshes core exact-type and acyclic-boundary qualifi
 
 The local-only and pending-combination statements below describe the original lane, not current publication. This additive capsule preserves those historical STARTs, failed commands, ownership approvals and red/green controls. H reconciles evidence only; it does not reimplement declaration closure or add capacity-filling tests. Freshly fetched main is `a959f9ea2042fb6d850d06f953e6bf7abda70a20`, with no adoption of another lane's unpublished work.
 
-H reread the full live [EVE-278](https://linear.app/resnovas/issue/EVE-278) description and terminal comment page on November 20: In Progress, not Done. Actual [GitHub #1066](https://github.com/Resnovas/Eventiva/issues/1066) is OPEN with its [normal linkback](https://github.com/Resnovas/Eventiva/issues/1066#issuecomment-6988298020). The [publication comment](https://linear.app/resnovas/issue/EVE-278#comment-5f259831-6d42-4942-b2eb-d3c3f52ee148), [terminal CI comment](https://linear.app/resnovas/issue/EVE-278#comment-c90fe0a1-a121-4b30-8dcc-6e440586f4e8) and [explicit GitHub mirror](https://github.com/Resnovas/Eventiva/issues/1066#issuecomment-7004838680) supersede the old publication hold, not whole-issue acceptance. H's [START](https://linear.app/resnovas/issue/EVE-278#comment-d957ad4e-f201-463b-8b80-0952e2124870) was independently [read back on GitHub](https://github.com/Resnovas/Eventiva/issues/1066#issuecomment-7032467311).
+H reread the full live [EVE-278](https://app.plane.so/tgtgamer/browse/EVE-298/) description and terminal comment page on November 20: In Progress, not Done. Actual [GitHub #1066](https://github.com/Resnovas/Eventiva/issues/1066) is OPEN with its [normal linkback](https://github.com/Resnovas/Eventiva/issues/1066#issuecomment-6988298020). The tracker publication and terminal CI comments and their [explicit GitHub mirror](https://github.com/Resnovas/Eventiva/issues/1066#issuecomment-7004838680) supersede the old publication hold, not whole-issue acceptance. H's tracker START comment was independently [read back on GitHub](https://github.com/Resnovas/Eventiva/issues/1066#issuecomment-7032467311).
 
 ### Published source and combined evidence
 
@@ -70,7 +70,7 @@ H's first unchanged installed-hook attempt on November 20 fails the telemetry bo
 
 This independent bounded qualification starts from fetched `origin/main`
 `9fb0bda2167be0499a4a3ed729c5fa033f23dd7a`, identical to the clean initial HEAD.
-The live [EVE-278](https://linear.app/resnovas/issue/EVE-278) description and
+The live [EVE-278](https://app.plane.so/tgtgamer/browse/EVE-298/) description and
 terminal two-comment page were read. The actual
 [GitHub issue 1066](https://github.com/Resnovas/Eventiva/issues/1066) is OPEN;
 [normal linkback 6988298020](https://github.com/Resnovas/Eventiva/issues/1066#issuecomment-6988298020)
@@ -103,7 +103,7 @@ type-escape wiring remains PENDING clarification and will not be implemented.
 No new rule, dependency, threshold, production/config path or publication is
 authorized. Shared timeline/generated outputs/tracker status stay coordinator-owned.
 
-Approval source: [Linear SQL amendment](https://linear.app/resnovas/issue/EVE-278#comment-38bb8587-39fc-48fe-9b7a-591aeb3057dc),
+Approval source: tracker SQL amendment comment,
 independently verified as [GitHub 6995860759](https://github.com/Resnovas/Eventiva/issues/1066#issuecomment-6995860759).
 
 ### Approved first-party type-closure amendment START - 2026-11-19
@@ -119,7 +119,7 @@ independent of ownership and must still reject forbidden third-party SQL imports
 No threshold/dependency change or publication is authorized. The earlier pending
 disposition is historical and superseded only within this explicit ownership limit.
 
-Approval source: [Linear ownership-limited amendment](https://linear.app/resnovas/issue/EVE-278#comment-ae187ba8-fd3a-4490-b2c1-7ab6465d6295),
+Approval source: tracker ownership-limited amendment comment,
 independently verified as [GitHub 6995915568](https://github.com/Resnovas/Eventiva/issues/1066#issuecomment-6995915568).
 Both relay comments are dated 2026-11-19; the exact human-selection times are unknown.
 
@@ -233,8 +233,8 @@ The two separately approved gate paths are exactly
 `tools/resources/boundaries.mjs` and `tools/resources/boundaries.test.mjs`.
 No new gate, dependency, rule, threshold, production path or config is introduced.
 The source-only pinned reflection approval is unchanged. See the original factual
-[Linear gap comment](https://linear.app/resnovas/issue/EVE-278#comment-f6332a46-f3b2-4fb3-80d8-7924d751a0ca)
-and independently read
+tracker gap comment
+and its independently read
 [GitHub mirror](https://github.com/Resnovas/Eventiva/issues/1066#issuecomment-6995755993).
 The coordinator received both STARTs and the scoped red/green results.
 
@@ -275,7 +275,7 @@ credentials in process environment, uses the approved digest-pinned PostgreSQL
 container/network. No external database or production resource is used.
 
 Graphify was queried locally before discovery. Graphify Cloud memory and the
-MCP gateway were not connected; connected Linear MCP and authenticated GitHub
+MCP gateway were not connected; connected tracker MCP and authenticated GitHub
 CLI supplied live pair evidence. No SDK API was implemented from memory.
 Shared timeline, generated docs and Graphify are coordinator-owned and unchanged.
 Full verify/smoke, EVE-276 combined qualification, hosted CI, issue Done and

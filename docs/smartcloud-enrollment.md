@@ -51,7 +51,7 @@ The dry run also proposed nine process labels: `needs-disclosure`, `needs-dco`, 
 
 ## AI-credit gate exception
 
-Since 2026-11-13 Eventiva runs without the two default branch ruleset gates that spend GitHub AI credits: the Code Quality merge gate (`code_quality` at errors) and Copilot code review on drafts and pushes (`copilot_code_review`). The owner approved this while the Resnovas Actions and AI-credit budgets are held at USD 0 with hard stop. [EVE-248](https://linear.app/resnovas/issue/EVE-248) tracks restoring them once budgets are approved.
+Since 2026-11-13 Eventiva runs without the two default branch ruleset gates that spend GitHub AI credits: the Code Quality merge gate (`code_quality` at errors) and Copilot code review on drafts and pushes (`copilot_code_review`). The owner approved this while the Resnovas Actions and AI-credit budgets are held at USD 0 with hard stop. [EVE-248](https://app.plane.so/tgtgamer/browse/EVE-250/) tracks restoring them once budgets are approved.
 
 Presets are locked, so the exception uses the house mechanism in `Resnovas/.github` [docs/preset.md#base](https://github.com/Resnovas/.github/blob/main/docs/preset.md#base): `smartcloud/house-base.yml` holds every house value except those two gates, and `smartcloud/house.yml` extends it and adds them. In `.github/smartcloud.yml`, after the `house:local` line:
 
@@ -70,7 +70,7 @@ To end the exception, remove the lines above, point `extends` back at `house.yml
 
 ### EVE-248 deferral - 2026-11-18
 
-Jonathan's explicit decision, [recorded on EVE-248](https://linear.app/resnovas/issue/EVE-248#comment-887d205b), is: "Leave off for now, revisit in January only". The due date is 2027-01-04. Keep the AI-gate override and all budgets unchanged; do not reopen the work before January 2027. No further EVE-248 investigation, including read-only checks, is authorized for this lane. This supersedes the earlier same-day readiness checkpoint, not the historical issue capture. Continue EVE-246/247 independently.
+Jonathan's explicit decision, [recorded on EVE-248](https://app.plane.so/tgtgamer/browse/EVE-250/), is: "Leave off for now, revisit in January only". The due date is 2027-01-04. Keep the AI-gate override and all budgets unchanged; do not reopen the work before January 2027. No further EVE-248 investigation, including read-only checks, is authorized for this lane. This supersedes the earlier same-day readiness checkpoint, not the historical issue capture. Continue EVE-246/247 independently.
 
 ## Checkout fix
 
@@ -78,7 +78,7 @@ Jonathan's explicit decision, [recorded on EVE-248](https://linear.app/resnovas/
 
 ## Archive path timeline (EVE-264)
 
-[EVE-264](https://linear.app/resnovas/issue/EVE-264) records the owner's 2026-11-17 casing decision, authorization and delivery evidence; [EVE-261](https://linear.app/resnovas/issue/EVE-261) receives the coordinated acceptance link, not rename ownership.
+[EVE-264](https://app.plane.so/tgtgamer/browse/EVE-26/) records the owner's 2026-11-17 casing decision, authorization and delivery evidence; [EVE-261](https://app.plane.so/tgtgamer/browse/EVE-245/) receives the coordinated acceptance link, not rename ownership.
 
 - Completed: inventory and coordination, the two-step Git rename, active-reference updates, identical archive tree/mode/gitlink proof, and the lowercase spelling regression red/green. Full `node --run verify` passed with the disposable PostgreSQL fixture: 85 lint/typecheck/test/build/parity tasks, zero graph violations/cycles, and all three smoke projects plus their dependencies.
 - Current at this repository checkpoint: direct-main delivery and remote tree/CI confirmation. EVE-264 holds the final commit links, CI results and live completion status after this checkpoint.

@@ -22,8 +22,8 @@ placement from the complete repair with a conflicting module Layer. This START
 precedes source/test edits. The historical characterization below is retained
 as before evidence, not relabeled repair acceptance. Production human-approval
 provider/policy remains held; no new dependency, spend, activation or whole-Core
-acceptance is authorized. Linear START:
-[5bd241f2](https://linear.app/resnovas/issue/EVE-275#comment-5bd241f2-ca35-42d8-8a7b-14f8439c9102).
+acceptance is authorized. Tracker START comment 5bd241f2:
+[GitHub copy](https://github.com/Resnovas/Eventiva/issues/1063#issuecomment-7004681684).
 
 ### Executed repair evidence
 
@@ -138,12 +138,12 @@ step-up support or activation is inferred.
 
 ## START - 2026-11-19
 
-Bounded authorized acceptance investigation for [EVE-275](https://linear.app/resnovas/issue/EVE-275)
+Bounded authorized acceptance investigation for [EVE-275](https://app.plane.so/tgtgamer/browse/EVE-321/)
 and [Resnovas/Eventiva#1063](https://github.com/Resnovas/Eventiva/issues/1063).
 Fetched baseline: `9fb0bda2167be0499a4a3ed729c5fa033f23dd7a`; HEAD and
 origin/main match. GitHub issue 1063 is OPEN and its normal
 [linkback 6988293684](https://github.com/Resnovas/Eventiva/issues/1063#issuecomment-6988293684)
-points to EVE-275. Live Linear description and terminal 16-comment page read.
+points to EVE-275. Live tracker description and terminal 16-comment page read.
 The latest START reserves only this report and
 `tests/runtime/src/caller-qualification.spec.ts` for this lane.
 
@@ -342,7 +342,7 @@ disposable loopback fixture. No credential values are embedded in tracked
 files, the helper or this report, or printed by the fixture setup.
 
 Graphify setup/query supplied source orientation. Graphify Cloud memory and
-the MCP gateway are unavailable; direct connected Linear reads and
+the MCP gateway are unavailable; direct connected tracker reads and
 authenticated GitHub API reads verified the pair. Existing repository API
 usage supplied all implementation patterns; no new vendor API was assumed.
 Shared timeline, agent guide, LLMS, Graphify outputs and tracker status remain

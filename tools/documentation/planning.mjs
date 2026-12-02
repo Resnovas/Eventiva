@@ -16,9 +16,9 @@
 
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
-import { dirname, join, resolve } from 'node:path';
+import { dirname, join, posix, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { validateSnapshot } from './linear-mirror.mjs';
+import { planeUrl, validateSnapshot } from './issue-archive.mjs';
 
 const start = '<!-- planning:generated:start -->';
 const end = '<!-- planning:generated:end -->';
@@ -108,12 +108,51 @@ const terminal = (issue) =>
     ['completed', 'canceled', 'cancelled', 'duplicate'].includes(issue.effectiveStatusType ?? issue.statusType);
 
 /**
- * Render one evidence URL as a Markdown link.
+ * Link a repository path from a generated output file, so the same target works from any output directory.
  *
- * @param {string} url - A cited source URL.
- * @returns {string} An `[evidence](url)` link.
+ * @param {string} target - A repository-relative path with an optional `#fragment`, such as `docs/planning/issues/EVE-2.md#description`.
+ * @param {string} output - The repository-relative path of the file that will contain the link.
+ * @returns {string} The target relative to the output's directory with its fragment kept, such as `../issues/EVE-2.md#description`.
  */
-const evidenceLink = (url) => `[evidence](${url})`;
+const repoLink = (target, output) => {
+    const [path, ...fragment] = target.split('#');
+    return [posix.relative(posix.dirname(output), path), ...fragment].join('#');
+};
+/**
+ * Name an issue's archive page by its repository-relative path.
+ *
+ * @param {string} id - An EVE archive record identifier.
+ * @returns {string} The page path, such as `docs/planning/issues/EVE-2.md`.
+ */
+const archivePage = (id) => `docs/planning/issues/${id}.md`;
+/**
+ * Choose where a roadmap node points: the Plane work item when the record has one, otherwise its archive page.
+ *
+ * @param {{ id: string, plane: string | null }} node - One graph node.
+ * @param {string} output - The repository-relative path of the file that will contain the link.
+ * @returns {string} The Plane work item URL, or the archive page relative to the output.
+ */
+const nodeHref = (node, output) => (node.plane ? planeUrl(node.plane) : repoLink(archivePage(node.id), output));
+/**
+ * Render cited sources as evidence links that resolve from one generated output file.
+ * Several cited comments can share one target (their parent work item), so repeated targets render once.
+ *
+ * @param {string[]} sources - Cited web URLs or repository archive paths.
+ * @param {string} output - The repository-relative path of the file that will contain the links.
+ * @returns {string} Comma-separated `[evidence](...)` links; archive paths become relative to the output.
+ */
+const evidenceLinks = (sources, output) =>
+    [...new Set(sources)]
+        .map(
+            /**
+             * Render one cited source as an evidence link.
+             *
+             * @param {string} source - A web URL or repository archive path.
+             * @returns {string} An `[evidence](...)` Markdown link.
+             */
+            (source) => `[evidence](${source.startsWith('https://') ? source : repoLink(source, output)})`
+        )
+        .join(', ');
 /**
  * Detect a curated adoption-blocker annotation.
  *
@@ -125,10 +164,11 @@ const isBlocker = (entry) => entry.kind === 'blocker';
  * Render one curated annotation as a suffix of a roadmap table cell.
  *
  * @param {{ kind: string, date: string, summary: string, sources: string[] }} entry - One curated annotation.
+ * @param {string} output - The repository-relative path of the table's file.
  * @returns {string} The kind, date, escaped summary and evidence links.
  */
-const annotationCell = (entry) =>
-    `; ${entry.kind} ${entry.date}: ${md(entry.summary)} ${entry.sources.map(evidenceLink).join(', ')}`;
+const annotationCell = (entry, output) =>
+    `; ${entry.kind} ${entry.date}: ${md(entry.summary)} ${evidenceLinks(entry.sources, output)}`;
 /**
  * Link a graph node to its mirrored issue page.
  *
@@ -193,9 +233,10 @@ export const authoredArtifact = (value) => {
 };
 
 /**
- * Inventory every mirrored description/comment and each explicitly governed repository artifact, not keyword-selected candidates.
+ * Inventory every archived description/comment and each explicitly governed repository artifact, not keyword-selected candidates.
+ * Each record's `url` is a repository-relative link target, such as an archive page anchor; it is never hashed.
  *
- * @param {{ issues: object[] }} snapshot - The validated Linear snapshot.
+ * @param {{ issues: object[] }} snapshot - The validated archive snapshot.
  * @param {Record<string, string>} artifacts - Governed repository artifact text keyed by repository-relative path.
  * @returns {{ id: string, issue: string | null, timestamp: string | null, author: string, url: string, hash: string }[]} One source record per description, comment and artifact, sorted by identifier.
  * @since 0.0.1
@@ -207,7 +248,7 @@ export const decisionSources = (snapshot, artifacts) => {
         /**
          * Describe one issue's description and comments as source records.
          *
-         * @param {{ id: string, url: string, description?: string, comments: object[] }} issue - One mirrored issue.
+         * @param {{ id: string, description?: string, comments: object[] }} issue - One archived issue.
          * @returns {object[]} The description record followed by one record per comment.
          */
         (issue) => [
@@ -216,14 +257,14 @@ export const decisionSources = (snapshot, artifacts) => {
                 issue: issue.id,
                 timestamp: null,
                 author: 'Unavailable in snapshot',
-                url: issue.url,
+                url: `${archivePage(issue.id)}#description`,
                 hash: fingerprint(issue.description ?? ''),
             },
             ...issue.comments.map(
                 /**
                  * Describe one comment as a source record.
                  *
-                 * @param {{ id: string, createdAt: string, author?: string }} comment - One mirrored comment.
+                 * @param {{ id: string, createdAt: string, author?: string }} comment - One archived comment.
                  * @returns {object} The comment's source record, hashed over its full JSON.
                  */
                 (comment) => ({
@@ -231,7 +272,7 @@ export const decisionSources = (snapshot, artifacts) => {
                     issue: issue.id,
                     timestamp: comment.createdAt,
                     author: comment.author ?? 'Unavailable',
-                    url: `${issue.url}#comment-${comment.id}`,
+                    url: `${archivePage(issue.id)}#comment-${comment.id}`,
                     hash: fingerprint(JSON.stringify(comment)),
                 })
             ),
@@ -243,7 +284,7 @@ export const decisionSources = (snapshot, artifacts) => {
             issue: null,
             timestamp: null,
             author: 'Repository artifact',
-            url: `../../${path}`,
+            url: path,
             hash: fingerprint(authoredArtifact(text)),
         });
     return sources.sort(
@@ -262,7 +303,7 @@ export const decisionSources = (snapshot, artifacts) => {
  * Derive one acyclic prerequisite graph from both relation directions; relation asymmetry is retained as a warning, never dropped.
  * Invalid annotations, dangling or self relations and blocking cycles raise an error.
  *
- * @param {{ issues: object[], enumeratedAt?: string, capturedOn: string }} snapshot - The Linear snapshot; it is validated first.
+ * @param {{ issues: object[], enumeratedAt?: string, capturedOn: string }} snapshot - The archive snapshot; it is validated first.
  * @param {object[]} [annotations] - Curated blocker and later-status annotations; defaults to none.
  * @returns {{ nodes: object[], edges: [string, string][], warnings: string[] }} Nodes in layer order with planning state, prerequisite edges, and relation warnings.
  * @since 0.0.1
@@ -276,12 +317,37 @@ export const buildGraph = (snapshot, annotations = []) => {
             /**
              * Copy an issue into a graph node with empty edge lists.
              *
-             * @param {{ id: string }} issue - One mirrored issue.
+             * @param {{ id: string }} issue - One archived issue.
              * @returns {[string, object]} The issue identifier and its new node.
              */
             (issue) => [issue.id, { ...issue, prerequisites: [], unlocks: [] }]
         )
     );
+    /**
+     * Accept a repository citation only when it names an archive page, and any anchored comment, present in the snapshot.
+     *
+     * @param {string} source - One cited source.
+     * @returns {boolean} Whether the source is an archive page, description anchor or existing comment anchor.
+     */
+    const archivedSource = (source) => {
+        const match = /^docs\/planning\/issues\/(EVE-\d+)\.md(?:#(?:description|comment-([0-9a-f-]{36})))?$/.exec(
+            source
+        );
+        const issue = match ? nodes.get(match[1]) : undefined;
+        return (
+            issue !== undefined &&
+            (match[2] === undefined ||
+                issue.comments.some(
+                    /**
+                     * Match the anchored comment.
+                     *
+                     * @param {{ id: string }} comment - One archived comment of the cited issue.
+                     * @returns {boolean} Whether it is the cited comment.
+                     */
+                    (comment) => comment.id === match[2]
+                ))
+        );
+    };
     const seen = new Set();
     for (const annotation of annotations) {
         const node = nodes.get(annotation.issue);
@@ -298,12 +364,13 @@ export const buildGraph = (snapshot, annotations = []) => {
             !annotation.sources.length ||
             annotation.sources.some(
                 /**
-                 * Reject a source outside the accepted evidence hosts.
+                 * Reject a source outside the accepted evidence hosts and the issue archive.
                  *
-                 * @param {string} source - One cited source URL.
-                 * @returns {boolean} Whether the URL is not on Linear, Amp or GitHub.
+                 * @param {string} source - One cited source URL or repository archive path.
+                 * @returns {boolean} Whether the source is neither on Plane, GitHub or Amp nor an archive record in the snapshot.
                  */
-                (source) => !/^https:\/\/(?:linear\.app|ampcode\.com|github\.com)\//.test(source)
+                (source) =>
+                    !/^https:\/\/(?:app\.plane\.so|github\.com|ampcode\.com)\//.test(source) && !archivedSource(source)
             )
         )
             throw new Error(`Invalid or duplicate curated annotation: ${key}`);
@@ -379,7 +446,7 @@ export const buildGraph = (snapshot, annotations = []) => {
             /**
              * Detect a label that marks the issue as blocked.
              *
-             * @param {string} label - One Linear label name.
+             * @param {string} label - One captured label name.
              * @returns {boolean} Whether the label contains the word blocked.
              */
             (label) => /\bblocked\b/i.test(label)
@@ -424,7 +491,7 @@ export const buildGraph = (snapshot, annotations = []) => {
  * Reject silent evidence changes and invented source/decision identifiers; unresolved review is explicit and separately strict-gated.
  * Any drift, omission, duplicate or invalid record raises an error naming it.
  *
- * @param {{ issues: object[] }} snapshot - The Linear snapshot the planning data was reviewed against.
+ * @param {{ issues: object[] }} snapshot - The archive snapshot the planning data was reviewed against.
  * @param {{ version: number, snapshotHash: string, sources: object[], decisions: object[] }} data - The curated planning review data.
  * @param {Record<string, string>} artifacts - Governed repository artifact text keyed by repository-relative path.
  * @returns {{ sources: object[], unresolved: object[] }} Every inventoried source and the reviews still pending or ambiguous.
@@ -613,12 +680,13 @@ const partName = (layer, part) => `layer-${String(layer).padStart(2, '0')}-${Str
  * @param {{ nodes: object[], edges: [string, string][] }} graph - The nodes to draw and the edges between them; edges to undrawn nodes are skipped.
  * @param {string} title - The accessible SVG title.
  * @param {boolean} [compact] - Draw one column with a two-column legend for a detail page; defaults to false.
+ * @param {string} [path] - The SVG's repository-relative path, which archive-page node links resolve from; defaults to `docs/planning/roadmap.svg`.
  * @returns {string} The complete SVG document, ending with a newline.
  * @since 0.0.1
  * @example
  * const svg = renderSvg(buildGraph(snapshot), 'All mirrored EVE issues and prerequisite edges');
  */
-export const renderSvg = (graph, title, compact = false) => {
+export const renderSvg = (graph, title, compact = false, path = 'docs/planning/roadmap.svg') => {
     const rowHeight = 106;
     const columnWidth = 356;
     const columns = [
@@ -647,7 +715,7 @@ export const renderSvg = (graph, title, compact = false) => {
     const output = [
         `<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}" role="group" aria-labelledby="roadmap-title roadmap-desc">`,
         `<title id="roadmap-title">${xml(title)}</title>`,
-        `<desc id="roadmap-desc">Prerequisite arrows point toward dependent issues. Layers are derived, not approved dates. Labels and border patterns distinguish completed, current, upcoming, closed and blocked work. Every node links to its live issue; Markdown provides full titles, prerequisites and unlocks.</desc>`,
+        `<desc id="roadmap-desc">Prerequisite arrows point toward dependent issues. Layers are derived, not approved dates. Labels and border patterns distinguish completed, current, upcoming, closed and blocked work. Every node links to its Plane work item, or to its archive record when it has none; Markdown provides full titles, prerequisites and unlocks.</desc>`,
         '<defs><pattern id="blocked-pattern" width="8" height="8" patternUnits="userSpaceOnUse"><path d="M0 8L8 0" stroke="#78350f" stroke-width="1"/></pattern><marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse"><path d="M0 0L10 5L0 10Z" fill="#64748b"/></marker></defs>',
         '<style>text{font-family:system-ui,sans-serif;fill:#0f172a}a:focus rect{stroke:#0f172a;stroke-width:5}a:focus{outline:3px solid #0f172a}</style>',
         `<rect width="100%" height="100%" fill="#fff"/><text x="24" y="30" font-size="18" font-weight="700">${xml(compact ? 'Eventiva roadmap detail' : 'Eventiva dependency roadmap')}</text><text x="24" y="54" font-size="12">Derived layers; not deadlines or acceptance.</text>`,
@@ -704,12 +772,14 @@ export const renderSvg = (graph, title, compact = false) => {
                  * @param {{ date: string, kind: string, summary: string, sources: string[] }} entry - One curated annotation.
                  * @returns {string} The date, kind, summary and sources as a sentence.
                  */
-                (entry) => `${entry.date}: ${entry.kind}: ${entry.summary} Sources: ${entry.sources.join(', ')}.`
+                (entry) =>
+                    `${entry.date}: ${entry.kind}: ${entry.summary} Sources: ${[...new Set(entry.sources)].join(', ')}.`
             )
             .join(' ');
-        const label = `${node.id}: ${displayText(node.title)}. ${stateText(node)}. Captured Linear: ${node.status}. ${evidence} ${node.prerequisites.length} prerequisites; ${node.unlocks.length} unlocks. Layer ${node.layer}.`;
+        const label = `${node.id}: ${displayText(node.title)}. ${stateText(node)}. Captured status: ${node.status}. ${evidence} ${node.prerequisites.length} prerequisites; ${node.unlocks.length} unlocks. Layer ${node.layer}.`;
+        const href = xml(nodeHref(node, path));
         output.push(
-            `<a id="${node.id}" href="${xml(node.url)}" xlink:href="${xml(node.url)}" tabindex="0" aria-label="${xml(label)}"><title>${xml(label)}</title><rect x="${x}" y="${y}" width="320" height="94" rx="6" fill="${fill}" stroke="${stroke}" stroke-width="2"${['UPCOMING', 'CLOSED'].includes(node.state) && !node.blocked ? ' stroke-dasharray="5 3"' : ''}/>`
+            `<a id="${node.id}" href="${href}" xlink:href="${href}" tabindex="0" aria-label="${xml(label)}"><title>${xml(label)}</title><rect x="${x}" y="${y}" width="320" height="94" rx="6" fill="${fill}" stroke="${stroke}" stroke-width="2"${['UPCOMING', 'CLOSED'].includes(node.state) && !node.blocked ? ' stroke-dasharray="5 3"' : ''}/>`
         );
         if (node.blocked)
             output.push(`<rect x="${x + 308}" y="${y + 1}" width="10" height="92" fill="url(#blocked-pattern)"/>`);
@@ -735,7 +805,7 @@ export const renderSvg = (graph, title, compact = false) => {
 /**
  * Generate every presentation from the validated snapshot plus curated review model; raw comment/description text is never copied.
  *
- * @param {{ issues: object[], enumeratedAt?: string }} snapshot - The Linear snapshot.
+ * @param {{ issues: object[], enumeratedAt?: string }} snapshot - The archive snapshot.
  * @param {{ annotations?: object[], decisions: object[], sources: object[] }} data - The curated planning review data.
  * @param {Record<string, string>} artifacts - Governed repository artifact text keyed by repository-relative path.
  * @returns {{ files: Map<string, string>, graph: object, unresolved: number }} Generated content by repository path, the graph, and the unresolved review count.
@@ -773,6 +843,7 @@ export const renderPlanning = (snapshot, data, artifacts) => {
         for (let offset = 0; offset < nodes.length; offset += 12) {
             const group = nodes.slice(offset, offset + 12);
             const name = partName(layer, offset / 12);
+            const page = `docs/planning/roadmap/${name}.md`;
             pages.push({ name, layer, nodes: group });
             const rows = group
                 .map(
@@ -783,19 +854,34 @@ export const renderPlanning = (snapshot, data, artifacts) => {
                      * @returns {string} The Markdown table row.
                      */
                     (node) =>
-                        `| ${link(node.id)} ${md(node.title)} | **${stateText(node)}**; captured Linear: ${md(node.status)}${(node.annotations ?? []).map(annotationCell).join('')} | ${md(node.phase)}; ${md(node.project ?? 'No project')} | ${links(node.prerequisites)} | ${links(node.blockers)}${node.labelBlocked ? '; Blocked label recorded' : ''}${node.annotations?.some(isBlocker) ? '; Curated adoption blocker: see cited state evidence' : ''} | ${links(node.unlocks)} | ${node.parentId ? link(node.parentId) : 'None recorded'} |`
+                        `| ${link(node.id)} ${md(node.title)} | **${stateText(node)}**; captured status: ${md(node.status)}${(
+                            node.annotations ?? []
+                        )
+                            .map(
+                                /**
+                                 * Render one annotation for this detail page.
+                                 *
+                                 * @param {object} entry - One curated annotation of the node.
+                                 * @returns {string} The cell suffix with evidence links relative to the page.
+                                 */
+                                (entry) => annotationCell(entry, page)
+                            )
+                            .join(
+                                ''
+                            )} | ${md(node.phase)}; ${md(node.project ?? 'No project')} | ${links(node.prerequisites)} | ${links(node.blockers)}${node.labelBlocked ? '; Blocked label recorded' : ''}${node.annotations?.some(isBlocker) ? '; Curated adoption blocker: see cited state evidence' : ''} | ${links(node.unlocks)} | ${node.parentId ? link(node.parentId) : 'None recorded'} |`
                 )
                 .join('\n');
             files.set(
-                `docs/planning/roadmap/${name}.md`,
-                `# Layer ${layer}, group ${offset / 12 + 1}\n\n[All layers](README.md) | [Full Mermaid](graph.mmd) | [Full SVG](../roadmap.svg)\n\nEach row links to the complete mirrored specification/discussion. BLOCKED is an additional planning signal, not a replacement Linear status. Closed duplicates are not completed implementation. Related/duplicate relations remain in the issue page. Parent membership is not a dependency.\n\n![Layer ${layer} issue states](${name}.svg)\n\n| Issue / source specification | Planning / Linear state | Recorded phase / project | All prerequisites | Open prerequisite blockers | Unlocks / precedes | Parent |\n| --- | --- | --- | --- | --- | --- | --- | --- |\n${rows}\n`
+                page,
+                `# Layer ${layer}, group ${offset / 12 + 1}\n\n[All layers](README.md) | [Full Mermaid](graph.mmd) | [Full SVG](../roadmap.svg)\n\nEach row links to the complete archived specification/discussion. BLOCKED is an additional planning signal, not a replacement for the captured status. Closed duplicates are not completed implementation. Related/duplicate relations remain in the issue page. Parent membership is not a dependency.\n\n![Layer ${layer} issue states](${name}.svg)\n\n| Issue / source specification | Planning / captured state | Recorded phase / project | All prerequisites | Open prerequisite blockers | Unlocks / precedes | Parent |\n| --- | --- | --- | --- | --- | --- | --- |\n${rows}\n`
             );
             files.set(
                 `docs/planning/roadmap/${name}.svg`,
                 renderSvg(
                     { nodes: group, edges: graph.edges },
                     `Eventiva layer ${layer}, group ${offset / 12 + 1}`,
-                    true
+                    true,
+                    `docs/planning/roadmap/${name}.svg`
                 )
             );
         }
@@ -822,19 +908,27 @@ export const renderPlanning = (snapshot, data, artifacts) => {
             ]
         )
     );
-    const annotationNotes = (data.annotations ?? [])
-        .map(
-            /**
-             * Render one curated annotation as a list item.
-             *
-             * @param {{ issue: string, date: string, kind: string, summary: string, sources: string[] }} entry - One curated annotation.
-             * @returns {string} The Markdown list item with evidence links.
-             */
-            (entry) =>
-                `- ${entry.issue}, ${entry.date}, ${entry.kind}: ${entry.summary} ${entry.sources.map(evidenceLink).join(', ')}.`
-        )
-        .join('\n');
-    const intro = `Snapshot enumeration: ${snapshot.enumeratedAt ?? 'unavailable'}; ${graph.nodes.length} issues, ${graph.edges.length} prerequisite edges. Planning counts after explicitly cited annotations: completed ${counts.COMPLETED}; current ${counts.CURRENT}; upcoming ${counts.UPCOMING}; closed without implementation ${counts.CLOSED}; additionally blocked ${counts.BLOCKED}. Captured Linear status is retained in every detail table and accessible SVG node; later evidence is never a silent source refresh.\n\nLayers use longest prerequisite distance, not a newly approved delivery order, deadline or priority. P/F prefixes are preserved as recorded phase labels; unnumbered work is not assigned an invented phase. Only completed prerequisites satisfy recorded edges; canceled/duplicate closure alone does not. Completed status is not independent acceptance proof. No structured blocker does not establish readiness: prose/security/native/device gates still apply. See each complete issue's acceptance criteria and comments before choosing work.\n\nLegend: COMPLETED solid green; CURRENT double blue; UPCOMING dashed slate; CLOSED dashed violet; BLOCKED hatched amber, always labeled in text. Blocked overrides base fill/border except the current double outline. Arrows point prerequisite -> dependent. A blocked current issue stays CURRENT / BLOCKED.\n\n### Curated evidence separate from capture\n\n${annotationNotes || 'No curated annotations recorded.'}\n`;
+    /**
+     * Render the shared planning introduction for one output file, so its evidence links resolve from that file.
+     *
+     * @param {string} output - The repository-relative path of the file that will contain the introduction.
+     * @returns {string} The introduction Markdown with counts, legend and curated evidence.
+     */
+    const intro = (output) => {
+        const annotationNotes = (data.annotations ?? [])
+            .map(
+                /**
+                 * Render one curated annotation as a list item.
+                 *
+                 * @param {{ issue: string, date: string, kind: string, summary: string, sources: string[] }} entry - One curated annotation.
+                 * @returns {string} The Markdown list item with evidence links.
+                 */
+                (entry) =>
+                    `- ${entry.issue}, ${entry.date}, ${entry.kind}: ${entry.summary} ${evidenceLinks(entry.sources, output)}.`
+            )
+            .join('\n');
+        return `Snapshot enumeration: ${snapshot.enumeratedAt ?? 'unavailable'}; ${graph.nodes.length} issues, ${graph.edges.length} prerequisite edges. Planning counts after explicitly cited annotations: completed ${counts.COMPLETED}; current ${counts.CURRENT}; upcoming ${counts.UPCOMING}; closed without implementation ${counts.CLOSED}; additionally blocked ${counts.BLOCKED}. Captured status is retained in every detail table and accessible SVG node; later evidence is never a silent source refresh.\n\nLayers use longest prerequisite distance, not a newly approved delivery order, deadline or priority. P/F prefixes are preserved as recorded phase labels; unnumbered work is not assigned an invented phase. Only completed prerequisites satisfy recorded edges; canceled/duplicate closure alone does not. Completed status is not independent acceptance proof. No structured blocker does not establish readiness: prose/security/native/device gates still apply. See each complete issue's acceptance criteria and comments before choosing work.\n\nLegend: COMPLETED solid green; CURRENT double blue; UPCOMING dashed slate; CLOSED dashed violet; BLOCKED hatched amber, always labeled in text. Blocked overrides base fill/border except the current double outline. Arrows point prerequisite -> dependent. A blocked current issue stays CURRENT / BLOCKED.\n\n### Curated evidence separate from capture\n\n${annotationNotes || 'No curated annotations recorded.'}\n`;
+    };
     const directory = pages
         .map(
             /**
@@ -870,7 +964,7 @@ export const renderPlanning = (snapshot, data, artifacts) => {
             .join(', ') || 'None';
     files.set(
         'docs/planning/roadmap/README.md',
-        `# Complete EVE roadmap\n\n${intro}\n[Human checkpoint](../timeline.md) | [Decision/source review](../decisions.md) | [Full SVG export](../roadmap.svg) | [Full Mermaid export](graph.mmd)\n\n## Next-step discovery\n\nNo recorded open structured prerequisite: ${ready}. This is a candidate list, not authorization to start or accept work. Read priorities, path reservations and prose gates in the linked issue.\n\n## Navigable layers\n\nSmall groups contain at most 12 issues. Each issue appears once; the table gives its complete prerequisites and unlocks, including edges outside its group. Use the full exports in external tools rather than fitting 258 nodes into a document viewport.\n\n| Detail | Issues |\n| --- | --- |\n${directory}\n\n## Source relation diagnostics\n\n${graph.warnings.length ? graph.warnings.join('\n\n') : 'Both blocking directions reconcile; no dangling references or blocking cycles.'}\n`
+        `# Complete EVE roadmap\n\n${intro('docs/planning/roadmap/README.md')}\n[Human checkpoint](../timeline.md) | [Decision/source review](../decisions.md) | [Full SVG export](../roadmap.svg) | [Full Mermaid export](graph.mmd)\n\n## Next-step discovery\n\nNo recorded open structured prerequisite: ${ready}. This is a candidate list, not authorization to start or accept work. Read priorities, path reservations and prose gates in the linked issue.\n\n## Navigable layers\n\nSmall groups contain at most 12 issues. Each issue appears once; the table gives its complete prerequisites and unlocks, including edges outside its group. Use the full exports in external tools rather than fitting 258 nodes into a document viewport.\n\n| Detail | Issues |\n| --- | --- |\n${directory}\n\n## Source relation diagnostics\n\n${graph.warnings.length ? graph.warnings.join('\n\n') : 'Both blocking directions reconcile; no dangling references or blocking cycles.'}\n`
     );
     const mermaid = ['flowchart LR'];
     for (const layer of [
@@ -903,7 +997,7 @@ export const renderPlanning = (snapshot, data, artifacts) => {
     }
     for (const [from, to] of graph.edges) mermaid.push(`    ${from.replace('-', '_')} --> ${to.replace('-', '_')}`);
     for (const node of graph.nodes) {
-        mermaid.push(`    click ${node.id.replace('-', '_')} "${node.url}"`);
+        mermaid.push(`    click ${node.id.replace('-', '_')} "${nodeHref(node, 'docs/planning/roadmap/graph.mmd')}"`);
         const [fill, stroke] = palette[node.blocked ? 'BLOCKED' : node.state];
         mermaid.push(`    style ${node.id.replace('-', '_')} fill:${fill},stroke:${stroke},color:#0f172a`);
     }
@@ -911,7 +1005,7 @@ export const renderPlanning = (snapshot, data, artifacts) => {
     files.set('docs/planning/roadmap.svg', renderSvg(graph, 'All mirrored EVE issues and prerequisite edges'));
     files.set(
         'docs/planning/timeline.md',
-        `## Generated all-issue planning coverage\n\n${intro}\n[Every issue, blockers and unlocks](roadmap/README.md) | [Layered SVG export](roadmap.svg) | [Mermaid source](roadmap/graph.mmd) | [Decision evidence coverage](roadmap/decision-sources.md)\n\nThis generated view augments, and does not replace or rewrite, the dated delivered human checkpoint above. Every mirrored issue is included exactly once in the linked layer tables. Live freshness requires separate credentialed acquisition; an offline pass proves consistency with the recorded snapshot only.\n`
+        `## Generated all-issue planning coverage\n\n${intro('docs/planning/timeline.md')}\n[Every issue, blockers and unlocks](roadmap/README.md) | [Layered SVG export](roadmap.svg) | [Mermaid source](roadmap/graph.mmd) | [Decision evidence coverage](roadmap/decision-sources.md)\n\nThis generated view augments, and does not replace or rewrite, the dated delivered human checkpoint above. Every archived issue is included exactly once in the linked layer tables. The archive is a frozen capture; current status lives in Plane. An offline pass proves consistency with the recorded snapshot only.\n`
     );
     const sourceMap = new Map(
         review.sources.map(
@@ -925,12 +1019,12 @@ export const renderPlanning = (snapshot, data, artifacts) => {
         )
     );
     /**
-     * Link a cited source identifier to its source URL.
+     * Link a cited source identifier to its archive anchor or artifact, relative to the decision index.
      *
      * @param {string} id - One cited source identifier.
      * @returns {string} A Markdown link with the escaped identifier as text.
      */
-    const sourceLink = (id) => `[${md(id)}](${sourceMap.get(id).url})`;
+    const sourceLink = (id) => `[${md(id)}](${repoLink(sourceMap.get(id).url, 'docs/planning/decisions.md')})`;
     const decisionRows = data.decisions
         .map(
             /**
@@ -977,13 +1071,13 @@ export const renderPlanning = (snapshot, data, artifacts) => {
                      */
                     (entry) => entry.id === source.id
                 );
-                return `| [${md(source.id)}](${source.url.startsWith('../../') ? `../${source.url}` : source.url}) | ${source.timestamp ?? 'Unknown'} | ${md(source.author)} | ${disposition.disposition} | ${md(disposition.reason)} |`;
+                return `| [${md(source.id)}](${repoLink(source.url, 'docs/planning/roadmap/decision-sources.md')}) | ${source.timestamp ?? 'Unknown'} | ${md(source.author)} | ${disposition.disposition} | ${md(disposition.reason)} |`;
             }
         )
         .join('\n');
     files.set(
         'docs/planning/roadmap/decision-sources.md',
-        `# Decision evidence review queue\n\n${review.sources.length} exact sources inventoried, ${review.unresolved.length} unresolved. Every mirrored description and comment is included regardless of author or keywords, plus the governed repository artifacts declared in planning-data.json. Raw text stays in the separately authorized mirror, not this summary. A source may contain multiple decisions: a source-to-record link is not proof that every clause was semantically extracted.\n\nRun strict acceptance with \`node tools/documentation/planning.mjs --check --require-reviewed\`; it fails while unresolved sources remain. Do not relabel sources to make it pass. Review the full source, extract independently scoped decisions with explicit provenance, and resolve conflicting or missing authority openly. Agent evidence and historical imported discussion may contain reported owner directions and are not silently excluded.\n\n| Source | Evidence timestamp | Recorded author | Review disposition | Reason / remaining work |\n| --- | --- | --- | --- | --- |\n${sourceRows}\n`
+        `# Decision evidence review queue\n\n${review.sources.length} exact sources inventoried, ${review.unresolved.length} unresolved. Every mirrored description and comment is included regardless of author or keywords, plus the governed repository artifacts declared in planning-data.json. Raw text stays in the separately authorized mirror, not this summary. A source may contain multiple decisions: a source-to-record link is not proof that every clause was semantically extracted. On 2026-12-01 (Plane EVE-375) tracker links and names were rewritten mechanically in archived sources and edited in governed artifacts; the reviewed dispositions were carried over, the digests recomputed, and the earlier text is in git history.\n\nRun strict acceptance with \`node tools/documentation/planning.mjs --check --require-reviewed\`; it fails while unresolved sources remain. Do not relabel sources to make it pass. Review the full source, extract independently scoped decisions with explicit provenance, and resolve conflicting or missing authority openly. Agent evidence and historical imported discussion may contain reported owner directions and are not silently excluded.\n\n| Source | Evidence timestamp | Recorded author | Review disposition | Reason / remaining work |\n| --- | --- | --- | --- | --- |\n${sourceRows}\n`
     );
     return {
         files: new Map(
@@ -1016,7 +1110,7 @@ export const renderPlanning = (snapshot, data, artifacts) => {
  */
 export const synchronizePlanning = (root, check = false, requireReviewed = false) => {
     const data = JSON.parse(readFileSync(join(root, 'tools/documentation/planning-data.json'), 'utf8'));
-    const snapshot = JSON.parse(readFileSync(join(root, 'tools/documentation/linear-snapshot.json'), 'utf8'));
+    const snapshot = JSON.parse(readFileSync(join(root, 'docs/planning/issues/archive.json'), 'utf8'));
     const artifacts = Object.fromEntries(
         data.artifacts.map(
             /**

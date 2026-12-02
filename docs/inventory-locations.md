@@ -1,6 +1,6 @@
 # Tenant-private physical locations
 
-This bounded [EVE-103](https://linear.app/resnovas/issue/EVE-103) checkpoint implements physical warehouse/zone/bin metadata under the owner-relayed [revision 10 packet and dispatch](https://ampcode.com/threads/T-01a1e940-37a3-7691-a5c0-e935b711c99a). The broader ledger issue remains open. Locations do not assert ownership, stock, availability or emptiness. No archive/delete action exists: without the authoritative ledger query required for `LocationNotEmpty`, missing stock information is unknown, not zero.
+This bounded [EVE-103](https://app.plane.so/tgtgamer/browse/EVE-209/) checkpoint implements physical warehouse/zone/bin metadata under the owner-relayed [revision 10 packet and dispatch](https://ampcode.com/threads/T-01a1e940-37a3-7691-a5c0-e935b711c99a). The broader ledger issue remains open. Locations do not assert ownership, stock, availability or emptiness. No archive/delete action exists: without the authoritative ledger query required for `LocationNotEmpty`, missing stock information is unknown, not zero.
 
 ## Compose without activating
 

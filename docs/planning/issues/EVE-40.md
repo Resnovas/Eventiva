@@ -1,9 +1,9 @@
-<!-- linear:generated:start -->
+<!-- planning:generated:start -->
 # EVE-40: P1.1 Build the action contract and inventory in Effect Schema
 
-[Live Linear source](https://linear.app/resnovas/issue/EVE-40/p11-build-the-action-contract-and-inventory-in-effect-schema) | [Issue index](README.md) | [Maintained timeline](../timeline.md)
+Plane work item: [EVE-270](https://app.plane.so/tgtgamer/browse/EVE-270/) | [Issue index](README.md) | [Maintained timeline](../timeline.md)
 
-Snapshot: 2026-11-17; Linear updated: 2026-11-15T22:28:41.008Z. Generated source mirror; edit Linear and refresh, not this region.
+Snapshot: 2026-11-17; source updated: 2026-11-15T22:28:41.008Z. Generated archive record; regenerate with node tools/documentation/issue-archive.mjs, do not edit this region.
 
 | Field | Value |
 | --- | --- |
@@ -21,15 +21,15 @@ Snapshot: 2026-11-17; Linear updated: 2026-11-15T22:28:41.008Z. Generated source
 
 ## Publication omissions and authority
 
-Enumerated visible EVE set: 259; mirrored: 258. Enumeration timestamp: 2026-11-17T07:42:41.684Z. EVE-10 is deliberately excluded under Jonathan's 2026-11-17 instruction because it belongs to a different repository; its Linear/GitHub records are not deleted by this tool. The identifier hash above, when shown, covers mirrored issues only.
+Enumerated visible EVE set: 259; archived: 258. Enumeration timestamp: 2026-11-17T07:42:41.684Z. EVE-10 is deliberately excluded under Jonathan's 2026-11-17 instruction because it belongs to a different repository; its tracker and GitHub records are not deleted by this tool. The identifier hash above, when shown, covers archived issues only.
 
-Descriptions and all returned comment pages are synchronized verbatim, except reserved generation-marker escaping. Acceptance criteria, prose blockers and decisions stay in their source context below; no approval is inferred from a label, status, author name or automated summary. The latest binding owner comment governs until the human timeline/decision index is updated. Missing authors are marked unavailable; no comments means a successfully enumerated empty connection. Attachment titles are retained when supplied by the acquisition service, but binary content and short-lived signed download URLs are not mirrored. Follow the live source to download attachments; linked external documents and deleted/inaccessible comments are not proven captured.
+Descriptions and all returned comment pages are archived as captured, except reserved generation-marker escaping and the 2026-12-01 rewrite of tracker links and names (Plane EVE-375). Acceptance criteria, prose blockers and decisions stay in their source context below; no approval is inferred from a label, status, author name or automated summary. The latest binding owner comment governs until the human timeline/decision index is updated. Missing authors are marked unavailable; no comments means a successfully enumerated empty connection. Attachment titles are kept where the capture supplied them. Attachment binaries and signed links were not archived. Linked external documents and deleted or inaccessible comments are not proven captured.
 
-## Linear description
+## Description
 
 ## Binding action-boundary approval — 2026-11-14
 
-Jonathan approved this architecture on 2026-11-14 after the <issue id="c31b6b08-1532-4a7a-945f-24a70bbab765" label="EVE-23" href="https://linear.app/resnovas/issue/EVE-23/split-core-into-portable-contracts-and-backend-runtime-with-a-shared" />, <issue id="dc89a6af-338c-417b-a352-80cbfb05ec1e" label="EVE-40" href="https://linear.app/resnovas/issue/EVE-40/p11-build-the-action-contract-and-inventory-in-effect-schema" />, <issue id="e4fa521d-c5d2-4f24-ab86-ed41def53953" label="EVE-42" href="https://linear.app/resnovas/issue/EVE-42/p13-build-the-storage-layer-drizzle-on-postgres-and-sqlite-state" /> and <issue id="57425d1f-fae5-49c9-af1e-51cd26f64d20" label="EVE-244" href="https://linear.app/resnovas/issue/EVE-244/scaffold-the-fresh-nx-expo-effect-and-testing-foundation" /> research review. This is architecture approval only: it does not start implementation, approve unlisted dependencies, provision services, change spending limits, or re-enable paid AI gates.
+Jonathan approved this architecture on 2026-11-14 after the [EVE-23](https://app.plane.so/tgtgamer/browse/EVE-287/), [EVE-40](https://app.plane.so/tgtgamer/browse/EVE-270/), [EVE-42](https://app.plane.so/tgtgamer/browse/EVE-268/) and [EVE-244](https://app.plane.so/tgtgamer/browse/EVE-251/) research review. This is architecture approval only: it does not start implementation, approve unlisted dependencies, provision services, change spending limits, or re-enable paid AI gates.
 
 The action contract belongs in `@eventiva/contracts`, separate from Effect handlers. Portable specifications contain stable IDs, Effect Schema inputs/outputs, typed errors, descriptions, permissions, approvals and side-effect classes. Feature-owned handlers register one-to-one against those specifications and execute through `@eventiva/runtime`.
 
@@ -45,9 +45,9 @@ Every capability in Eventiva is one action, defined once in Effect Schema, liste
 
 ## Context
 
-* Phase-1 step 1 of the [S2 capability map](<https://linear.app/resnovas/document/s2-agent-native-capability-map-and-protocol-conformance-matrix-9a000bdd8953>). Upstream reference: BuilderIO/agent-native `@agent-native/core@0.222.2` (6b5cf68), root files of `packages/core/src` (defineAction, caller, invocation, receipts, input coercion, output contract, action-ui, framework tools), `shared/`, `json-schema/`.
-* <issue id="07c58289-6f1c-488e-a130-5f718b473fce" label="EVE-14" href="https://linear.app/resnovas/issue/EVE-14/s1-prove-one-effect-action-serves-ui-mcp-and-ai-sdk-from-one-inventory" /> (S1) proves the shape on one action; this issue builds the real package from its result.
-* <issue id="c31b6b08-1532-4a7a-945f-24a70bbab765" label="EVE-23" href="https://linear.app/resnovas/issue/EVE-23/split-core-into-portable-contracts-and-backend-runtime-with-a-shared" /> creates the portable contracts, shared schema and backend runtime boundaries. Action specifications live in `@eventiva/contracts`; handlers and invocation live in `@eventiva/runtime`.
+* Phase-1 step 1 of the S2 capability map. Upstream reference: BuilderIO/agent-native `@agent-native/core@0.222.2` (6b5cf68), root files of `packages/core/src` (defineAction, caller, invocation, receipts, input coercion, output contract, action-ui, framework tools), `shared/`, `json-schema/`.
+* [EVE-14](https://app.plane.so/tgtgamer/browse/EVE-296/) (S1) proves the shape on one action; this issue builds the real package from its result.
+* [EVE-23](https://app.plane.so/tgtgamer/browse/EVE-287/) creates the portable contracts, shared schema and backend runtime boundaries. Action specifications live in `@eventiva/contracts`; handlers and invocation live in `@eventiva/runtime`.
 
 ## Scope
 
@@ -71,18 +71,18 @@ Effect-TS v3 house rules; no zod; no new dependency without Jonathan approving i
 
 Package merged to main, sample actions green in CI, and a comment here listing the public API.
 
-## Linear comments (9)
+## Comments (9)
 
 ### Comment a85de3fc-abd8-44bd-8efa-ab8e8093184a
 
-Author: GitHub. Created: 2026-10-31T22:31:24.198Z; updated: 2026-10-31T22:31:24.178Z. [Live discussion source](https://linear.app/resnovas/issue/EVE-40/p11-build-the-action-contract-and-inventory-in-effect-schema) (comment ID above). Parent: None. Resolved: Not recorded.
+Author: GitHub. Created: 2026-10-31T22:31:24.198Z; updated: 2026-10-31T22:31:24.178Z. Parent: None. Resolved: Not recorded.
 
 This comment thread is synced to a corresponding [GitHub issue](https://github.com/Resnovas/Eventiva/issues/807). All replies are displayed in both locations.
 
 
 ### Comment fa3a5b15-87a8-4b1d-a41b-ea89e9beb12a
 
-Author: jonathan@resnovas.com. Created: 2026-11-14T22:01:56.117Z; updated: 2026-11-14T22:01:56.070Z. [Live discussion source](https://linear.app/resnovas/issue/EVE-40/p11-build-the-action-contract-and-inventory-in-effect-schema) (comment ID above). Parent: None. Resolved: Not recorded.
+Author: jonathan@resnovas.com. Created: 2026-11-14T22:01:56.117Z; updated: 2026-11-14T22:01:56.070Z. Parent: None. Resolved: Not recorded.
 
 ## PROPOSAL - product decision cards (not approved)
 
@@ -133,7 +133,7 @@ These cards preserve the approved three-package architecture and the single auth
 
 ### Comment aba96798-42e6-4502-b8c0-7f18b6ca6b35
 
-Author: jonathan@resnovas.com. Created: 2026-11-14T22:07:19.773Z; updated: 2026-11-14T22:07:19.750Z. [Live discussion source](https://linear.app/resnovas/issue/EVE-40/p11-build-the-action-contract-and-inventory-in-effect-schema) (comment ID above). Parent: None. Resolved: Not recorded.
+Author: jonathan@resnovas.com. Created: 2026-11-14T22:07:19.773Z; updated: 2026-11-14T22:07:19.750Z. Parent: None. Resolved: Not recorded.
 
 ## APPROVED - three offline execution categories (2026-11-14)
 
@@ -145,12 +145,12 @@ Jonathan approved this policy as the Eventiva default. This approval is limited 
 
 Tenants may configure policy where safe. Mandatory safeguards are immutable and cannot be weakened by tenant configuration, feature flags, agents or offline mode.
 
-This aligns with [EVE-71](https://linear.app/resnovas/issue/EVE-71/f7-fleet-and-live-operations-vehicles-maintenance-units-dispatch-and) and [EVE-147](https://linear.app/resnovas/issue/EVE-147/f77-build-the-incident-control-log-and-dispatch-for-live-events): crew status/log work may queue, while dispatch assignment remains authoritative and online-only; safety-critical control needs a separate validated safety case.
+This aligns with [EVE-71](https://app.plane.so/tgtgamer/browse/EVE-38/) and [EVE-147](https://app.plane.so/tgtgamer/browse/EVE-146/): crew status/log work may queue, while dispatch assignment remains authoritative and online-only; safety-critical control needs a separate validated safety case.
 
 
 ### Comment a412365e-b4df-4172-a316-606b06a7e763
 
-Author: jonathan@resnovas.com. Created: 2026-11-14T22:35:34.990Z; updated: 2026-11-14T22:35:34.955Z. [Live discussion source](https://linear.app/resnovas/issue/EVE-40/p11-build-the-action-contract-and-inventory-in-effect-schema) (comment ID above). Parent: None. Resolved: Not recorded.
+Author: jonathan@resnovas.com. Created: 2026-11-14T22:35:34.990Z; updated: 2026-11-14T22:35:34.955Z. Parent: None. Resolved: Not recorded.
 
 ## APPROVED - A1 integrity transaction boundary (2026-11-14)
 
@@ -166,14 +166,14 @@ For each successful authoritative mutation, one transaction atomically commits:
 
 Retries and replays revalidate current authorization and any required approval before a stored result is returned. Idempotency evidence for payments, ticketing, stock and dispatch is retained for the lifetime of the business record.
 
-This decision binds the action runtime to [EVE-39](https://linear.app/resnovas/issue/EVE-39/make-every-entity-action-idempotent-and-persisted-by-default) and the transactional storage work in [EVE-42](https://linear.app/resnovas/issue/EVE-42/p13-build-the-storage-layer-drizzle-on-postgres-and-sqlite-state). It preserves the separately approved three offline execution categories: a queued intent is not an authoritative success.
+This decision binds the action runtime to [EVE-39](https://app.plane.so/tgtgamer/browse/EVE-271/) and the transactional storage work in [EVE-42](https://app.plane.so/tgtgamer/browse/EVE-268/). It preserves the separately approved three offline execution categories: a queued intent is not an authoritative success.
 
 A2, A4 and S1-S4 remain PROPOSAL unless separately approved. This is a product decision, not implementation authorization.
 
 
 ### Comment 072035e4-79b2-4f1e-a6f2-9e73ec239e1f
 
-Author: jonathan@resnovas.com. Created: 2026-11-15T01:06:41.345Z; updated: 2026-11-15T01:06:41.331Z. [Live discussion source](https://linear.app/resnovas/issue/EVE-40/p11-build-the-action-contract-and-inventory-in-effect-schema) (comment ID above). Parent: None. Resolved: Not recorded.
+Author: jonathan@resnovas.com. Created: 2026-11-15T01:06:41.345Z; updated: 2026-11-15T01:06:41.331Z. Parent: None. Resolved: Not recorded.
 
 ## Durable architecture diagrams and batched decisions
 
@@ -190,7 +190,7 @@ Approved and proposed elements are labelled separately. This documentation does 
 
 ### Comment 27ba8b10-2a34-41e6-be67-1e2eaa9e0061
 
-Author: jonathan@resnovas.com. Created: 2026-11-15T01:16:20.836Z; updated: 2026-11-15T01:16:20.807Z. [Live discussion source](https://linear.app/resnovas/issue/EVE-40/p11-build-the-action-contract-and-inventory-in-effect-schema) (comment ID above). Parent: None. Resolved: Not recorded.
+Author: jonathan@resnovas.com. Created: 2026-11-15T01:16:20.836Z; updated: 2026-11-15T01:16:20.807Z. Parent: None. Resolved: Not recorded.
 
 ## Implementation-readiness audit — 2026-11-15
 
@@ -203,7 +203,7 @@ Current batched decisions and corrections: [Eventiva architecture decisions](htt
 
 ### Comment ed996139-45e9-4c0d-ab14-2a5f0f19afdc
 
-Author: jonathan@resnovas.com. Created: 2026-11-15T01:44:33.600Z; updated: 2026-11-15T01:44:33.583Z. [Live discussion source](https://linear.app/resnovas/issue/EVE-40/p11-build-the-action-contract-and-inventory-in-effect-schema) (comment ID above). Parent: None. Resolved: Not recorded.
+Author: jonathan@resnovas.com. Created: 2026-11-15T01:44:33.600Z; updated: 2026-11-15T01:44:33.583Z. Parent: None. Resolved: Not recorded.
 
 ## APPROVED — A2, A3 and A4 foundation policy (2026-11-15)
 
@@ -229,7 +229,7 @@ Architecture approval only: no new dependency, provider, infrastructure, spendin
 
 ### Comment 113741bc-14bd-483f-ae51-af9ae630366c
 
-Author: jonathan@resnovas.com. Created: 2026-11-15T04:00:56.705Z; updated: 2026-11-15T04:00:56.653Z. [Live discussion source](https://linear.app/resnovas/issue/EVE-40/p11-build-the-action-contract-and-inventory-in-effect-schema) (comment ID above). Parent: None. Resolved: Not recorded.
+Author: jonathan@resnovas.com. Created: 2026-11-15T04:00:56.705Z; updated: 2026-11-15T04:00:56.653Z. Parent: None. Resolved: Not recorded.
 
 Delivery report by Amp (GPT-6.1 Sol), AI level autonomous. Code is pushed directly to main under Eventiva's standing delivery exception; both commits are signed/signed-off and GitHub reports verification reason valid.
 
@@ -256,14 +256,14 @@ Executed evidence:
 
 A1 mutations return their exact Integrity-committed receipt; replays revalidate live gates and receive a fresh audit receipt. Integrity/Audit remain provider-neutral; their exact API and landed commits were handed to EVE-42. Server remains fail-closed until separately integrated durable storage. No application dependencies/lockfile, storage/guard files, provider selection, feed delivery, budgets or security policy changed. Canonical docs are docs/actions.md and ai-docs/src/12_actions/index.md.
 
-Disclosed deviation: initial Graphify setup installed its local Python tooling outside the repository despite the no-install instruction; no application dependencies were installed and no further installation occurred. Graphify Cloud/gateway were unavailable; local graph/source and direct Context7 were used. The Amp Linear-app comment route was unavailable, so this explicitly attributed report uses the connected Linear tool. Generic commit trailers were corrected locally without shared setting changes.
+Disclosed deviation: initial Graphify setup installed its local Python tooling outside the repository despite the no-install instruction; no application dependencies were installed and no further installation occurred. Graphify Cloud/gateway were unavailable; local graph/source and direct Context7 were used. The Amp tracker-app comment route was unavailable, so this explicitly attributed report uses the connected tracker tool. Generic commit trailers were corrected locally without shared setting changes.
 
 CI for exact head 1eb9715203f5a9d9887488d2d5276f1445c3c5e1 is subscribed (69cd4432-fff2-4b74-9215-9b9921721e4a). Status is In Review pending CI, not Done yet. Full evidence/storage API: https://ampcode.com/artifacts/eve-40-delivery-evidence-d4bfe0ff-5979-40ff-9ca5-ef1069c35bfb
 
 
 ### Comment 012a2492-86d7-44a8-af3a-6e1c85905294
 
-Author: jonathan@resnovas.com. Created: 2026-11-15T04:02:45.423Z; updated: 2026-11-15T04:02:45.371Z. [Live discussion source](https://linear.app/resnovas/issue/EVE-40/p11-build-the-action-contract-and-inventory-in-effect-schema) (comment ID above). Parent: None. Resolved: Not recorded.
+Author: jonathan@resnovas.com. Created: 2026-11-15T04:02:45.423Z; updated: 2026-11-15T04:02:45.371Z. Parent: None. Resolved: Not recorded.
 
 Amp (GPT-6.1 Sol), autonomous: final CI confirmation for pushed head 1eb9715203f5a9d9887488d2d5276f1445c3c5e1. All required checks passed, including application check, verify, smoke, house check, smartcloud, workflow lint and CodeQL. The default-branch Graphify check and unconfigured release jobs were skipped; Graphify refresh passed. No failed checks and no corrective change required.
 
@@ -271,7 +271,7 @@ CI: https://github.com/Resnovas/Eventiva/actions/runs/43674717915
 House: https://github.com/Resnovas/Eventiva/actions/runs/43674717798
 
 The issue's done signal is now met: delivered to main, sample/provider/security tests green in CI, and public API documented in the earlier delivery comment. Moving EVE-40 to Done. Production durable Integrity/Audit wiring remains separately owned by EVE-42, with server invocation fail-closed until integrated. No deployment or provisioning performed.
-<!-- linear:generated:end -->
+<!-- planning:generated:end -->
 
 ## Repository context (human-maintained)
 

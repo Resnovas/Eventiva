@@ -12,7 +12,7 @@ relayed Jonathan's binding correction after the exact renewal-tree diagnostic:
 ordinary bootstrap probes must retain root and finalizer phases, not only outer
 process timing. Exact human-selection time is unknown. The coordinator cleared
 the four telemetry harness/spec paths and this isolated documentation slice on
-published `d40a76b7`. [EVE-261 START](https://linear.app/resnovas/issue/EVE-261#comment-77d21146-ce70-4759-ab3f-53258432f492)
+published `d40a76b7`. [EVE-261 START](https://github.com/Resnovas/Eventiva/issues/1035#issuecomment-7039023623)
 owns the fix, separately from renewal qualification and PR59/step2 adoption.
 
 Core qualification previously passed `journal=false` and omitted the preload.
@@ -79,7 +79,7 @@ This newer failure is a measured **2300 ms child timeout**, not either historica
 read [H's preserved hook evidence](https://ampcode.com/threads/T-191ac145-222c-496f-bac9-a3b9e52e2e1b)
 and started from fetched published `a959f9ea2042fb6d850d06f953e6bf7abda70a20`,
 with its original frozen dependencies, not unpublished renewal or dependency
-reconciliation. [EVE-261 diagnosis checkpoint](https://linear.app/resnovas/issue/EVE-261#comment-edcd0e8f-56a8-4d60-bc09-ca843f514141)
+reconciliation. [EVE-261 diagnosis checkpoint](https://github.com/Resnovas/Eventiva/issues/1035#issuecomment-7033488928)
 records the non-closing ownership and measurements. Puck assigned diagnosis;
 the coordinator subsequently cleared exactly the `NodeRuntime` import line in
 `apps/server/src/main.ts`. No lifecycle body, harness, budget, assertion, test,
@@ -242,14 +242,14 @@ the exact earlier investigation start time was not retained.
 
 The fresh isolated task branch starts at fetched `origin/main`
 `3ff2251b8702be0f5061bff05bb18a3f2ce5228b`. The verified owning pair is
-[EVE-261](https://linear.app/resnovas/issue/EVE-261), In Progress, and
+[EVE-261](https://app.plane.so/tgtgamer/browse/EVE-245/), In Progress, and
 [Resnovas/Eventiva#1035](https://github.com/Resnovas/Eventiva/issues/1035), OPEN.
-The attachment and normal [Linear linkback](https://github.com/Resnovas/Eventiva/issues/1035#issuecomment-6901726475)
+The attachment and normal [tracker linkback](https://github.com/Resnovas/Eventiva/issues/1035#issuecomment-6901726475)
 were independently read. The source history of
 [`bc2cc102`](https://github.com/Resnovas/Eventiva/commit/bc2cc1024b87973018b59355d26af89469db2eb7) and
 [`193eb328`](https://github.com/Resnovas/Eventiva/commit/193eb3284e92661ec44512fd38beb7a98a25c991) also
 references EVE-261; EVE-275 carried the reported symptom, not this task's ownership.
-[Tracker START](https://linear.app/resnovas/issue/EVE-261#comment-bdca1ff3-838c-409c-ae08-fc9ce92936ea)
+The tracker START comment
 records the evidence and limited reservation. Its automatic GitHub counterpart
 was absent on independent reads, so the [explicit START mirror](https://github.com/Resnovas/Eventiva/issues/1035#issuecomment-7025908760)
 was posted and read back. This is manual evidence synchronization, not a claim
@@ -264,8 +264,8 @@ Graphify regeneration are mechanical. Production entrypoints, preload behavior,
 identity/session/SQL, renewal and retention remain untouched. Earlier signed
 qualification and cancellation work remains preserved.
 
-The [superseding tracker checkpoint](https://linear.app/resnovas/issue/EVE-261#comment-57c1772f-5827-4972-8569-4ec880c9bce9)
-and independently verified [explicit GitHub mirror](https://github.com/Resnovas/Eventiva/issues/1035#issuecomment-7026336333)
+The superseding tracker checkpoint
+and its independently verified [explicit GitHub mirror](https://github.com/Resnovas/Eventiva/issues/1035#issuecomment-7026336333)
 record the amended scope and mandatory test-default-ON flag. Automatic comment
 synchronization remains unproven; this mirror is explicit.
 
@@ -612,7 +612,7 @@ implementation.
 
 [House PR 59](https://github.com/Resnovas/.github/pull/59) remains open/draft at
 `ed465c31e77be2c962f04d5fd51e47579f6930b1`. Normal six-platform/Node matrix jobs,
-aggregate CI, CodeQL and current required checks pass. `linear-code[bot]`, not a
+aggregate CI, CodeQL and current required checks pass. The tracker's GitHub bot, not a
 human readiness decision, marked it ready at 01:19:06Z and 01:52:00Z. This agent
 restored draft using the authorized account at 01:20:57Z and 01:52:55Z. The
 readiness rerun passed at 01:54:36Z; normal smartcloud rerun passed at 01:57:41Z.
@@ -630,7 +630,7 @@ Puck subsequently accepted two tasks for this two-CPU orb and relayed Jonathan's
 standing instruction to publish verified step 1 after clean graph, signed commits
 and the tracker mirror, then observe exact-head CI. This instruction supplies
 publication authority; the measurements alone do not. House PR 59 still waits
-for human merge. The [measured tracker checkpoint](https://linear.app/resnovas/issue/EVE-261#comment-9f0cd84c-342b-42de-96ff-f93f41772ab7)
+for human merge. The measured tracker checkpoint
 was explicitly [mirrored and independently read back](https://github.com/Resnovas/Eventiva/issues/1035#issuecomment-7028765056).
 
 The delivery fetch found `origin/main` at
@@ -701,7 +701,7 @@ licence-header gate also scans untracked scratch JavaScript and rejected the
 two diagnostic files. The existing header fixer was applied only to those
 files; no gate or exclusion changed. The startup-rejection log is preserved
 separately from the corrected-setup run. Graphify Cloud/gateway memory tools
-were unavailable; local graph/source, installed vendor source, connected Linear
+were unavailable; local graph/source, installed vendor source, connected tracker
 and authenticated GitHub supplied the available evidence. No memory read/write
 or whole-tracker live refresh is claimed.
 
@@ -742,7 +742,7 @@ is also on the rebased main. This task preserves both upstream corrections and
 the new chapter-11 installed-hook paragraph alongside its concurrency wording;
 no runner or fixture correction is reauthored here. Normal staged verification
 and signed delivery resume on that integrated base, with exact outcomes on
-[EVE-261](https://linear.app/resnovas/issue/EVE-261) and its independently verified
+[EVE-261](https://app.plane.so/tgtgamer/browse/EVE-245/) and its independently verified
 [GitHub mirror](https://github.com/Resnovas/Eventiva/issues/1035). The failure
 above remains historical evidence, not a claim that the corrected hook fails.
 

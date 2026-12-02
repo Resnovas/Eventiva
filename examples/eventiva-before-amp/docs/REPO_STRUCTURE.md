@@ -1,13 +1,13 @@
 # Eventiva – Nx Monorepo Structure
 
-This document describes the repository layout after the Part D.C cleanup and Nx rebuild. The repo is primed for implementing tasks from the Linear issues draft (`docs/linear-issues-draft.md`) and the plan (`.cursor/plans/eventiva_learnings_and_rebuild_f7373630.plan.md`).
+This document describes the repository layout after the Part D.C cleanup and Nx rebuild. The repo is primed for implementing tasks from the tracker issues draft (`docs/tracker-issues-draft.md`) and the plan (`.cursor/plans/eventiva_learnings_and_rebuild_f7373630.plan.md`).
 
 ## Root
 
 - **package.json** – pnpm workspace root; Nx scripts (`build`, `lint`, `test`, `nx`).
 - **pnpm-workspace.yaml** – pnpm workspaces: `apps/*`, `libs/*`.
 - **nx.json** – Nx root config; default base `main`; targetDefaults for build/lint/test.
-- **docs/** – Learnings (`docs/learnings/`), Linear issues draft (`docs/linear-issues-draft.md`).
+- **docs/** - Learnings (`docs/learnings/`), tracker issues draft (`docs/tracker-issues-draft.md`).
 - **.cursor/** – Plans, rules (TDD, learnings reference).
 - **.github/workflows/** – Security and management workflows only (no Bit components-\*).
 
@@ -47,5 +47,5 @@ Next steps (when implementing):
 ## Learnings and plan
 
 - **Learnings:** `docs/learnings/README.md` (index) and themed files (architecture, conventions, TDD, Effect migration, Odoo reference, etc.).
-- **Linear draft:** `docs/linear-issues-draft.md` – create these issues in Linear when MCP or manual creation is used.
+- **Tracker draft:** `docs/tracker-issues-draft.md` - create these issues in the tracker when MCP or manual creation is used.
 - **Plan:** `.cursor/plans/eventiva_learnings_and_rebuild_f7373630.plan.md` – Parts A–C (planning), Part D (execution).

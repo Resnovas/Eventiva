@@ -1,9 +1,9 @@
-<!-- linear:generated:start -->
+<!-- planning:generated:start -->
 # EVE-13: Establish modular core foundations for database adapters, Expo and observability
 
-[Live Linear source](https://linear.app/resnovas/issue/EVE-13/establish-modular-core-foundations-for-database-adapters-expo-and) | [Issue index](README.md) | [Maintained timeline](../timeline.md)
+Plane work item: [EVE-46](https://app.plane.so/tgtgamer/browse/EVE-46/) | [Issue index](README.md) | [Maintained timeline](../timeline.md)
 
-Snapshot: 2026-11-17; Linear updated: 2026-11-16T10:38:47.454Z. Generated source mirror; edit Linear and refresh, not this region.
+Snapshot: 2026-11-17; source updated: 2026-11-16T10:38:47.454Z. Generated archive record; regenerate with node tools/documentation/issue-archive.mjs, do not edit this region.
 
 | Field | Value |
 | --- | --- |
@@ -21,19 +21,19 @@ Snapshot: 2026-11-17; Linear updated: 2026-11-16T10:38:47.454Z. Generated source
 
 ## Publication omissions and authority
 
-Enumerated visible EVE set: 259; mirrored: 258. Enumeration timestamp: 2026-11-17T07:42:41.684Z. EVE-10 is deliberately excluded under Jonathan's 2026-11-17 instruction because it belongs to a different repository; its Linear/GitHub records are not deleted by this tool. The identifier hash above, when shown, covers mirrored issues only.
+Enumerated visible EVE set: 259; archived: 258. Enumeration timestamp: 2026-11-17T07:42:41.684Z. EVE-10 is deliberately excluded under Jonathan's 2026-11-17 instruction because it belongs to a different repository; its tracker and GitHub records are not deleted by this tool. The identifier hash above, when shown, covers archived issues only.
 
-Descriptions and all returned comment pages are synchronized verbatim, except reserved generation-marker escaping. Acceptance criteria, prose blockers and decisions stay in their source context below; no approval is inferred from a label, status, author name or automated summary. The latest binding owner comment governs until the human timeline/decision index is updated. Missing authors are marked unavailable; no comments means a successfully enumerated empty connection. Attachment titles are retained when supplied by the acquisition service, but binary content and short-lived signed download URLs are not mirrored. Follow the live source to download attachments; linked external documents and deleted/inaccessible comments are not proven captured.
+Descriptions and all returned comment pages are archived as captured, except reserved generation-marker escaping and the 2026-12-01 rewrite of tracker links and names (Plane EVE-375). Acceptance criteria, prose blockers and decisions stay in their source context below; no approval is inferred from a label, status, author name or automated summary. The latest binding owner comment governs until the human timeline/decision index is updated. Missing authors are marked unavailable; no comments means a successfully enumerated empty connection. Attachment titles are kept where the capture supplied them. Attachment binaries and signed links were not archived. Linked external documents and deleted or inaccessible comments are not proven captured.
 
-## Linear description
+## Description
 
 ## Modular extension platform continuity and delivery gate — 2026-11-15
 
-Owner requested fully documented implementation and coordinated Amp orbs. The following dependent issue descriptions contain persistent implementation contracts and test requirements: <issue id="ceb453e5-ab8e-4566-bf54-47d742b0f425" label="EVE-257" href="https://linear.app/resnovas/issue/EVE-257/implement-the-composable-module-kernel-and-safe-lifecycleprovider" /> kernel lifecycle, <issue id="555738cd-b6eb-4f45-b9d0-d1e590a75785" label="EVE-258" href="https://linear.app/resnovas/issue/EVE-258/add-the-database-neutral-resources-api-and-privileged-tenant-migration" /> typed Resources + privileged migration, <issue id="afb95d96-359d-4c0f-a462-a7ce41e2c988" label="EVE-262" href="https://linear.app/resnovas/issue/EVE-262/implement-governed-observation-only-execution-and-lifecycle-hooks-with" /> observation-only hook gateway and security, <issue id="71b3a3b5-09a5-45f1-9c59-512c9368036e" label="EVE-259" href="https://linear.app/resnovas/issue/EVE-259/implement-the-initial-declarative-ui-module-registry-over-approved" /> declarative UI registry, <issue id="a03acb76-125b-4ead-815e-10ec986d8413" label="EVE-44" href="https://linear.app/resnovas/issue/EVE-44/p15-build-telemetry-opentelemetry-spans-on-every-call-and-a-vendor" /> telemetry/logger/console/rotated-file exporters, <issue id="4f5ecaa3-aedf-446d-8993-0c07c98d4bb4" label="EVE-251" href="https://linear.app/resnovas/issue/EVE-251/decide-marketplace-service-attestation-and-cryptographic-trust" /> trust policy, <issue id="a7a66a5c-e747-4245-bc84-3232ef65a16c" label="EVE-16" href="https://linear.app/resnovas/issue/EVE-16/s3-prove-runtime-loading-and-switching-of-a-remote-module-on-expo-web" /> federated web/native proof, <issue id="ee08644c-eb3c-4a46-aea7-745864ad4263" label="EVE-45" href="https://linear.app/resnovas/issue/EVE-45/p16-build-the-change-flow-domain-events-and-a-durable-resource-change" /> durable outbox, <issue id="55c2d64a-d779-41d9-b74e-dcc7d062b86b" label="EVE-252" href="https://linear.app/resnovas/issue/EVE-252/implement-effect-cluster-sharding-and-multi-runner-recovery-in-the" /> multi-runner recovery. Preserve the exact archived Examples/preamp Eventiva ASCII word-art startup extension as the mandatory end-to-end proof of platform.ready + Effect structured logger + observability + lifecycle; verify original bytes and do not invent a substitute. Four existing Amp orbs were confirmed active on 2026-11-15 for kernel, resources, hooks and specification; coordinate instead of duplicating. Owner's strict central DB API, safe hybrid hot/restart lifecycle, observation-and-side-effects-only hooks and protected-event restrictions are approved principles. No assumption that incomplete target adapters, native federation, durable worker or production migrations are complete. Maintain acceptance gate: branch isolation, dependency checks, security review, full verified tests, evidence, explicit owner sign-off prior to integration to main; no unapproved dependencies/providers/production changes.
+Owner requested fully documented implementation and coordinated Amp orbs. The following dependent issue descriptions contain persistent implementation contracts and test requirements: [EVE-257](https://app.plane.so/tgtgamer/browse/EVE-248/) kernel lifecycle, [EVE-258](https://app.plane.so/tgtgamer/browse/EVE-322/) typed Resources + privileged migration, [EVE-262](https://app.plane.so/tgtgamer/browse/EVE-314/) observation-only hook gateway and security, [EVE-259](https://app.plane.so/tgtgamer/browse/EVE-247/) declarative UI registry, [EVE-44](https://app.plane.so/tgtgamer/browse/EVE-266/) telemetry/logger/console/rotated-file exporters, [EVE-251](https://app.plane.so/tgtgamer/browse/EVE-188/) trust policy, [EVE-16](https://app.plane.so/tgtgamer/browse/EVE-294/) federated web/native proof, [EVE-45](https://app.plane.so/tgtgamer/browse/EVE-265/) durable outbox, [EVE-252](https://app.plane.so/tgtgamer/browse/EVE-249/) multi-runner recovery. Preserve the exact archived Examples/preamp Eventiva ASCII word-art startup extension as the mandatory end-to-end proof of platform.ready + Effect structured logger + observability + lifecycle; verify original bytes and do not invent a substitute. Four existing Amp orbs were confirmed active on 2026-11-15 for kernel, resources, hooks and specification; coordinate instead of duplicating. Owner's strict central DB API, safe hybrid hot/restart lifecycle, observation-and-side-effects-only hooks and protected-event restrictions are approved principles. No assumption that incomplete target adapters, native federation, durable worker or production migrations are complete. Maintain acceptance gate: branch isolation, dependency checks, security review, full verified tests, evidence, explicit owner sign-off prior to integration to main; no unapproved dependencies/providers/production changes.
 
 ## Approved three-package foundation — 2026-11-14
 
-Jonathan approved this architecture on 2026-11-14 after the <issue id="c31b6b08-1532-4a7a-945f-24a70bbab765" label="EVE-23" href="https://linear.app/resnovas/issue/EVE-23/split-core-into-portable-contracts-and-backend-runtime-with-a-shared" />, <issue id="dc89a6af-338c-417b-a352-80cbfb05ec1e" label="EVE-40" href="https://linear.app/resnovas/issue/EVE-40/p11-build-the-action-contract-and-inventory-in-effect-schema" />, <issue id="e4fa521d-c5d2-4f24-ab86-ed41def53953" label="EVE-42" href="https://linear.app/resnovas/issue/EVE-42/p13-build-the-storage-layer-drizzle-on-postgres-and-sqlite-state" /> and <issue id="57425d1f-fae5-49c9-af1e-51cd26f64d20" label="EVE-244" href="https://linear.app/resnovas/issue/EVE-244/scaffold-the-fresh-nx-expo-effect-and-testing-foundation" /> research review. This is architecture approval only: it does not start implementation, approve unlisted dependencies, provision services, change spending limits, or re-enable paid AI gates.
+Jonathan approved this architecture on 2026-11-14 after the [EVE-23](https://app.plane.so/tgtgamer/browse/EVE-287/), [EVE-40](https://app.plane.so/tgtgamer/browse/EVE-270/), [EVE-42](https://app.plane.so/tgtgamer/browse/EVE-268/) and [EVE-244](https://app.plane.so/tgtgamer/browse/EVE-251/) research review. This is architecture approval only: it does not start implementation, approve unlisted dependencies, provision services, change spending limits, or re-enable paid AI gates.
 
 Eventiva's foundation is:
 
@@ -57,7 +57,7 @@ Retain Effect-TS as the domain/runtime foundation, with typed errors, services/L
 
 Ownership decided by the user (2026-10-31), subject to confirmation by spike: Eventiva owns the action contract, server runtime, authorization/auth and database. Each action is defined once in Effect Schema with an Effect handler on Eventiva's own runtime. Eventiva does not run Agent-Native's own server, auth and database as the backbone; how upstream agent surfaces are reused is set by the framework direction below, which supersedes the earlier plan to reuse upstream modules through a thin adapter. Observed at upstream commit a0356c6 (@agent-native/core 0.222.2): upstream ships its own Nitro/h3 server, better-auth, zod/Standard Schema actions and Drizzle over Postgres/PGlite, with no Effect usage. Spike S1 must show one Effect-defined action, authorized once, exposed to the UI, to an MCP client and as an AI SDK tool from the same inventory entry; if it cannot, stop and return the conflict here before building.
 
-Framework direction decided by the user (2026-10-31): Eventiva owns its own Effect-native agent framework rather than a thin adapter over upstream. Upstream Agent-Native is the reference for functionality, not a runtime dependency to run as-is. Every upstream module is mapped to one of: build in Effect, wrap behind an integration boundary, port later, or not needed; that capability map is the parity list and modules are ported by priority, not as one rewrite. Observed size at a0356c6: about 690k non-test lines in core across 102 modules plus about 340k in toolkit, so a single full rewrite is out of scope. Upstream is MIT; ported code keeps attribution. For the AI side, use the Vercel AI libraries to keep maintenance simple, in line with the house AI reference (AI SDK alongside Effect AI, wrapped at Effect boundaries). Durable runtime (D3, decided 2026-10-31): Effect Cluster plus the Vercel tools the house prefers (house AI reference: AI SDK, Effect AI, eve, Workflow, Chat SDK, Connect, Sandbox, each where it fits). Load balancing and sharding take priority; where that causes an agent problem, file it as a Linear issue and solve it rather than weakening sharding. Each new dependency is still listed here for approval. Packaging must preserve tree shaking: one entry point per module, sideEffects false, no barrels that pull in drivers or vendors.
+Framework direction decided by the user (2026-10-31): Eventiva owns its own Effect-native agent framework rather than a thin adapter over upstream. Upstream Agent-Native is the reference for functionality, not a runtime dependency to run as-is. Every upstream module is mapped to one of: build in Effect, wrap behind an integration boundary, port later, or not needed; that capability map is the parity list and modules are ported by priority, not as one rewrite. Observed size at a0356c6: about 690k non-test lines in core across 102 modules plus about 340k in toolkit, so a single full rewrite is out of scope. Upstream is MIT; ported code keeps attribution. For the AI side, use the Vercel AI libraries to keep maintenance simple, in line with the house AI reference (AI SDK alongside Effect AI, wrapped at Effect boundaries). Durable runtime (D3, decided 2026-10-31): Effect Cluster plus the Vercel tools the house prefers (house AI reference: AI SDK, Effect AI, eve, Workflow, Chat SDK, Connect, Sandbox, each where it fits). Load balancing and sharding take priority; where that causes an agent problem, file it as a tracker issue and solve it rather than weakening sharding. Each new dependency is still listed here for approval. Packaging must preserve tree shaking: one entry point per module, sideEffects false, no barrels that pull in drivers or vendors.
 
 ### Screen awareness and UI-to-agent registration - confirmed requirement
 
@@ -71,13 +71,13 @@ Proposed contract (to validate): (1) every interactive element binds to an actio
 
 Applies to every child issue that ports an Agent-Native module (decided 2026-10-31: port by capability map, spec everything now rather than leaving a vague later).
 
-1. Read the upstream module at the tag pinned by <issue id="cc5eba91-a4f7-4542-b332-10d3e1d70ed8" label="EVE-15" href="https://linear.app/resnovas/issue/EVE-15/s2-build-the-upstream-agent-native-capability-map-and-protocol" /> before writing code; record the tag in the commit. Keep the MIT attribution header on any file derived from upstream.
+1. Read the upstream module at the tag pinned by [EVE-15](https://app.plane.so/tgtgamer/browse/EVE-295/) before writing code; record the tag in the commit. Keep the MIT attribution header on any file derived from upstream.
 2. Every operation is an inventory action: Effect Schema input and output, typed errors, one authorization check, audit record, change record with undo where it mutates. No UI-only or agent-only path.
 3. Every screen declares its screen-context projection and binds each control to an action (Screen awareness section). UI comes from Rambo-UI.
 4. Vendors (storage, email, chat platforms, model providers) sit behind an integration package with a neutral Effect service; switching vendor changes composition only.
 5. New behaviour ships behind a PostHog feature flag with a safe in-code default (house `feature-flags` skill).
 6. Tests with `@effect/vitest`; docs for people and agents; graph refreshed; shipped to main per the AGENTS.md delivery exception.
-7. Starts only after the phase-1 framework core it depends on exists (action contract from <issue id="07c58289-6f1c-488e-a130-5f718b473fce" label="EVE-14" href="https://linear.app/resnovas/issue/EVE-14/s1-prove-one-effect-action-serves-ui-mcp-and-ai-sdk-from-one-inventory" />, plus any named prerequisite).
+7. Starts only after the phase-1 framework core it depends on exists (action contract from [EVE-14](https://app.plane.so/tgtgamer/browse/EVE-296/), plus any named prerequisite).
 
 ### Connections and execution methods
 
@@ -93,7 +93,7 @@ Model execution identity, credential ownership, requested scopes, approvals, pro
 
 Confirmed starting database pair: PostgreSQL/Neon through Drizzle plus SQLite for local storage. Offline-first and multi-user editing are required, not delivered merely by providing two adapters. Human and agent changes must share the same operation, authorization and synchronization model: durable queued writes, retries/deduplication, reconnect convergence and explicit conflict rules. An offline agent must be able to use locally available actions/data; remote model/network work must surface its offline limitation rather than pretending to execute. Decided by the user (2026-10-31): multi-user editing covers both record/field-level concurrent edits and document-style collaborative text/canvas editing, and both are designed and validated together from the start rather than phased. Sync machinery must therefore be selected against both models: record sync with explicit field/record conflict rules, and a collaborative document model (for example a CRDT such as Yjs, which upstream Agent-Native already uses for its collaboration; not yet evaluated) with convergence, presence, undo and offline merge. The two must share one authorization, audit and action path for human and agent edits, and define how a document embedded in a record (for example a canvas attached to an event) is versioned, permissioned and synchronized. Agent-Native adoption does not itself prove offline collaboration support.
 
-Sync engine decided by the user (2026-11-09, S4 <issue id="60101c56-d4e4-4e4f-b7c8-b4c40f44ada0" label="EVE-17" href="https://linear.app/resnovas/issue/EVE-17/s4-choose-the-offline-sync-engine-for-record-edits-and-live-text-and" />): PowerSync, self-hosted Open Edition with Postgres bucket storage, for records and fields, paired with Yjs for text and canvas, with Yjs updates sent as rows through PowerSync. Every write goes through an Eventiva Effect action that checks permission, merges per field and records audit. Evidence: Node clients, web and Expo web (7 of 7), and a real Android phone (6 of 6). Runner-up if the FSL service licence becomes unacceptable: Electric with TanStack DB. Conflict policy per data kind is in the <issue id="60101c56-d4e4-4e4f-b7c8-b4c40f44ada0" label="EVE-17" href="https://linear.app/resnovas/issue/EVE-17/s4-choose-the-offline-sync-engine-for-record-edits-and-live-text-and" /> findings comment and is carried into <issue id="a1348819-43cc-4005-8e8d-a896a761af03" label="EVE-51" href="https://linear.app/resnovas/issue/EVE-51/p112-build-collaboration-yjs-for-text-and-canvas-with-record-sync-and" />. Two rules from the device test are binding:
+Sync engine decided by the user (2026-11-09, S4 [EVE-17](https://app.plane.so/tgtgamer/browse/EVE-293/)): PowerSync, self-hosted Open Edition with Postgres bucket storage, for records and fields, paired with Yjs for text and canvas, with Yjs updates sent as rows through PowerSync. Every write goes through an Eventiva Effect action that checks permission, merges per field and records audit. Evidence: Node clients, web and Expo web (7 of 7), and a real Android phone (6 of 6). Runner-up if the FSL service licence becomes unacceptable: Electric with TanStack DB. Conflict policy per data kind is in the [EVE-17](https://app.plane.so/tgtgamer/browse/EVE-293/) findings comment and is carried into [EVE-51](https://app.plane.so/tgtgamer/browse/EVE-259/). Two rules from the device test are binding:
 
 * Concurrent canvas edits resolve by Yjs CRDT merge order, not last-writer-wins. Every device converges to the same value, which is not necessarily the edit that reached the server last.
 * When a client loses a sync bucket (access removed), it tears down every open Yjs document from that bucket immediately: destroy the in-memory `Y.Doc`, close its editors and drop presence, without waiting for a reload.
@@ -122,7 +122,7 @@ Repository: Eventiva (the house-guidance worker reports the current target as Re
 
 Define the minimal public contracts, exports, configuration, dependency declarations, registration and startup/disposal lifecycle. Core is domain-agnostic, with no dependencies on other workspace packages. Keep vendor implementations in integration packages and business features in extension packages. Use strict TypeScript, Effect services/Layers, Schema validation, typed errors and scoped resources; no any.
 
-Apply Nx type, layer and capability constraints together. Frontend cannot import backend, backend cannot import frontend, shared code must remain portable, and cycles must fail. Boundary decisions by the user (2026-10-31): lint (`eslint.config.mjs`) is the source of truth, and the documentation is corrected to match it. That means extensions may import `type:database` packages for schema helpers, and `type:shared` is a documented type. Tags use colons (`type:core`), and the house architecture reference in Resnovas/.github is corrected to colons. Target change (D6, agreed): move schema helpers such as `defineExtensionTable` into a `type:shared` schema package, then tighten lint and docs together so extensions never import database drivers. Same-type dependencies are allowed; during build-out, check for cycles and file a Linear issue only if a real problem appears. Core split (D5, agreed): a portable `layer:shared` contracts package with no dependencies, and separate backend runtime packages, so web and native can import the contracts.
+Apply Nx type, layer and capability constraints together. Frontend cannot import backend, backend cannot import frontend, shared code must remain portable, and cycles must fail. Boundary decisions by the user (2026-10-31): lint (`eslint.config.mjs`) is the source of truth, and the documentation is corrected to match it. That means extensions may import `type:database` packages for schema helpers, and `type:shared` is a documented type. Tags use colons (`type:core`), and the house architecture reference in Resnovas/.github is corrected to colons. Target change (D6, agreed): move schema helpers such as `defineExtensionTable` into a `type:shared` schema package, then tighten lint and docs together so extensions never import database drivers. Same-type dependencies are allowed; during build-out, check for cycles and file a tracker issue only if a real problem appears. Core split (D5, agreed): a portable `layer:shared` contracts package with no dependencies, and separate backend runtime packages, so web and native can import the contracts.
 
 No vendor coupling (user requirement, 2026-10-31): no build may couple core or domain code to a vendor. Vendors sit behind integration packages with a neutral contract, and switching vendors means changing composition, not domain code. Observed at 322ab45: Sentry is the only vendor found coupled into core (`packages/core/src/observability/tracing.ts`, `@sentry/node`, `@sentry/opentelemetry`); it is to be removed (D4).
 
@@ -150,7 +150,7 @@ Use React Native with Expo to streamline the shared mobile and web component fou
 
 Design deployment around both over-the-air application updates and federated runtime modules. They are complementary, not interchangeable: OTA updates deliver compatible application JavaScript/assets within platform policy; federation discovers, loads, activates, switches and unloads independently deployed modules/components. Both use signed/trusted manifests, versioned contracts, shared-runtime compatibility checks, staged rollout, rollback and a bundled/cached known-good fallback. Module enablement can vary by deployment and permissions without rebuilding the whole application where the target permits it.
 
-Do not promise that every change avoids redeployment. Native dependency, entitlement, permission, desktop bridge, binary contract or incompatible shared-runtime changes require a new native/desktop release. Validate Expo OTA, Re.Pack federation and the eventual desktop shell together; a solution is not accepted merely because each works in isolation. <issue id="a7a66a5c-e747-4245-bc84-3232ef65a16c" label="EVE-16" href="https://linear.app/resnovas/issue/EVE-16/s3-prove-runtime-loading-and-switching-of-a-remote-module-on-expo-web" /> owns the federation proof and must extend its support matrix to cover interaction with Expo OTA and the chosen desktop-shell direction before production adoption.
+Do not promise that every change avoids redeployment. Native dependency, entitlement, permission, desktop bridge, binary contract or incompatible shared-runtime changes require a new native/desktop release. Validate Expo OTA, Re.Pack federation and the eventual desktop shell together; a solution is not accepted merely because each works in isolation. [EVE-16](https://app.plane.so/tgtgamer/browse/EVE-294/) owns the federation proof and must extend its support matrix to cover interaction with Expo OTA and the chosen desktop-shell direction before production adoption.
 
 Module activation model clarified by the user (2026-11-10): the ordinary Odoo-like install/activate experience should not require downloading arbitrary new native code or rebuilding the application. A module can immediately activate a package of declarative UI, data views, navigation, actions, permissions, workflows and configuration that the installed Eventiva runtime already knows how to interpret. Community authors and non-developers build pages through manual and AI-assisted visual tools using the same registered component/action inventory.
 
@@ -222,7 +222,7 @@ Product features, copying historical packages wholesale, a backend rewrite, ever
 ## 5. Escalation and open decisions
 
  1. Resolved by the user: 'sharing' meant server-side sharding/load distribution plus client-side federated, component-first modules that can be hot-loaded and switched. A subsequent user requirement separately adds offline-first multi-user editing. Resolved 2026-10-31: both record/field and text/canvas co-editing, designed and validated together from the start.
- 2. Database pair confirmed by user: PostgreSQL/Neon with Drizzle plus SQLite for local/offline storage. Agree adapter capabilities and sync machinery, evaluated against both record and text/canvas editing. Sync machinery resolved 2026-11-09: PowerSync plus Yjs (<issue id="60101c56-d4e4-4e4f-b7c8-b4c40f44ada0" label="EVE-17" href="https://linear.app/resnovas/issue/EVE-17/s4-choose-the-offline-sync-engine-for-record-edits-and-live-text-and" />); adapter capabilities remain with P1.3.
+ 2. Database pair confirmed by user: PostgreSQL/Neon with Drizzle plus SQLite for local/offline storage. Agree adapter capabilities and sync machinery, evaluated against both record and text/canvas editing. Sync machinery resolved 2026-11-09: PowerSync plus Yjs ([EVE-17](https://app.plane.so/tgtgamer/browse/EVE-293/)); adapter capabilities remain with P1.3.
  3. Agree minimum core inventory and existing implementation to retain/extend/replace.
  4. Validate Expo/native federation strategy and acceptable reload/rebuild limits.
  5. Resolved 2026-10-31: lint is the source of truth; see Module foundations.
@@ -230,43 +230,43 @@ Product features, copying historical packages wholesale, a backend rewrite, ever
  7. Resolved 2026-10-31, pending spike S1: Eventiva owns actions, server, auth and database (reuse approach refined by item 8).
  8. Resolved 2026-10-31: own Effect-native framework, ported from upstream by capability map; Vercel AI libraries for the AI side. Durable runtime resolved in item 11 (D3).
  9. Resolved 2026-10-31: UI components live in the separate Rambo-UI package and repository.
-10. Resolved 2026-10-31: a new Linear project, Eventiva platform foundations, with [EVE-13](<https://linear.app/resnovas/issue/EVE-13/establish-modular-core-foundations-for-database-adapters-expo-and>) as parent and executable child issues. Finalised specifications live in Linear, which syncs to GitHub.
+10. Resolved 2026-10-31: a new tracker project, Eventiva platform foundations, with [EVE-13](<https://app.plane.so/tgtgamer/browse/EVE-46/>) as parent and executable child issues. Finalised specifications live in the tracker, which syncs to GitHub.
 11. Resolved 2026-10-31: D3 Effect Cluster plus house Vercel tools; D4 remove Sentry, vendor-neutral; D5 core split; D6 shared schema package; D7 colons and house fix; D8 Rambo-UI cross-platform; D10 ACP both directions.
 12. Resolved 2026-10-31 (user chose an Eventiva-only exception): agents push straight to main without pull requests, overriding AI-20, AI-21, AI-31 and, for sign-off, AI-03 in this repository only. Agent commits are authored and signed off as Jonathan [11413796+TGTGamer@users.noreply.github.com](<mailto:11413796+TGTGamer@users.noreply.github.com>) with the AI Co-authored-by trailer, and run the local gate before each push. Recorded in AGENTS.md after house:local, commit 058251e on main.
 
-Stop for unresolved architecture conflicts, new dependencies or house-rule overrides rather than guessing. Read current upstream documentation before implementation. Graphify and the house MCP gateway were unavailable in this Puck conversation; repository guidance and the connected Linear tools informed this initial specification. No runtime or SDK compatibility validation has been performed.
+Stop for unresolved architecture conflicts, new dependencies or house-rule overrides rather than guessing. Read current upstream documentation before implementation. Graphify and the house MCP gateway were unavailable in this Puck conversation; repository guidance and the connected tracker tools informed this initial specification. No runtime or SDK compatibility validation has been performed.
 
-## Core foundations planning audit - 2026-11-13 (current GitHub main and Linear)
+## Core foundations planning audit - 2026-11-13 (current GitHub main and the tracker)
 
-**Review only.** This is a dependency and evidence audit, not implementation approval and not a change to issue states. Current repository: [https://github.com/Resnovas/Eventiva](<https://github.com/Resnovas/Eventiva>) at main `6c43145f` (2026-11-11). Current `packages/README.md` explicitly says the production package tree is empty after <issue id="6b614c3b-413d-4d91-939b-d1792fefe210" label="EVE-242" href="https://linear.app/resnovas/issue/EVE-242/archive-the-manual-pre-amp-packages-and-create-a-clean-package-tree" />. Root `pnpm-workspace.yaml` selects only the root; `package.json` has house setup/check but no Nx application, Effect or Expo dependencies, and `nx.json` and `eslint.config.mjs` do not currently exist. `Examples/eventiva-before-amp` and `Examples/packages-old` are archives, not executable baselines. Do not describe pre-reset platform code as currently implemented.
+**Review only.** This is a dependency and evidence audit, not implementation approval and not a change to issue states. Current repository: [https://github.com/Resnovas/Eventiva](<https://github.com/Resnovas/Eventiva>) at main `6c43145f` (2026-11-11). Current `packages/README.md` explicitly says the production package tree is empty after [EVE-242](https://app.plane.so/tgtgamer/browse/EVE-253/). Root `pnpm-workspace.yaml` selects only the root; `package.json` has house setup/check but no Nx application, Effect or Expo dependencies, and `nx.json` and `eslint.config.mjs` do not currently exist. `Examples/eventiva-before-amp` and `Examples/packages-old` are archives, not executable baselines. Do not describe pre-reset platform code as currently implemented.
 
 ### Release order / true blockers
 
-1. <issue id="6b614c3b-413d-4d91-939b-d1792fefe210" label="EVE-242" href="https://linear.app/resnovas/issue/EVE-242/archive-the-manual-pre-amp-packages-and-create-a-clean-package-tree" /> **Done** - the intentional full reset/archive is committed and documented. Treat it as decided, not an open retain-vs-copy question.
-2. <issue id="583894b0-6b9f-4759-8b2d-145a78d15933" label="EVE-243" href="https://linear.app/resnovas/issue/EVE-243/fully-enrol-eventiva-in-smartcloud-house-synchronization" /> **Backlog / live verification blocked** - canonical Smartcloud config and ten workflows are present and local checks were recorded as passing at dbe8a23b and 6c43145f. However live settings sync remains unverified: the repository currently exposes only the pre-existing disabled ruleset, and latest checked Smartcloud runs on 2026-11-13 failed with no job steps (e.g. [https://github.com/Resnovas/Eventiva/actions/runs/43340789056](<https://github.com/Resnovas/Eventiva/actions/runs/43340789056>)). The <issue id="583894b0-6b9f-4759-8b2d-145a78d15933" label="EVE-243" href="https://linear.app/resnovas/issue/EVE-243/fully-enrol-eventiva-in-smartcloud-house-synchronization" /> comment cites GitHub billing lock on previous runs; this specific new failure's logs could not be fetched, so do not assert its cause without verifying. Owner actions in `docs/smartcloud-enrollment.md`: resolve GitHub Actions/billing if still active, confirm Resnovas Bot installation/administration permissions and Actions variables/secrets securely, explicitly authorise a fresh workflow run, verify ruleset/settings read-back, set five-ref push limit manually, and attach evidence. Do not equate committed YAML or passing local checks with applied GitHub settings.
-3. <issue id="57425d1f-fae5-49c9-af1e-51cd26f64d20" label="EVE-244" href="https://linear.app/resnovas/issue/EVE-244/scaffold-the-fresh-nx-expo-effect-and-testing-foundation" /> **Backlog / immediate foundation build gate** - after <issue id="583894b0-6b9f-4759-8b2d-145a78d15933" label="EVE-243" href="https://linear.app/resnovas/issue/EVE-243/fully-enrol-eventiva-in-smartcloud-house-synchronization" />, create the first real Nx/PNPM/Expo/React Native/Effect workspace and non-recursive lint/build/test checks; publish an exact version compatibility matrix, obtain required dependency/version approvals, synchronize Node 24 and PNPM declarations across tools, and prove client/server module boundaries on a minimal example. Current pinned Node is 24.22.2 and PNPM 9.14.2, but `.nvmrc` and fresh application workspace still need scaffolding as the ticket states. <issue id="57425d1f-fae5-49c9-af1e-51cd26f64d20" label="EVE-244" href="https://linear.app/resnovas/issue/EVE-244/scaffold-the-fresh-nx-expo-effect-and-testing-foundation" />'s many recorded governance/security/feature decisions remain constraints, not a reason to build the entire platform in this scaffold.
-4. <issue id="c31b6b08-1532-4a7a-945f-24a70bbab765" label="EVE-23" href="https://linear.app/resnovas/issue/EVE-23/split-core-into-portable-contracts-and-backend-runtime-with-a-shared" /> **In Progress, but old extraction contract is stale** - the existing description was written around porting `packages/core` and preserving old tests. Those live packages/tests no longer exist by explicit <issue id="6b614c3b-413d-4d91-939b-d1792fefe210" label="EVE-242" href="https://linear.app/resnovas/issue/EVE-242/archive-the-manual-pre-amp-packages-and-create-a-clean-package-tree" /> decision. Before resuming, revise <issue id="c31b6b08-1532-4a7a-945f-24a70bbab765" label="EVE-23" href="https://linear.app/resnovas/issue/EVE-23/split-core-into-portable-contracts-and-backend-runtime-with-a-shared" /> into a from-scratch portable contracts / Effect runtime / shared schema deliverable against the new <issue id="57425d1f-fae5-49c9-af1e-51cd26f64d20" label="EVE-244" href="https://linear.app/resnovas/issue/EVE-244/scaffold-the-fresh-nx-expo-effect-and-testing-foundation" /> tree, with fresh tests; do not pretend the previous extraction or old Nx tests can run.
-5. <issue id="b010c76c-336d-43ce-901f-f0d7ea75706a" label="EVE-22" href="https://linear.app/resnovas/issue/EVE-22/correct-boundary-docs-to-match-lint-use-colon-tags-and-fix-the-house" /> **Backlog boundary reconciliation** - once new Nx rule files exist, align the archived module-boundary intent with the canonical Resnovas house rule and enforce `type:*`, `layer:*`, `capability:*` using colon tags. The current house architecture skill still describes underscore tags while its own examples say colon; no live `eslint.config.mjs` exists after reset. Treat this as a design/documentation conflict to resolve during scaffolding, not as a current failing lint rule.
-6. <issue id="a7a66a5c-e747-4245-bc84-3232ef65a16c" label="EVE-16" href="https://linear.app/resnovas/issue/EVE-16/s3-prove-runtime-loading-and-switching-of-a-remote-module-on-expo-web" /> **Backlog technical proof** - Expo web/Android remote module loading and switching with Re.Pack/native and Module Federation/web has not been accepted by a recorded spike. Require explicit current SDK/bundler version compatibility, what needs a development/native build, offline cached fallback, ABI shared dependency checks, and iOS follow-up. Do not claim remote native hot-loading works yet.
+1. [EVE-242](https://app.plane.so/tgtgamer/browse/EVE-253/) **Done** - the intentional full reset/archive is committed and documented. Treat it as decided, not an open retain-vs-copy question.
+2. [EVE-243](https://app.plane.so/tgtgamer/browse/EVE-252/) **Backlog / live verification blocked** - canonical Smartcloud config and ten workflows are present and local checks were recorded as passing at dbe8a23b and 6c43145f. However live settings sync remains unverified: the repository currently exposes only the pre-existing disabled ruleset, and latest checked Smartcloud runs on 2026-11-13 failed with no job steps (e.g. [https://github.com/Resnovas/Eventiva/actions/runs/43340789056](<https://github.com/Resnovas/Eventiva/actions/runs/43340789056>)). The [EVE-243](https://app.plane.so/tgtgamer/browse/EVE-252/) comment cites GitHub billing lock on previous runs; this specific new failure's logs could not be fetched, so do not assert its cause without verifying. Owner actions in `docs/smartcloud-enrollment.md`: resolve GitHub Actions/billing if still active, confirm Resnovas Bot installation/administration permissions and Actions variables/secrets securely, explicitly authorise a fresh workflow run, verify ruleset/settings read-back, set five-ref push limit manually, and attach evidence. Do not equate committed YAML or passing local checks with applied GitHub settings.
+3. [EVE-244](https://app.plane.so/tgtgamer/browse/EVE-251/) **Backlog / immediate foundation build gate** - after [EVE-243](https://app.plane.so/tgtgamer/browse/EVE-252/), create the first real Nx/PNPM/Expo/React Native/Effect workspace and non-recursive lint/build/test checks; publish an exact version compatibility matrix, obtain required dependency/version approvals, synchronize Node 24 and PNPM declarations across tools, and prove client/server module boundaries on a minimal example. Current pinned Node is 24.22.2 and PNPM 9.14.2, but `.nvmrc` and fresh application workspace still need scaffolding as the ticket states. [EVE-244](https://app.plane.so/tgtgamer/browse/EVE-251/)'s many recorded governance/security/feature decisions remain constraints, not a reason to build the entire platform in this scaffold.
+4. [EVE-23](https://app.plane.so/tgtgamer/browse/EVE-287/) **In Progress, but old extraction contract is stale** - the existing description was written around porting `packages/core` and preserving old tests. Those live packages/tests no longer exist by explicit [EVE-242](https://app.plane.so/tgtgamer/browse/EVE-253/) decision. Before resuming, revise [EVE-23](https://app.plane.so/tgtgamer/browse/EVE-287/) into a from-scratch portable contracts / Effect runtime / shared schema deliverable against the new [EVE-244](https://app.plane.so/tgtgamer/browse/EVE-251/) tree, with fresh tests; do not pretend the previous extraction or old Nx tests can run.
+5. [EVE-22](https://app.plane.so/tgtgamer/browse/EVE-288/) **Backlog boundary reconciliation** - once new Nx rule files exist, align the archived module-boundary intent with the canonical Resnovas house rule and enforce `type:*`, `layer:*`, `capability:*` using colon tags. The current house architecture skill still describes underscore tags while its own examples say colon; no live `eslint.config.mjs` exists after reset. Treat this as a design/documentation conflict to resolve during scaffolding, not as a current failing lint rule.
+6. [EVE-16](https://app.plane.so/tgtgamer/browse/EVE-294/) **Backlog technical proof** - Expo web/Android remote module loading and switching with Re.Pack/native and Module Federation/web has not been accepted by a recorded spike. Require explicit current SDK/bundler version compatibility, what needs a development/native build, offline cached fallback, ABI shared dependency checks, and iOS follow-up. Do not claim remote native hot-loading works yet.
 
 ### Chosen directions already documented, not decisions to repeat
 
-* <issue id="5c7aeec2-d49c-4028-9eca-1bc641d3618c" label="EVE-13" href="https://linear.app/resnovas/issue/EVE-13/establish-modular-core-foundations-for-database-adapters-expo-and" /> sets Effect-TS, agent-native one-action parity across UI/API/MCP/ACP/agents and scoped auth, horizontal Effect Cluster, component-first Expo/React Native, OTel with PostHog adapter, and locally stored SQLite plus Postgres/Neon with Drizzle.
-* <issue id="07c58289-6f1c-488e-a130-5f718b473fce" label="EVE-14" href="https://linear.app/resnovas/issue/EVE-14/s1-prove-one-effect-action-serves-ui-mcp-and-ai-sdk-from-one-inventory" /> and <issue id="cc5eba91-a4f7-4542-b332-10d3e1d70ed8" label="EVE-15" href="https://linear.app/resnovas/issue/EVE-15/s2-build-the-upstream-agent-native-capability-map-and-protocol" /> Done: action/protocol proof and capability map. <issue id="37a1be99-529e-478c-a187-48c120672aeb" label="EVE-18" href="https://linear.app/resnovas/issue/EVE-18/s5-verify-sharding-across-two-independent-runners-with-drain-and" /> Done: historical two-runner Effect Cluster spike (evidence applies to archived code, not the reset production tree). <issue id="60101c56-d4e4-4e4f-b7c8-b4c40f44ada0" label="EVE-17" href="https://linear.app/resnovas/issue/EVE-17/s4-choose-the-offline-sync-engine-for-record-edits-and-live-text-and" /> Done: choose PowerSync self-hosted Open Edition for record sync and Yjs for text/canvas; <issue id="a1348819-43cc-4005-8e8d-a896a761af03" label="EVE-51" href="https://linear.app/resnovas/issue/EVE-51/p112-build-collaboration-yjs-for-text-and-canvas-with-record-sync-and" /> implements it, and <issue id="0fa44b79-7365-4359-837e-3369704d781d" label="EVE-240" href="https://linear.app/resnovas/issue/EVE-240/s4-follow-up-run-the-powersync-and-yjs-device-test-on-ios" /> remains iOS device validation. <issue id="a5a3ce16-9f4f-484c-9a58-4562bfc9e5b3" label="EVE-19" href="https://linear.app/resnovas/issue/EVE-19/s6-map-posthog-and-opentelemetry-support-across-web-native-and-backend" /> Done: direct OTLP to PostHog decision with <issue id="dc7c9627-4917-4545-8535-0aec48a21460" label="EVE-57" href="https://linear.app/resnovas/issue/EVE-57/telemetry-f1-spike-effect-otlp-export-of-traces-and-metrics-from-expo" />/58/59/60 follow-ups. <issue id="a904aa60-b3c7-4bfa-8d2d-995d1e679389" label="EVE-20" href="https://linear.app/resnovas/issue/EVE-20/s7-find-which-ai-providers-allow-users-to-bring-their-own-subscription" /> Done: sanctioned provider connection launch list with limitations and no consumer-plan workarounds. None of these spikes creates the missing current production foundation.
-* <issue id="dc89a6af-338c-417b-a352-80cbfb05ec1e" label="EVE-40" href="https://linear.app/resnovas/issue/EVE-40/p11-build-the-action-contract-and-inventory-in-effect-schema" /> action registry should be the first substantive platform contract after <issue id="57425d1f-fae5-49c9-af1e-51cd26f64d20" label="EVE-244" href="https://linear.app/resnovas/issue/EVE-244/scaffold-the-fresh-nx-expo-effect-and-testing-foundation" />/<issue id="c31b6b08-1532-4a7a-945f-24a70bbab765" label="EVE-23" href="https://linear.app/resnovas/issue/EVE-23/split-core-into-portable-contracts-and-backend-runtime-with-a-shared" />; <issue id="9d08c369-bac9-4eb7-b8a7-329b5ec9bff0" label="EVE-41" href="https://linear.app/resnovas/issue/EVE-41/p12-build-app-config-settings-secrets-and-credentials" /> configuration, <issue id="7f612e80-3332-4acf-a74c-d35db06fe4e8" label="EVE-43" href="https://linear.app/resnovas/issue/EVE-43/p14-build-identity-and-access-orgs-authorization-user-profiles-and" /> auth and <issue id="e4fa521d-c5d2-4f24-ab86-ed41def53953" label="EVE-42" href="https://linear.app/resnovas/issue/EVE-42/p13-build-the-storage-layer-drizzle-on-postgres-and-sqlite-state" /> storage are subsequent dependency foundations. Then <issue id="ee08644c-eb3c-4a46-aea7-745864ad4263" label="EVE-45" href="https://linear.app/resnovas/issue/EVE-45/p16-build-the-change-flow-domain-events-and-a-durable-resource-change" /> change feed, <issue id="0ab161c4-ed9c-4581-86fe-91fa1f4216aa" label="EVE-46" href="https://linear.app/resnovas/issue/EVE-46/p17-build-the-http-api-streaming-and-the-typed-client-from-the-action" /> HTTP/streaming, <issue id="37c126a9-64e0-4235-88f0-494533c8e3a2" label="EVE-48" href="https://linear.app/resnovas/issue/EVE-48/p19-build-inbound-mcp-from-the-action-inventory" /> MCP and <issue id="937d4311-ff71-4bd1-b167-846d08afc64f" label="EVE-49" href="https://linear.app/resnovas/issue/EVE-49/p110-build-inbound-acp-so-editors-can-drive-eventivas-agent" /> ACP; later agent runtime <issue id="ea979eae-7d55-4438-96ae-2449b9a15c18" label="EVE-47" href="https://linear.app/resnovas/issue/EVE-47/p18-build-the-agent-loop-engines-durable-runs-threads-and-harness" />, screen context <issue id="91297309-acc4-4bb9-ad68-33fbc2720e5a" label="EVE-50" href="https://linear.app/resnovas/issue/EVE-50/p111-build-screen-awareness-app-state-navigation-and-the-screen" /> and collaboration <issue id="a1348819-43cc-4005-8e8d-a896a761af03" label="EVE-51" href="https://linear.app/resnovas/issue/EVE-51/p112-build-collaboration-yjs-for-text-and-canvas-with-record-sync-and" />. <issue id="1b79a257-9ea0-40b5-a8f7-23e1c09221be" label="EVE-39" href="https://linear.app/resnovas/issue/EVE-39/make-every-entity-action-idempotent-and-persisted-by-default" /> idempotent persistence is a cross-cutting safety requirement, not a feature to defer indefinitely.
-* Repository-specific AGENTS.md has a documented direct-to-main exception; house general guidance alone does not override it. House Effect preference: strict TypeScript, Effect for fallible/IO code with typed errors/Layers, no `any`; vendor APIs behind integration boundaries, Nx dependency constraints, human and agent docs, reviewable tests and feature flags. Some older S2 and <issue id="e4fa521d-c5d2-4f24-ab86-ed41def53953" label="EVE-42" href="https://linear.app/resnovas/issue/EVE-42/p13-build-the-storage-layer-drizzle-on-postgres-and-sqlite-state" /> wording references an active `packages/core` or previously pinned drivers; that context is now archival and must be refreshed when those issues start.
+* [EVE-13](https://app.plane.so/tgtgamer/browse/EVE-46/) sets Effect-TS, agent-native one-action parity across UI/API/MCP/ACP/agents and scoped auth, horizontal Effect Cluster, component-first Expo/React Native, OTel with PostHog adapter, and locally stored SQLite plus Postgres/Neon with Drizzle.
+* [EVE-14](https://app.plane.so/tgtgamer/browse/EVE-296/) and [EVE-15](https://app.plane.so/tgtgamer/browse/EVE-295/) Done: action/protocol proof and capability map. [EVE-18](https://app.plane.so/tgtgamer/browse/EVE-292/) Done: historical two-runner Effect Cluster spike (evidence applies to archived code, not the reset production tree). [EVE-17](https://app.plane.so/tgtgamer/browse/EVE-293/) Done: choose PowerSync self-hosted Open Edition for record sync and Yjs for text/canvas; [EVE-51](https://app.plane.so/tgtgamer/browse/EVE-259/) implements it, and [EVE-240](https://app.plane.so/tgtgamer/browse/EVE-254/) remains iOS device validation. [EVE-19](https://app.plane.so/tgtgamer/browse/EVE-291/) Done: direct OTLP to PostHog decision with [EVE-57](https://app.plane.so/tgtgamer/browse/EVE-258/)/58/59/60 follow-ups. [EVE-20](https://app.plane.so/tgtgamer/browse/EVE-290/) Done: sanctioned provider connection launch list with limitations and no consumer-plan workarounds. None of these spikes creates the missing current production foundation.
+* [EVE-40](https://app.plane.so/tgtgamer/browse/EVE-270/) action registry should be the first substantive platform contract after [EVE-244](https://app.plane.so/tgtgamer/browse/EVE-251/)/[EVE-23](https://app.plane.so/tgtgamer/browse/EVE-287/); [EVE-41](https://app.plane.so/tgtgamer/browse/EVE-269/) configuration, [EVE-43](https://app.plane.so/tgtgamer/browse/EVE-267/) auth and [EVE-42](https://app.plane.so/tgtgamer/browse/EVE-268/) storage are subsequent dependency foundations. Then [EVE-45](https://app.plane.so/tgtgamer/browse/EVE-265/) change feed, [EVE-46](https://app.plane.so/tgtgamer/browse/EVE-264/) HTTP/streaming, [EVE-48](https://app.plane.so/tgtgamer/browse/EVE-262/) MCP and [EVE-49](https://app.plane.so/tgtgamer/browse/EVE-261/) ACP; later agent runtime [EVE-47](https://app.plane.so/tgtgamer/browse/EVE-263/), screen context [EVE-50](https://app.plane.so/tgtgamer/browse/EVE-260/) and collaboration [EVE-51](https://app.plane.so/tgtgamer/browse/EVE-259/). [EVE-39](https://app.plane.so/tgtgamer/browse/EVE-271/) idempotent persistence is a cross-cutting safety requirement, not a feature to defer indefinitely.
+* Repository-specific AGENTS.md has a documented direct-to-main exception; house general guidance alone does not override it. House Effect preference: strict TypeScript, Effect for fallible/IO code with typed errors/Layers, no `any`; vendor APIs behind integration boundaries, Nx dependency constraints, human and agent docs, reviewable tests and feature flags. Some older S2 and [EVE-42](https://app.plane.so/tgtgamer/browse/EVE-268/) wording references an active `packages/core` or previously pinned drivers; that context is now archival and must be refreshed when those issues start.
 
 ### Recommended next decision / action
 
-Do not restart the directory or inventory onboarding research (<issue id="fd056914-9b21-4734-9f29-2ff2847630dd" label="EVE-247" href="https://linear.app/resnovas/issue/EVE-247/research-supplier-product-catalogue-coverage-and-bulk-inventory" /> is parked). Verify <issue id="583894b0-6b9f-4759-8b2d-145a78d15933" label="EVE-243" href="https://linear.app/resnovas/issue/EVE-243/fully-enrol-eventiva-in-smartcloud-house-synchronization" />'s actual external settings/Actions state with an owner-capable path; then approve a current Nx/Expo/Effect/TypeScript dependency and runtime matrix for <issue id="57425d1f-fae5-49c9-af1e-51cd26f64d20" label="EVE-244" href="https://linear.app/resnovas/issue/EVE-244/scaffold-the-fresh-nx-expo-effect-and-testing-foundation" /> **after** compatibility review. Only then lock the minimal portable contract and action-inventory API for <issue id="c31b6b08-1532-4a7a-945f-24a70bbab765" label="EVE-23" href="https://linear.app/resnovas/issue/EVE-23/split-core-into-portable-contracts-and-backend-runtime-with-a-shared" />/<issue id="dc89a6af-338c-417b-a352-80cbfb05ec1e" label="EVE-40" href="https://linear.app/resnovas/issue/EVE-40/p11-build-the-action-contract-and-inventory-in-effect-schema" />. If native federation compatibility fails, decide on a documented web-first/native-bundled fallback rather than relaxing the platform's agent parity or offline requirement.
+Do not restart the directory or inventory onboarding research ([EVE-247](https://app.plane.so/tgtgamer/browse/EVE-211/) is parked). Verify [EVE-243](https://app.plane.so/tgtgamer/browse/EVE-252/)'s actual external settings/Actions state with an owner-capable path; then approve a current Nx/Expo/Effect/TypeScript dependency and runtime matrix for [EVE-244](https://app.plane.so/tgtgamer/browse/EVE-251/) **after** compatibility review. Only then lock the minimal portable contract and action-inventory API for [EVE-23](https://app.plane.so/tgtgamer/browse/EVE-287/)/[EVE-40](https://app.plane.so/tgtgamer/browse/EVE-270/). If native federation compatibility fails, decide on a documented web-first/native-bundled fallback rather than relaxing the platform's agent parity or offline requirement.
 
-**Audit evidence limits:** GitHub files and Linear comments/issue statuses inspected 2026-11-13; no source code changed, no test/build/CI re-run and no admin settings applied. Current Graphify indexed results mixed historical `Examples/packages-old` with `packages/core` symbols which do not exist in the current active tree, so do not treat that index alone as current-code verification.
+**Audit evidence limits:** GitHub files and tracker comments/issue statuses inspected 2026-11-13; no source code changed, no test/build/CI re-run and no admin settings applied. Current Graphify indexed results mixed historical `Examples/packages-old` with `packages/core` symbols which do not exist in the current active tree, so do not treat that index alone as current-code verification.
 
 ## Modular-platform source of truth and breakdown (2026-11-15)
 
 Canonical self-contained spec: [https://ampcode.com/artifacts/eventiva-modular-platform-b115f8c7-0edb-4b1b-9219-abf845e2f85c](<https://ampcode.com/artifacts/eventiva-modular-platform-b115f8c7-0edb-4b1b-9219-abf845e2f85c>); repository document docs/architecture/modular-platform.md (local review handoff, not yet pushed). Owner request 21:26 UTC and 21:34 approval gate govern this increment: no push/merge to main before owner approval of the detailed brief and review gates. No new dependency/provider/crypto/settings/provisioning permission.
 
-Implementation packets: <issue id="ceb453e5-ab8e-4566-bf54-47d742b0f425" label="EVE-257" href="https://linear.app/resnovas/issue/EVE-257/implement-the-composable-module-kernel-and-safe-lifecycleprovider" /> kernel; <issue id="555738cd-b6eb-4f45-b9d0-d1e590a75785" label="EVE-258" href="https://linear.app/resnovas/issue/EVE-258/add-the-database-neutral-resources-api-and-privileged-tenant-migration" /> central Resources under <issue id="e4fa521d-c5d2-4f24-ab86-ed41def53953" label="EVE-42" href="https://linear.app/resnovas/issue/EVE-42/p13-build-the-storage-layer-drizzle-on-postgres-and-sqlite-state" />; <issue id="71b3a3b5-09a5-45f1-9c59-512c9368036e" label="EVE-259" href="https://linear.app/resnovas/issue/EVE-259/implement-the-initial-declarative-ui-module-registry-over-approved" /> initial declarative-only UI; <issue id="575e86d2-9f53-42bf-8097-6b8b79e515a5" label="EVE-260" href="https://linear.app/resnovas/issue/EVE-260/build-the-clean-word-art-reference-extension-after-verified-platform" /> clean historical startup banner/template; <issue id="b025ea11-9298-48b2-9bd4-d44decabcab4" label="EVE-261" href="https://linear.app/resnovas/issue/EVE-261/integrate-the-modular-platform-and-prove-every-owner-required" /> integrated acceptance; coordinator-created <issue id="afb95d96-359d-4c0f-a462-a7ce41e2c988" label="EVE-262" href="https://linear.app/resnovas/issue/EVE-262/implement-governed-observation-only-execution-and-lifecycle-hooks-with" /> governed subscription/dispatcher/gateway shares <issue id="ee08644c-eb3c-4a46-aea7-745864ad4263" label="EVE-45" href="https://linear.app/resnovas/issue/EVE-45/p16-build-the-change-flow-domain-events-and-a-durable-resource-change" /> durable producer/outbox/feed. <issue id="9d08c369-bac9-4eb7-b8a7-329b5ec9bff0" label="EVE-41" href="https://linear.app/resnovas/issue/EVE-41/p12-build-app-config-settings-secrets-and-credentials" />/44/45/50/16 updated without replacing their original intent; <issue id="c31b6b08-1532-4a7a-945f-24a70bbab765" label="EVE-23" href="https://linear.app/resnovas/issue/EVE-23/split-core-into-portable-contracts-and-backend-runtime-with-a-shared" />/40/244 remain Done. No new thread created by specification lane.
+Implementation packets: [EVE-257](https://app.plane.so/tgtgamer/browse/EVE-248/) kernel; [EVE-258](https://app.plane.so/tgtgamer/browse/EVE-322/) central Resources under [EVE-42](https://app.plane.so/tgtgamer/browse/EVE-268/); [EVE-259](https://app.plane.so/tgtgamer/browse/EVE-247/) initial declarative-only UI; [EVE-260](https://app.plane.so/tgtgamer/browse/EVE-246/) clean historical startup banner/template; [EVE-261](https://app.plane.so/tgtgamer/browse/EVE-245/) integrated acceptance; coordinator-created [EVE-262](https://app.plane.so/tgtgamer/browse/EVE-314/) governed subscription/dispatcher/gateway shares [EVE-45](https://app.plane.so/tgtgamer/browse/EVE-265/) durable producer/outbox/feed. [EVE-41](https://app.plane.so/tgtgamer/browse/EVE-269/)/44/45/50/16 updated without replacing their original intent; [EVE-23](https://app.plane.so/tgtgamer/browse/EVE-287/)/40/244 remain Done. No new thread created by specification lane.
 
 Safe order: isolated contracts/kernel/resources/hooks checkpoints -> coordinator-only exports/Nx/format-1 adapters/root SQL graph gate -> config/central console+date-file telemetry/authorization/audit/durable outbox and workflow fencing -> declarative UI/action projection -> historical ready-triggered banner/template -> full Nx/check/verify/docs/graph and owner review. Two compositions/provider coexistence, resource migration/history, all ten module operations and hook lifecycle, active-workflow update refusal/retry, protected non-disclosure, config serialization negatives, correlated sinks/bootstrap failure, ready/banner replay/recovery/audit are mandatory G01-G14 gates in spec. All implementation gates remain unverified by specification lane.
 
@@ -274,15 +274,15 @@ Stable kernel API: exact x.y.z only; ProviderKey {module,instance}; explicit bin
 
 ## New binding quality gate — circular dependencies and exact types (2026-11-15)
 
-See <issue id="5dbfce34-6bca-46ef-937b-e475730e55a0" label="EVE-263" href="https://linear.app/resnovas/issue/EVE-263/enforce-acyclic-moduledependency-graphs-and-exact-effect-ts-types" /> for full requirements and negative/positive acceptance fixtures. Never create circular static/runtime module dependencies, including indirect and type-only imports. Shared contracts belong in existing lower-level package C, imported by A and B with no reverse edge. Effects hooks/capabilities must permit cross-module extension without imports back to publishers. Reject dependency cycles at manifest admission and in Nx/import/type graph CI. Preserve precise Effect Schema/Context/Layer/action/hook/external dependency typing. No `any`, exposed `unknown`, invented `none` catch-all, unsafe casts, or ignored TS diagnostics as fixes. Validate external input at narrow schema adapters and escalate unavoidable vendor internal `unknown` to explicit review. Strict typecheck, boundary lint, type-level and runtime negative fixtures and evidence mandatory before sign-off.
+See [EVE-263](https://app.plane.so/tgtgamer/browse/EVE-244/) for full requirements and negative/positive acceptance fixtures. Never create circular static/runtime module dependencies, including indirect and type-only imports. Shared contracts belong in existing lower-level package C, imported by A and B with no reverse edge. Effects hooks/capabilities must permit cross-module extension without imports back to publishers. Reject dependency cycles at manifest admission and in Nx/import/type graph CI. Preserve precise Effect Schema/Context/Layer/action/hook/external dependency typing. No `any`, exposed `unknown`, invented `none` catch-all, unsafe casts, or ignored TS diagnostics as fixes. Validate external input at narrow schema adapters and escalate unavoidable vendor internal `unknown` to explicit review. Strict typecheck, boundary lint, type-level and runtime negative fixtures and evidence mandatory before sign-off.
 
 ## Latest owner continuation authorization
 
-The later owner-authorized message permits starting bounded nonconflicting GPT/Codex lanes for UI and telemetry after existing <issue id="afb95d96-359d-4c0f-a462-a7ce41e2c988" label="EVE-262" href="https://linear.app/resnovas/issue/EVE-262/implement-governed-observation-only-execution-and-lifecycle-hooks-with" /> scope/path review. This supersedes the earlier no-new-thread planning limit only for these two lanes. UI [https://ampcode.com/threads/T-ed7d0408-f922-492a-b3c0-0458581052e1](<https://ampcode.com/threads/T-ed7d0408-f922-492a-b3c0-0458581052e1>) and telemetry [https://ampcode.com/threads/T-01a1e12c-591d-7547-b19c-e44d0f38fb46](<https://ampcode.com/threads/T-01a1e12c-591d-7547-b19c-e44d0f38fb46>) launched; no duplicate kernel/resource/hooks. Review packet [https://ampcode.com/artifacts/eve-261-integration-review-packet-79ccdbb8-374a-4c4f-bd42-6e43e14b975c](<https://ampcode.com/artifacts/eve-261-integration-review-packet-79ccdbb8-374a-4c4f-bd42-6e43e14b975c>). Word-art stays gated; no shared integration, main push/merge, settings, provisioning or dependency additions authorized.
+The later owner-authorized message permits starting bounded nonconflicting GPT/Codex lanes for UI and telemetry after existing [EVE-262](https://app.plane.so/tgtgamer/browse/EVE-314/) scope/path review. This supersedes the earlier no-new-thread planning limit only for these two lanes. UI [https://ampcode.com/threads/T-ed7d0408-f922-492a-b3c0-0458581052e1](<https://ampcode.com/threads/T-ed7d0408-f922-492a-b3c0-0458581052e1>) and telemetry [https://ampcode.com/threads/T-01a1e12c-591d-7547-b19c-e44d0f38fb46](<https://ampcode.com/threads/T-01a1e12c-591d-7547-b19c-e44d0f38fb46>) launched; no duplicate kernel/resource/hooks. Review packet [https://ampcode.com/artifacts/eve-261-integration-review-packet-79ccdbb8-374a-4c4f-bd42-6e43e14b975c](<https://ampcode.com/artifacts/eve-261-integration-review-packet-79ccdbb8-374a-4c4f-bd42-6e43e14b975c>). Word-art stays gated; no shared integration, main push/merge, settings, provisioning or dependency additions authorized.
 
-## Binding <issue id="5dbfce34-6bca-46ef-937b-e475730e55a0" label="EVE-263" href="https://linear.app/resnovas/issue/EVE-263/enforce-acyclic-moduledependency-graphs-and-exact-effect-ts-types" /> integration appendix - 2026-11-15
+## Binding [EVE-263](https://app.plane.so/tgtgamer/browse/EVE-244/) integration appendix - 2026-11-15
 
-Goal: satisfy the owner's strict acyclic, escape-free typing requirement before shared integration or main delivery. <issue id="5dbfce34-6bca-46ef-937b-e475730e55a0" label="EVE-263" href="https://linear.app/resnovas/issue/EVE-263/enforce-acyclic-moduledependency-graphs-and-exact-effect-ts-types" /> is the source of truth; this appendix preserves this issue's existing scope and completion intent.
+Goal: satisfy the owner's strict acyclic, escape-free typing requirement before shared integration or main delivery. [EVE-263](https://app.plane.so/tgtgamer/browse/EVE-244/) is the source of truth; this appendix preserves this issue's existing scope and completion intent.
 
 Context: canonical spec section 2.1/G15: [https://ampcode.com/artifacts/eventiva-modular-platform-b115f8c7-0edb-4b1b-9219-abf845e2f85c](<https://ampcode.com/artifacts/eventiva-modular-platform-b115f8c7-0edb-4b1b-9219-abf845e2f85c>) . Single review packet: [https://ampcode.com/artifacts/eve-261-integration-review-packet-79ccdbb8-374a-4c4f-bd42-6e43e14b975c](<https://ampcode.com/artifacts/eve-261-integration-review-packet-79ccdbb8-374a-4c4f-bd42-6e43e14b975c>) . All existing lanes were asked to audit their exact revision and record violations rather than treat earlier green tests as clearance.
 
@@ -290,22 +290,22 @@ Validation: Nx package boundaries/cycles plus TypeScript-resolved source graphs 
 
 Out of scope: no new dependencies, settings, source integration, export/shared-file edits, push/merge or weakening gates through this appendix. An isolated alias typecheck or process-local model is not full CI/durability proof.
 
-Escalation: list exact revision/file:line, cycle path or type escape, command/exit/diagnostic, owner and blocked code/remediation. Existing violations are separate findings, not grandfathered. Review-before-main remains binding; no integration while unresolved <issue id="5dbfce34-6bca-46ef-937b-e475730e55a0" label="EVE-263" href="https://linear.app/resnovas/issue/EVE-263/enforce-acyclic-moduledependency-graphs-and-exact-effect-ts-types" /> violations or approvals remain. Hook edges stay one-way; no inverse imports to observe a publisher.
+Escalation: list exact revision/file:line, cycle path or type escape, command/exit/diagnostic, owner and blocked code/remediation. Existing violations are separate findings, not grandfathered. Review-before-main remains binding; no integration while unresolved [EVE-263](https://app.plane.so/tgtgamer/browse/EVE-244/) violations or approvals remain. Hook edges stay one-way; no inverse imports to observe a publisher.
 
-Issue-specific audit continuity: All platform increments inherit G15. Preserve the four security profiles and logical-versus-physical exactly-once caveat. <issue id="5dbfce34-6bca-46ef-937b-e475730e55a0" label="EVE-263" href="https://linear.app/resnovas/issue/EVE-263/enforce-acyclic-moduledependency-graphs-and-exact-effect-ts-types" /> is an additional conjunctive acceptance gate, not a reason to reopen completed foundation issues.
+Issue-specific audit continuity: All platform increments inherit G15. Preserve the four security profiles and logical-versus-physical exactly-once caveat. [EVE-263](https://app.plane.so/tgtgamer/browse/EVE-244/) is an additional conjunctive acceptance gate, not a reason to reopen completed foundation issues.
 
-## Linear comments (69)
+## Comments (69)
 
 ### Comment 7d00f364-95f4-4ac3-87be-d207396c390c
 
-Author: GitHub. Created: 2026-10-31T11:13:20.657Z; updated: 2026-10-31T11:13:20.632Z. [Live discussion source](https://linear.app/resnovas/issue/EVE-13/establish-modular-core-foundations-for-database-adapters-expo-and) (comment ID above). Parent: None. Resolved: Not recorded.
+Author: GitHub. Created: 2026-10-31T11:13:20.657Z; updated: 2026-10-31T11:13:20.632Z. Parent: None. Resolved: Not recorded.
 
 This comment thread is synced to a corresponding [GitHub issue](https://github.com/Resnovas/Eventiva/issues/779). All replies are displayed in both locations.
 
 
 ### Comment 7fb440f7-39c2-43c3-9543-430a7d7e1af1
 
-Author: jonathan@resnovas.com. Created: 2026-10-31T22:01:36.769Z; updated: 2026-10-31T22:01:36.735Z. [Live discussion source](https://linear.app/resnovas/issue/EVE-13/establish-modular-core-foundations-for-database-adapters-expo-and) (comment ID above). Parent: None. Resolved: Not recorded.
+Author: jonathan@resnovas.com. Created: 2026-10-31T22:01:36.769Z; updated: 2026-10-31T22:01:36.735Z. Parent: None. Resolved: Not recorded.
 
 Findings from S2 (EVE-15), recorded here as gaps and risks. Status: Observed.
 
@@ -313,12 +313,12 @@ Findings from S2 (EVE-15), recorded here as gaps and risks. Status: Observed.
 2. **Effect version risk for S1.** Eventiva pins `effect` 3.19.19 and the house standard says Effect v3. `effect` latest is now 4.1.1 (2026-10-30), and `@effect/ai-anthropic` tracks 4.x. `@effect/cluster` 0.60.2 and `@effect/workflow` 0.19.1 are the v3-line releases. S1 should confirm that Cluster, Workflow and Effect AI all work together on 3.19 before phase 1 starts. If they do not, a v4 move becomes a house-level decision.
 3. **Protocol gaps Eventiva must close itself:** A2A push notifications and `tasks/resubscribe` (upstream is v0.3), signed outbound webhooks, and MCP request cancellation.
 
-Map: [S2: Agent-Native capability map and protocol conformance matrix](https://linear.app/resnovas/document/s2-agent-native-capability-map-and-protocol-conformance-matrix-9a000bdd8953).
+Map: S2: Agent-Native capability map and protocol conformance matrix.
 
 
 ### Comment 1bff877b-388d-4595-97cd-9d6b132ff5d2
 
-Author: jonathan@resnovas.com. Created: 2026-10-31T22:08:17.505Z; updated: 2026-10-31T22:08:17.490Z. [Live discussion source](https://linear.app/resnovas/issue/EVE-13/establish-modular-core-foundations-for-database-adapters-expo-and) (comment ID above). Parent: None. Resolved: Not recorded.
+Author: jonathan@resnovas.com. Created: 2026-10-31T22:08:17.505Z; updated: 2026-10-31T22:08:17.490Z. Parent: None. Resolved: Not recorded.
 
 Decided 2026-10-31 (Jonathan, decision card): **Client runtime is one React Native runtime**, also rendered on the web through react-native-web. Rambo-UI components are built the same way. This gives one set of screens and one screen registry for the agent (screen awareness is built once). Upstream's DOM `client` (219 of its 550 source files use the browser) is rewritten from its behaviour, not ported. WebMCP stays a web-only projection of the same registry.
 
@@ -327,7 +327,7 @@ Also recorded: the 7.4 Not needed verdicts in the S2 capability map (EVE-15) are
 
 ### Comment f5690bf0-5b5c-49d6-a789-ee7851abdd18
 
-Author: jonathan@resnovas.com. Created: 2026-10-31T22:32:36.606Z; updated: 2026-10-31T22:32:36.445Z. [Live discussion source](https://linear.app/resnovas/issue/EVE-13/establish-modular-core-foundations-for-database-adapters-expo-and) (comment ID above). Parent: None. Resolved: Not recorded.
+Author: jonathan@resnovas.com. Created: 2026-10-31T22:32:36.606Z; updated: 2026-10-31T22:32:36.445Z. Parent: None. Resolved: Not recorded.
 
 Phase-1 issues filed (2026-10-31), one per step of the S2 phase-1 order, each with goal, upstream reference at 6b5cf68, scope, acceptance criteria, constraints, done signal and blockers:
 
@@ -338,7 +338,7 @@ Proposed. Every new dependency still needs approval on its issue.
 
 ### Comment ee36e764-71d9-4bb9-9069-da9c592cab10
 
-Author: jonathan@resnovas.com. Created: 2026-10-31T22:46:00.372Z; updated: 2026-10-31T22:46:00.318Z. [Live discussion source](https://linear.app/resnovas/issue/EVE-13/establish-modular-core-foundations-for-database-adapters-expo-and) (comment ID above). Parent: None. Resolved: Not recorded.
+Author: jonathan@resnovas.com. Created: 2026-10-31T22:46:00.372Z; updated: 2026-10-31T22:46:00.318Z. Parent: None. Resolved: Not recorded.
 
 **Decided 2026-10-31 (Jonathan, in the S6 thread): telemetry contract from EVE-19 accepted.**
 
@@ -353,7 +353,7 @@ Recorded by Claude (agent) for Jonathan.
 
 ### Comment 1c50bea8-cbf2-4cff-b089-ddaee70739a1
 
-Author: jonathan@resnovas.com. Created: 2026-10-31T22:47:42.062Z; updated: 2026-10-31T22:47:42.023Z. [Live discussion source](https://linear.app/resnovas/issue/EVE-13/establish-modular-core-foundations-for-database-adapters-expo-and) (comment ID above). Parent: None. Resolved: Not recorded.
+Author: jonathan@resnovas.com. Created: 2026-10-31T22:47:42.062Z; updated: 2026-10-31T22:47:42.023Z. Parent: None. Resolved: Not recorded.
 
 ## Decision: Zod-free agent stack (from S1, EVE-14)
 
@@ -378,7 +378,7 @@ Author: jonathan@resnovas.com. Created: 2026-10-31T22:47:42.062Z; updated: 2026-
 
 ### Comment 12100a9e-2741-4b38-9901-16a79ca46c51
 
-Author: jonathan@resnovas.com. Created: 2026-10-31T22:49:39.693Z; updated: 2026-10-31T22:49:39.659Z. [Live discussion source](https://linear.app/resnovas/issue/EVE-13/establish-modular-core-foundations-for-database-adapters-expo-and) (comment ID above). Parent: None. Resolved: Not recorded.
+Author: jonathan@resnovas.com. Created: 2026-10-31T22:49:39.693Z; updated: 2026-10-31T22:49:39.659Z. Parent: None. Resolved: Not recorded.
 
 **Confirmed 2026-10-31 (Jonathan, S6 thread): PostHog is Eventiva's telemetry platform** for product analytics, flags, experiments, replay, errors, logs, traces, metrics and AI observability, through the accepted vendor-neutral contract (EVE-19). Native SDK gaps are covered by EVE-57, EVE-59 and EVE-60. No PostHog project has been created; EVE-58 stays blocked until Jonathan authorises the dedicated Eventiva project.
 
@@ -387,14 +387,14 @@ Recorded by Claude (agent) for Jonathan.
 
 ### Comment 6ee5fb20-83e4-4215-be8d-abb1bd00e6d6
 
-Author: jonathan@resnovas.com. Created: 2026-10-31T22:55:45.695Z; updated: 2026-10-31T22:55:45.649Z. [Live discussion source](https://linear.app/resnovas/issue/EVE-13/establish-modular-core-foundations-for-database-adapters-expo-and) (comment ID above). Parent: None. Resolved: Not recorded.
+Author: jonathan@resnovas.com. Created: 2026-10-31T22:55:45.695Z; updated: 2026-10-31T22:55:45.649Z. Parent: None. Resolved: Not recorded.
 
 **Confirmed (Jonathan, 2026-10-31), sharding:** keep the existing Effect Cluster platform (`@effect/cluster` 0.56.4, SQL runner and message storage) as the base for server-side sharding and load distribution. It was proven across two independent runners in EVE-18. Order of follow-ups: platform gaps EVE-37, EVE-38 and EVE-39 first, then the agent-run tasks EVE-34, EVE-35 and EVE-36. The probe and the results are on main in `docs/parts/local-dev/cluster-sharding-probe.md` (commit 7f823c1).
 
 
 ### Comment feb6d39b-a6e9-46db-b761-8f8c67c517fd
 
-Author: jonathan@resnovas.com. Created: 2026-11-11T00:31:41.924Z; updated: 2026-11-11T00:31:41.902Z. [Live discussion source](https://linear.app/resnovas/issue/EVE-13/establish-modular-core-foundations-for-database-adapters-expo-and) (comment ID above). Parent: None. Resolved: Not recorded.
+Author: jonathan@resnovas.com. Created: 2026-11-11T00:31:41.924Z; updated: 2026-11-11T00:31:41.902Z. Parent: None. Resolved: Not recorded.
 
 Deployment and topology portability invariant confirmed by Jonathan:
 
@@ -415,7 +415,7 @@ This is a cross-platform invariant for EVE-13 and a foundation acceptance criter
 
 ### Comment 04355bc1-9b30-4d93-9a0f-f8f7e56ce9c0
 
-Author: jonathan@resnovas.com. Created: 2026-11-11T00:34:51.867Z; updated: 2026-11-11T00:34:51.854Z. [Live discussion source](https://linear.app/resnovas/issue/EVE-13/establish-modular-core-foundations-for-database-adapters-expo-and) (comment ID above). Parent: None. Resolved: Not recorded.
+Author: jonathan@resnovas.com. Created: 2026-11-11T00:34:51.867Z; updated: 2026-11-11T00:34:51.854Z. Parent: None. Resolved: Not recorded.
 
 Tenant data-isolation decision confirmed by Jonathan, superseding any shared-database default:
 
@@ -433,7 +433,7 @@ This replaces the previously suggested shared-database-first model and is an acc
 
 ### Comment 4f3876a5-c410-49bb-90dc-5935e7dfec2e
 
-Author: jonathan@resnovas.com. Created: 2026-11-11T00:39:35.868Z; updated: 2026-11-11T00:39:35.836Z. [Live discussion source](https://linear.app/resnovas/issue/EVE-13/establish-modular-core-foundations-for-database-adapters-expo-and) (comment ID above). Parent: None. Resolved: Not recorded.
+Author: jonathan@resnovas.com. Created: 2026-11-11T00:39:35.868Z; updated: 2026-11-11T00:39:35.836Z. Parent: None. Resolved: Not recorded.
 
 Identity decision confirmed by Jonathan:
 
@@ -456,7 +456,7 @@ This is an architecture requirement for EVE-13 and must be represented in the EV
 
 ### Comment 64bb47d5-cffb-4a56-a11b-78039632cded
 
-Author: jonathan@resnovas.com. Created: 2026-11-11T00:42:39.929Z; updated: 2026-11-11T00:42:39.887Z. [Live discussion source](https://linear.app/resnovas/issue/EVE-13/establish-modular-core-foundations-for-database-adapters-expo-and) (comment ID above). Parent: None. Resolved: Not recorded.
+Author: jonathan@resnovas.com. Created: 2026-11-11T00:42:39.929Z; updated: 2026-11-11T00:42:39.887Z. Parent: None. Resolved: Not recorded.
 
 Authorisation decision confirmed by Jonathan, superseding role-first defaults:
 
@@ -479,7 +479,7 @@ This is a cross-platform requirement for EVE-13 and must shape EVE-244 contracts
 
 ### Comment 50569b7f-fb59-4dd2-8f6e-fa1a6434432c
 
-Author: jonathan@resnovas.com. Created: 2026-11-11T00:43:54.515Z; updated: 2026-11-11T00:43:54.502Z. [Live discussion source](https://linear.app/resnovas/issue/EVE-13/establish-modular-core-foundations-for-database-adapters-expo-and) (comment ID above). Parent: None. Resolved: Not recorded.
+Author: jonathan@resnovas.com. Created: 2026-11-11T00:43:54.515Z; updated: 2026-11-11T00:43:54.502Z. Parent: None. Resolved: Not recorded.
 
 Authorisation refinement from Jonathan:
 
@@ -498,7 +498,7 @@ This clarifies, rather than replaces, the permission-first model recorded previo
 
 ### Comment d06e0cab-d9b6-47c7-887c-1a86b37ee2b8
 
-Author: jonathan@resnovas.com. Created: 2026-11-11T00:45:08.764Z; updated: 2026-11-11T00:45:08.717Z. [Live discussion source](https://linear.app/resnovas/issue/EVE-13/establish-modular-core-foundations-for-database-adapters-expo-and) (comment ID above). Parent: None. Resolved: Not recorded.
+Author: jonathan@resnovas.com. Created: 2026-11-11T00:45:08.764Z; updated: 2026-11-11T00:45:08.717Z. Parent: None. Resolved: Not recorded.
 
 Permission verification tooling is required from the first authorisation implementation:
 
@@ -518,7 +518,7 @@ This is a core acceptance requirement for EVE-13 and must inform EVE-244's found
 
 ### Comment 8bf65268-b894-4928-a905-88a1b76ac736
 
-Author: jonathan@resnovas.com. Created: 2026-11-11T00:46:08.213Z; updated: 2026-11-11T00:46:08.130Z. [Live discussion source](https://linear.app/resnovas/issue/EVE-13/establish-modular-core-foundations-for-database-adapters-expo-and) (comment ID above). Parent: None. Resolved: Not recorded.
+Author: jonathan@resnovas.com. Created: 2026-11-11T00:46:08.213Z; updated: 2026-11-11T00:46:08.130Z. Parent: None. Resolved: Not recorded.
 
 Offline-first and consistency decision confirmed by Jonathan:
 
@@ -545,7 +545,7 @@ This is a core EVE-13 requirement and an acceptance criterion for EVE-244.
 
 ### Comment 7048ce25-b700-436a-8404-90ac0dec2330
 
-Author: jonathan@resnovas.com. Created: 2026-11-11T00:47:55.439Z; updated: 2026-11-11T00:47:55.394Z. [Live discussion source](https://linear.app/resnovas/issue/EVE-13/establish-modular-core-foundations-for-database-adapters-expo-and) (comment ID above). Parent: None. Resolved: Not recorded.
+Author: jonathan@resnovas.com. Created: 2026-11-11T00:47:55.439Z; updated: 2026-11-11T00:47:55.394Z. Parent: None. Resolved: Not recorded.
 
 Audit and record-integrity decision confirmed by Jonathan, strengthening the selective proposal:
 
@@ -574,7 +574,7 @@ This is a platform-wide EVE-13 requirement and must shape EVE-244 contracts, loc
 
 ### Comment 3a7b1029-15b1-402d-b4da-2846ebc1b2d9
 
-Author: jonathan@resnovas.com. Created: 2026-11-11T00:50:31.912Z; updated: 2026-11-11T00:50:31.883Z. [Live discussion source](https://linear.app/resnovas/issue/EVE-13/establish-modular-core-foundations-for-database-adapters-expo-and) (comment ID above). Parent: None. Resolved: Not recorded.
+Author: jonathan@resnovas.com. Created: 2026-11-11T00:50:31.912Z; updated: 2026-11-11T00:50:31.883Z. Parent: None. Resolved: Not recorded.
 
 Record-integrity refinement from Jonathan:
 
@@ -600,7 +600,7 @@ This clarifies the universal audit and sealing decision on EVE-13 and EVE-244.
 
 ### Comment d81ec5dd-5213-4ab7-a0ed-3502102da9af
 
-Author: jonathan@resnovas.com. Created: 2026-11-11T00:54:47.149Z; updated: 2026-11-11T00:54:47.125Z. [Live discussion source](https://linear.app/resnovas/issue/EVE-13/establish-modular-core-foundations-for-database-adapters-expo-and) (comment ID above). Parent: None. Resolved: Not recorded.
+Author: jonathan@resnovas.com. Created: 2026-11-11T00:54:47.149Z; updated: 2026-11-11T00:54:47.125Z. Parent: None. Resolved: Not recorded.
 
 Plugin execution decision confirmed by Jonathan:
 
@@ -634,7 +634,7 @@ This is a core EVE-13 requirement and must shape EVE-244 module contracts and th
 
 ### Comment 6b715b51-eea2-46bb-922e-6a5e1d7d4568
 
-Author: jonathan@resnovas.com. Created: 2026-11-11T01:05:06.142Z; updated: 2026-11-11T01:05:06.112Z. [Live discussion source](https://linear.app/resnovas/issue/EVE-13/establish-modular-core-foundations-for-database-adapters-expo-and) (comment ID above). Parent: None. Resolved: Not recorded.
+Author: jonathan@resnovas.com. Created: 2026-11-11T01:05:06.142Z; updated: 2026-11-11T01:05:06.112Z. Parent: None. Resolved: Not recorded.
 
 Deletion, erasure and agent-accountability decisions confirmed by Jonathan:
 
@@ -664,7 +664,7 @@ These are EVE-13 platform requirements and must shape EVE-244 contracts and test
 
 ### Comment 95b136c6-7b1e-4cf0-b7e9-b6fc1235b4d4
 
-Author: jonathan@resnovas.com. Created: 2026-11-11T01:07:33.682Z; updated: 2026-11-11T01:07:33.632Z. [Live discussion source](https://linear.app/resnovas/issue/EVE-13/establish-modular-core-foundations-for-database-adapters-expo-and) (comment ID above). Parent: None. Resolved: Not recorded.
+Author: jonathan@resnovas.com. Created: 2026-11-11T01:07:33.682Z; updated: 2026-11-11T01:07:33.632Z. Parent: None. Resolved: Not recorded.
 
 User-owned connection decision confirmed by Jonathan:
 
@@ -686,7 +686,7 @@ This is a platform-wide EVE-13 requirement and must shape EVE-244 connection and
 
 ### Comment f525b939-1a72-487a-ab5f-2ae391eb6bfd
 
-Author: jonathan@resnovas.com. Created: 2026-11-11T01:09:34.641Z; updated: 2026-11-11T01:09:34.616Z. [Live discussion source](https://linear.app/resnovas/issue/EVE-13/establish-modular-core-foundations-for-database-adapters-expo-and) (comment ID above). Parent: None. Resolved: Not recorded.
+Author: jonathan@resnovas.com. Created: 2026-11-11T01:09:34.641Z; updated: 2026-11-11T01:09:34.616Z. Parent: None. Resolved: Not recorded.
 
 Sponsored/shared service connection refinement from Jonathan:
 
@@ -712,7 +712,7 @@ This refines the EVE-13 and EVE-244 connection-sovereignty requirement.
 
 ### Comment 7e40a37f-67e5-4d47-af9b-340196101d4b
 
-Author: jonathan@resnovas.com. Created: 2026-11-11T01:16:37.356Z; updated: 2026-11-11T01:16:37.323Z. [Live discussion source](https://linear.app/resnovas/issue/EVE-13/establish-modular-core-foundations-for-database-adapters-expo-and) (comment ID above). Parent: None. Resolved: Not recorded.
+Author: jonathan@resnovas.com. Created: 2026-11-11T01:16:37.356Z; updated: 2026-11-11T01:16:37.323Z. Parent: None. Resolved: Not recorded.
 
 Data portability decision confirmed by Jonathan:
 
@@ -740,7 +740,7 @@ This is a platform-wide EVE-13 requirement and must shape EVE-244 foundational c
 
 ### Comment 4ebadc72-22d4-437b-9163-2145cd046db2
 
-Author: jonathan@resnovas.com. Created: 2026-11-11T01:19:56.789Z; updated: 2026-11-11T01:19:56.763Z. [Live discussion source](https://linear.app/resnovas/issue/EVE-13/establish-modular-core-foundations-for-database-adapters-expo-and) (comment ID above). Parent: None. Resolved: Not recorded.
+Author: jonathan@resnovas.com. Created: 2026-11-11T01:19:56.789Z; updated: 2026-11-11T01:19:56.763Z. Parent: None. Resolved: Not recorded.
 
 Protected export controls confirmed by Jonathan:
 
@@ -759,7 +759,7 @@ This refines EVE-13 portability/security requirements and EVE-244 foundational p
 
 ### Comment 9bbcdcef-4699-47c4-9547-40587bcd42a6
 
-Author: jonathan@resnovas.com. Created: 2026-11-11T09:09:44.658Z; updated: 2026-11-11T09:09:44.604Z. [Live discussion source](https://linear.app/resnovas/issue/EVE-13/establish-modular-core-foundations-for-database-adapters-expo-and) (comment ID above). Parent: None. Resolved: Not recorded.
+Author: jonathan@resnovas.com. Created: 2026-11-11T09:09:44.658Z; updated: 2026-11-11T09:09:44.604Z. Parent: None. Resolved: Not recorded.
 
 Backup and disaster-recovery tiers confirmed by Jonathan:
 
@@ -792,7 +792,7 @@ This is an EVE-13 platform requirement and must shape EVE-244 recovery contracts
 
 ### Comment 8b0b61d5-1c6c-478c-bfe0-70b14f8435c2
 
-Author: jonathan@resnovas.com. Created: 2026-11-11T09:11:53.751Z; updated: 2026-11-11T09:11:53.710Z. [Live discussion source](https://linear.app/resnovas/issue/EVE-13/establish-modular-core-foundations-for-database-adapters-expo-and) (comment ID above). Parent: None. Resolved: Not recorded.
+Author: jonathan@resnovas.com. Created: 2026-11-11T09:11:53.751Z; updated: 2026-11-11T09:11:53.710Z. Parent: None. Resolved: Not recorded.
 
 Data residency decision confirmed by Jonathan:
 
@@ -811,7 +811,7 @@ This is an EVE-13 platform requirement and must shape EVE-244 provider, storage,
 
 ### Comment 94042052-e927-4f94-9fbb-aa27d3a5518f
 
-Author: jonathan@resnovas.com. Created: 2026-11-11T09:13:31.550Z; updated: 2026-11-11T09:13:31.506Z. [Live discussion source](https://linear.app/resnovas/issue/EVE-13/establish-modular-core-foundations-for-database-adapters-expo-and) (comment ID above). Parent: None. Resolved: Not recorded.
+Author: jonathan@resnovas.com. Created: 2026-11-11T09:13:31.550Z; updated: 2026-11-11T09:13:31.506Z. Parent: None. Resolved: Not recorded.
 
 Verified against current Neon documentation (2026-10-14):
 
@@ -833,7 +833,7 @@ This refines the existing EVE-13 and EVE-244 residency requirements without chan
 
 ### Comment 53aea8ef-7e45-4807-8ac3-55467bd3b2c0
 
-Author: jonathan@resnovas.com. Created: 2026-11-11T09:16:29.468Z; updated: 2026-11-11T09:16:29.438Z. [Live discussion source](https://linear.app/resnovas/issue/EVE-13/establish-modular-core-foundations-for-database-adapters-expo-and) (comment ID above). Parent: None. Resolved: Not recorded.
+Author: jonathan@resnovas.com. Created: 2026-11-11T09:16:29.468Z; updated: 2026-11-11T09:16:29.438Z. Parent: None. Resolved: Not recorded.
 
 Managed deployment decision confirmed by Jonathan:
 
@@ -855,7 +855,7 @@ This refines EVE-13 and EVE-244 deployment, portability, privacy and residency r
 
 ### Comment 9e6e287a-4a28-4695-801a-23a0889f6a56
 
-Author: jonathan@resnovas.com. Created: 2026-11-11T09:21:58.718Z; updated: 2026-11-11T09:21:58.650Z. [Live discussion source](https://linear.app/resnovas/issue/EVE-13/establish-modular-core-foundations-for-database-adapters-expo-and) (comment ID above). Parent: None. Resolved: Not recorded.
+Author: jonathan@resnovas.com. Created: 2026-11-11T09:21:58.718Z; updated: 2026-11-11T09:21:58.650Z. Parent: None. Resolved: Not recorded.
 
 Encryption and key-authority decision confirmed by Jonathan:
 
@@ -892,7 +892,7 @@ This is an EVE-13 platform requirement and must shape EVE-244 encryption, identi
 
 ### Comment c3a06adc-8c33-4a6c-b43c-815bb8479410
 
-Author: jonathan@resnovas.com. Created: 2026-11-11T09:23:11.047Z; updated: 2026-11-11T09:23:10.969Z. [Live discussion source](https://linear.app/resnovas/issue/EVE-13/establish-modular-core-foundations-for-database-adapters-expo-and) (comment ID above). Parent: None. Resolved: Not recorded.
+Author: jonathan@resnovas.com. Created: 2026-11-11T09:23:11.047Z; updated: 2026-11-11T09:23:10.969Z. Parent: None. Resolved: Not recorded.
 
 Module/data security-profile refinement from Jonathan:
 
@@ -927,7 +927,7 @@ This refines EVE-13 and EVE-244 module, security and encryption contracts.
 
 ### Comment 08f09405-dbfb-4d5f-ac19-920cf95a98df
 
-Author: jonathan@resnovas.com. Created: 2026-11-11T09:24:38.979Z; updated: 2026-11-11T09:24:38.932Z. [Live discussion source](https://linear.app/resnovas/issue/EVE-13/establish-modular-core-foundations-for-database-adapters-expo-and) (comment ID above). Parent: None. Resolved: Not recorded.
+Author: jonathan@resnovas.com. Created: 2026-11-11T09:24:38.979Z; updated: 2026-11-11T09:24:38.932Z. Parent: None. Resolved: Not recorded.
 
 Core ownership of security profiles confirmed by Jonathan:
 
@@ -947,7 +947,7 @@ This is a foundational acceptance requirement for EVE-13 and EVE-244.
 
 ### Comment 63580da7-6f2c-4a8e-8509-79184b7126d1
 
-Author: jonathan@resnovas.com. Created: 2026-11-11T09:28:36.652Z; updated: 2026-11-11T09:28:36.606Z. [Live discussion source](https://linear.app/resnovas/issue/EVE-13/establish-modular-core-foundations-for-database-adapters-expo-and) (comment ID above). Parent: None. Resolved: Not recorded.
+Author: jonathan@resnovas.com. Created: 2026-11-11T09:28:36.652Z; updated: 2026-11-11T09:28:36.606Z. Parent: None. Resolved: Not recorded.
 
 Recovery and support-access decision confirmed by Jonathan:
 
@@ -976,7 +976,7 @@ This is a core EVE-13 requirement and must shape EVE-244 key broker, identity, s
 
 ### Comment 9291cfc1-112d-4620-93cc-47b1a53048c0
 
-Author: jonathan@resnovas.com. Created: 2026-11-11T09:35:26.495Z; updated: 2026-11-11T09:35:26.432Z. [Live discussion source](https://linear.app/resnovas/issue/EVE-13/establish-modular-core-foundations-for-database-adapters-expo-and) (comment ID above). Parent: None. Resolved: Not recorded.
+Author: jonathan@resnovas.com. Created: 2026-11-11T09:35:26.495Z; updated: 2026-11-11T09:35:26.432Z. Parent: None. Resolved: Not recorded.
 
 Legal hold and lawful recovery decision confirmed by Jonathan:
 
@@ -1005,7 +1005,7 @@ This refines EVE-13 and EVE-244 deletion, backup, audit, encryption and deployme
 
 ### Comment ebbcbe62-4eab-4919-9b33-03288c232e73
 
-Author: jonathan@resnovas.com. Created: 2026-11-11T09:39:04.901Z; updated: 2026-11-11T09:39:04.860Z. [Live discussion source](https://linear.app/resnovas/issue/EVE-13/establish-modular-core-foundations-for-database-adapters-expo-and) (comment ID above). Parent: None. Resolved: Not recorded.
+Author: jonathan@resnovas.com. Created: 2026-11-11T09:39:04.901Z; updated: 2026-11-11T09:39:04.860Z. Parent: None. Resolved: Not recorded.
 
 Decryption guard and runtime-attestation refinement confirmed by Jonathan:
 
@@ -1036,7 +1036,7 @@ This is a core EVE-13 requirement and must shape EVE-244 cryptography, identity,
 
 ### Comment 6770565a-053c-47e6-8980-adab5ed9a109
 
-Author: jonathan@resnovas.com. Created: 2026-11-11T09:47:42.781Z; updated: 2026-11-11T09:47:42.763Z. [Live discussion source](https://linear.app/resnovas/issue/EVE-13/establish-modular-core-foundations-for-database-adapters-expo-and) (comment ID above). Parent: None. Resolved: Not recorded.
+Author: jonathan@resnovas.com. Created: 2026-11-11T09:47:42.781Z; updated: 2026-11-11T09:47:42.763Z. Parent: None. Resolved: Not recorded.
 
 Deployment assurance model confirmed for ongoing design decisions:
 
@@ -1061,7 +1061,7 @@ Use this map as the decision framework while scoping module-specific minimums, e
 
 ### Comment 9b5c6de1-9887-4af9-b760-4e8c9e1ebee2
 
-Author: jonathan@resnovas.com. Created: 2026-11-11T09:53:28.117Z; updated: 2026-11-11T09:53:28.089Z. [Live discussion source](https://linear.app/resnovas/issue/EVE-13/establish-modular-core-foundations-for-database-adapters-expo-and) (comment ID above). Parent: None. Resolved: Not recorded.
+Author: jonathan@resnovas.com. Created: 2026-11-11T09:53:28.117Z; updated: 2026-11-11T09:53:28.089Z. Parent: None. Resolved: Not recorded.
 
 Community degraded-assurance override confirmed by Jonathan:
 
@@ -1080,7 +1080,7 @@ This refines EVE-13 and EVE-244 assurance and deployment contracts.
 
 ### Comment 1da54684-89c0-4ce7-895c-aeec61af9c8a
 
-Author: jonathan@resnovas.com. Created: 2026-11-11T09:55:18.831Z; updated: 2026-11-11T09:55:18.807Z. [Live discussion source](https://linear.app/resnovas/issue/EVE-13/establish-modular-core-foundations-for-database-adapters-expo-and) (comment ID above). Parent: None. Resolved: Not recorded.
+Author: jonathan@resnovas.com. Created: 2026-11-11T09:55:18.831Z; updated: 2026-11-11T09:55:18.807Z. Parent: None. Resolved: Not recorded.
 
 Zero-trust policy decision confirmed by Jonathan:
 
@@ -1101,7 +1101,7 @@ This is a sealed core policy requirement for EVE-13 and EVE-244.
 
 ### Comment 4571a167-a4fa-432c-b7c3-ed08747b363d
 
-Author: jonathan@resnovas.com. Created: 2026-11-11T10:24:27.229Z; updated: 2026-11-11T10:24:27.190Z. [Live discussion source](https://linear.app/resnovas/issue/EVE-13/establish-modular-core-foundations-for-database-adapters-expo-and) (comment ID above). Parent: None. Resolved: Not recorded.
+Author: jonathan@resnovas.com. Created: 2026-11-11T10:24:27.229Z; updated: 2026-11-11T10:24:27.190Z. Parent: None. Resolved: Not recorded.
 
 Zero-trust product requirements confirmed by Jonathan:
 
@@ -1133,7 +1133,7 @@ These are EVE-13 platform requirements and must shape EVE-244 extension, identit
 
 ### Comment f9145bac-2b74-432e-8140-241f76206c0c
 
-Author: jonathan@resnovas.com. Created: 2026-11-11T10:28:15.357Z; updated: 2026-11-11T10:28:15.331Z. [Live discussion source](https://linear.app/resnovas/issue/EVE-13/establish-modular-core-foundations-for-database-adapters-expo-and) (comment ID above). Parent: None. Resolved: Not recorded.
+Author: jonathan@resnovas.com. Created: 2026-11-11T10:28:15.357Z; updated: 2026-11-11T10:28:15.331Z. Parent: None. Resolved: Not recorded.
 
 SMS authentication refinement from Jonathan:
 
@@ -1150,7 +1150,7 @@ This refines the EVE-13 and EVE-244 zero-trust identity requirements.
 
 ### Comment 8d3b1098-8a28-4ccf-b99d-85d40923d0a7
 
-Author: jonathan@resnovas.com. Created: 2026-11-11T10:33:57.109Z; updated: 2026-11-11T10:33:57.084Z. [Live discussion source](https://linear.app/resnovas/issue/EVE-13/establish-modular-core-foundations-for-database-adapters-expo-and) (comment ID above). Parent: None. Resolved: Not recorded.
+Author: jonathan@resnovas.com. Created: 2026-11-11T10:33:57.109Z; updated: 2026-11-11T10:33:57.084Z. Parent: None. Resolved: Not recorded.
 
 Password security and compromise-detection requirement confirmed by Jonathan and verified against NIST SP 800-63B-4:
 
@@ -1183,7 +1183,7 @@ This is a core EVE-13 identity requirement and must shape EVE-244 identity/secur
 
 ### Comment 754712b6-407c-448a-aa8d-38fdc1e695bd
 
-Author: jonathan@resnovas.com. Created: 2026-11-11T14:43:08.685Z; updated: 2026-11-11T14:43:08.620Z. [Live discussion source](https://linear.app/resnovas/issue/EVE-13/establish-modular-core-foundations-for-database-adapters-expo-and) (comment ID above). Parent: None. Resolved: Not recorded.
+Author: jonathan@resnovas.com. Created: 2026-11-11T14:43:08.685Z; updated: 2026-11-11T14:43:08.620Z. Parent: None. Resolved: Not recorded.
 
 Feature configuration decision confirmed by Jonathan:
 
@@ -1221,7 +1221,7 @@ This is a sealed core requirement for EVE-13 and an acceptance criterion for EVE
 
 ### Comment 84c3ffcc-2f26-455e-840c-69d3cb919ba5
 
-Author: jonathan@resnovas.com. Created: 2026-11-11T14:59:45.632Z; updated: 2026-11-11T14:59:45.561Z. [Live discussion source](https://linear.app/resnovas/issue/EVE-13/establish-modular-core-foundations-for-database-adapters-expo-and) (comment ID above). Parent: None. Resolved: Not recorded.
+Author: jonathan@resnovas.com. Created: 2026-11-11T14:59:45.632Z; updated: 2026-11-11T14:59:45.561Z. Parent: None. Resolved: Not recorded.
 
 Licensing decision confirmed by Jonathan after reading the canonical repository LICENSE:
 
@@ -1244,7 +1244,7 @@ This is an EVE-13 platform requirement and must shape EVE-244 entitlement, featu
 
 ### Comment 9b25b62f-89df-4a3b-9caf-8db5c81b4b04
 
-Author: jonathan@resnovas.com. Created: 2026-11-11T15:02:06.658Z; updated: 2026-11-11T15:02:06.629Z. [Live discussion source](https://linear.app/resnovas/issue/EVE-13/establish-modular-core-foundations-for-database-adapters-expo-and) (comment ID above). Parent: None. Resolved: Not recorded.
+Author: jonathan@resnovas.com. Created: 2026-11-11T15:02:06.658Z; updated: 2026-11-11T15:02:06.629Z. Parent: None. Resolved: Not recorded.
 
 Release/update-channel decision confirmed by Jonathan (decision 1 of 5 before returning to licensing tiers):
 
@@ -1269,7 +1269,7 @@ This is an EVE-13 platform requirement and must shape EVE-244 release, module an
 
 ### Comment 73f7d476-250c-422a-8497-424cbf33f402
 
-Author: jonathan@resnovas.com. Created: 2026-11-11T15:03:50.334Z; updated: 2026-11-11T15:03:50.216Z. [Live discussion source](https://linear.app/resnovas/issue/EVE-13/establish-modular-core-foundations-for-database-adapters-expo-and) (comment ID above). Parent: None. Resolved: Not recorded.
+Author: jonathan@resnovas.com. Created: 2026-11-11T15:03:50.334Z; updated: 2026-11-11T15:03:50.216Z. Parent: None. Resolved: Not recorded.
 
 Compatibility/support lifecycle decision confirmed by Jonathan (decision 2 of 5 before returning to licensing tiers):
 
@@ -1295,7 +1295,7 @@ This refines EVE-13 and EVE-244 release, compatibility and licensing metadata co
 
 ### Comment 5dd1c144-eba5-4db3-b881-341d11ec8553
 
-Author: jonathan@resnovas.com. Created: 2026-11-11T15:06:04.433Z; updated: 2026-11-11T15:06:04.399Z. [Live discussion source](https://linear.app/resnovas/issue/EVE-13/establish-modular-core-foundations-for-database-adapters-expo-and) (comment ID above). Parent: None. Resolved: Not recorded.
+Author: jonathan@resnovas.com. Created: 2026-11-11T15:06:04.433Z; updated: 2026-11-11T15:06:04.399Z. Parent: None. Resolved: Not recorded.
 
 Migration decision confirmed by Jonathan (decision 3 of 5 before returning to licensing tiers):
 
@@ -1325,7 +1325,7 @@ This is an EVE-13 platform requirement and must shape EVE-244 migration manifest
 
 ### Comment 4b5a0625-64c5-424c-9991-09359a7fc0bb
 
-Author: jonathan@resnovas.com. Created: 2026-11-11T15:08:38.258Z; updated: 2026-11-11T15:08:38.233Z. [Live discussion source](https://linear.app/resnovas/issue/EVE-13/establish-modular-core-foundations-for-database-adapters-expo-and) (comment ID above). Parent: None. Resolved: Not recorded.
+Author: jonathan@resnovas.com. Created: 2026-11-11T15:08:38.258Z; updated: 2026-11-11T15:08:38.233Z. Parent: None. Resolved: Not recorded.
 
 Explicit degraded-mode decision confirmed by Jonathan (decision 4 of 5 before returning to licensing tiers):
 
@@ -1366,7 +1366,7 @@ This is a sealed EVE-13 requirement and an acceptance criterion for EVE-244 modu
 
 ### Comment 9000c637-dfee-49b0-824c-8976cb88c218
 
-Author: jonathan@resnovas.com. Created: 2026-11-11T15:11:45.069Z; updated: 2026-11-11T15:11:45.031Z. [Live discussion source](https://linear.app/resnovas/issue/EVE-13/establish-modular-core-foundations-for-database-adapters-expo-and) (comment ID above). Parent: None. Resolved: Not recorded.
+Author: jonathan@resnovas.com. Created: 2026-11-11T15:11:45.069Z; updated: 2026-11-11T15:11:45.031Z. Parent: None. Resolved: Not recorded.
 
 Reliability/SLO decision confirmed by Jonathan (decision 5 of 5; return to postponed licensing-tier structure next):
 
@@ -1397,7 +1397,7 @@ This is an EVE-13 platform requirement and an acceptance criterion for EVE-244 o
 
 ### Comment 8d02b5b9-6be8-4741-aade-eeda10169d1f
 
-Author: jonathan@resnovas.com. Created: 2026-11-11T15:15:32.208Z; updated: 2026-11-11T15:15:32.176Z. [Live discussion source](https://linear.app/resnovas/issue/EVE-13/establish-modular-core-foundations-for-database-adapters-expo-and) (comment ID above). Parent: None. Resolved: Not recorded.
+Author: jonathan@resnovas.com. Created: 2026-11-11T15:15:32.208Z; updated: 2026-11-11T15:15:32.176Z. Parent: None. Resolved: Not recorded.
 
 Licensing/hosting/support level structure confirmed and specified:
 
@@ -1421,7 +1421,7 @@ This refines EVE-13 and EVE-244 entitlement, release, deployment and administrat
 
 ### Comment d68637af-5f23-41db-a89d-f0b15c0b6d7b
 
-Author: jonathan@resnovas.com. Created: 2026-11-11T16:22:10.847Z; updated: 2026-11-11T16:22:10.807Z. [Live discussion source](https://linear.app/resnovas/issue/EVE-13/establish-modular-core-foundations-for-database-adapters-expo-and) (comment ID above). Parent: None. Resolved: Not recorded.
+Author: jonathan@resnovas.com. Created: 2026-11-11T16:22:10.847Z; updated: 2026-11-11T16:22:10.807Z. Parent: None. Resolved: Not recorded.
 
 Community baseline and monetisation decision confirmed:
 
@@ -1439,7 +1439,7 @@ This refines EVE-13 and EVE-244 entitlement, billing, feature-flag and administr
 
 ### Comment 2a122c6c-85e9-445c-a453-bc699d66f303
 
-Author: jonathan@resnovas.com. Created: 2026-11-11T16:24:13.123Z; updated: 2026-11-11T16:24:13.054Z. [Live discussion source](https://linear.app/resnovas/issue/EVE-13/establish-modular-core-foundations-for-database-adapters-expo-and) (comment ID above). Parent: None. Resolved: Not recorded.
+Author: jonathan@resnovas.com. Created: 2026-11-11T16:24:13.123Z; updated: 2026-11-11T16:24:13.054Z. Parent: None. Resolved: Not recorded.
 
 Cloud billing decision confirmed:
 
@@ -1464,7 +1464,7 @@ This refines EVE-13 and EVE-244 billing, audit, funding-source and administratio
 
 ### Comment 9ab5c646-2e75-4090-9e6c-05b2ee63796e
 
-Author: jonathan@resnovas.com. Created: 2026-11-11T16:25:34.414Z; updated: 2026-11-11T16:25:34.387Z. [Live discussion source](https://linear.app/resnovas/issue/EVE-13/establish-modular-core-foundations-for-database-adapters-expo-and) (comment ID above). Parent: None. Resolved: Not recorded.
+Author: jonathan@resnovas.com. Created: 2026-11-11T16:25:34.414Z; updated: 2026-11-11T16:25:34.387Z. Parent: None. Resolved: Not recorded.
 
 Pre-execution cost transparency decision confirmed:
 
@@ -1484,7 +1484,7 @@ This refines EVE-13 and EVE-244 canonical action, billing, agent approval and ad
 
 ### Comment aadb4993-fea3-40ce-8eab-32437285eb46
 
-Author: jonathan@resnovas.com. Created: 2026-11-11T16:28:55.371Z; updated: 2026-11-11T16:28:55.288Z. [Live discussion source](https://linear.app/resnovas/issue/EVE-13/establish-modular-core-foundations-for-database-adapters-expo-and) (comment ID above). Parent: None. Resolved: Not recorded.
+Author: jonathan@resnovas.com. Created: 2026-11-11T16:28:55.371Z; updated: 2026-11-11T16:28:55.288Z. Parent: None. Resolved: Not recorded.
 
 Support severity/triage decision now saved:
 
@@ -1514,7 +1514,7 @@ This refines EVE-13 and EVE-244 support, incident and community-workflow contrac
 
 ### Comment 99632c95-04ff-4eb7-a512-aeb738a31bb3
 
-Author: jonathan@resnovas.com. Created: 2026-11-11T16:32:21.171Z; updated: 2026-11-11T16:32:21.135Z. [Live discussion source](https://linear.app/resnovas/issue/EVE-13/establish-modular-core-foundations-for-database-adapters-expo-and) (comment ID above). Parent: None. Resolved: Not recorded.
+Author: jonathan@resnovas.com. Created: 2026-11-11T16:32:21.171Z; updated: 2026-11-11T16:32:21.135Z. Parent: None. Resolved: Not recorded.
 
 Community entitlement and grace-period decision confirmed:
 
@@ -1532,7 +1532,7 @@ This refines EVE-13 and EVE-244 entitlement/privacy/offline administration contr
 
 ### Comment 1faf74b0-0d07-4a30-bf3b-f19b4ba0b821
 
-Author: jonathan@resnovas.com. Created: 2026-11-11T16:33:29.337Z; updated: 2026-11-11T16:33:29.252Z. [Live discussion source](https://linear.app/resnovas/issue/EVE-13/establish-modular-core-foundations-for-database-adapters-expo-and) (comment ID above). Parent: None. Resolved: Not recorded.
+Author: jonathan@resnovas.com. Created: 2026-11-11T16:33:29.337Z; updated: 2026-11-11T16:33:29.252Z. Parent: None. Resolved: Not recorded.
 
 Education/non-profit/contributor decision confirmed:
 
@@ -1551,7 +1551,7 @@ This refines EVE-13 and EVE-244 Community entitlement, sponsorship, billing and 
 
 ### Comment 73caf2a5-eadd-41cb-8a23-d51c65fa3d34
 
-Author: jonathan@resnovas.com. Created: 2026-11-11T16:50:20.404Z; updated: 2026-11-11T16:50:20.142Z. [Live discussion source](https://linear.app/resnovas/issue/EVE-13/establish-modular-core-foundations-for-database-adapters-expo-and) (comment ID above). Parent: None. Resolved: Not recorded.
+Author: jonathan@resnovas.com. Created: 2026-11-11T16:50:20.404Z; updated: 2026-11-11T16:50:20.142Z. Parent: None. Resolved: Not recorded.
 
 Marketplace/external module decision confirmed:
 
@@ -1572,7 +1572,7 @@ This refines EVE-13 and EVE-244 marketplace, module, build, entitlement and secu
 
 ### Comment 6bdae33b-bc21-4084-addf-fa6a540de91f
 
-Author: jonathan@resnovas.com. Created: 2026-11-11T16:52:48.984Z; updated: 2026-11-11T16:52:48.956Z. [Live discussion source](https://linear.app/resnovas/issue/EVE-13/establish-modular-core-foundations-for-database-adapters-expo-and) (comment ID above). Parent: None. Resolved: Not recorded.
+Author: jonathan@resnovas.com. Created: 2026-11-11T16:52:48.984Z; updated: 2026-11-11T16:52:48.956Z. Parent: None. Resolved: Not recorded.
 
 Unified notification decision confirmed by Jonathan:
 
@@ -1601,7 +1601,7 @@ This is an EVE-13 platform requirement and must shape EVE-244 messaging, offline
 
 ### Comment 351ac51e-72a5-48f4-ad84-f60fa7f83023
 
-Author: jonathan@resnovas.com. Created: 2026-11-11T18:57:27.217Z; updated: 2026-11-11T18:57:27.181Z. [Live discussion source](https://linear.app/resnovas/issue/EVE-13/establish-modular-core-foundations-for-database-adapters-expo-and) (comment ID above). Parent: None. Resolved: Not recorded.
+Author: jonathan@resnovas.com. Created: 2026-11-11T18:57:27.217Z; updated: 2026-11-11T18:57:27.181Z. Parent: None. Resolved: Not recorded.
 
 MDT/live-operations status, classification and resolution requirement confirmed by Jonathan:
 
@@ -1640,7 +1640,7 @@ This is a cross-platform EVE-13 requirement, a direct EVE-71 fleet/live-operatio
 
 ### Comment ca04d31a-1100-428a-a67d-398e1b7211ee
 
-Author: jonathan@resnovas.com. Created: 2026-11-11T19:09:48.188Z; updated: 2026-11-11T19:09:48.133Z. [Live discussion source](https://linear.app/resnovas/issue/EVE-13/establish-modular-core-foundations-for-database-adapters-expo-and) (comment ID above). Parent: None. Resolved: Not recorded.
+Author: jonathan@resnovas.com. Created: 2026-11-11T19:09:48.188Z; updated: 2026-11-11T19:09:48.133Z. Parent: None. Resolved: Not recorded.
 
 UK emergency-services terminology/profile decision confirmed and researched:
 
@@ -1689,7 +1689,7 @@ This is an EVE-13 shared taxonomy requirement, a direct EVE-71 MDT/live-operatio
 
 ### Comment aaccbbdf-40b3-43dc-99f9-78773ef8b1c9
 
-Author: jonathan@resnovas.com. Created: 2026-11-11T19:14:04.261Z; updated: 2026-11-11T19:14:02.435Z. [Live discussion source](https://linear.app/resnovas/issue/EVE-13/establish-modular-core-foundations-for-database-adapters-expo-and) (comment ID above). Parent: None. Resolved: Not recorded.
+Author: jonathan@resnovas.com. Created: 2026-11-11T19:14:04.261Z; updated: 2026-11-11T19:14:02.435Z. Parent: None. Resolved: Not recorded.
 
 Selectable terminology/phraseology decision confirmed by Jonathan:
 
@@ -1718,7 +1718,7 @@ Apply this to EVE-13 canonical taxonomy, EVE-28 localisation, EVE-71 MDT/live op
 
 ### Comment 612b8e91-8a9e-48d3-860c-9f3c9b566770
 
-Author: jonathan@resnovas.com. Created: 2026-11-11T19:15:10.094Z; updated: 2026-11-11T19:15:10.081Z. [Live discussion source](https://linear.app/resnovas/issue/EVE-13/establish-modular-core-foundations-for-database-adapters-expo-and) (comment ID above). Parent: None. Resolved: Not recorded.
+Author: jonathan@resnovas.com. Created: 2026-11-11T19:15:10.094Z; updated: 2026-11-11T19:15:10.081Z. Parent: None. Resolved: Not recorded.
 
 Correction from Jonathan: operational/domain terminology and phraseology are selected by the tenant administrator and apply consistently across the tenant, not chosen independently by each end user.
 
@@ -1734,7 +1734,7 @@ This supersedes the user-selectable terminology wording in the immediately prece
 
 ### Comment 9d6fe7ae-93ba-490f-9b71-6780cbb3a294
 
-Author: jonathan@resnovas.com. Created: 2026-11-11T19:41:09.485Z; updated: 2026-11-11T19:41:09.449Z. [Live discussion source](https://linear.app/resnovas/issue/EVE-13/establish-modular-core-foundations-for-database-adapters-expo-and) (comment ID above). Parent: None. Resolved: Not recorded.
+Author: jonathan@resnovas.com. Created: 2026-11-11T19:41:09.485Z; updated: 2026-11-11T19:41:09.449Z. Parent: None. Resolved: Not recorded.
 
 Training, competency and permission decision confirmed by Jonathan:
 
@@ -1768,7 +1768,7 @@ This is a core EVE-13 authorisation requirement; direct EVE-245 training and EVE
 
 ### Comment c91bfee6-c31f-47f4-8c38-31a16e727871
 
-Author: jonathan@resnovas.com. Created: 2026-11-11T19:44:42.582Z; updated: 2026-11-11T19:44:42.528Z. [Live discussion source](https://linear.app/resnovas/issue/EVE-13/establish-modular-core-foundations-for-database-adapters-expo-and) (comment ID above). Parent: None. Resolved: Not recorded.
+Author: jonathan@resnovas.com. Created: 2026-11-11T19:44:42.582Z; updated: 2026-11-11T19:44:42.528Z. Parent: None. Resolved: Not recorded.
 
 External qualification verification decision confirmed by Jonathan:
 
@@ -1802,7 +1802,7 @@ This is a direct EVE-154 qualification/eligibility and EVE-245 training requirem
 
 ### Comment 55486019-53cf-403f-bb95-846bf44179c2
 
-Author: jonathan@resnovas.com. Created: 2026-11-11T19:48:04.544Z; updated: 2026-11-11T19:48:04.496Z. [Live discussion source](https://linear.app/resnovas/issue/EVE-13/establish-modular-core-foundations-for-database-adapters-expo-and) (comment ID above). Parent: None. Resolved: Not recorded.
+Author: jonathan@resnovas.com. Created: 2026-11-11T19:48:04.544Z; updated: 2026-11-11T19:48:04.496Z. Parent: None. Resolved: Not recorded.
 
 Assessment-integrity decision confirmed by Jonathan:
 
@@ -1825,7 +1825,7 @@ This narrows EVE-245 scope and informs EVE-154 competency evidence and EVE-13 pr
 
 ### Comment a67f0cf1-94b9-4dec-94f6-749c95b444df
 
-Author: jonathan@resnovas.com. Created: 2026-11-11T19:51:43.964Z; updated: 2026-11-11T19:51:43.832Z. [Live discussion source](https://linear.app/resnovas/issue/EVE-13/establish-modular-core-foundations-for-database-adapters-expo-and) (comment ID above). Parent: None. Resolved: Not recorded.
+Author: jonathan@resnovas.com. Created: 2026-11-11T19:51:43.964Z; updated: 2026-11-11T19:51:43.832Z. Parent: None. Resolved: Not recorded.
 
 Training content versioning/retraining decision confirmed by Jonathan:
 
@@ -1862,7 +1862,7 @@ This is a direct EVE-245 requirement and refines EVE-154 live competency, EVE-80
 
 ### Comment ae0f8d88-d938-4467-a17f-ec7249662c98
 
-Author: jonathan@resnovas.com. Created: 2026-11-15T03:45:44.054Z; updated: 2026-11-15T03:45:44.007Z. [Live discussion source](https://linear.app/resnovas/issue/EVE-13/establish-modular-core-foundations-for-database-adapters-expo-and) (comment ID above). Parent: None. Resolved: Not recorded.
+Author: jonathan@resnovas.com. Created: 2026-11-15T03:45:44.054Z; updated: 2026-11-15T03:45:44.007Z. Parent: None. Resolved: Not recorded.
 
 ## BINDING production provider direction — Neon (2026-11-15)
 
@@ -1875,7 +1875,7 @@ A Neon branch is not equivalent to a dedicated tenant production project. Branch
 
 ### Comment 9695bf67-7b0a-4b6c-8614-34292999acbe
 
-Author: jonathan@resnovas.com. Created: 2026-11-15T10:42:18.481Z; updated: 2026-11-15T10:42:18.418Z. [Live discussion source](https://linear.app/resnovas/issue/EVE-13/establish-modular-core-foundations-for-database-adapters-expo-and) (comment ID above). Parent: None. Resolved: Not recorded.
+Author: jonathan@resnovas.com. Created: 2026-11-15T10:42:18.481Z; updated: 2026-11-15T10:42:18.418Z. Parent: None. Resolved: Not recorded.
 
 ## Core distributed execution policy — 2026-11-15 (Jonathan approved)
 
@@ -1898,7 +1898,7 @@ This decision supersedes any reading that Effect Cluster is optional, cloud-excl
 
 ### Comment 91262654-d113-41b1-b909-b76ea750c95a
 
-Author: jonathan@resnovas.com. Created: 2026-11-15T16:04:44.360Z; updated: 2026-11-15T16:04:44.280Z. [Live discussion source](https://linear.app/resnovas/issue/EVE-13/establish-modular-core-foundations-for-database-adapters-expo-and) (comment ID above). Parent: None. Resolved: Not recorded.
+Author: jonathan@resnovas.com. Created: 2026-11-15T16:04:44.360Z; updated: 2026-11-15T16:04:44.280Z. Parent: None. Resolved: Not recorded.
 
 ## Agent-Native parity verification — 2026-11-15 (source-and-main audit)
 
@@ -1920,7 +1920,7 @@ This note is a **verification finding, not a claim of completed functionality or
 
 ### Comment d13959b5-66e4-4ab5-b03c-ae59f4c1dd72
 
-Author: jonathan@resnovas.com. Created: 2026-11-16T09:53:34.902Z; updated: 2026-11-16T09:53:34.861Z. [Live discussion source](https://linear.app/resnovas/issue/EVE-13/establish-modular-core-foundations-for-database-adapters-expo-and) (comment ID above). Parent: None. Resolved: Not recorded.
+Author: jonathan@resnovas.com. Created: 2026-11-16T09:53:34.902Z; updated: 2026-11-16T09:53:34.861Z. Parent: None. Resolved: Not recorded.
 
 Amp (OpenAI GPT-6.1 Sol) delivered the source-reference prerequisite directly to main under the owner's standing authorization.
 
@@ -1939,7 +1939,7 @@ Checks passed: pnpm install --frozen-lockfile; node --run check; node --run veri
 
 ### Comment 8b38cd05-d23f-4c0e-bc67-41f546feb542
 
-Author: jonathan@resnovas.com. Created: 2026-11-16T10:27:52.578Z; updated: 2026-11-16T10:27:52.524Z. [Live discussion source](https://linear.app/resnovas/issue/EVE-13/establish-modular-core-foundations-for-database-adapters-expo-and) (comment ID above). Parent: d13959b5-66e4-4ab5-b03c-ae59f4c1dd72. Resolved: Not recorded.
+Author: jonathan@resnovas.com. Created: 2026-11-16T10:27:52.578Z; updated: 2026-11-16T10:27:52.524Z. Parent: d13959b5-66e4-4ab5-b03c-ae59f4c1dd72. Resolved: Not recorded.
 
 Agent update (Amp, OpenAI GPT-6.1 Sol): the original source-reference head's application CI passed unchanged on attempt 2; the existing telemetry subprocess timeout did not recur. A separate house CodeQL job extracted externals/upstream files and hit its 30-minute limit. I fixed that import-related isolation gap in [8334eaba15e687d8756e232de4a952182622790b](https://github.com/Resnovas/Eventiva/commit/8334eaba15e687d8756e232de4a952182622790b), now verified as remote main.
 
@@ -1950,14 +1950,14 @@ Exact-head CI is subscribed and pending. No settings, production, deployment, bi
 
 ### Comment b5880b5e-b214-4476-93f9-69e0a9c8c07d
 
-Author: jonathan@resnovas.com. Created: 2026-11-16T10:38:47.500Z; updated: 2026-11-16T10:38:47.454Z. [Live discussion source](https://linear.app/resnovas/issue/EVE-13/establish-modular-core-foundations-for-database-adapters-expo-and) (comment ID above). Parent: d13959b5-66e4-4ab5-b03c-ae59f4c1dd72. Resolved: Not recorded.
+Author: jonathan@resnovas.com. Created: 2026-11-16T10:38:47.500Z; updated: 2026-11-16T10:38:47.454Z. Parent: d13959b5-66e4-4ab5-b03c-ae59f4c1dd72. Resolved: Not recorded.
 
 Agent completion update (Amp, OpenAI GPT-6.1 Sol): source-reference prerequisite delivered at verified remote main [8334eaba15e687d8756e232de4a952182622790b](https://github.com/Resnovas/Eventiva/commit/8334eaba15e687d8756e232de4a952182622790b). [Application CI attempt 2](https://github.com/Resnovas/Eventiva/actions/runs/43848902229) passed verify, smoke and application check on unchanged code. [House CodeQL](https://github.com/Resnovas/Eventiva/actions/runs/43848902184) passed source analysis in 81 seconds and passed Actions analysis, verifying the reference-exclusion fix. House check, smartcloud, workflow lint, Graphify refresh and scorecard also passed. Separate non-gating Code Quality analysis remains in progress under the existing EVE-248 exception; I am not claiming all advisory checks finished.
 
 Five signed commits deliver 45 pinned source entries (32,662 files; 289,509,098 source bytes), both complete Effect snapshots, complete declared oversized-monorepo implementation scopes, original licenses/notices, immutable provenance, update instructions and executable isolation/source-identity guards. Full inventory, exact versions/upstream commits/licenses, scope exceptions, five delivery hashes and executed validation: https://ampcode.com/artifacts/upstream-source-audit-ff13edc5-5716-4a8e-a05d-eefa8a6df802 .
 
 No runtime versions, lockfile, production, deployments, billing or shared settings changed. Existing intermittent telemetry bootstrap timeout remains unproven, with same-head passing CI and 150 successful targeted local launches; no assertions or timeouts weakened. GitHub advisory scope remains inaccessible (403). No product/design blocker remains for the source prerequisite. Roadmap/dependencies will be rechecked before choosing the next implementation.
-<!-- linear:generated:end -->
+<!-- planning:generated:end -->
 
 ## Repository context (human-maintained)
 

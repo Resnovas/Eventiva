@@ -2,7 +2,7 @@
 
 ## Authority and scope
 
-Jonathan resumed the explicitly named EVE-247 work on 2026-11-18 in [the owner message](https://ampcode.com/threads/T-01a1e940-37a3-7691-a5c0-e935b711c99a#M-034zciY2mZuppwjcEvwc6g). [EVE-247](https://linear.app/resnovas/issue/EVE-247) retains the research and licensing deliverables; building a bounded preview does not establish those findings or complete EVE-81's catalogue/inventory implementation.
+Jonathan resumed the explicitly named EVE-247 work on 2026-11-18 in [the owner message](https://ampcode.com/threads/T-01a1e940-37a3-7691-a5c0-e935b711c99a#M-034zciY2mZuppwjcEvwc6g). [EVE-247](https://app.plane.so/tgtgamer/browse/EVE-211/) retains the research and licensing deliverables; building a bounded preview does not establish those findings or complete EVE-81's catalogue/inventory implementation.
 
 The first slice exports `@eventiva/contracts/catalogue`. It separates public manufacturer/model references from tenant-private supplier SKU and quantity rows. It accepts already-mapped records only: it is not a CSV parser, scraper, external feed or production importer. No dependency, external request, supplier outreach, stock write, shared publication or model training occurs.
 

@@ -1,6 +1,6 @@
 # TDD and Test Creation (Mandatory for Build Phase)
 
-This document defines the TDD policy for the Eventiva rebuild. It must be reflected in Linear issue descriptions, in Cursor rules, and in automation (test-creator and test-runner agents).
+This document defines the TDD policy for the Eventiva rebuild. It must be reflected in tracker issue descriptions, in Cursor rules, and in automation (test-creator and test-runner agents).
 
 ## Transition (current)
 
@@ -34,8 +34,8 @@ This allows the test-creator to write exhaustive, correct tests that cover all c
 
 After tests are created, the test-runner agent executes them against the implementation:
 
-- **If the code fails (tests fail)** – Create a **bug in Linear** for the main coding agents. Provide only: (1) the **function type definition** (schema), and (2) a **very broad explanation** (e.g. “80% code coverage”, “unexpected result, was expecting x got y”). **No existing test should ever be deleted**—fix the implementation, not the tests.
-- **If coverage is not 100% or something unexpected** (e.g. missing edge cases) – Create a **task in Linear for the test creator** to improve the tests. Provide only: (1) the function type definition, and (2) a broad explanation. The test creator adds or refines tests; **no existing test should ever be deleted**.
+- **If the code fails (tests fail)** - Create a **bug in the tracker** for the main coding agents. Provide only: (1) the **function type definition** (schema), and (2) a **very broad explanation** (e.g. “80% code coverage”, “unexpected result, was expecting x got y”). **No existing test should ever be deleted**; fix the implementation, not the tests.
+- **If coverage is not 100% or something unexpected** (e.g. missing edge cases) - Create a **task in the tracker for the test creator** to improve the tests. Provide only: (1) the function type definition, and (2) a broad explanation. The test creator adds or refines tests; **no existing test should ever be deleted**.
 - **When a function is modified or improved** – Create a task for the test creator to **improve the tests** so they stay in sync with the updated contract/behaviour. Tests only ever grow or are refined; they are never removed.
 
 ## Golden rule
@@ -44,8 +44,8 @@ After tests are created, the test-runner agent executes them against the impleme
 
 ## Implications for planning
 
-- Linear issues for features/components must state: “Deliver implementation code with complete docstrings; tests are created by the separate test-creator agent which has full read access to the implementation; implementer must not write tests for this work and must never have access to the tests repo when doing implementation work; test-runner agent runs tests and creates Linear bugs/tasks per the feedback loop above.”
-- CI: two repos (main = code; test repo = tests). Two workflows: test-creation (test-creator has full read access to main repo source, writes tests to tests repo); test-execution (pull tests from test repo, run against main repo implementation, report to both repos via Linear and PR comments). **Critical:** Implementation workflows (build, lint, typecheck) must **never** clone or access the tests repo, so the builder/implementer AI never sees test code. Current workflow files in main repo: `.github/workflows/ci.yml` (main checks + TDD flow), `.github/workflows/tests-repo-sync.yml` (branch + merge sync).
+- Tracker issues for features/components must state: “Deliver implementation code with complete docstrings; tests are created by the separate test-creator agent which has full read access to the implementation; implementer must not write tests for this work and must never have access to the tests repo when doing implementation work; test-runner agent runs tests and creates tracker bugs/tasks per the feedback loop above.”
+- CI: two repos (main = code; test repo = tests). Two workflows: test-creation (test-creator has full read access to main repo source, writes tests to tests repo); test-execution (pull tests from test repo, run against main repo implementation, report to both repos via the tracker and PR comments). **Critical:** Implementation workflows (build, lint, typecheck) must **never** clone or access the tests repo, so the builder/implementer AI never sees test code. Current workflow files in main repo: `.github/workflows/ci.yml` (main checks + TDD flow), `.github/workflows/tests-repo-sync.yml` (branch + merge sync).
 
 ## References
 

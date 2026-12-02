@@ -113,8 +113,7 @@ patches/
 examples/**
 # Preserve upstream source bytes and notices.
 externals/**
-# Preserve authorized historical Linear source prose and deterministic mirror bytes.
+# Preserve the frozen issue archive and its generated pages byte for byte.
 docs/planning/issues/**
-tools/documentation/linear-snapshot.json
 # The Amp CLI owns the layout of its workspace settings (`amp mcp add --workspace`).
 .amp/settings.json

@@ -1,9 +1,9 @@
-<!-- linear:generated:start -->
+<!-- planning:generated:start -->
 # EVE-18: S5: Verify sharding across two independent runners with drain and runner-loss recovery
 
-[Live Linear source](https://linear.app/resnovas/issue/EVE-18/s5-verify-sharding-across-two-independent-runners-with-drain-and) | [Issue index](README.md) | [Maintained timeline](../timeline.md)
+Plane work item: [EVE-292](https://app.plane.so/tgtgamer/browse/EVE-292/) | [Issue index](README.md) | [Maintained timeline](../timeline.md)
 
-Snapshot: 2026-11-17; Linear updated: 2026-11-15T22:28:54.063Z. Generated source mirror; edit Linear and refresh, not this region.
+Snapshot: 2026-11-17; source updated: 2026-11-15T22:28:54.063Z. Generated archive record; regenerate with node tools/documentation/issue-archive.mjs, do not edit this region.
 
 | Field | Value |
 | --- | --- |
@@ -21,19 +21,19 @@ Snapshot: 2026-11-17; Linear updated: 2026-11-15T22:28:54.063Z. Generated source
 
 ## Publication omissions and authority
 
-Enumerated visible EVE set: 259; mirrored: 258. Enumeration timestamp: 2026-11-17T07:42:41.684Z. EVE-10 is deliberately excluded under Jonathan's 2026-11-17 instruction because it belongs to a different repository; its Linear/GitHub records are not deleted by this tool. The identifier hash above, when shown, covers mirrored issues only.
+Enumerated visible EVE set: 259; archived: 258. Enumeration timestamp: 2026-11-17T07:42:41.684Z. EVE-10 is deliberately excluded under Jonathan's 2026-11-17 instruction because it belongs to a different repository; its tracker and GitHub records are not deleted by this tool. The identifier hash above, when shown, covers archived issues only.
 
-Descriptions and all returned comment pages are synchronized verbatim, except reserved generation-marker escaping. Acceptance criteria, prose blockers and decisions stay in their source context below; no approval is inferred from a label, status, author name or automated summary. The latest binding owner comment governs until the human timeline/decision index is updated. Missing authors are marked unavailable; no comments means a successfully enumerated empty connection. Attachment titles are retained when supplied by the acquisition service, but binary content and short-lived signed download URLs are not mirrored. Follow the live source to download attachments; linked external documents and deleted/inaccessible comments are not proven captured.
+Descriptions and all returned comment pages are archived as captured, except reserved generation-marker escaping and the 2026-12-01 rewrite of tracker links and names (Plane EVE-375). Acceptance criteria, prose blockers and decisions stay in their source context below; no approval is inferred from a label, status, author name or automated summary. The latest binding owner comment governs until the human timeline/decision index is updated. Missing authors are marked unavailable; no comments means a successfully enumerated empty connection. Attachment titles are kept where the capture supplied them. Attachment binaries and signed links were not archived. Linked external documents and deleted or inaccessible comments are not proven captured.
 
-## Linear description
+## Description
 
 ## Goal
 
-Establish what the existing Effect Cluster setup already proves about sharding, and close the gap to the <issue id="5c7aeec2-d49c-4028-9eca-1bc641d3618c" label="EVE-13" href="https://linear.app/resnovas/issue/EVE-13/establish-modular-core-foundations-for-database-adapters-expo-and" /> bar: two independent runner processes, shard ownership, graceful drain and recovery after runner loss, with stated delivery guarantees.
+Establish what the existing Effect Cluster setup already proves about sharding, and close the gap to the [EVE-13](https://app.plane.so/tgtgamer/browse/EVE-46/) bar: two independent runner processes, shard ownership, graceful drain and recovery after runner loss, with stated delivery guarantees.
 
 ## Context
 
-* Spec: <issue id="5c7aeec2-d49c-4028-9eca-1bc641d3618c" label="EVE-13" href="https://linear.app/resnovas/issue/EVE-13/establish-modular-core-foundations-for-database-adapters-expo-and" /> Server-side sharding and load distribution; D3 says sharding takes priority over agent convenience.
+* Spec: [EVE-13](https://app.plane.so/tgtgamer/browse/EVE-46/) Server-side sharding and load distribution; D3 says sharding takes priority over agent convenience.
 * Repo: `packages/core/src/platform/` (cluster platform, colocated stack, supervised launch), `packages/cluster-tooling`, `packages/cluster-compose/docker-compose.postgresql.yaml`, root scripts `cluster:compose:*`, `platform:run:local-fiber`, `local-ci:cluster`. `@effect/cluster` 0.56.
 * AGENT-SETUP.md: no shared databases or clusters during default setup; provision Postgres locally for this task only.
 
@@ -43,11 +43,11 @@ Establish what the existing Effect Cluster setup already proves about sharding, 
 2. Run the existing compose demo (`pnpm cluster:compose:up`, then the verify script). Record output.
 3. If it is single-runner, start two runner processes against one local Postgres and a demo entity. Show: entities spread across both runners; stop one gracefully and watch shards move; kill one with SIGKILL and watch recovery; send messages during each and record what was delivered, duplicated or lost.
 4. State the guarantees observed (at-least-once, ordering per entity, idempotency needs). Do not claim exactly-once.
-5. Note any spot where an agent run (long-lived, streaming) would be hurt by shard moves, and file each as its own Linear issue under <issue id="5c7aeec2-d49c-4028-9eca-1bc641d3618c" label="EVE-13" href="https://linear.app/resnovas/issue/EVE-13/establish-modular-core-foundations-for-database-adapters-expo-and" />.
+5. Note any spot where an agent run (long-lived, streaming) would be hurt by shard moves, and file each as its own tracker issue under [EVE-13](https://app.plane.so/tgtgamer/browse/EVE-46/).
 
 ## Acceptance
 
-Commands and logs for each scenario, a guarantees table, and the list of gaps against <issue id="5c7aeec2-d49c-4028-9eca-1bc641d3618c" label="EVE-13" href="https://linear.app/resnovas/issue/EVE-13/establish-modular-core-foundations-for-database-adapters-expo-and" />.
+Commands and logs for each scenario, a guarantees table, and the list of gaps against [EVE-13](https://app.plane.so/tgtgamer/browse/EVE-46/).
 
 ## Out of scope
 
@@ -61,18 +61,18 @@ Comment with results and one action decision: the existing platform is the base 
 
 If the cluster cannot run two runners without a code change, record the change needed and stop before making it on main.
 
-## Linear comments (3)
+## Comments (3)
 
 ### Comment 5423a15b-b6d9-46a9-b549-57e12165db74
 
-Author: GitHub. Created: 2026-10-31T21:49:00.942Z; updated: 2026-10-31T21:49:00.911Z. [Live discussion source](https://linear.app/resnovas/issue/EVE-18/s5-verify-sharding-across-two-independent-runners-with-drain-and) (comment ID above). Parent: None. Resolved: Not recorded.
+Author: GitHub. Created: 2026-10-31T21:49:00.942Z; updated: 2026-10-31T21:49:00.911Z. Parent: None. Resolved: Not recorded.
 
 This comment thread is synced to a corresponding [GitHub issue](https://github.com/Resnovas/Eventiva/issues/785). All replies are displayed in both locations.
 
 
 ### Comment 7dec5531-bc1d-40c7-89bd-cbeac373bd4d
 
-Author: jonathan@resnovas.com. Created: 2026-10-31T22:30:24.491Z; updated: 2026-10-31T22:30:24.435Z. [Live discussion source](https://linear.app/resnovas/issue/EVE-18/s5-verify-sharding-across-two-independent-runners-with-drain-and) (comment ID above). Parent: None. Resolved: Not recorded.
+Author: jonathan@resnovas.com. Created: 2026-10-31T22:30:24.491Z; updated: 2026-10-31T22:30:24.435Z. Parent: None. Resolved: Not recorded.
 
 ## S5 results (2026-10-31, run by Claude for Jonathan)
 
@@ -138,7 +138,7 @@ Tools not available: Graphify setup was not run (the per-clone `graphify setup` 
 
 ### Comment 276de2c3-5be0-467f-910c-7ba5bfff2b2b
 
-Author: jonathan@resnovas.com. Created: 2026-10-31T22:55:44.972Z; updated: 2026-10-31T22:55:44.929Z. [Live discussion source](https://linear.app/resnovas/issue/EVE-18/s5-verify-sharding-across-two-independent-runners-with-drain-and) (comment ID above). Parent: None. Resolved: Not recorded.
+Author: jonathan@resnovas.com. Created: 2026-10-31T22:55:44.972Z; updated: 2026-10-31T22:55:44.929Z. Parent: None. Resolved: Not recorded.
 
 ## Decision and commit (2026-10-31)
 
@@ -156,7 +156,7 @@ Checks run before the push:
 * Fixed on the way: the old harness let both runners race on the probe's own `CREATE TABLE IF NOT EXISTS`, and one runner crashed. The script now creates the probe tables first and waits for each runner to listen. Three simultaneous starts with the cluster's own migrations showed no race.
 
 There is no `ai-docs/src` or docgen tool in this repository yet, so the agent-facing note went into `docs/learnings/` and `LLMS.md` was not regenerated.
-<!-- linear:generated:end -->
+<!-- planning:generated:end -->
 
 ## Repository context (human-maintained)
 

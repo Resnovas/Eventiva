@@ -1,6 +1,6 @@
 # Tenant-private CRM organisations
 
-This bounded [EVE-68](https://linear.app/resnovas/issue/EVE-68) backend supplies six
+This bounded [EVE-68](https://app.plane.so/tgtgamer/browse/EVE-198/) backend supplies six
 `crm.organisation.*` actions and six sensitive organisation work-contact actions.
 It does not implement the complete CRM issue.
 

@@ -2,7 +2,7 @@
 
 ## Current action-integrity reconciliation - 2026-11-29
 
-Refs: Plane EVE-321, Linear [EVE-275](https://linear.app/resnovas/issue/EVE-275), [GitHub #1063](https://github.com/Resnovas/Eventiva/issues/1063).
+Refs: Plane EVE-321 (archive record [EVE-275](https://app.plane.so/tgtgamer/browse/EVE-321/)), [GitHub #1063](https://github.com/Resnovas/Eventiva/issues/1063).
 
 This dated reconciliation supersedes the historical 2026-11-19 "no accepting production `Approvals` provider" finding below without altering the historical record:
 
@@ -15,7 +15,7 @@ This dated reconciliation supersedes the historical 2026-11-19 "no accepting pro
 
 Refs: EVE-275. Refs: Resnovas/Eventiva#1063.
 
-Autonomous Amp investigation under Jonathan's bounded authorization. Fetched `origin/main` and independently resolved both it and the starting source to `9fb0bda2167be0499a4a3ed729c5fa033f23dd7a`. The starting checkout was clean. Live EVE-275 is In Progress; GitHub #1063 is OPEN and comment 6988293684 links back to EVE-275. Read the live description and complete terminal 16-comment Linear response, including the released-source and replenishment checkpoints. Existing narrow repair CI is historical evidence, not a qualification result from this investigation.
+Autonomous Amp investigation under Jonathan's bounded authorization. Fetched `origin/main` and independently resolved both it and the starting source to `9fb0bda2167be0499a4a3ed729c5fa033f23dd7a`. The starting checkout was clean. Live EVE-275 is In Progress; GitHub #1063 is OPEN and comment 6988293684 links back to EVE-275. Read the live description and complete terminal 16-comment tracker response, including the released-source and replenishment checkpoints. Existing narrow repair CI is historical evidence, not a qualification result from this investigation.
 
 Scope: inspect actual approval/audit implementations and compositions, reuse existing public-boundary tests, and add only missing observable service-contract coverage if needed. Production source, existing tests and configuration are read/run only. No proof store, crypto/policy/reversal architecture, external activation or publication is authorized. EVE-276 and the Caller lane retain their separate ownership. Shared plans, guides, LLMS and Graphify remain coordinator-owned.
 
@@ -29,8 +29,8 @@ The executor's approval service contract and the real SQL audit/atomicity bounda
 
 Live EVE-40 and EVE-23 were independently read as Done. Their status does not accept a production approval provider. The binding sources are:
 
-- [A1 approval, 2026-11-14](https://linear.app/resnovas/issue/EVE-40#comment-a412365e-b4df-4172-a316-606b06a7e763): atomically commit domain mutation, deduplication result, history, outbox and receipt/audit. Replays revalidate current authorization and approval. High-integrity deduplication lasts for the business-record lifetime.
-- [A2/A3/A4 approval, 2026-11-15](https://linear.app/resnovas/issue/EVE-40#comment-ed996139-45e9-4c0d-ab14-2a5f0f19afdc): human-only approval, exact binding and limits, tenant floors that cannot be lowered, fresh scheduled execution and mandatory audit. Only low-risk reads may use a bounded durable spool; exhaustion fails closed. The comment expressly does not approve a provider, dependency or infrastructure.
+- [A1 approval, 2026-11-14](../planning/issues/EVE-40.md#comment-a412365e-b4df-4172-a316-606b06a7e763): atomically commit domain mutation, deduplication result, history, outbox and receipt/audit. Replays revalidate current authorization and approval. High-integrity deduplication lasts for the business-record lifetime.
+- [A2/A3/A4 approval, 2026-11-15](../planning/issues/EVE-40.md#comment-ed996139-45e9-4c0d-ab14-2a5f0f19afdc): human-only approval, exact binding and limits, tenant floors that cannot be lowered, fresh scheduled execution and mandatory audit. Only low-risk reads may use a bounded durable spool; exhaustion fails closed. The comment expressly does not approve a provider, dependency or infrastructure.
 - Live EVE-275's narrow post-handler repair authorization and final CI comments remain separate delivered evidence. The 2026-11-19 replenishment comment authorizes this investigation without a demonstrated defect; it does not authorize a new provider or reversal architecture.
 
 All source references below refer to starting revision `9fb0bda2167be0499a4a3ed729c5fa033f23dd7a`; only this report and the new runtime qualification spec differ. Historical `examples/**`, vendored `externals/**`, installed packages and unpublished work from other lanes are not production implementations in this qualification.
@@ -117,4 +117,4 @@ Retain one signed local task commit on `agents/eve275-proof-boundaries`, with se
 
 No storage qualification spec was created because no SQL action-proof provider exists to test. No production source, existing tests, configurations, dependencies or other lane changes were edited. No push, PR, deployment, external activation or whole-issue completion is authorized. The signed commit and transfer bundle are reported to the coordinator separately so they do not recursively identify themselves inside this report.
 
-Shared timeline, agent guide/LLMS, planning and Graphify outputs are intentionally not edited or regenerated under this lane's exclusive-path contract; the coordinator owns their integration. Graphify Cloud memory and the external-tool gateway were unavailable; local Graphify/source and connected Linear/authenticated GitHub were used. No SDK API was invented from memory. The concrete next approval-provider prerequisite is recorded above; production-store, durable-spool and broader Core acceptance remain open.
+Shared timeline, agent guide/LLMS, planning and Graphify outputs are intentionally not edited or regenerated under this lane's exclusive-path contract; the coordinator owns their integration. Graphify Cloud memory and the external-tool gateway were unavailable; local Graphify/source and connected tracker/authenticated GitHub were used. No SDK API was invented from memory. The concrete next approval-provider prerequisite is recorded above; production-store, durable-spool and broader Core acceptance remain open.

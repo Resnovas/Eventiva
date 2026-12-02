@@ -1,6 +1,6 @@
 # Dependency security remediation (EVE-265)
 
-[EVE-265](https://linear.app/resnovas/issue/EVE-265/remediate-dependabotaudit-security-alerts-on-main)
+[EVE-265](https://app.plane.so/tgtgamer/browse/EVE-25/)
 tracks dependency remediation approved by Jonathan on 2026-11-18, relayed through
 [the requesting thread](https://ampcode.com/threads/T-01a1e940-37a3-7691-a5c0-e935b711c99a).
 Necessary major upgrades are included; production deployment is not authorized.
@@ -20,7 +20,7 @@ allow-dependencies-licenses:
   - pkg:npm/parse-statements
 ```
 
-The versionless package URLs cover all versions of those packages only. They do not allow CC-BY-3.0 generally, suppress an advisory or waive the seven-day release cooldown. Any fourth package still needs owner approval. For a review failure, inspect the reported package and dependency-graph licence rather than broadening the allowlist. The [EVE-299 prerequisite record](https://linear.app/resnovas/issue/EVE-299#comment-c72ad25f-85ea-4c0d-8c52-f7bda0f0a21c) and [explicit GitHub mirror](https://github.com/Resnovas/Eventiva/issues/1092#issuecomment-7038687715) distinguish this policy-only delivery from the preserved, uncommitted JSDoc/socket/reference candidate. No dependency version changes in this prerequisite.
+The versionless package URLs cover all versions of those packages only. They do not allow CC-BY-3.0 generally, suppress an advisory or waive the seven-day release cooldown. Any fourth package still needs owner approval. For a review failure, inspect the reported package and dependency-graph licence rather than broadening the allowlist. The EVE-299 prerequisite tracker comment and its [explicit GitHub mirror](https://github.com/Resnovas/Eventiva/issues/1092#issuecomment-7038687715) distinguish this policy-only delivery from the preserved, uncommitted JSDoc/socket/reference candidate. No dependency version changes in this prerequisite.
 
 ## Reproduce the inventory
 
@@ -158,7 +158,7 @@ reviewed upstream fix; do not use an advisory-ignore or pretend a downgrade fixe
 Jonathan approved ignoring all directories named `examples` or `externals`,
 at any depth and with every ASCII case spelling, on 2026-11-18 through
 [the requesting thread](https://ampcode.com/threads/T-01a1e940-37a3-7691-a5c0-e935b711c99a).
-The [dated Linear relay](https://linear.app/resnovas/issue/EVE-265#comment-5b68387c-8fd2-4841-ba02-a293a3041e54)
+A dated tracker relay on [EVE-265](https://app.plane.so/tgtgamer/browse/EVE-25/)
 records that scope. Their contents remain unchanged; active source scans and
 secret scanning remain enabled. This does not authorize historical upgrades.
 

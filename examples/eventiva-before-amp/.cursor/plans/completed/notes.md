@@ -57,7 +57,7 @@ A. We need to add the following information to address the concerns and question
 5.1.2 The second repository will contain the test code.
 5.2 We will have 2 seperate workflows, that must exist to make the TDD loop work.
 5.2.1 The first workflow will be the "test creation" workflow. It will pull the definition files from the main repository, during the workflow, and this will allow it to create new test files and test suites on a new branch. This new branch must be named in a manner easy to identify back to the branch on the main repository that generated it. 
-5.2.2 The second workflow will be the "test execution" workflow. It will pull the test code from the test repository, during the workflow, and this will allow it to execute the tests against the PR and report the results back to both the test repository and the main repository via linear issues and comments on the PR.
+5.2.2 The second workflow will be the "test execution" workflow. It will pull the test code from the test repository, during the workflow, and this will allow it to execute the tests against the PR and report the results back to both the test repository and the main repository via tracker issues and comments on the PR.
 
 6. Observability - I want to use Effect Logging to handle the metrics and logging functionality. Everything should be built with Tracing, metrics and logging out of the box. Every single function should be cleanly logged and traced, and should track metrics. We should implement the best practices and should fully utilise the logging capabilities within effect-ts. I did a not great implementation of it in the common-crm project, but it was a good starting point which fully integrated with opentelementry. There are better examples of how to do this on the effect github. 
 
@@ -93,4 +93,4 @@ C. So lets finally talk about how I want you to go about building this project.
 1.3. Rebuild the project structure using Nx to power the main microservices functionality. 
 1.4. Implement Zephyr ui module structure and extensions into the nx project, so we can create multiple ui modules (React Native as primary react flavour)
 
-At this point, we should have a clean project, with a new Nx based microservices monorepo structure, with Zephyr configured and ready to go. We should have already populated linear with issues/features/tasks for the project, and I can start working through the tasks in a logical order. The Key thing is that the repository should be primed and ready to go. 
+At this point, we should have a clean project, with a new Nx based microservices monorepo structure, with Zephyr configured and ready to go. We should have already populated the tracker with issues/features/tasks for the project, and I can start working through the tasks in a logical order. The Key thing is that the repository should be primed and ready to go. 

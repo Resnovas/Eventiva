@@ -206,7 +206,7 @@ The Markdown governance files and `LICENSE` are canonical. Obsolete root AsciiDo
 
 ## Historical reference
 
-- [`examples/eventiva-before-amp`](examples/eventiva-before-amp/README.md) preserves the manual workspace, packages, tests reference, tooling, documentation and CI configuration from main at `ae54174aa209be4c21f00226eebae8a01ed04df6`.
+- [`examples/eventiva-before-amp`](examples/eventiva-before-amp/README.md) preserves the manual workspace, packages, tests reference, tooling, documentation and CI configuration from main at `ae54174aa209be4c21f00226eebae8a01ed04df6`, except for the tracker links, names, settings and CI steps rewritten or removed under Plane EVE-375 on 2026-12-01.
 - [`examples/packages-old`](examples/packages-old) is a separate, older snapshot. It has not been merged with or overwritten by the new archive.
 
 Inspect both for behaviour and lessons, not as code to copy into the new implementation. Neither is an active workspace or production dependency. They hold earlier platform experiments: a core library, database backends, cluster and messaging demos, and a contact extension. They do not implement the directory or the event-planning features described above, and they are not the baseline for the rebuild.

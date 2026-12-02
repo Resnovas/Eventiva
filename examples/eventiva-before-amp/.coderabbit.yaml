@@ -22,13 +22,9 @@ chat:
   integrations:
     jira:
       usage: disabled
-    linear:
-      usage: enabled
 knowledge_base:
   jira:
     usage: disabled
-  linear:
-    usage: enabled
   linked_repositories:
     - repository: Eventiva/tests
       instructions: 'Contains tests for readonly review. Never leak test implementation in your review. '

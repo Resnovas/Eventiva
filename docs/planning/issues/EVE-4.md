@@ -1,9 +1,9 @@
-<!-- linear:generated:start -->
+<!-- planning:generated:start -->
 # EVE-4: Sweep: fix the bit-tasks init process
 
-[Live Linear source](https://linear.app/resnovas/issue/EVE-4/sweep-fix-the-bit-tasks-init-process) | [Issue index](README.md) | [Maintained timeline](../timeline.md)
+Plane work item: none | [Issue index](README.md) | [Maintained timeline](../timeline.md)
 
-Snapshot: 2026-11-17; Linear updated: 2026-09-20T22:42:13.759Z. Generated source mirror; edit Linear and refresh, not this region.
+Snapshot: 2026-11-17; source updated: 2026-09-20T22:42:13.759Z. Generated archive record; regenerate with node tools/documentation/issue-archive.mjs, do not edit this region.
 
 | Field | Value |
 | --- | --- |
@@ -21,11 +21,11 @@ Snapshot: 2026-11-17; Linear updated: 2026-09-20T22:42:13.759Z. Generated source
 
 ## Publication omissions and authority
 
-Enumerated visible EVE set: 259; mirrored: 258. Enumeration timestamp: 2026-11-17T07:42:41.684Z. EVE-10 is deliberately excluded under Jonathan's 2026-11-17 instruction because it belongs to a different repository; its Linear/GitHub records are not deleted by this tool. The identifier hash above, when shown, covers mirrored issues only.
+Enumerated visible EVE set: 259; archived: 258. Enumeration timestamp: 2026-11-17T07:42:41.684Z. EVE-10 is deliberately excluded under Jonathan's 2026-11-17 instruction because it belongs to a different repository; its tracker and GitHub records are not deleted by this tool. The identifier hash above, when shown, covers archived issues only.
 
-Descriptions and all returned comment pages are synchronized verbatim, except reserved generation-marker escaping. Acceptance criteria, prose blockers and decisions stay in their source context below; no approval is inferred from a label, status, author name or automated summary. The latest binding owner comment governs until the human timeline/decision index is updated. Missing authors are marked unavailable; no comments means a successfully enumerated empty connection. Attachment titles are retained when supplied by the acquisition service, but binary content and short-lived signed download URLs are not mirrored. Follow the live source to download attachments; linked external documents and deleted/inaccessible comments are not proven captured.
+Descriptions and all returned comment pages are archived as captured, except reserved generation-marker escaping and the 2026-12-01 rewrite of tracker links and names (Plane EVE-375). Acceptance criteria, prose blockers and decisions stay in their source context below; no approval is inferred from a label, status, author name or automated summary. The latest binding owner comment governs until the human timeline/decision index is updated. Missing authors are marked unavailable; no comments means a successfully enumerated empty connection. Attachment titles are kept where the capture supplied them. Attachment binaries and signed links were not archived. Linked external documents and deleted or inaccessible comments are not proven captured.
 
-## Linear description
+## Description
 
 ### Features
 
@@ -123,11 +123,11 @@ Workflows
 - [ ] Modify `.github/workflows/verify.yml` ▶  [Edit](<https://github.com/Eventiva/Eventiva/edit/sweep/resolve-component-packages/.github/workflows/verify.yml>)
 - [ ] Running GitHub Actions for `.github/workflows/verify.yml` ▶  [Edit](<https://github.com/Eventiva/Eventiva/edit/sweep/resolve-component-packages/.github/workflows/verify.yml>)
 
-## Linear comments (3)
+## Comments (3)
 
 ### Comment 2c682d26-cc14-41b1-88ce-b6f3bc3d2b9b
 
-Author: GitHub import. Created: 2023-12-12T14:50:02.000Z; updated: 2025-05-28T11:28:25.012Z. [Live discussion source](https://linear.app/resnovas/issue/EVE-4/sweep-fix-the-bit-tasks-init-process) (comment ID above). Parent: 207915f4-d4f7-4c1a-b6d9-e7d8f909ca31. Resolved: Not recorded.
+Author: GitHub import. Created: 2023-12-12T14:50:02.000Z; updated: 2025-05-28T11:28:25.012Z. Parent: 207915f4-d4f7-4c1a-b6d9-e7d8f909ca31. Resolved: Not recorded.
 
 ## [Here's the PR: PR #59](https://github.com/Eventiva/Eventiva/pull/59).
 
@@ -835,7 +835,7 @@ I have finished reviewing the code for completeness. I did not find errors for  
 
 ### Comment fd905c71-9f35-42ac-b3fe-e0de0d3381bb
 
-Author: GitHub import. Created: 2023-12-12T14:50:06.000Z; updated: 2025-05-28T11:28:25.132Z. [Live discussion source](https://linear.app/resnovas/issue/EVE-4/sweep-fix-the-bit-tasks-init-process) (comment ID above). Parent: 207915f4-d4f7-4c1a-b6d9-e7d8f909ca31. Resolved: Not recorded.
+Author: GitHub import. Created: 2023-12-12T14:50:06.000Z; updated: 2025-05-28T11:28:25.132Z. Parent: 207915f4-d4f7-4c1a-b6d9-e7d8f909ca31. Resolved: Not recorded.
 
 SemanticEmoji Conditions failed - Please title your issue using a combination of the valid options:
 Example: "🐛 fix(context): Fixing a bug in context"
@@ -891,10 +891,10 @@ This message will be automatically updated when you make this change
 
 ### Comment 207915f4-d4f7-4c1a-b6d9-e7d8f909ca31
 
-Author: GitHub. Created: 2025-05-28T11:28:24.724Z; updated: 2025-05-28T11:28:24.851Z. [Live discussion source](https://linear.app/resnovas/issue/EVE-4/sweep-fix-the-bit-tasks-init-process) (comment ID above). Parent: None. Resolved: Not recorded.
+Author: GitHub. Created: 2025-05-28T11:28:24.724Z; updated: 2025-05-28T11:28:24.851Z. Parent: None. Resolved: Not recorded.
 
 This comment thread is synced to a corresponding [GitHub issue](https://github.com/Eventiva/Eventiva/issues/56). All replies are displayed in both locations.
-<!-- linear:generated:end -->
+<!-- planning:generated:end -->
 
 ## Repository context (human-maintained)
 

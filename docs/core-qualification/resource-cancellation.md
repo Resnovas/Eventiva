@@ -15,7 +15,7 @@ The [current wiring capsule](approval-wiring.md#current-published-state---packet
 
 ## START - 2026-11-19T21:28:36Z
 
-Refs: [EVE-275](https://linear.app/resnovas/issue/EVE-275) and
+Refs: [EVE-275](https://app.plane.so/tgtgamer/browse/EVE-321/) and
 [Resnovas/Eventiva#1063](https://github.com/Resnovas/Eventiva/issues/1063), both
 non-closing. Actual source investigation began before this report; no production
 or test edits precede this START.
@@ -35,7 +35,7 @@ unknown, selects explicitly granted resource-scoped `approvals.cancel`
 permissions, not inferred lead roles. Permission for one resource must not
 authorize another resource in the same event. Trusted registered preparation
 captures the resource/event association; cancellation input cannot supply it.
-Provenance: [Linear decision](https://linear.app/resnovas/issue/EVE-275#comment-4f74873f-8a81-4b4a-9b81-7810b246c3e5),
+Provenance: the tracker decision comment, its
 independently read [GitHub mirror](https://github.com/Resnovas/Eventiva/issues/1063#issuecomment-7021527992),
 and [canonical wiring record](approval-wiring.md#binding-policy-amendment---2026-11-19).
 GitHub #1063 was independently read OPEN with its normal
@@ -72,17 +72,17 @@ budgets/settings remain unchanged.
 
 No new test result, repaired-source acceptance, commit or publication is claimed
 by this START. Graphify Cloud/gateway memory tools are not connected; this lane
-uses the local graph, direct source, connected Linear and authenticated GitHub
+uses the local graph, direct source, connected tracker and authenticated GitHub
 reads without claiming a memory lookup.
 
 ## Distinguishing evidence and fixture hold
 
-[Linear START](https://linear.app/resnovas/issue/EVE-275#comment-29afe56d-564d-4594-bcac-4a8dc6fd057b)
+The tracker START comment
 has an independently read [explicit GitHub mirror](https://github.com/Resnovas/Eventiva/issues/1063#issuecomment-7022808999).
 Complete GitHub comment enumeration found no matching automatic START mirror
 before explicit creation. Coordinator confirms no competing writer for the
 ApprovalEvents documentation-only slice; C's existing shared schemas are read-only.
-The [blockage reply](https://linear.app/resnovas/issue/EVE-275#comment-7b7f57b5-4042-4b8d-908a-a6d9c8f181bb)
+The tracker blockage reply
 also has an independently read matching [automatic GitHub mirror](https://github.com/Resnovas/Eventiva/issues/1063#issuecomment-7022928138).
 
 The unchanged producer already stores `{ event, resource }` derived from canonical
@@ -160,7 +160,7 @@ clean-source graph regeneration, signing, rebase/delivery and exact-head CI rema
 pending the fixture decision and subsequent complete green gates. This is a
 blocked implementation checkpoint, not shipped work or whole EVE-275 acceptance.
 
-The [complete gate checkpoint](https://linear.app/resnovas/issue/EVE-275#comment-02761b0b-6696-4983-82b0-a727053615f1)
+The complete gate checkpoint tracker comment
 has an independently read matching [GitHub mirror](https://github.com/Resnovas/Eventiva/issues/1063#issuecomment-7023134392).
 
 ## Exact fixture approval and resumption
@@ -182,7 +182,7 @@ is changed. Earlier red logs and the blocked normal storage result remain
 evidence, not deleted or relabeled as green. Full verification follows the
 approved amendment before delivery.
 
-The [resumption record](https://linear.app/resnovas/issue/EVE-275#comment-74025e25-de37-49d5-9491-bd58f85e4633)
+The tracker resumption record
 has an independently read matching [GitHub mirror](https://github.com/Resnovas/Eventiva/issues/1063#issuecomment-7023244995).
 The isolated fixture commit is
 `84e4ac9745dfc18f0b886a1343fc86ed0ff60b6b`, with a verified good signature,

@@ -1,9 +1,9 @@
-<!-- linear:generated:start -->
+<!-- planning:generated:start -->
 # EVE-84: F3.4 Build event-relative due dates, task templates and reschedule cascade
 
-[Live Linear source](https://linear.app/resnovas/issue/EVE-84/f34-build-event-relative-due-dates-task-templates-and-reschedule) | [Issue index](README.md) | [Maintained timeline](../timeline.md)
+Plane work item: [EVE-218](https://app.plane.so/tgtgamer/browse/EVE-218/) | [Issue index](README.md) | [Maintained timeline](../timeline.md)
 
-Snapshot: 2026-11-17; Linear updated: 2026-11-15T22:28:19.638Z. Generated source mirror; edit Linear and refresh, not this region.
+Snapshot: 2026-11-17; source updated: 2026-11-15T22:28:19.638Z. Generated archive record; regenerate with node tools/documentation/issue-archive.mjs, do not edit this region.
 
 | Field | Value |
 | --- | --- |
@@ -21,13 +21,13 @@ Snapshot: 2026-11-17; Linear updated: 2026-11-15T22:28:19.638Z. Generated source
 
 ## Publication omissions and authority
 
-Enumerated visible EVE set: 259; mirrored: 258. Enumeration timestamp: 2026-11-17T07:42:41.684Z. EVE-10 is deliberately excluded under Jonathan's 2026-11-17 instruction because it belongs to a different repository; its Linear/GitHub records are not deleted by this tool. The identifier hash above, when shown, covers mirrored issues only.
+Enumerated visible EVE set: 259; archived: 258. Enumeration timestamp: 2026-11-17T07:42:41.684Z. EVE-10 is deliberately excluded under Jonathan's 2026-11-17 instruction because it belongs to a different repository; its tracker and GitHub records are not deleted by this tool. The identifier hash above, when shown, covers archived issues only.
 
-Descriptions and all returned comment pages are synchronized verbatim, except reserved generation-marker escaping. Acceptance criteria, prose blockers and decisions stay in their source context below; no approval is inferred from a label, status, author name or automated summary. The latest binding owner comment governs until the human timeline/decision index is updated. Missing authors are marked unavailable; no comments means a successfully enumerated empty connection. Attachment titles are retained when supplied by the acquisition service, but binary content and short-lived signed download URLs are not mirrored. Follow the live source to download attachments; linked external documents and deleted/inaccessible comments are not proven captured.
+Descriptions and all returned comment pages are archived as captured, except reserved generation-marker escaping and the 2026-12-01 rewrite of tracker links and names (Plane EVE-375). Acceptance criteria, prose blockers and decisions stay in their source context below; no approval is inferred from a label, status, author name or automated summary. The latest binding owner comment governs until the human timeline/decision index is updated. Missing authors are marked unavailable; no comments means a successfully enumerated empty connection. Attachment titles are kept where the capture supplied them. Attachment binaries and signed links were not archived. Linked external documents and deleted or inaccessible comments are not proven captured.
 
-## Linear description
+## Description
 
-Status: Approved (2026-11-08, <issue id="4e19a499-139f-4016-88c4-264d3a0f7c33" label="EVE-62" href="https://linear.app/resnovas/issue/EVE-62/f3-tasks-task-lists-assignments-dependencies-and-checklists-per-event" /> decisions). Planning only until Jonathan asks for implementation.
+Status: Approved (2026-11-08, [EVE-62](https://app.plane.so/tgtgamer/browse/EVE-44/) decisions). Planning only until Jonathan asks for implementation.
 
 ## Goal
 
@@ -35,12 +35,12 @@ An organiser applies a template to an Event and gets every task, checklist and d
 
 ## Context
 
-* Parent spec: [EVE-62](<https://linear.app/resnovas/issue/EVE-62/f3-tasks-task-lists-assignments-dependencies-and-checklists-per-event>) sections 4 (`template.*`, `task.reschedule`), 5 (relative due shape, TaskTemplate), 3 (event tools move checklist dates when the event is rescheduled).
-* Anchors are F1 dates referenced by name: Event starts_at and ends_at, Phase start and end, Segment time (of a RunOfShow), ItineraryItem time (<issue id="fbcff205-decd-464a-b8ab-a1278e71fbe4" label="EVE-73" href="https://linear.app/resnovas/issue/EVE-73/f1-events-and-production-planning-the-event-record-run-of-show" /> section 5). F3 reads them; F1 owns them.
+* Parent spec: [EVE-62](<https://app.plane.so/tgtgamer/browse/EVE-44/>) sections 4 (`template.*`, `task.reschedule`), 5 (relative due shape, TaskTemplate), 3 (event tools move checklist dates when the event is rescheduled).
+* Anchors are F1 dates referenced by name: Event starts_at and ends_at, Phase start and end, Segment time (of a RunOfShow), ItineraryItem time ([EVE-73](https://app.plane.so/tgtgamer/browse/EVE-37/) section 5). F3 reads them; F1 owns them.
 
 ## Scope
 
-1. Relative date type: `{ anchor: AnchorRef, offsetMinutes, businessDaysOnly? }`, resolved against the anchor in the Event's time zone, DST-safe (reuse [EVE-33](<https://linear.app/resnovas/issue/EVE-33/port-scheduling-primitives-for-availability-bookings-and-rosters>) helpers where they exist).
+1. Relative date type: `{ anchor: AnchorRef, offsetMinutes, businessDaysOnly? }`, resolved against the anchor in the Event's time zone, DST-safe (reuse [EVE-33](<https://app.plane.so/tgtgamer/browse/EVE-277/>) helpers where they exist).
 2. TaskTemplate and TemplateTask tables holding tasks, subtasks, checklists, dependencies and assignee roles mapped on apply to F1 TeamMember roles and Departments (for example "lighting lead"), with relative dates.
 3. Actions `template.create`, `template.update`, `template.archive`, `template.apply` (maps template roles to people and template Phases to the Event's Phases; confirm above 25 tasks), and `template.fromList` to save an existing list as a template.
 4. `task.reschedule`: on an F1 anchor change event, compute the change set for every relative task; preview mode returns the diff; cascade mode applies it (confirm). Absolute-date tasks are never moved. Completed tasks are not moved.
@@ -65,16 +65,16 @@ Merged to main with the apply, reschedule and DST tests green.
 
 ## Blockers
 
-[EVE-64](<https://linear.app/resnovas/issue/EVE-64/f31-build-task-lists-and-tasks-as-synced-records-with-actions>) (F3.1), [EVE-72](<https://linear.app/resnovas/issue/EVE-72/f33-build-subtasks-and-finish-to-start-dependencies-with-blocker>) (F3.3); F1 anchor change events (<issue id="fbcff205-decd-464a-b8ab-a1278e71fbe4" label="EVE-73" href="https://linear.app/resnovas/issue/EVE-73/f1-events-and-production-planning-the-event-record-run-of-show" />); [EVE-33](<https://linear.app/resnovas/issue/EVE-33/port-scheduling-primitives-for-availability-bookings-and-rosters>) date helpers if available, otherwise local helpers moved there later.
+[EVE-64](<https://app.plane.so/tgtgamer/browse/EVE-221/>) (F3.1), [EVE-72](<https://app.plane.so/tgtgamer/browse/EVE-219/>) (F3.3); F1 anchor change events ([EVE-73](https://app.plane.so/tgtgamer/browse/EVE-37/)); [EVE-33](<https://app.plane.so/tgtgamer/browse/EVE-277/>) date helpers if available, otherwise local helpers moved there later.
 
-## Linear comments (1)
+## Comments (1)
 
 ### Comment ef284a62-955b-4003-985a-a61e4c581299
 
-Author: GitHub. Created: 2026-11-01T13:07:08.932Z; updated: 2026-11-01T13:07:08.901Z. [Live discussion source](https://linear.app/resnovas/issue/EVE-84/f34-build-event-relative-due-dates-task-templates-and-reschedule) (comment ID above). Parent: None. Resolved: Not recorded.
+Author: GitHub. Created: 2026-11-01T13:07:08.932Z; updated: 2026-11-01T13:07:08.901Z. Parent: None. Resolved: Not recorded.
 
 This comment thread is synced to a corresponding [GitHub issue](https://github.com/Resnovas/Eventiva/issues/851). All replies are displayed in both locations.
-<!-- linear:generated:end -->
+<!-- planning:generated:end -->
 
 ## Repository context (human-maintained)
 

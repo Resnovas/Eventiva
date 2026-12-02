@@ -2,15 +2,15 @@
 
 The extension substrate exists, but the complete extension-platform acceptance gate is not closed. Local logging/tracing is provider-neutral already; the existing PostHog integration supplied feature flags only. This increment adds a replaceable diagnostic export provider with an independently authorized, tenant-bound release boundary. It does not install a kernel extension, activate ingestion or implement native PostHog Logs/OTLP export.
 
-Audit baseline: `05e07b6dee66cddb594c089959df45bbd9a4c0aa`, inspected on 2026-11-17. Track acceptance on [EVE-257](https://linear.app/resnovas/issue/EVE-257), [EVE-262](https://linear.app/resnovas/issue/EVE-262), [EVE-261](https://linear.app/resnovas/issue/EVE-261), and telemetry on [EVE-44](https://linear.app/resnovas/issue/EVE-44). Historical issue/thread checkpoints and some existing documentation predate combined integration; current source takes precedence for what is present. Approval and acceptance requirements remain on the issues.
+Audit baseline: `05e07b6dee66cddb594c089959df45bbd9a4c0aa`, inspected on 2026-11-17. Track acceptance on [EVE-257](https://app.plane.so/tgtgamer/browse/EVE-248/), [EVE-262](https://app.plane.so/tgtgamer/browse/EVE-314/), [EVE-261](https://app.plane.so/tgtgamer/browse/EVE-245/), and telemetry on [EVE-44](https://app.plane.so/tgtgamer/browse/EVE-266/). Historical issue/thread checkpoints and some existing documentation predate combined integration; current source takes precedence for what is present. Approval and acceptance requirements remain on the issues.
 
 ## Activate non-production export (EVE-58 / EVE-60, 2026-11-18)
 
 This checkpoint supersedes the fixture-only restriction below for the explicit
 dev/staging composition only. Jonathan's activation instruction was relayed in
 the [implementation thread](https://ampcode.com/threads/T-01a1edbf-66b8-7570-b2b1-31c82b6132c5)
-and recorded on [EVE-58](https://linear.app/resnovas/issue/EVE-58#comment-1ab3f885-5de7-49bc-841d-21126d64fef0)
-and [EVE-60](https://linear.app/resnovas/issue/EVE-60#comment-0e6caaaf-6444-4066-8c8a-c06f2a69cb06).
+and recorded on [EVE-58](https://app.plane.so/tgtgamer/browse/EVE-257/)
+and [EVE-60](https://app.plane.so/tgtgamer/browse/EVE-255/).
 This is agent-relayed owner direction, not newly authenticated owner prose on
 those issues. Use the existing dedicated Eventiva project **344329**, EU region.
 Do not create a duplicate project or enable production.
@@ -216,8 +216,8 @@ choice at 13:18:55.545Z requires server-only secret-store/KMS custody, separated
 per tenant, destination and purpose. At 15:27:19.582Z he confirmed one-hour
 rotation conditional on automatic client renewal without disrupted actions;
 the 15:27:26.780Z Puck relay specifies UTC-aligned epochs. See the decision
-records on [EVE-60](https://linear.app/resnovas/issue/EVE-60#comment-c07d8ede-14b4-49b1-bb83-0088bae5cd6e)
-and [EVE-19](https://linear.app/resnovas/issue/EVE-19#comment-f9740a5b-d126-4a55-8000-12bf9971a349).
+records on [EVE-60](https://app.plane.so/tgtgamer/browse/EVE-255/)
+and [EVE-19](https://app.plane.so/tgtgamer/browse/EVE-291/).
 These select policy and the fixture checkpoint, not provisioning or deployment.
 
 ### Keep identifiers and keys server-local
@@ -372,8 +372,8 @@ checkpoint on unchanged main failed eight mutation cases while four new controls
 and the existing tests in both affected files passed. The correction changes no
 contract or option: export/correlation remain default-off, live authorization and
 opt-in remain required, and the approved hourly UTC refresh remains unchanged.
-Track delivery evidence on [EVE-60](https://linear.app/resnovas/issue/EVE-60) and
-[EVE-44](https://linear.app/resnovas/issue/EVE-44); neither issue is completed by
+Track delivery evidence on [EVE-60](https://app.plane.so/tgtgamer/browse/EVE-255/) and
+[EVE-44](https://app.plane.so/tgtgamer/browse/EVE-266/); neither issue is completed by
 this bounded fix. Real ingestion and key-custody acceptance remain separate.
 
 `TelemetryExportBinding` contains `tenantId`, exact `moduleId`/`moduleVersion`, nonnegative safe-integer `generation`, static `profile`, existing hook `operation`, `purpose` and `destinationId`. All are required with no defaults; extra fields reject. The destination is a host-approved opaque UUID pseudonym for export, not the raw tenant/principal identifier. This module neither generates it nor selects a cryptographic algorithm.
@@ -433,4 +433,4 @@ An `unavailable` error can mean disabled flag, denied grant, excluded scope, exp
 - Current integrated increment: provider-neutral governed exporter contract/runtime, approved-SDK diagnostic adapter, actual package exports/references, focused tests and people/agent documentation. The independent producer journal prerequisite exists without automatic kernel wiring.
 - Upcoming: durable lifecycle mutation-owner integration and acceptance, installed reference-extension proof, approved UI target proof and remaining EVE-261 security/distributed gates. Aggregate and exact-head CI evidence is recorded separately; this timeline claims no production activation.
 
-The delivering lane must mirror the delivered status and evidence into the canonical architecture/timeline and linked Linear issues. This audit does not supersede owner decisions or mark a broader issue Done.
+The delivering lane must mirror the delivered status and evidence into the canonical architecture/timeline and linked Plane work items. This audit does not supersede owner decisions or mark a broader work item Done.

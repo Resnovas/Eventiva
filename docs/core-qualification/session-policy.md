@@ -17,7 +17,7 @@ The [current wiring capsule](approval-wiring.md#current-published-state---packet
 
 ## START - 2026-11-19T11:25:41Z
 
-Refs: [EVE-275](https://linear.app/resnovas/issue/EVE-275),
+Refs: [EVE-275](https://app.plane.so/tgtgamer/browse/EVE-321/),
 [Resnovas/Eventiva#1063](https://github.com/Resnovas/Eventiva/issues/1063).
 
 Packet B starts in the existing
@@ -43,7 +43,7 @@ activation or spend is authorized or inferred. Whole EVE-275/Core remains open.
 
 ## Evidence and integration state
 
-The [Linear START](https://linear.app/resnovas/issue/EVE-275#comment-de8e6c56-629d-4efe-b93f-5d9e8b39301d)
+The tracker START comment
 has an [independently read GitHub mirror](https://github.com/Resnovas/Eventiva/issues/1063#issuecomment-7007804596).
 Both references are non-closing. The implementation is an unactivated security
 policy capability, not proof of authenticated session issuance or full approval

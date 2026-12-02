@@ -24,8 +24,8 @@ When enforcing the **strict** model (below), use the following.
 
 3. **Test-runner agent** (separate process/agent):
    - Runs tests against the code.
-   - If tests fail → create a **Linear bug** for implementers (schema + broad explanation only).
-   - If coverage &lt; 100% or unexpected result → create a **Linear task** for the test creator (schema + broad explanation only).
+   - If tests fail → create a **tracker bug** for implementers (schema + broad explanation only).
+   - If coverage &lt; 100% or unexpected result → create a **tracker task** for the test creator (schema + broad explanation only).
    - **Never delete existing tests.** Fix code or improve tests; do not remove tests.
 
 ## Golden rule

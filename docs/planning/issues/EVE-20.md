@@ -1,9 +1,9 @@
-<!-- linear:generated:start -->
+<!-- planning:generated:start -->
 # EVE-20: S7: Find which AI providers allow users to bring their own subscription to Eventiva
 
-[Live Linear source](https://linear.app/resnovas/issue/EVE-20/s7-find-which-ai-providers-allow-users-to-bring-their-own-subscription) | [Issue index](README.md) | [Maintained timeline](../timeline.md)
+Plane work item: [EVE-290](https://app.plane.so/tgtgamer/browse/EVE-290/) | [Issue index](README.md) | [Maintained timeline](../timeline.md)
 
-Snapshot: 2026-11-17; Linear updated: 2026-11-15T22:28:49.659Z. Generated source mirror; edit Linear and refresh, not this region.
+Snapshot: 2026-11-17; source updated: 2026-11-15T22:28:49.659Z. Generated archive record; regenerate with node tools/documentation/issue-archive.mjs, do not edit this region.
 
 | Field | Value |
 | --- | --- |
@@ -21,11 +21,11 @@ Snapshot: 2026-11-17; Linear updated: 2026-11-15T22:28:49.659Z. Generated source
 
 ## Publication omissions and authority
 
-Enumerated visible EVE set: 259; mirrored: 258. Enumeration timestamp: 2026-11-17T07:42:41.684Z. EVE-10 is deliberately excluded under Jonathan's 2026-11-17 instruction because it belongs to a different repository; its Linear/GitHub records are not deleted by this tool. The identifier hash above, when shown, covers mirrored issues only.
+Enumerated visible EVE set: 259; archived: 258. Enumeration timestamp: 2026-11-17T07:42:41.684Z. EVE-10 is deliberately excluded under Jonathan's 2026-11-17 instruction because it belongs to a different repository; its tracker and GitHub records are not deleted by this tool. The identifier hash above, when shown, covers archived issues only.
 
-Descriptions and all returned comment pages are synchronized verbatim, except reserved generation-marker escaping. Acceptance criteria, prose blockers and decisions stay in their source context below; no approval is inferred from a label, status, author name or automated summary. The latest binding owner comment governs until the human timeline/decision index is updated. Missing authors are marked unavailable; no comments means a successfully enumerated empty connection. Attachment titles are retained when supplied by the acquisition service, but binary content and short-lived signed download URLs are not mirrored. Follow the live source to download attachments; linked external documents and deleted/inaccessible comments are not proven captured.
+Descriptions and all returned comment pages are archived as captured, except reserved generation-marker escaping and the 2026-12-01 rewrite of tracker links and names (Plane EVE-375). Acceptance criteria, prose blockers and decisions stay in their source context below; no approval is inferred from a label, status, author name or automated summary. The latest binding owner comment governs until the human timeline/decision index is updated. Missing authors are marked unavailable; no comments means a successfully enumerated empty connection. Attachment titles are kept where the capture supplied them. Attachment binaries and signed links were not archived. Linked external documents and deleted or inaccessible comments are not proven captured.
 
-## Linear description
+## Description
 
 ## Goal
 
@@ -33,7 +33,7 @@ A per-provider table of sanctioned ways an Eventiva user can connect their own A
 
 ## Context
 
-* Spec: <issue id="5c7aeec2-d49c-4028-9eca-1bc641d3618c" label="EVE-13" href="https://linear.app/resnovas/issue/EVE-13/establish-modular-core-foundations-for-database-adapters-expo-and" /> End-user subscriptions and external agents.
+* Spec: [EVE-13](https://app.plane.so/tgtgamer/browse/EVE-46/) End-user subscriptions and external agents.
 * House AI stack: AI SDK alongside Effect AI, Vercel Connect for acting on behalf of users (`.agents/skills/coding-preferences/references/ai.md`).
 * Upstream Agent-Native supports AI SDK providers (Anthropic, OpenAI, Google, Groq, Mistral, Ollama, OpenRouter) and ACP agents; read `packages/core/src/provider-api/` and `agent/harness/` for how it handles credentials.
 
@@ -59,18 +59,18 @@ Comment with the table and the credential model, and one action decision: the pr
 
 Never test with scraped cookies or unofficial tokens. If a provider's terms forbid third-party use of a subscription, list it as API-key only.
 
-## Linear comments (3)
+## Comments (3)
 
 ### Comment e27c5892-8016-4f84-ba1b-e2b9fb35f8da
 
-Author: GitHub. Created: 2026-10-31T21:49:03.938Z; updated: 2026-10-31T21:49:03.918Z. [Live discussion source](https://linear.app/resnovas/issue/EVE-20/s7-find-which-ai-providers-allow-users-to-bring-their-own-subscription) (comment ID above). Parent: None. Resolved: Not recorded.
+Author: GitHub. Created: 2026-10-31T21:49:03.938Z; updated: 2026-10-31T21:49:03.918Z. Parent: None. Resolved: Not recorded.
 
 This comment thread is synced to a corresponding [GitHub issue](https://github.com/Resnovas/Eventiva/issues/787). All replies are displayed in both locations.
 
 
 ### Comment abacfa23-8d6c-4647-a909-14de8435285d
 
-Author: jonathan@resnovas.com. Created: 2026-10-31T21:54:44.251Z; updated: 2026-10-31T21:54:44.193Z. [Live discussion source](https://linear.app/resnovas/issue/EVE-20/s7-find-which-ai-providers-allow-users-to-bring-their-own-subscription) (comment ID above). Parent: None. Resolved: Not recorded.
+Author: jonathan@resnovas.com. Created: 2026-10-31T21:54:44.251Z; updated: 2026-10-31T21:54:44.193Z. Parent: None. Resolved: Not recorded.
 
 ## S7 findings: bring-your-own AI accounts (checked 2026-10-31)
 
@@ -124,7 +124,7 @@ Upstream note: Agent-Native's `agent/harness/acp-builtin.ts` ships presets for G
 
 ### Comment eb178cb1-00df-496f-9293-6087b94686a6
 
-Author: jonathan@resnovas.com. Created: 2026-10-31T22:51:05.261Z; updated: 2026-10-31T22:51:05.248Z. [Live discussion source](https://linear.app/resnovas/issue/EVE-20/s7-find-which-ai-providers-allow-users-to-bring-their-own-subscription) (comment ID above). Parent: None. Resolved: Not recorded.
+Author: jonathan@resnovas.com. Created: 2026-10-31T22:51:05.261Z; updated: 2026-10-31T22:51:05.248Z. Parent: None. Resolved: Not recorded.
 
 **Decision (Jonathan, 2026-10-31):** go with the full sanctioned launch set and apply to OpenAI.
 
@@ -136,7 +136,7 @@ Author: jonathan@resnovas.com. Created: 2026-10-31T22:51:05.261Z; updated: 2026-
 - Claude, Gemini and Mistral consumer subscriptions are not supported inside Eventiva.
 
 The credential model and no-fallback rule above are part of the decision.
-<!-- linear:generated:end -->
+<!-- planning:generated:end -->
 
 ## Repository context (human-maintained)
 

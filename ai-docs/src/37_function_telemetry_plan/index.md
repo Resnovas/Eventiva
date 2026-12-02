@@ -8,7 +8,7 @@ Run `node tests/telemetry/benchmark/check.mjs` for the strict release gate: medi
 
 ## Optimization and purity correction - 2026-11-20
 
-Jonathan's [binding decisions](https://linear.app/resnovas/issue/EVE-44#comment-3aeb878a-e135-4277-9d1e-7c747b59bd84),
+Jonathan's [binding decisions](https://github.com/Resnovas/Eventiva/issues/811#issuecomment-7046168061),
 relayed by Puck on November20 with original decision times unknown, require
 overhead optimization and unused-native-declaration elimination before publication.
 Neither the approximately11x cost nor195KB unused declaration is accepted.
@@ -69,8 +69,8 @@ supersedes earlier unresolved compiler/fixture/hook-integration status below,
 not failed outputs or the publication hold. Published base515a62ff, tested
 staged tree42b273dabb372e641f47944228ca3fcdc93d49b8. These subsequent evidence
 docs are separate from that tested tree, not implicitly hook-qualified.
-[EVE-44](https://linear.app/resnovas/issue/EVE-44#comment-b62cfd38-5e0d-41ef-a579-9aae8f9c9599)
-and [explicit #811 mirror](https://github.com/Resnovas/Eventiva/issues/811#issuecomment-7045755856)
+EVE-44 and its
+[explicit #811 mirror](https://github.com/Resnovas/Eventiva/issues/811#issuecomment-7045755856)
 remain open; no commit/push exists.
 
 Puck-authorized exact renewal supervised daemon/pinned non-superuser PostgreSQL
@@ -165,8 +165,8 @@ remain unexecuted; this evidence supersedes only earlier incomplete local cases.
 
 Jonathan selected exact original-object recovery through Cause.originalError for
 typed failures and subsequently defects, retaining native generator Effect.fn.
-The [typed selection](https://linear.app/resnovas/issue/EVE-44#comment-13e6efa4-28e0-4085-9137-313b53e5ec9f)
-and [subsequent defect record](https://linear.app/resnovas/issue/EVE-44#comment-c644ce53-2b0d-41a6-a372-6dc1875f04c3)
+The [typed selection](https://github.com/Resnovas/Eventiva/issues/811#issuecomment-7042740464)
+and subsequent defect record
 supersede raw proxy identity, not values/interruption/finalizers/audit or other
 gates. Puck relayed both on November20; original human-decision times unknown.
 [Explicit #811 mirror](https://github.com/Resnovas/Eventiva/issues/811#issuecomment-7042897976).
@@ -222,8 +222,8 @@ production activation, completed primitive or finished EVE44/#811.
 
 Jonathan selected A: EVERY first-party helper, including pure total sync
 helpers, becomes named generator Effect.fn and callers yield* it. Sources:
-[binding selection](https://linear.app/resnovas/issue/EVE-44#comment-ddad7ad8-abb8-4d63-9c78-28795816f0f9)
-and [explicit mirror](https://github.com/Resnovas/Eventiva/issues/811#issuecomment-7041886325).
+the tracker binding selection
+and its [explicit mirror](https://github.com/Resnovas/Eventiva/issues/811#issuecomment-7041886325).
 Puck relayed this on November 20; original human-decision time is unknown.
 This supersedes the mixed-wrapper plan/options hold below, not prior evidence.
 No instrument() sync wrapper, try/finally, runSync/cast/suppression bridge or
@@ -250,8 +250,8 @@ Historical options-before-implementation checkpoint, superseded by A above.
 
 Jonathan ruled NO to the rule 3 try/finally exception for instrument(), relayed
 by Puck on November 20; original human-decision time is unknown. Sources:
-[binding Linear ruling](https://linear.app/resnovas/issue/EVE-44#comment-3026bf41-1f35-4315-bae9-f5cd6aa7f1c0)
-and independently read [GitHub mirror](https://github.com/Resnovas/Eventiva/issues/811#issuecomment-7041759687).
+the binding tracker ruling
+and its independently read [GitHub mirror](https://github.com/Resnovas/Eventiva/issues/811#issuecomment-7041759687).
 No runtime Proxy/try-finally, hook suppression, integration relabeling or
 vendor-opacity bridge is authorized. Use Effect facilities; lift real vendor
 async work at its existing boundary. Plain sync helpers must be total, so raw

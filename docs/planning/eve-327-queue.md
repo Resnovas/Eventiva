@@ -1,7 +1,7 @@
 # EVE-327 queue recovery
 
 Owner: [implementation thread](https://ampcode.com/threads/T-81f50337-2b3e-4b6c-8e89-0c0c0d6d3db6).
-Verified task pair: [EVE-327](https://linear.app/resnovas/issue/EVE-327) /
+Verified task pair: [EVE-327](https://app.plane.so/tgtgamer/browse/EVE-7/) /
 [Eventiva#1147](https://github.com/Resnovas/Eventiva/issues/1147).
 This bounded receipt does not refresh the historical planning snapshot.
 
@@ -21,8 +21,8 @@ recovery owner retains implementation and delivery. EVE-326 remains separate.
 At 13:26:04.453 UTC Jonathan directly approved the ordered merge pass in
 [the owner thread](https://ampcode.com/threads/T-be4cf9f0-bfd7-4fcd-9296-83a499f936dc),
 human message `M-0355RbS200f5lej6yVN2VX`. The implementation owner read that
-human message independently; the earlier
-[Linear relay](https://linear.app/resnovas/issue/EVE-327#comment-e519b32e-cb2d-4eb3-93e5-56bcf273087a)
+human message independently; the earlier tracker relay comment on
+[EVE-327](https://app.plane.so/tgtgamer/browse/EVE-7/)
 was not used as authorization.
 
 The AI-03 exception applies only to PR1111, PR1112, PR1113 and PR1114:

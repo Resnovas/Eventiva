@@ -1,9 +1,9 @@
-<!-- linear:generated:start -->
+<!-- planning:generated:start -->
 # EVE-46: P1.7 Build the HTTP API, streaming and the typed client from the action inventory
 
-[Live Linear source](https://linear.app/resnovas/issue/EVE-46/p17-build-the-http-api-streaming-and-the-typed-client-from-the-action) | [Issue index](README.md) | [Maintained timeline](../timeline.md)
+Plane work item: [EVE-264](https://app.plane.so/tgtgamer/browse/EVE-264/) | [Issue index](README.md) | [Maintained timeline](../timeline.md)
 
-Snapshot: 2026-11-17; Linear updated: 2026-11-17T06:20:02.941Z. Generated source mirror; edit Linear and refresh, not this region.
+Snapshot: 2026-11-17; source updated: 2026-11-17T06:20:02.941Z. Generated archive record; regenerate with node tools/documentation/issue-archive.mjs, do not edit this region.
 
 | Field | Value |
 | --- | --- |
@@ -21,11 +21,11 @@ Snapshot: 2026-11-17; Linear updated: 2026-11-17T06:20:02.941Z. Generated source
 
 ## Publication omissions and authority
 
-Enumerated visible EVE set: 259; mirrored: 258. Enumeration timestamp: 2026-11-17T07:42:41.684Z. EVE-10 is deliberately excluded under Jonathan's 2026-11-17 instruction because it belongs to a different repository; its Linear/GitHub records are not deleted by this tool. The identifier hash above, when shown, covers mirrored issues only.
+Enumerated visible EVE set: 259; archived: 258. Enumeration timestamp: 2026-11-17T07:42:41.684Z. EVE-10 is deliberately excluded under Jonathan's 2026-11-17 instruction because it belongs to a different repository; its tracker and GitHub records are not deleted by this tool. The identifier hash above, when shown, covers archived issues only.
 
-Descriptions and all returned comment pages are synchronized verbatim, except reserved generation-marker escaping. Acceptance criteria, prose blockers and decisions stay in their source context below; no approval is inferred from a label, status, author name or automated summary. The latest binding owner comment governs until the human timeline/decision index is updated. Missing authors are marked unavailable; no comments means a successfully enumerated empty connection. Attachment titles are retained when supplied by the acquisition service, but binary content and short-lived signed download URLs are not mirrored. Follow the live source to download attachments; linked external documents and deleted/inaccessible comments are not proven captured.
+Descriptions and all returned comment pages are archived as captured, except reserved generation-marker escaping and the 2026-12-01 rewrite of tracker links and names (Plane EVE-375). Acceptance criteria, prose blockers and decisions stay in their source context below; no approval is inferred from a label, status, author name or automated summary. The latest binding owner comment governs until the human timeline/decision index is updated. Missing authors are marked unavailable; no comments means a successfully enumerated empty connection. Attachment titles are kept where the capture supplied them. Attachment binaries and signed links were not archived. Linked external documents and deleted or inaccessible comments are not proven captured.
 
-## Linear description
+## Description
 
 ## Goal
 
@@ -62,14 +62,14 @@ A `SessionId` UUID is a non-secret correlation identifier, never a credential or
 
 The fixed `shellCaller` / `ShellIdentity` UUID in `apps/server/src/access.ts` is permitted only inside the current non-networked registration diagnostic. Replace or isolate that exact-value resolver before any HTTP, RPC, agent or other untrusted transport can invoke it. Acceptance tests must prove that a copied/guessed SessionId without valid credential proof is denied, expired/revoked proof is denied, and authenticated identity still receives only Eventiva-owned tenant membership and action permissions. Session IDs may appear in source, traces or logs only under the normal correlation/redaction policy; credentials, tokens and proof material must never do so.
 
-## Linear comments (1)
+## Comments (1)
 
 ### Comment cededea5-a1b6-4596-8659-456d7a696c33
 
-Author: GitHub. Created: 2026-10-31T22:31:34.242Z; updated: 2026-10-31T22:31:34.201Z. [Live discussion source](https://linear.app/resnovas/issue/EVE-46/p17-build-the-http-api-streaming-and-the-typed-client-from-the-action) (comment ID above). Parent: None. Resolved: Not recorded.
+Author: GitHub. Created: 2026-10-31T22:31:34.242Z; updated: 2026-10-31T22:31:34.201Z. Parent: None. Resolved: Not recorded.
 
 This comment thread is synced to a corresponding [GitHub issue](https://github.com/Resnovas/Eventiva/issues/813). All replies are displayed in both locations.
-<!-- linear:generated:end -->
+<!-- planning:generated:end -->
 
 ## Repository context (human-maintained)
 
@@ -79,7 +79,7 @@ Add implementation notes here, with source links. This section never grants owne
 
 The owner-relayed revision-6 rank-1 dispatch and bounded clarifications are
 recorded in the [implementation thread](https://ampcode.com/threads/T-01a1e940-37a3-7691-a5c0-e935b711c99a).
-The [live client checkpoint](https://linear.app/resnovas/issue/EVE-46#comment-42aeaf15-2adf-4dd4-98ca-b31ec7cd443a)
+The [client checkpoint](https://app.plane.so/tgtgamer/browse/EVE-264/)
 follows a fresh read of the description and terminal four-comment page; EVE-46
 remains Backlog. This note does not refresh the historical complete snapshot.
 
@@ -109,7 +109,7 @@ production activation, public deployment or paid work belong to this slice.
 
 The later revision-8 [dispatch](https://ampcode.com/threads/T-01a1e940-37a3-7691-a5c0-e935b711c99a)
 extends the existing client only, through six named source/test/docs files.
-The [live evidence](https://linear.app/resnovas/issue/EVE-46#comment-f41e174b-fddc-4504-aad1-9ba760276aeb)
+The [evidence](https://app.plane.so/tgtgamer/browse/EVE-264/)
 follows a read of the issue and terminal eight-comment page plus delivered
 server batch head `21438ec0`. This is a dated annotation, not a frozen snapshot
 refresh or whole-issue acceptance. Earlier single-client b9248f6d hosted CI is

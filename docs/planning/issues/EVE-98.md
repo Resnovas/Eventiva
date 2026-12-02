@@ -1,9 +1,9 @@
-<!-- linear:generated:start -->
+<!-- planning:generated:start -->
 # EVE-98: F13.1 Build worker records, engagements and organisation structure
 
-[Live Linear source](https://linear.app/resnovas/issue/EVE-98/f131-build-worker-records-engagements-and-organisation-structure) | [Issue index](README.md) | [Maintained timeline](../timeline.md)
+Plane work item: [EVE-111](https://app.plane.so/tgtgamer/browse/EVE-111/) | [Issue index](README.md) | [Maintained timeline](../timeline.md)
 
-Snapshot: 2026-11-17; Linear updated: 2026-11-15T22:28:08.991Z. Generated source mirror; edit Linear and refresh, not this region.
+Snapshot: 2026-11-17; source updated: 2026-11-15T22:28:08.991Z. Generated archive record; regenerate with node tools/documentation/issue-archive.mjs, do not edit this region.
 
 | Field | Value |
 | --- | --- |
@@ -21,11 +21,11 @@ Snapshot: 2026-11-17; Linear updated: 2026-11-15T22:28:08.991Z. Generated source
 
 ## Publication omissions and authority
 
-Enumerated visible EVE set: 259; mirrored: 258. Enumeration timestamp: 2026-11-17T07:42:41.684Z. EVE-10 is deliberately excluded under Jonathan's 2026-11-17 instruction because it belongs to a different repository; its Linear/GitHub records are not deleted by this tool. The identifier hash above, when shown, covers mirrored issues only.
+Enumerated visible EVE set: 259; archived: 258. Enumeration timestamp: 2026-11-17T07:42:41.684Z. EVE-10 is deliberately excluded under Jonathan's 2026-11-17 instruction because it belongs to a different repository; its tracker and GitHub records are not deleted by this tool. The identifier hash above, when shown, covers archived issues only.
 
-Descriptions and all returned comment pages are synchronized verbatim, except reserved generation-marker escaping. Acceptance criteria, prose blockers and decisions stay in their source context below; no approval is inferred from a label, status, author name or automated summary. The latest binding owner comment governs until the human timeline/decision index is updated. Missing authors are marked unavailable; no comments means a successfully enumerated empty connection. Attachment titles are retained when supplied by the acquisition service, but binary content and short-lived signed download URLs are not mirrored. Follow the live source to download attachments; linked external documents and deleted/inaccessible comments are not proven captured.
+Descriptions and all returned comment pages are archived as captured, except reserved generation-marker escaping and the 2026-12-01 rewrite of tracker links and names (Plane EVE-375). Acceptance criteria, prose blockers and decisions stay in their source context below; no approval is inferred from a label, status, author name or automated summary. The latest binding owner comment governs until the human timeline/decision index is updated. Missing authors are marked unavailable; no comments means a successfully enumerated empty connection. Attachment titles are kept where the capture supplied them. Attachment binaries and signed links were not archived. Linked external documents and deleted or inaccessible comments are not proven captured.
 
-## Linear description
+## Description
 
 ## Goal
 
@@ -33,20 +33,20 @@ Every employee, freelancer, volunteer and agency crew member in a tenant has one
 
 ## Context
 
-* Parent: <issue id="253839bc-c987-416b-92ea-206c9e9e8d2e" label="EVE-80" href="https://linear.app/resnovas/issue/EVE-80/f13-human-resources-worker-records-onboarding-qualifications-and-leave" />, sections 4 (Workers and organisation), 5 and 9. Status Proposed until Jonathan approves decisions 1 and 2 on <issue id="253839bc-c987-416b-92ea-206c9e9e8d2e" label="EVE-80" href="https://linear.app/resnovas/issue/EVE-80/f13-human-resources-worker-records-onboarding-qualifications-and-leave" />.
+* Parent: [EVE-80](https://app.plane.so/tgtgamer/browse/EVE-35/), sections 4 (Workers and organisation), 5 and 9. Status Proposed until Jonathan approves decisions 1 and 2 on [EVE-80](https://app.plane.so/tgtgamer/browse/EVE-35/).
 * A Worker is the HR view of an F4 Person within one tenant; F4 owns name and contact details and is not redefined here. Agency crew link to an F4 Organisation through supplierOrgId.
-* Storage and tenant guards from <issue id="e4fa521d-c5d2-4f24-ab86-ed41def53953" label="EVE-42" href="https://linear.app/resnovas/issue/EVE-42/p13-build-the-storage-layer-drizzle-on-postgres-and-sqlite-state" />; schema helpers from the shared schema package (<issue id="c31b6b08-1532-4a7a-945f-24a70bbab765" label="EVE-23" href="https://linear.app/resnovas/issue/EVE-23/split-core-into-portable-contracts-and-backend-runtime-with-a-shared" />); actions from <issue id="dc89a6af-338c-417b-a352-80cbfb05ec1e" label="EVE-40" href="https://linear.app/resnovas/issue/EVE-40/p11-build-the-action-contract-and-inventory-in-effect-schema" />; authorization and audit from <issue id="7f612e80-3332-4acf-a74c-d35db06fe4e8" label="EVE-43" href="https://linear.app/resnovas/issue/EVE-43/p14-build-identity-and-access-orgs-authorization-user-profiles-and" />.
+* Storage and tenant guards from [EVE-42](https://app.plane.so/tgtgamer/browse/EVE-268/); schema helpers from the shared schema package ([EVE-23](https://app.plane.so/tgtgamer/browse/EVE-287/)); actions from [EVE-40](https://app.plane.so/tgtgamer/browse/EVE-270/); authorization and audit from [EVE-43](https://app.plane.so/tgtgamer/browse/EVE-267/).
 
 ## Scope
 
 1. `hr` extension package with Drizzle tables for Worker, Engagement (append-only versions with effectiveFrom), Department, Position, ReportingLine (effective-dated), all tenant-scoped.
-2. Actions: `hr.workers.create`, `.update`, `.get`, `.list`, `.archive`; `hr.engagements.create`, `.update`, `.end`; `hr.departments.*`; `hr.positions.*`; `hr.reportingLines.set`; `hr.orgChart.get`, with the inputs, outputs, permissions and approvals in [EVE-80](<https://linear.app/resnovas/issue/EVE-80/f13-human-resources-worker-records-onboarding-qualifications-and-leave>) section 4.
-3. Worker status machine (candidate, onboarding, active, suspended, left) as an [EVE-42](<https://linear.app/resnovas/issue/EVE-42/p13-build-the-storage-layer-drizzle-on-postgres-and-sqlite-state>) state machine; only actions change status.
+2. Actions: `hr.workers.create`, `.update`, `.get`, `.list`, `.archive`; `hr.engagements.create`, `.update`, `.end`; `hr.departments.*`; `hr.positions.*`; `hr.reportingLines.set`; `hr.orgChart.get`, with the inputs, outputs, permissions and approvals in [EVE-80](<https://app.plane.so/tgtgamer/browse/EVE-35/>) section 4.
+3. Worker status machine (candidate, onboarding, active, suspended, left) as an [EVE-42](<https://app.plane.so/tgtgamer/browse/EVE-268/>) state machine; only actions change status.
 4. Reporting line cycle detection rejects a change with a typed `ReportingCycle` error.
-5. Permission grants hr:workers:*, hr:engagements:*, hr:org:\* registered with [EVE-43](<https://linear.app/resnovas/issue/EVE-43/p14-build-identity-and-access-orgs-authorization-user-profiles-and>), and the default role mapping in [EVE-80](<https://linear.app/resnovas/issue/EVE-80/f13-human-resources-worker-records-onboarding-qualifications-and-leave>) section 9.
-6. Offline sync rules from [EVE-80](<https://linear.app/resnovas/issue/EVE-80/f13-human-resources-worker-records-onboarding-qualifications-and-leave>) section 5 for these entities (field-level last writer wins on profile fields, server-authoritative status, versioned engagements).
+5. Permission grants hr:workers:*, hr:engagements:*, hr:org:\* registered with [EVE-43](<https://app.plane.so/tgtgamer/browse/EVE-267/>), and the default role mapping in [EVE-80](<https://app.plane.so/tgtgamer/browse/EVE-35/>) section 9.
+6. Offline sync rules from [EVE-80](<https://app.plane.so/tgtgamer/browse/EVE-35/>) section 5 for these entities (field-level last writer wins on profile fields, server-authoritative status, versioned engagements).
 7. CSV import and export of workers through an `HrImport` port (no vendor).
-8. Worker references the F4 Person by party id (<issue id="ad791a38-f528-4aec-9433-c36977bbe8e2" label="EVE-65" href="https://linear.app/resnovas/issue/EVE-65/f4-contacts-and-crm-people-organisations-relationships-and-history" />) and holds employment data only; F13 registers as a PartyReferenceOwner (<issue id="7692d04c-3444-4989-b2aa-b73a1a69ab02" label="EVE-99" href="https://linear.app/resnovas/issue/EVE-99/f44-find-and-merge-duplicate-contacts-and-import-and-export-them" />) so a Person merge rewrites Worker references, with a test that merges two Persons and keeps one Worker per tenant.
+8. Worker references the F4 Person by party id ([EVE-65](https://app.plane.so/tgtgamer/browse/EVE-42/)) and holds employment data only; F13 registers as a PartyReferenceOwner ([EVE-99](https://app.plane.so/tgtgamer/browse/EVE-195/)) so a Person merge rewrites Worker references, with a test that merges two Persons and keeps one Worker per tenant.
 
 ## Acceptance criteria
 
@@ -54,7 +54,7 @@ Every employee, freelancer, volunteer and agency crew member in a tenant has one
 * Two offline edits to an engagement produce two versions; the later effectiveFrom wins and both are kept and flagged.
 * Making A report to B and B report to A fails with `ReportingCycle`.
 * `hr.engagements.end` does not run until a second HR admin approves.
-* Every action is in the inventory, passes the <issue id="dc89a6af-338c-417b-a352-80cbfb05ec1e" label="EVE-40" href="https://linear.app/resnovas/issue/EVE-40/p11-build-the-action-contract-and-inventory-in-effect-schema" /> parity target and writes one audit row.
+* Every action is in the inventory, passes the [EVE-40](https://app.plane.so/tgtgamer/browse/EVE-270/) parity target and writes one audit row.
 
 ## Constraints
 
@@ -66,16 +66,16 @@ Extension merged to main, tests green, and a comment here listing the actions an
 
 ## Blockers
 
-<issue id="c31b6b08-1532-4a7a-945f-24a70bbab765" label="EVE-23" href="https://linear.app/resnovas/issue/EVE-23/split-core-into-portable-contracts-and-backend-runtime-with-a-shared" />, <issue id="dc89a6af-338c-417b-a352-80cbfb05ec1e" label="EVE-40" href="https://linear.app/resnovas/issue/EVE-40/p11-build-the-action-contract-and-inventory-in-effect-schema" />, <issue id="e4fa521d-c5d2-4f24-ab86-ed41def53953" label="EVE-42" href="https://linear.app/resnovas/issue/EVE-42/p13-build-the-storage-layer-drizzle-on-postgres-and-sqlite-state" />, <issue id="7f612e80-3332-4acf-a74c-d35db06fe4e8" label="EVE-43" href="https://linear.app/resnovas/issue/EVE-43/p14-build-identity-and-access-orgs-authorization-user-profiles-and" />; F4 Person and Organisation entities.
+[EVE-23](https://app.plane.so/tgtgamer/browse/EVE-287/), [EVE-40](https://app.plane.so/tgtgamer/browse/EVE-270/), [EVE-42](https://app.plane.so/tgtgamer/browse/EVE-268/), [EVE-43](https://app.plane.so/tgtgamer/browse/EVE-267/); F4 Person and Organisation entities.
 
-## Linear comments (1)
+## Comments (1)
 
 ### Comment 5958a40c-8f1a-47e5-8a68-68f1d3c6de92
 
-Author: GitHub. Created: 2026-11-01T13:07:19.046Z; updated: 2026-11-01T13:07:19.016Z. [Live discussion source](https://linear.app/resnovas/issue/EVE-98/f131-build-worker-records-engagements-and-organisation-structure) (comment ID above). Parent: None. Resolved: Not recorded.
+Author: GitHub. Created: 2026-11-01T13:07:19.046Z; updated: 2026-11-01T13:07:19.016Z. Parent: None. Resolved: Not recorded.
 
 This comment thread is synced to a corresponding [GitHub issue](https://github.com/Resnovas/Eventiva/issues/865). All replies are displayed in both locations.
-<!-- linear:generated:end -->
+<!-- planning:generated:end -->
 
 ## Repository context (human-maintained)
 

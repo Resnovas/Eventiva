@@ -2,7 +2,7 @@
 
 EVE-44 adds local logging/span support and diagnostic server composition. Read `docs/telemetry.md` for the full configuration, scope, retention and failure contract. This is not EVE-44's full OTLP/PostHog delivery, mandatory audit, durable hook propagation, verified ready or word-art implementation.
 
-## Vendor-neutral core (EVE-289, Linear EVE-21)
+## Vendor-neutral core (EVE-289, archive record EVE-21)
 
 Core (contracts, schema, runtime) emits Effect logs/spans only. The Nx allowlist admits only effect; `eventiva/no-vendor-telemetry` rejects Sentry, OpenTelemetry, @effect/opentelemetry and PostHog by name in any import form, even absent or transitive. Boundaries F15 pins both, plus integration-adapter rejection and effect acceptance. Exporters are integrations behind contracts/observability: telemetry.server/logger (local), telemetry.server/otlp (Config-driven OTLP spans, below) and posthog.server (non-OTLP events). EVE-308 replaced @effect/opentelemetry with HttpBody.unsafeJson; the @opentelemetry/api 1.10.0 pin has no consumer. Runtime A4 "keeps durable receipts and outage denial when optional telemetry is off, failing, dying or saturated". Acceptance: lint/typecheck on contracts, schema, runtime and integrations.telemetry.server; tests in contracts-, schema-, runtime-, boundaries- and telemetry-tests. EVE-244 limits core to effect, so the original core exporter Layer lives in the integration. Not production ingestion authority; see [the people guide](../../../docs/telemetry.md#vendor-neutral-core-eve-289) and the denied-by-default example exercised in tests/telemetry/src/otlp.spec.ts.
 

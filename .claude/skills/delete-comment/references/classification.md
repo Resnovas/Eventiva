@@ -31,7 +31,7 @@ The following are enforced by repository gates or compiler semantics and are aut
 
 **Action:**
 1. Delete the comment.
-2. File an issue (Linear via the MCP gateway when available, or GitHub on `Resnovas/Eventiva` via `gh issue create`) stating the observed hack, why it is risky, exact `file:line` references, and the target fix direction.
+2. File a Plane work item in project `EVE` (via the Plane MCP tools when available, or a GitHub issue on `Resnovas/Eventiva` via `gh issue create`) stating the observed hack, why it is risky, exact `file:line` references, and the target fix direction.
 3. Apply `correction-to-lint`:
    - Worked examples in `eslint.config.mjs`: `noEmptyCatchRestriction` (an empty `catch {}` excused by a comment) and `noPositionalUnionMemberIndexRestriction` (`Schema.Union(...).members[0]` excused by a comment).
    - If the hack has a narrow AST pattern (e.g., prototype mutation, `console.error(JSON.stringify(...))` in test fixtures, unguarded raw bypass), add a scoped ESLint rule in `eslint.config.mjs` with an error message describing the concrete fix, plus positive/negative tests in `tests/boundaries/src/boundaries.spec.ts`.

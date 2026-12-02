@@ -1,9 +1,9 @@
-<!-- linear:generated:start -->
+<!-- planning:generated:start -->
 # EVE-73: F1 Events and production planning: the event record, run of show, departments, cues and show control
 
-[Live Linear source](https://linear.app/resnovas/issue/EVE-73/f1-events-and-production-planning-the-event-record-run-of-show) | [Issue index](README.md) | [Maintained timeline](../timeline.md)
+Plane work item: [EVE-37](https://app.plane.so/tgtgamer/browse/EVE-37/) | [Issue index](README.md) | [Maintained timeline](../timeline.md)
 
-Snapshot: 2026-11-17; Linear updated: 2026-11-15T21:56:56.071Z. Generated source mirror; edit Linear and refresh, not this region.
+Snapshot: 2026-11-17; source updated: 2026-11-15T21:56:56.071Z. Generated archive record; regenerate with node tools/documentation/issue-archive.mjs, do not edit this region.
 
 | Field | Value |
 | --- | --- |
@@ -21,13 +21,13 @@ Snapshot: 2026-11-17; Linear updated: 2026-11-15T21:56:56.071Z. Generated source
 
 ## Publication omissions and authority
 
-Enumerated visible EVE set: 259; mirrored: 258. Enumeration timestamp: 2026-11-17T07:42:41.684Z. EVE-10 is deliberately excluded under Jonathan's 2026-11-17 instruction because it belongs to a different repository; its Linear/GitHub records are not deleted by this tool. The identifier hash above, when shown, covers mirrored issues only.
+Enumerated visible EVE set: 259; archived: 258. Enumeration timestamp: 2026-11-17T07:42:41.684Z. EVE-10 is deliberately excluded under Jonathan's 2026-11-17 instruction because it belongs to a different repository; its tracker and GitHub records are not deleted by this tool. The identifier hash above, when shown, covers archived issues only.
 
-Descriptions and all returned comment pages are synchronized verbatim, except reserved generation-marker escaping. Acceptance criteria, prose blockers and decisions stay in their source context below; no approval is inferred from a label, status, author name or automated summary. The latest binding owner comment governs until the human timeline/decision index is updated. Missing authors are marked unavailable; no comments means a successfully enumerated empty connection. Attachment titles are retained when supplied by the acquisition service, but binary content and short-lived signed download URLs are not mirrored. Follow the live source to download attachments; linked external documents and deleted/inaccessible comments are not proven captured.
+Descriptions and all returned comment pages are archived as captured, except reserved generation-marker escaping and the 2026-12-01 rewrite of tracker links and names (Plane EVE-375). Acceptance criteria, prose blockers and decisions stay in their source context below; no approval is inferred from a label, status, author name or automated summary. The latest binding owner comment governs until the human timeline/decision index is updated. Missing authors are marked unavailable; no comments means a successfully enumerated empty connection. Attachment titles are kept where the capture supplied them. Attachment binaries and signed links were not archived. Linked external documents and deleted or inaccessible comments are not proven captured.
 
-## Linear description
+## Description
 
-Status: Proposed (2026-11-01). Follows the [Feature set spec template and list](<https://linear.app/resnovas/document/feature-set-spec-template-and-list-26b9f78cf17a>). Planning only: no code, no new dependency and no vendor sign-up until Jonathan approves the decisions in section 15 and asks for the build.
+Status: Proposed (2026-11-01). Follows the [Feature set spec template and list](<https://app.plane.so/tgtgamer/projects/967ce136-ec75-4efb-a687-7ad3f577c95a/pages/54001612-e8c8-4ffc-8ff0-47df0e391971/>). Planning only: no code, no new dependency and no vendor sign-up until Jonathan approves the decisions in section 15 and asks for the build.
 
 F1 is the core record. Every other feature set (F2 to F14) attaches to the entities named in section 5 by reference and never redefines them.
 
@@ -75,7 +75,7 @@ Sources: [Rundown Studio vs Shoflo](<https://rundownstudio.app/blog/rundown-stud
 
 ## 4. Capabilities as actions
 
-Every operation is one action in the inventory (<issue id="dc89a6af-338c-417b-a352-80cbfb05ec1e" label="EVE-40" href="https://linear.app/resnovas/issue/EVE-40/p11-build-the-action-contract-and-inventory-in-effect-schema" />): Effect Schema input and output, typed errors, one permission, approval policy, side-effect class, change record with undo where it mutates. Names follow the inventory convention <issue id="dc89a6af-338c-417b-a352-80cbfb05ec1e" label="EVE-40" href="https://linear.app/resnovas/issue/EVE-40/p11-build-the-action-contract-and-inventory-in-effect-schema" /> fixes; the list below uses `domain.verb`. Permission names are `f1:<entity>:<read|write|admin>` evaluated by <issue id="7f612e80-3332-4acf-a74c-d35db06fe4e8" label="EVE-43" href="https://linear.app/resnovas/issue/EVE-43/p14-build-identity-and-access-orgs-authorization-user-profiles-and" /> at the event scope.
+Every operation is one action in the inventory ([EVE-40](https://app.plane.so/tgtgamer/browse/EVE-270/)): Effect Schema input and output, typed errors, one permission, approval policy, side-effect class, change record with undo where it mutates. Names follow the inventory convention [EVE-40](https://app.plane.so/tgtgamer/browse/EVE-270/) fixes; the list below uses `domain.verb`. Permission names are `f1:<entity>:<read|write|admin>` evaluated by [EVE-43](https://app.plane.so/tgtgamer/browse/EVE-267/) at the event scope.
 
 | Action | Input | Output | Permission | Approval |
 | -- | -- | -- | -- | -- |
@@ -111,7 +111,7 @@ Every operation is one action in the inventory (<issue id="dc89a6af-338c-417b-a3
 
 ## 5. Data model
 
-All tables carry `org_id` (tenant) and are guarded by <issue id="e4fa521d-c5d2-4f24-ab86-ed41def53953" label="EVE-42" href="https://linear.app/resnovas/issue/EVE-42/p13-build-the-storage-layer-drizzle-on-postgres-and-sqlite-state" />. Every table below except `EventSeries`, `EventTemplate`, `FixtureType` and `ShowBridge` also carries `event_id`. Identifiers are UUIDv7 so offline clients create rows without the server.
+All tables carry `org_id` (tenant) and are guarded by [EVE-42](https://app.plane.so/tgtgamer/browse/EVE-268/). Every table below except `EventSeries`, `EventTemplate`, `FixtureType` and `ShowBridge` also carries `event_id`. Identifiers are UUIDv7 so offline clients create rows without the server.
 
 ### Canonical entities other sets reference
 
@@ -150,23 +150,23 @@ Admission and attendance (agreed with F8): there is no separate Session entity. 
 | AudioChannel | event_id, number, source, mic or DI, stand, stage box, patch, phantom |
 | MonitorMix | event_id, name, recipient, kind (wedge, IEM), channels |
 | ScreenSurface | element_id, pixel width and height, aspect, input |
-| ScreenContent | surface_id, segment_id or cue_id, media ref (<issue id="8d8d301b-d679-4dac-95bb-c24889179cd0" label="EVE-25" href="https://linear.app/resnovas/issue/EVE-25/port-files-private-attachments-artifacts-and-document-import" />), playback notes |
+| ScreenContent | surface_id, segment_id or cue_id, media ref ([EVE-25](https://app.plane.so/tgtgamer/browse/EVE-285/)), playback notes |
 | ShowSequence | event_id, timecode format (24, 25, 29.97 df, 30), start offset, cues placed at timecode |
 | ShowBridge | org-wide; paired device, name, public key, last heartbeat, version |
 | ControlEndpoint | event_id, bridge_id, protocol (OSC, MSC, MIDI, LTC, MTC, sACN, Art-Net), target address, mapping |
 | ShowRun | run_of_show_id, started_by, started_at, ended_at, armed_by |
 | ShowRunEntry | show_run_id, at, kind (segment_go, cue_standby, cue_fire, cue_result, adjust, stop), actor (person or agent), outcome |
 
-### Offline sync and conflicts (on the engine <issue id="60101c56-d4e4-4e4f-b7c8-b4c40f44ada0" label="EVE-17" href="https://linear.app/resnovas/issue/EVE-17/s4-choose-the-offline-sync-engine-for-record-edits-and-live-text-and" /> picks, through <issue id="a1348819-43cc-4005-8e8d-a896a761af03" label="EVE-51" href="https://linear.app/resnovas/issue/EVE-51/p112-build-collaboration-yjs-for-text-and-canvas-with-record-sync-and" />)
+### Offline sync and conflicts (on the engine [EVE-17](https://app.plane.so/tgtgamer/browse/EVE-293/) picks, through [EVE-51](https://app.plane.so/tgtgamer/browse/EVE-259/))
 
 * Planning data syncs fully offline: everything in the tables above except `ShowBridge` heartbeat fields, which are server only.
 * Scalar fields: last writer wins per field by hybrid logical clock, with the losing value kept in the change record so it can be restored.
-* Status fields (Event.status, RunOfShow.status) change only through state machines (<issue id="e4fa521d-c5d2-4f24-ab86-ed41def53953" label="EVE-42" href="https://linear.app/resnovas/issue/EVE-42/p13-build-the-storage-layer-drizzle-on-postgres-and-sqlite-state" />). An offline transition is queued; if the server rejects it, the client shows it as a conflict for the person to resolve. Nothing silently reverts.
+* Status fields (Event.status, RunOfShow.status) change only through state machines ([EVE-42](https://app.plane.so/tgtgamer/browse/EVE-268/)). An offline transition is queued; if the server rejects it, the client shows it as a conflict for the person to resolve. Nothing silently reverts.
 * Ordered lists (phases, segments, cues within a list) use fractional sort keys, so two offline inserts both survive.
 * Cue numbers: two offline creates with the same number both survive and are flagged as a duplicate; `cue.renumber` resolves it. No automatic renumbering, because operators memorise numbers.
 * Patch: duplicates and overlaps are allowed to sync and are reported by `patch.check`; the console export refuses while any conflict remains.
 * Rigging: any change to a load or point voids `RiggingSignOff` (hash mismatch) on whichever side sees it first.
-* Embedded documents: `ProductionDocument.body`, `ProductionPlan.canvas` and `Segment.script` are Yjs documents owned by their record. They share the record's permissions, audit and deletion (<issue id="a1348819-43cc-4005-8e8d-a896a761af03" label="EVE-51" href="https://linear.app/resnovas/issue/EVE-51/p112-build-collaboration-yjs-for-text-and-canvas-with-record-sync-and" />). A locked document version is immutable.
+* Embedded documents: `ProductionDocument.body`, `ProductionPlan.canvas` and `Segment.script` are Yjs documents owned by their record. They share the record's permissions, audit and deletion ([EVE-51](https://app.plane.so/tgtgamer/browse/EVE-259/)). A locked document version is immutable.
 * Live data is never queued. `show.*` and `cue.fire` need the show bridge or the live channel to be reachable now; if not, they fail fast with a typed error. A cue fired late is worse than a cue not fired.
 
 ### Live behaviour without internet
@@ -175,7 +175,7 @@ The show caller's device and the show bridge talk over the local network. Intern
 
 ## 6. Screens
 
-All components come from Rambo-UI. Each screen declares its screen-context projection (<issue id="91297309-acc4-4bb9-ad68-33fbc2720e5a" label="EVE-50" href="https://linear.app/resnovas/issue/EVE-50/p111-build-screen-awareness-app-state-navigation-and-the-screen" />) and every control binds to the action named.
+All components come from Rambo-UI. Each screen declares its screen-context projection ([EVE-50](https://app.plane.so/tgtgamer/browse/EVE-260/)) and every control binds to the action named.
 
 | Screen | Main components | Projection | Controls and their actions |
 | -- | -- | -- | -- |
@@ -225,8 +225,8 @@ Each behind a neutral Effect service in its own integration package; switching v
 | `SceneExchange` | MVR import and export | Hand-off to CAD and previsualisation tools. |
 | `ConsoleExport` | CSV patch and cue export, plus console-specific import formats picked per console | Per console format listed on F1.5. |
 | `ShowBridge` transport | Local Effect process on the show machine (F1.13) | OSC over UDP, MIDI and MIDI Show Control, LTC and MTC; sACN and Art-Net level output in F1.14 (D1 = C). MIDI needs a native dependency approved on F1.13. |
-| `Media` | Files port from <issue id="8d8d301b-d679-4dac-95bb-c24889179cd0" label="EVE-25" href="https://linear.app/resnovas/issue/EVE-25/port-files-private-attachments-artifacts-and-document-import" /> | Screen content and documents. |
-| `Notifications` | <issue id="9aae6a50-4a43-4327-ae6a-51d18bc69b35" label="EVE-24" href="https://linear.app/resnovas/issue/EVE-24/port-notifications-messaging-channels-and-transactional-email" /> | Publishing itineraries and run-of-show changes. |
+| `Media` | Files port from [EVE-25](https://app.plane.so/tgtgamer/browse/EVE-285/) | Screen content and documents. |
+| `Notifications` | [EVE-24](https://app.plane.so/tgtgamer/browse/EVE-286/) | Publishing itineraries and run-of-show changes. |
 | `Calendar` | ICS feed per itinerary | Read-only subscribe link. |
 
 ## 9. Permissions and roles
@@ -251,7 +251,7 @@ Each behind a neutral Effect service in its own integration package; switching v
 
 * Flags (PostHog, safe default off): `f1-events-core` (F1.1 to F1.4), `f1-production-plans` (F1.5 to F1.11), `f1-show-control` (F1.12 to F1.14), with `f1-show-control-dmx` for F1.14. Each child names its own sub-flag if it needs one.
 * Events (snake case, no personal data): `event_created`, `event_status_changed`, `run_of_show_published`, `itinerary_published`, `plan_element_placed`, `patch_conflict_found`, `rigging_signed_off`, `cue_list_exported`, `show_run_started`, `cue_fired` (with latency), `show_stop_all`, `agent_suggestion_accepted` (with check kind).
-* Spans: every action through <issue id="a03acb76-125b-4ead-815e-10ec986d8413" label="EVE-44" href="https://linear.app/resnovas/issue/EVE-44/p15-build-telemetry-opentelemetry-spans-on-every-call-and-a-vendor" />; bridge round trip time as a metric with bounded labels (protocol, outcome).
+* Spans: every action through [EVE-44](https://app.plane.so/tgtgamer/browse/EVE-266/); bridge round trip time as a metric with bounded labels (protocol, outcome).
 * Success metrics: share of active events with a published run of show; median time from event created to first published itinerary; cue fire latency p95 under 20 ms on the local network; zero cues fired while disarmed.
 
 ## 11. Compliance
@@ -270,7 +270,7 @@ Each behind a neutral Effect service in its own integration package; switching v
 * A lighting head imports a GDTF fixture, places 24 units on a plan over the F10 map, auto-patches them with no overlap, exports CSV and MVR, and the MVR opens in a CAD tool.
 * A rigging summary flags an overloaded point; changing a load voids the sign-off; the agent cannot sign.
 * A show caller runs a 10 segment show; cues fire OSC to a test receiver through the bridge with p95 under 20 ms on LAN; pulling the internet does not stop the show; pulling the bridge blocks `cue.fire` with a clear error.
-* Every screen in section 6 passes the unbound-control check (<issue id="91297309-acc4-4bb9-ad68-33fbc2720e5a" label="EVE-50" href="https://linear.app/resnovas/issue/EVE-50/p111-build-screen-awareness-app-state-navigation-and-the-screen" />) and axe with no serious issues.
+* Every screen in section 6 passes the unbound-control check ([EVE-50](https://app.plane.so/tgtgamer/browse/EVE-260/)) and axe with no serious issues.
 * Other sets reference Event, Phase, Space, TeamMember, Department, RunOfShow, Segment, Cue, Itinerary and EquipmentRequirement by id without duplicating fields.
 
 ## 13. Out of scope
@@ -284,8 +284,8 @@ Each behind a neutral Effect service in its own integration package; switching v
 
 ## 14. Dependencies
 
-* Phase 1: <issue id="dc89a6af-338c-417b-a352-80cbfb05ec1e" label="EVE-40" href="https://linear.app/resnovas/issue/EVE-40/p11-build-the-action-contract-and-inventory-in-effect-schema" /> actions, <issue id="9d08c369-bac9-4eb7-b8a7-329b5ec9bff0" label="EVE-41" href="https://linear.app/resnovas/issue/EVE-41/p12-build-app-config-settings-secrets-and-credentials" /> config and secrets (bridge keys), <issue id="e4fa521d-c5d2-4f24-ab86-ed41def53953" label="EVE-42" href="https://linear.app/resnovas/issue/EVE-42/p13-build-the-storage-layer-drizzle-on-postgres-and-sqlite-state" /> storage and state machines, <issue id="7f612e80-3332-4acf-a74c-d35db06fe4e8" label="EVE-43" href="https://linear.app/resnovas/issue/EVE-43/p14-build-identity-and-access-orgs-authorization-user-profiles-and" /> identity, roles and audit, <issue id="a03acb76-125b-4ead-815e-10ec986d8413" label="EVE-44" href="https://linear.app/resnovas/issue/EVE-44/p15-build-telemetry-opentelemetry-spans-on-every-call-and-a-vendor" /> telemetry, <issue id="ee08644c-eb3c-4a46-aea7-745864ad4263" label="EVE-45" href="https://linear.app/resnovas/issue/EVE-45/p16-build-the-change-flow-domain-events-and-a-durable-resource-change" /> change feed, <issue id="0ab161c4-ed9c-4581-86fe-91fa1f4216aa" label="EVE-46" href="https://linear.app/resnovas/issue/EVE-46/p17-build-the-http-api-streaming-and-the-typed-client-from-the-action" /> HTTP and typed client, <issue id="91297309-acc4-4bb9-ad68-33fbc2720e5a" label="EVE-50" href="https://linear.app/resnovas/issue/EVE-50/p111-build-screen-awareness-app-state-navigation-and-the-screen" /> screen awareness, <issue id="a1348819-43cc-4005-8e8d-a896a761af03" label="EVE-51" href="https://linear.app/resnovas/issue/EVE-51/p112-build-collaboration-yjs-for-text-and-canvas-with-record-sync-and" /> collaboration and sync, <issue id="3deaef52-8db8-490c-8143-b293ab5656a8" label="EVE-52" href="https://linear.app/resnovas/issue/EVE-52/p18a-build-the-agent-turn-loop-with-actions-as-tools" /> agent loop, <issue id="60101c56-d4e4-4e4f-b7c8-b4c40f44ada0" label="EVE-17" href="https://linear.app/resnovas/issue/EVE-17/s4-choose-the-offline-sync-engine-for-record-edits-and-live-text-and" /> sync engine, <issue id="a7a66a5c-e747-4245-bc84-3232ef65a16c" label="EVE-16" href="https://linear.app/resnovas/issue/EVE-16/s3-prove-runtime-loading-and-switching-of-a-remote-module-on-expo-web" /> Expo stack.
-* Port later: <issue id="9aae6a50-4a43-4327-ae6a-51d18bc69b35" label="EVE-24" href="https://linear.app/resnovas/issue/EVE-24/port-notifications-messaging-channels-and-transactional-email" /> notifications, <issue id="8d8d301b-d679-4dac-95bb-c24889179cd0" label="EVE-25" href="https://linear.app/resnovas/issue/EVE-25/port-files-private-attachments-artifacts-and-document-import" /> files, <issue id="b7f17f15-c893-46e9-9b3b-2aefae473802" label="EVE-27" href="https://linear.app/resnovas/issue/EVE-27/port-comments-mentions-and-review-suggestions-on-any-resource" /> comments on any resource, <issue id="97915f03-fb56-4efc-bb5a-15e8b62b96b2" label="EVE-33" href="https://linear.app/resnovas/issue/EVE-33/port-scheduling-primitives-for-availability-bookings-and-rosters" /> scheduling primitives.
+* Phase 1: [EVE-40](https://app.plane.so/tgtgamer/browse/EVE-270/) actions, [EVE-41](https://app.plane.so/tgtgamer/browse/EVE-269/) config and secrets (bridge keys), [EVE-42](https://app.plane.so/tgtgamer/browse/EVE-268/) storage and state machines, [EVE-43](https://app.plane.so/tgtgamer/browse/EVE-267/) identity, roles and audit, [EVE-44](https://app.plane.so/tgtgamer/browse/EVE-266/) telemetry, [EVE-45](https://app.plane.so/tgtgamer/browse/EVE-265/) change feed, [EVE-46](https://app.plane.so/tgtgamer/browse/EVE-264/) HTTP and typed client, [EVE-50](https://app.plane.so/tgtgamer/browse/EVE-260/) screen awareness, [EVE-51](https://app.plane.so/tgtgamer/browse/EVE-259/) collaboration and sync, [EVE-52](https://app.plane.so/tgtgamer/browse/EVE-313/) agent loop, [EVE-17](https://app.plane.so/tgtgamer/browse/EVE-293/) sync engine, [EVE-16](https://app.plane.so/tgtgamer/browse/EVE-294/) Expo stack.
+* Port later: [EVE-24](https://app.plane.so/tgtgamer/browse/EVE-286/) notifications, [EVE-25](https://app.plane.so/tgtgamer/browse/EVE-285/) files, [EVE-27](https://app.plane.so/tgtgamer/browse/EVE-283/) comments on any resource, [EVE-33](https://app.plane.so/tgtgamer/browse/EVE-277/) scheduling primitives.
 * Other sets: F4 contacts (TeamMember.contact_ref), F5 venues (Event.venue_ref), F6 catalogue and reservations, F10 site maps (plan base layer), F2 shifts (itinerary items), F13 qualifications (rigging certify), F14 public schedule.
 
 ## 15. Decisions for Jonathan
@@ -303,45 +303,45 @@ Each is a pick-one with a recommendation. D1 is decided; D2 to D6 stand as recom
 
 In build order. Slices 1 to 4 make the core record other sets need first.
 
- 1. <issue id="43e4e4e4-42e9-4d64-8201-aa65787fe66c" label="EVE-166" href="https://linear.app/resnovas/issue/EVE-166/f11-build-the-event-record-event-eventseries-phase-space-team-and" /> F1.1 Event record: Event, EventSeries, Phase, Space, team, departments
- 2. <issue id="00799f1e-4bb8-4483-8b3d-4e343f959507" label="EVE-167" href="https://linear.app/resnovas/issue/EVE-167/f12-build-production-documents-and-riders-as-collaborative-documents" /> F1.2 Production documents and riders
- 3. <issue id="cb0f80d4-48f4-4e2c-8957-26f36f9a838f" label="EVE-169" href="https://linear.app/resnovas/issue/EVE-169/f13-build-the-run-of-show-segments-fixed-and-relative-timing" /> F1.3 Run of show
- 4. <issue id="bbc3ee25-d41f-4d48-91c9-3caa51b04362" label="EVE-171" href="https://linear.app/resnovas/issue/EVE-171/f14-build-itineraries-per-person-and-per-group-schedules-generated" /> F1.4 Itineraries
- 5. <issue id="cab9223d-ac24-4174-99b4-092df552d509" label="EVE-173" href="https://linear.app/resnovas/issue/EVE-173/f15-build-department-cue-lists-with-numbering-segment-links-and" /> F1.5 Cue lists and console exports
- 6. <issue id="f3615509-1ebf-4495-9f61-e5a0544e56f4" label="EVE-201" href="https://linear.app/resnovas/issue/EVE-201/f16-build-production-plans-a-collaborative-canvas-per-space-and" /> F1.6 Production plans canvas over the site map, MVR
- 7. <issue id="ccbe20c9-21c6-40f2-b50f-cd15ce876497" label="EVE-203" href="https://linear.app/resnovas/issue/EVE-203/f17-build-lighting-gdtf-fixture-library-fixture-modes-and-dmx-patch" /> F1.7 Lighting: GDTF fixtures and DMX patch
- 8. <issue id="a920d4e5-3f25-4596-b429-27847cd09fb1" label="EVE-206" href="https://linear.app/resnovas/issue/EVE-206/f18-build-rigging-points-loads-indicative-load-summary-and-competent" /> F1.8 Rigging loads and competent-person sign-off
- 9. <issue id="433a290f-b3e3-451b-bbea-aa455785bfcd" label="EVE-208" href="https://linear.app/resnovas/issue/EVE-208/f19-build-sound-input-list-monitor-mixes-and-stage-plot" /> F1.9 Sound: input list, mixes, stage plot
-10. <issue id="a289f6ba-358b-4652-97ae-6182d1019f79" label="EVE-210" href="https://linear.app/resnovas/issue/EVE-210/f110-build-staging-and-screens-staging-elements-screen-surfaces-and" /> F1.10 Staging and screens content
-11. <issue id="a58abd97-6c1f-4235-a66f-e5e161edebc7" label="EVE-229" href="https://linear.app/resnovas/issue/EVE-229/f111-build-equipment-requirements-roll-up-placed-elements-and-hand" /> F1.11 Equipment requirements to warehousing
-12. <issue id="e51720db-b1e4-46f2-8709-871d46a6cabd" label="EVE-230" href="https://linear.app/resnovas/issue/EVE-230/f112-build-live-show-calling-and-show-sequences-run-the-run-of-show" /> F1.12 Live show calling and show sequences
-13. <issue id="96b947e4-5f8f-4905-9e99-fa55a95a0482" label="EVE-231" href="https://linear.app/resnovas/issue/EVE-231/f113-build-the-show-bridge-a-local-process-that-fires-cues-to-consoles" /> F1.13 Show bridge (OSC, MIDI, MSC, timecode)
-14. <issue id="39b7d4d1-cecf-4031-87c0-fa72276e8739" label="EVE-232" href="https://linear.app/resnovas/issue/EVE-232/f114-build-direct-dmx-output-for-small-rigs-over-sacn-and-art-net-only" /> F1.14 Direct DMX output (sACN, Art-Net)
-15. <issue id="265f83d9-0b6e-4b1b-a222-77d386289316" label="EVE-233" href="https://linear.app/resnovas/issue/EVE-233/f115-build-event-templates-and-cloning-reuse-phases-departments-plans" /> F1.15 Event templates and cloning
+ 1. [EVE-166](https://app.plane.so/tgtgamer/browse/EVE-140/) F1.1 Event record: Event, EventSeries, Phase, Space, team, departments
+ 2. [EVE-167](https://app.plane.so/tgtgamer/browse/EVE-139/) F1.2 Production documents and riders
+ 3. [EVE-169](https://app.plane.so/tgtgamer/browse/EVE-138/) F1.3 Run of show
+ 4. [EVE-171](https://app.plane.so/tgtgamer/browse/EVE-137/) F1.4 Itineraries
+ 5. [EVE-173](https://app.plane.so/tgtgamer/browse/EVE-136/) F1.5 Cue lists and console exports
+ 6. [EVE-201](https://app.plane.so/tgtgamer/browse/EVE-135/) F1.6 Production plans canvas over the site map, MVR
+ 7. [EVE-203](https://app.plane.so/tgtgamer/browse/EVE-134/) F1.7 Lighting: GDTF fixtures and DMX patch
+ 8. [EVE-206](https://app.plane.so/tgtgamer/browse/EVE-133/) F1.8 Rigging loads and competent-person sign-off
+ 9. [EVE-208](https://app.plane.so/tgtgamer/browse/EVE-132/) F1.9 Sound: input list, mixes, stage plot
+10. [EVE-210](https://app.plane.so/tgtgamer/browse/EVE-131/) F1.10 Staging and screens content
+11. [EVE-229](https://app.plane.so/tgtgamer/browse/EVE-130/) F1.11 Equipment requirements to warehousing
+12. [EVE-230](https://app.plane.so/tgtgamer/browse/EVE-129/) F1.12 Live show calling and show sequences
+13. [EVE-231](https://app.plane.so/tgtgamer/browse/EVE-128/) F1.13 Show bridge (OSC, MIDI, MSC, timecode)
+14. [EVE-232](https://app.plane.so/tgtgamer/browse/EVE-127/) F1.14 Direct DMX output (sACN, Art-Net)
+15. [EVE-233](https://app.plane.so/tgtgamer/browse/EVE-126/) F1.15 Event templates and cloning
 
-Cross-set contracts agreed while speccing (2026-11-01): F2 shifts via `shift.listForItinerary` (<issue id="548ecd97-5ce8-4a7a-9cae-35aa44a65dfa" label="EVE-129" href="https://linear.app/resnovas/issue/EVE-129/f22-build-crew-requirements-and-shifts-on-events" />) and TeamMember creation from accepted offers (<issue id="5f3d567b-6a75-4633-80e3-b328a493da47" label="EVE-131" href="https://linear.app/resnovas/issue/EVE-131/f24-build-assignments-offers-and-roster-confirmation" />); F4 Party typeids with a `PartyReferenceOwner` for client_ref, contact_ref and rider performer (<issue id="7692d04c-3444-4989-b2aa-b73a1a69ab02" label="EVE-99" href="https://linear.app/resnovas/issue/EVE-99/f44-find-and-merge-duplicate-contacts-and-import-and-export-them" />); F5 Listing id for venue_ref and optional VenueRoom on Space (<issue id="b22fbb0d-100b-47a3-8c32-eeacadc4c9fe" label="EVE-66" href="https://linear.app/resnovas/issue/EVE-66/f5-directory-and-marketplace-vendor-venue-and-professional-listings" />); F6 reads EquipmentRequirement (<issue id="928dc098-5cc9-4586-88bb-50abbe03071a" label="EVE-63" href="https://linear.app/resnovas/issue/EVE-63/f6-warehousing-and-inventory-equipment-stock-availability-purchasing" />); F10 site-local metre frame, Zone feature ids and an external layer source (<issue id="9b8adbfb-05a9-4f10-9c60-baa5bfcfd4fa" label="EVE-146" href="https://linear.app/resnovas/issue/EVE-146/f101-sites-levels-base-layers-and-calibration" />, <issue id="82fab111-6d01-4616-85c7-1e4ff88ca469" label="EVE-152" href="https://linear.app/resnovas/issue/EVE-152/f102-site-maps-and-layers-as-yjs-documents-with-a-feature-record" />); F13 `hr.qualifications.holds` for rigging sign-off (<issue id="9f305527-7de1-436f-89bd-27341f70624e" label="EVE-154" href="https://linear.app/resnovas/issue/EVE-154/f135-build-qualifications-requirements-and-the-eligibility-check" />); F8 admits to Event, Phase, Space or public Segment.
+Cross-set contracts agreed while speccing (2026-11-01): F2 shifts via `shift.listForItinerary` ([EVE-129](https://app.plane.so/tgtgamer/browse/EVE-171/)) and TeamMember creation from accepted offers ([EVE-131](https://app.plane.so/tgtgamer/browse/EVE-169/)); F4 Party typeids with a `PartyReferenceOwner` for client_ref, contact_ref and rider performer ([EVE-99](https://app.plane.so/tgtgamer/browse/EVE-195/)); F5 Listing id for venue_ref and optional VenueRoom on Space ([EVE-66](https://app.plane.so/tgtgamer/browse/EVE-41/)); F6 reads EquipmentRequirement ([EVE-63](https://app.plane.so/tgtgamer/browse/EVE-43/)); F10 site-local metre frame, Zone feature ids and an external layer source ([EVE-146](https://app.plane.so/tgtgamer/browse/EVE-85/), [EVE-152](https://app.plane.so/tgtgamer/browse/EVE-84/)); F13 `hr.qualifications.holds` for rigging sign-off ([EVE-154](https://app.plane.so/tgtgamer/browse/EVE-107/)); F8 admits to Event, Phase, Space or public Segment.
 
-## Linear comments (2)
+## Comments (2)
 
 ### Comment bd653a40-5ad5-466b-9179-8428f1feea14
 
-Author: GitHub. Created: 2026-11-01T13:06:33.862Z; updated: 2026-11-01T13:06:33.805Z. [Live discussion source](https://linear.app/resnovas/issue/EVE-73/f1-events-and-production-planning-the-event-record-run-of-show) (comment ID above). Parent: None. Resolved: Not recorded.
+Author: GitHub. Created: 2026-11-01T13:06:33.862Z; updated: 2026-11-01T13:06:33.805Z. Parent: None. Resolved: Not recorded.
 
 This comment thread is synced to a corresponding [GitHub issue](https://github.com/Resnovas/Eventiva/issues/840). All replies are displayed in both locations.
 
 
 ### Comment 42d78d06-088c-4d4b-8ba2-b74ee22042fe
 
-Author: jonathan@resnovas.com. Created: 2026-11-15T19:20:55.623Z; updated: 2026-11-15T19:20:55.589Z. [Live discussion source](https://linear.app/resnovas/issue/EVE-73/f1-events-and-production-planning-the-event-record-run-of-show) (comment ID above). Parent: None. Resolved: Not recorded.
+Author: jonathan@resnovas.com. Created: 2026-11-15T19:20:55.623Z; updated: 2026-11-15T19:20:55.589Z. Parent: None. Resolved: Not recorded.
 
 ## QLab-class lifecycle and cue parity direction — owner request 2026-11-15
 
-The owner explicitly wants Eventiva's **one system for pre-show rigging/construction, show calling/cues/tasks/emergencies, and derig/postshow**, with QLab (https://qlab.app/) as a major cue-control functionality benchmark. I reviewed the current F1/QLab 5 manual and created a detailed product-gap review and major scope decision: [EVE-254](https://linear.app/resnovas/issue/EVE-254/define-qlab-class-cue-playback-and-end-to-end-production-control).
+The owner explicitly wants Eventiva's **one system for pre-show rigging/construction, show calling/cues/tasks/emergencies, and derig/postshow**, with QLab (https://qlab.app/) as a major cue-control functionality benchmark. I reviewed the current F1/QLab 5 manual and created a detailed product-gap review and major scope decision: [EVE-254](https://app.plane.so/tgtgamer/browse/EVE-125/).
 
 Our current F1.5/F1.12/F1.13/F1.14 specifications capture numbered cue lists, segments, timecode, remote OSC/MIDI/MSC, and limited local DMX, **but not the native QLab-level media/playback/rendering or full cue graph**: audio/mic/video/camera/text cue types, fades/routing/loops, nested groups, non-linear carts, transport controls, preflight, rehearsal separation, view/edit/control roles and fully verified physical output/recovery. EVE-254 records both the detailed capability matrix and proposed local deterministic show-execution boundary, still subject to technical review. The Eventiva event/phase/task/rigging/dispatch/SOP model remains one shared operational graph, with local show-control safety and no dependence on WAN/cloud per cue.
 
 One major question remains for owner: **A) Native media playback/rendering as an eventual Eventiva core capability, alongside external QLab/consoles, or B) Eventiva orchestrates external playback only.** Do not automatically interpret 'replicate QLab' as B. Existing F1.13 decision C (OSC/MIDI/MSC plus simple direct DMX) is preserved pending approval of this expanded scope. No new dependencies, hardware or implementation authorized by this review.
-<!-- linear:generated:end -->
+<!-- planning:generated:end -->
 
 ## Repository context (human-maintained)
 

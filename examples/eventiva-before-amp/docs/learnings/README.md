@@ -5,7 +5,7 @@ This folder contains structured learnings from the Eventiva codebase, the evolut
 ## Purpose
 
 - **Versioned with Eventiva** – Learnings live in the repo so contributors and agents can reuse them without Bit, JetClient, or paid tooling.
-- **Reference for rebuild** – Each file captures patterns, requirements, and “what to take vs avoid” to feed Linear issues and implementation.
+- **Reference for rebuild** - Each file captures patterns, requirements, and “what to take vs avoid” to feed tracker issues and implementation.
 
 ## Files
 
@@ -29,4 +29,4 @@ This folder contains structured learnings from the Eventiva codebase, the evolut
 ## How to update
 
 - Keep content factual and concise (bullets, code references, file paths).
-- When the rebuild uncovers new patterns, add them here and link from Linear issues.
+- When the rebuild uncovers new patterns, add them here and link from tracker issues.

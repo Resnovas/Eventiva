@@ -1,9 +1,9 @@
-<!-- linear:generated:start -->
+<!-- planning:generated:start -->
 # EVE-91: F4.2 Link contacts to events with roles and to each other with relationships
 
-[Live Linear source](https://linear.app/resnovas/issue/EVE-91/f42-link-contacts-to-events-with-roles-and-to-each-other-with) | [Issue index](README.md) | [Maintained timeline](../timeline.md)
+Plane work item: [EVE-197](https://app.plane.so/tgtgamer/browse/EVE-197/) | [Issue index](README.md) | [Maintained timeline](../timeline.md)
 
-Snapshot: 2026-11-17; Linear updated: 2026-11-15T22:28:13.747Z. Generated source mirror; edit Linear and refresh, not this region.
+Snapshot: 2026-11-17; source updated: 2026-11-15T22:28:13.747Z. Generated archive record; regenerate with node tools/documentation/issue-archive.mjs, do not edit this region.
 
 | Field | Value |
 | --- | --- |
@@ -21,11 +21,11 @@ Snapshot: 2026-11-17; Linear updated: 2026-11-15T22:28:13.747Z. Generated source
 
 ## Publication omissions and authority
 
-Enumerated visible EVE set: 259; mirrored: 258. Enumeration timestamp: 2026-11-17T07:42:41.684Z. EVE-10 is deliberately excluded under Jonathan's 2026-11-17 instruction because it belongs to a different repository; its Linear/GitHub records are not deleted by this tool. The identifier hash above, when shown, covers mirrored issues only.
+Enumerated visible EVE set: 259; archived: 258. Enumeration timestamp: 2026-11-17T07:42:41.684Z. EVE-10 is deliberately excluded under Jonathan's 2026-11-17 instruction because it belongs to a different repository; its tracker and GitHub records are not deleted by this tool. The identifier hash above, when shown, covers archived issues only.
 
-Descriptions and all returned comment pages are synchronized verbatim, except reserved generation-marker escaping. Acceptance criteria, prose blockers and decisions stay in their source context below; no approval is inferred from a label, status, author name or automated summary. The latest binding owner comment governs until the human timeline/decision index is updated. Missing authors are marked unavailable; no comments means a successfully enumerated empty connection. Attachment titles are retained when supplied by the acquisition service, but binary content and short-lived signed download URLs are not mirrored. Follow the live source to download attachments; linked external documents and deleted/inaccessible comments are not proven captured.
+Descriptions and all returned comment pages are archived as captured, except reserved generation-marker escaping and the 2026-12-01 rewrite of tracker links and names (Plane EVE-375). Acceptance criteria, prose blockers and decisions stay in their source context below; no approval is inferred from a label, status, author name or automated summary. The latest binding owner comment governs until the human timeline/decision index is updated. Missing authors are marked unavailable; no comments means a successfully enumerated empty connection. Attachment titles are kept where the capture supplied them. Attachment binaries and signed links were not archived. Linked external documents and deleted or inaccessible comments are not proven captured.
 
-## Linear description
+## Description
 
 ## Goal
 
@@ -33,17 +33,17 @@ Every event shows who the client, venue contact, vendors and artists are, crew c
 
 ## Context
 
-* Parent [EVE-65](<https://linear.app/resnovas/issue/EVE-65/f4-contacts-and-crm-people-organisations-relationships-and-history>) sections 5 (EventRole, Relationship), 6 (Event contacts tab, Mobile event contact sheet) and 9 (event scoped access).
-* Event is an F1 entity; this issue references it by id and does not redefine it. The tab mounts inside the F1 event screen through the module registration in [EVE-50](<https://linear.app/resnovas/issue/EVE-50/p111-build-screen-awareness-app-state-navigation-and-the-screen>) (federated modules register on activation).
+* Parent [EVE-65](<https://app.plane.so/tgtgamer/browse/EVE-42/>) sections 5 (EventRole, Relationship), 6 (Event contacts tab, Mobile event contact sheet) and 9 (event scoped access).
+* Event is an F1 entity; this issue references it by id and does not redefine it. The tab mounts inside the F1 event screen through the module registration in [EVE-50](<https://app.plane.so/tgtgamer/browse/EVE-260/>) (federated modules register on activation).
 * Crew assignment to shifts stays in F2; EventRole is the business contact role only.
-* F1 names are fixed in <issue id="fbcff205-decd-464a-b8ab-a1278e71fbe4" label="EVE-73" href="https://linear.app/resnovas/issue/EVE-73/f1-events-and-production-planning-the-event-record-run-of-show" /> section 5. The primary client is `Event.client_ref` (F1 owns it); the tab shows it first, read from F1, and EventRole has no client role. F1 TeamMember `contact_ref` (internal event team) and Rider performer `contact_ref` (artist) point to Party ids; keep them stable and register them as reference owners for merge (F4.4).
+* F1 names are fixed in [EVE-73](https://app.plane.so/tgtgamer/browse/EVE-37/) section 5. The primary client is `Event.client_ref` (F1 owns it); the tab shows it first, read from F1, and EventRole has no client role. F1 TeamMember `contact_ref` (internal event team) and Rider performer `contact_ref` (artist) point to Party ids; keep them stable and register them as reference owners for merge (F4.4).
 
 ## Scope
 
 1. Tables `event_role` (event id, party id, role enum without client, notes, on-site flag) and `relationship` (from, to, type, label).
 2. Actions `crm.eventRole.assign` / `unassign` / `list`, `crm.relationship.add` / `remove` / `list`, with undo.
 3. Authorization rule: read on an Event grants read of the business fields (name, role, organisation, work email, work phone) of parties holding an EventRole on it; personal contact points stay masked.
-4. Sync scope rule for [EVE-51](<https://linear.app/resnovas/issue/EVE-51/p112-build-collaboration-yjs-for-text-and-canvas-with-record-sync-and>): a device syncs EventRoles and business fields for events the member is on within the next 30 days.
+4. Sync scope rule for [EVE-51](<https://app.plane.so/tgtgamer/browse/EVE-259/>): a device syncs EventRoles and business fields for events the member is on within the next 30 days.
 5. Screens: Event contacts tab, Person and Organisation detail Events tab, Mobile event contact sheet with call and message buttons bound to actions (`crm.interaction.log` is called after a call when F4.3 exists; until then the button only dials).
 
 ## Acceptance criteria
@@ -63,16 +63,16 @@ Merged with the tests green and the offline Android check recorded.
 
 ## Blockers
 
-<issue id="d71c315c-52d0-4e04-b37a-88b4e1db7827" label="EVE-68" href="https://linear.app/resnovas/issue/EVE-68/f41-build-people-organisations-and-contact-points-as-crm-actions" /> (F4.1), <issue id="7f612e80-3332-4acf-a74c-d35db06fe4e8" label="EVE-43" href="https://linear.app/resnovas/issue/EVE-43/p14-build-identity-and-access-orgs-authorization-user-profiles-and" />, <issue id="a1348819-43cc-4005-8e8d-a896a761af03" label="EVE-51" href="https://linear.app/resnovas/issue/EVE-51/p112-build-collaboration-yjs-for-text-and-canvas-with-record-sync-and" /> for the offline part, F1 Event entity for the tab.
+[EVE-68](https://app.plane.so/tgtgamer/browse/EVE-198/) (F4.1), [EVE-43](https://app.plane.so/tgtgamer/browse/EVE-267/), [EVE-51](https://app.plane.so/tgtgamer/browse/EVE-259/) for the offline part, F1 Event entity for the tab.
 
-## Linear comments (1)
+## Comments (1)
 
 ### Comment 562570be-3b4d-4d58-9816-8a200bb0d6f1
 
-Author: GitHub. Created: 2026-11-01T13:07:14.905Z; updated: 2026-11-01T13:07:14.881Z. [Live discussion source](https://linear.app/resnovas/issue/EVE-91/f42-link-contacts-to-events-with-roles-and-to-each-other-with) (comment ID above). Parent: None. Resolved: Not recorded.
+Author: GitHub. Created: 2026-11-01T13:07:14.905Z; updated: 2026-11-01T13:07:14.881Z. Parent: None. Resolved: Not recorded.
 
 This comment thread is synced to a corresponding [GitHub issue](https://github.com/Resnovas/Eventiva/issues/858). All replies are displayed in both locations.
-<!-- linear:generated:end -->
+<!-- planning:generated:end -->
 
 ## Repository context (human-maintained)
 

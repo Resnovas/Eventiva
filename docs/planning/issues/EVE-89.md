@@ -1,9 +1,9 @@
-<!-- linear:generated:start -->
+<!-- planning:generated:start -->
 # EVE-89: F3.6 Build task reminders, watchers and notifications
 
-[Live Linear source](https://linear.app/resnovas/issue/EVE-89/f36-build-task-reminders-watchers-and-notifications) | [Issue index](README.md) | [Maintained timeline](../timeline.md)
+Plane work item: [EVE-216](https://app.plane.so/tgtgamer/browse/EVE-216/) | [Issue index](README.md) | [Maintained timeline](../timeline.md)
 
-Snapshot: 2026-11-17; Linear updated: 2026-11-15T22:28:14.915Z. Generated source mirror; edit Linear and refresh, not this region.
+Snapshot: 2026-11-17; source updated: 2026-11-15T22:28:14.915Z. Generated archive record; regenerate with node tools/documentation/issue-archive.mjs, do not edit this region.
 
 | Field | Value |
 | --- | --- |
@@ -21,13 +21,13 @@ Snapshot: 2026-11-17; Linear updated: 2026-11-15T22:28:14.915Z. Generated source
 
 ## Publication omissions and authority
 
-Enumerated visible EVE set: 259; mirrored: 258. Enumeration timestamp: 2026-11-17T07:42:41.684Z. EVE-10 is deliberately excluded under Jonathan's 2026-11-17 instruction because it belongs to a different repository; its Linear/GitHub records are not deleted by this tool. The identifier hash above, when shown, covers mirrored issues only.
+Enumerated visible EVE set: 259; archived: 258. Enumeration timestamp: 2026-11-17T07:42:41.684Z. EVE-10 is deliberately excluded under Jonathan's 2026-11-17 instruction because it belongs to a different repository; its tracker and GitHub records are not deleted by this tool. The identifier hash above, when shown, covers archived issues only.
 
-Descriptions and all returned comment pages are synchronized verbatim, except reserved generation-marker escaping. Acceptance criteria, prose blockers and decisions stay in their source context below; no approval is inferred from a label, status, author name or automated summary. The latest binding owner comment governs until the human timeline/decision index is updated. Missing authors are marked unavailable; no comments means a successfully enumerated empty connection. Attachment titles are retained when supplied by the acquisition service, but binary content and short-lived signed download URLs are not mirrored. Follow the live source to download attachments; linked external documents and deleted/inaccessible comments are not proven captured.
+Descriptions and all returned comment pages are archived as captured, except reserved generation-marker escaping and the 2026-12-01 rewrite of tracker links and names (Plane EVE-375). Acceptance criteria, prose blockers and decisions stay in their source context below; no approval is inferred from a label, status, author name or automated summary. The latest binding owner comment governs until the human timeline/decision index is updated. Missing authors are marked unavailable; no comments means a successfully enumerated empty connection. Attachment titles are kept where the capture supplied them. Attachment binaries and signed links were not archived. Linked external documents and deleted or inaccessible comments are not proven captured.
 
-## Linear description
+## Description
 
-Status: Approved (2026-11-08, <issue id="4e19a499-139f-4016-88c4-264d3a0f7c33" label="EVE-62" href="https://linear.app/resnovas/issue/EVE-62/f3-tasks-task-lists-assignments-dependencies-and-checklists-per-event" /> decisions). Planning only until Jonathan asks for implementation.
+Status: Approved (2026-11-08, [EVE-62](https://app.plane.so/tgtgamer/browse/EVE-44/) decisions). Planning only until Jonathan asks for implementation.
 
 ## Goal
 
@@ -35,15 +35,15 @@ People hear about the tasks that matter to them (assigned, due soon, overdue, un
 
 ## Context
 
-* Parent spec: <issue id="4e19a499-139f-4016-88c4-264d3a0f7c33" label="EVE-62" href="https://linear.app/resnovas/issue/EVE-62/f3-tasks-task-lists-assignments-dependencies-and-checklists-per-event" /> sections 4 (`reminder.*`, `task.watch`), 8 (notifications through <issue id="9aae6a50-4a43-4327-ae6a-51d18bc69b35" label="EVE-24" href="https://linear.app/resnovas/issue/EVE-24/port-notifications-messaging-channels-and-transactional-email" />).
-* Task events come from <issue id="ee08644c-eb3c-4a46-aea7-745864ad4263" label="EVE-45" href="https://linear.app/resnovas/issue/EVE-45/p16-build-the-change-flow-domain-events-and-a-durable-resource-change" />; durable timers from <issue id="a626308a-598f-41ba-accd-4004cbbd9932" label="EVE-54" href="https://linear.app/resnovas/issue/EVE-54/p18c-build-durable-agent-runs-on-effect-cluster-and-workflow" /> (Effect Cluster and Workflow).
+* Parent spec: [EVE-62](https://app.plane.so/tgtgamer/browse/EVE-44/) sections 4 (`reminder.*`, `task.watch`), 8 (notifications through [EVE-24](https://app.plane.so/tgtgamer/browse/EVE-286/)).
+* Task events come from [EVE-45](https://app.plane.so/tgtgamer/browse/EVE-265/); durable timers from [EVE-54](https://app.plane.so/tgtgamer/browse/EVE-311/) (Effect Cluster and Workflow).
 
 ## Scope
 
 1. Tables Reminder and TaskWatch; assignees and creators watch by default.
 2. Actions `reminder.set`, `reminder.clear`, `task.watch`, `task.unwatch`.
-3. A durable reminder scheduler on Effect Cluster that fires once per reminder, survives runner loss (<issue id="37a1be99-529e-478c-a187-48c120672aeb" label="EVE-18" href="https://linear.app/resnovas/issue/EVE-18/s5-verify-sharding-across-two-independent-runners-with-drain-and" /> behaviour) and re-arms when a due date changes.
-4. Notification rules: assigned to you, due in 24 hours (default, user-changeable), overdue, unblocked, mentioned, completed (for watchers). Sent through <issue id="9aae6a50-4a43-4327-ae6a-51d18bc69b35" label="EVE-24" href="https://linear.app/resnovas/issue/EVE-24/port-notifications-messaging-channels-and-transactional-email" /> with a per-user channel and quiet hours setting.
+3. A durable reminder scheduler on Effect Cluster that fires once per reminder, survives runner loss ([EVE-18](https://app.plane.so/tgtgamer/browse/EVE-292/) behaviour) and re-arms when a due date changes.
+4. Notification rules: assigned to you, due in 24 hours (default, user-changeable), overdue, unblocked, mentioned, completed (for watchers). Sent through [EVE-24](https://app.plane.so/tgtgamer/browse/EVE-286/) with a per-user channel and quiet hours setting.
 5. Offline devices raise local reminders for synced tasks and suppress the server push when the local one already fired (dedupe key per reminder).
 6. Flag: part of `tasks`.
 
@@ -56,7 +56,7 @@ People hear about the tasks that matter to them (assigned, due soon, overdue, un
 
 ## Constraints
 
-Effect-TS v3; channels behind <issue id="9aae6a50-4a43-4327-ae6a-51d18bc69b35" label="EVE-24" href="https://linear.app/resnovas/issue/EVE-24/port-notifications-messaging-channels-and-transactional-email" /> ports, no vendor coupling; no new dependency without approval here; ships to main with `node --run check` results pasted here.
+Effect-TS v3; channels behind [EVE-24](https://app.plane.so/tgtgamer/browse/EVE-286/) ports, no vendor coupling; no new dependency without approval here; ships to main with `node --run check` results pasted here.
 
 ## Done signal
 
@@ -64,16 +64,16 @@ Merged to main with the runner-kill and dedupe tests green.
 
 ## Blockers
 
-<issue id="d63643eb-423b-4502-b0a5-e4b99c887f54" label="EVE-64" href="https://linear.app/resnovas/issue/EVE-64/f31-build-task-lists-and-tasks-as-synced-records-with-actions" /> (F3.1), <issue id="9aae6a50-4a43-4327-ae6a-51d18bc69b35" label="EVE-24" href="https://linear.app/resnovas/issue/EVE-24/port-notifications-messaging-channels-and-transactional-email" />, <issue id="ee08644c-eb3c-4a46-aea7-745864ad4263" label="EVE-45" href="https://linear.app/resnovas/issue/EVE-45/p16-build-the-change-flow-domain-events-and-a-durable-resource-change" />, <issue id="a626308a-598f-41ba-accd-4004cbbd9932" label="EVE-54" href="https://linear.app/resnovas/issue/EVE-54/p18c-build-durable-agent-runs-on-effect-cluster-and-workflow" />.
+[EVE-64](https://app.plane.so/tgtgamer/browse/EVE-221/) (F3.1), [EVE-24](https://app.plane.so/tgtgamer/browse/EVE-286/), [EVE-45](https://app.plane.so/tgtgamer/browse/EVE-265/), [EVE-54](https://app.plane.so/tgtgamer/browse/EVE-311/).
 
-## Linear comments (1)
+## Comments (1)
 
 ### Comment 71d25889-ace4-44fd-a03e-12e7186b4f3f
 
-Author: GitHub. Created: 2026-11-01T13:07:13.937Z; updated: 2026-11-01T13:07:13.912Z. [Live discussion source](https://linear.app/resnovas/issue/EVE-89/f36-build-task-reminders-watchers-and-notifications) (comment ID above). Parent: None. Resolved: Not recorded.
+Author: GitHub. Created: 2026-11-01T13:07:13.937Z; updated: 2026-11-01T13:07:13.912Z. Parent: None. Resolved: Not recorded.
 
 This comment thread is synced to a corresponding [GitHub issue](https://github.com/Resnovas/Eventiva/issues/856). All replies are displayed in both locations.
-<!-- linear:generated:end -->
+<!-- planning:generated:end -->
 
 ## Repository context (human-maintained)
 

@@ -1,9 +1,9 @@
-<!-- linear:generated:start -->
+<!-- planning:generated:start -->
 # EVE-62: F3 Tasks: task lists, assignments, dependencies and checklists per event
 
-[Live Linear source](https://linear.app/resnovas/issue/EVE-62/f3-tasks-task-lists-assignments-dependencies-and-checklists-per-event) | [Issue index](README.md) | [Maintained timeline](../timeline.md)
+Plane work item: [EVE-44](https://app.plane.so/tgtgamer/browse/EVE-44/) | [Issue index](README.md) | [Maintained timeline](../timeline.md)
 
-Snapshot: 2026-11-17; Linear updated: 2026-11-15T22:28:48.082Z. Generated source mirror; edit Linear and refresh, not this region.
+Snapshot: 2026-11-17; source updated: 2026-11-15T22:28:48.082Z. Generated archive record; regenerate with node tools/documentation/issue-archive.mjs, do not edit this region.
 
 | Field | Value |
 | --- | --- |
@@ -21,13 +21,13 @@ Snapshot: 2026-11-17; Linear updated: 2026-11-15T22:28:48.082Z. Generated source
 
 ## Publication omissions and authority
 
-Enumerated visible EVE set: 259; mirrored: 258. Enumeration timestamp: 2026-11-17T07:42:41.684Z. EVE-10 is deliberately excluded under Jonathan's 2026-11-17 instruction because it belongs to a different repository; its Linear/GitHub records are not deleted by this tool. The identifier hash above, when shown, covers mirrored issues only.
+Enumerated visible EVE set: 259; archived: 258. Enumeration timestamp: 2026-11-17T07:42:41.684Z. EVE-10 is deliberately excluded under Jonathan's 2026-11-17 instruction because it belongs to a different repository; its tracker and GitHub records are not deleted by this tool. The identifier hash above, when shown, covers archived issues only.
 
-Descriptions and all returned comment pages are synchronized verbatim, except reserved generation-marker escaping. Acceptance criteria, prose blockers and decisions stay in their source context below; no approval is inferred from a label, status, author name or automated summary. The latest binding owner comment governs until the human timeline/decision index is updated. Missing authors are marked unavailable; no comments means a successfully enumerated empty connection. Attachment titles are retained when supplied by the acquisition service, but binary content and short-lived signed download URLs are not mirrored. Follow the live source to download attachments; linked external documents and deleted/inaccessible comments are not proven captured.
+Descriptions and all returned comment pages are archived as captured, except reserved generation-marker escaping and the 2026-12-01 rewrite of tracker links and names (Plane EVE-375). Acceptance criteria, prose blockers and decisions stay in their source context below; no approval is inferred from a label, status, author name or automated summary. The latest binding owner comment governs until the human timeline/decision index is updated. Missing authors are marked unavailable; no comments means a successfully enumerated empty connection. Attachment titles are kept where the capture supplied them. Attachment binaries and signed links were not archived. Linked external documents and deleted or inaccessible comments are not proven captured.
 
-## Linear description
+## Description
 
-Status: Approved (2026-11-08). Jonathan chose "Approve, add a rule builder": decisions 1 to 6 as recommended, decision 7 option B (rule builder in F3, <issue id="cbcfb707-a7d4-4089-8e84-d9e2a2bd4d94" label="EVE-235" href="https://linear.app/resnovas/issue/EVE-235/f310-build-the-task-rule-builder-when-x-then-y-on-a-generic-rule" />). Planning only; no implementation until Jonathan asks. Follows the [Feature set spec template](<https://linear.app/resnovas/document/feature-set-spec-template-and-list-26b9f78cf17a>). F1 (Events and production planning, <issue id="fbcff205-decd-464a-b8ab-a1278e71fbe4" label="EVE-73" href="https://linear.app/resnovas/issue/EVE-73/f1-events-and-production-planning-the-event-record-run-of-show" /> section 5) owns Event, Phase, Department, Segment (of a RunOfShow), ItineraryItem and TeamMember; this set references them by id and does not redefine them. F1's readiness checks read open tasks per Department.
+Status: Approved (2026-11-08). Jonathan chose "Approve, add a rule builder": decisions 1 to 6 as recommended, decision 7 option B (rule builder in F3, [EVE-235](https://app.plane.so/tgtgamer/browse/EVE-212/)). Planning only; no implementation until Jonathan asks. Follows the [Feature set spec template](<https://app.plane.so/tgtgamer/projects/967ce136-ec75-4efb-a687-7ad3f577c95a/pages/54001612-e8c8-4ffc-8ff0-47df0e391971/>). F1 (Events and production planning, [EVE-73](https://app.plane.so/tgtgamer/browse/EVE-37/) section 5) owns Event, Phase, Department, Segment (of a RunOfShow), ItineraryItem and TeamMember; this set references them by id and does not redefine them. F1's readiness checks read open tasks per Department.
 
 ## 1. Goal
 
@@ -50,7 +50,7 @@ Names stay internal; customer-facing copy is whitelabel.
 
 | Tool | What it does | Eventiva |
 | -- | -- | -- |
-| Asana | Tasks, subtasks, "waiting on" dependencies drawn on a timeline, rules, and AI Teammates that act on projects ([dependencies](<https://asana.com/inside-asana/dependencies>), [Winter 2026 release](<https://asana.com/inside-asana/winter-release-2026>)) | Match: subtasks, finish-to-start dependencies, agent that acts. Differ: the agent uses the same actions as the UI ([EVE-13](<https://linear.app/resnovas/issue/EVE-13/establish-modular-core-foundations-for-database-adapters-expo-and>) parity), and tasks hang off the event record instead of a free-floating project |
+| Asana | Tasks, subtasks, "waiting on" dependencies drawn on a timeline, rules, and AI Teammates that act on projects ([dependencies](<https://asana.com/inside-asana/dependencies>), [Winter 2026 release](<https://asana.com/inside-asana/winter-release-2026>)) | Match: subtasks, finish-to-start dependencies, agent that acts. Differ: the agent uses the same actions as the UI ([EVE-13](<https://app.plane.so/tgtgamer/browse/EVE-46/>) parity), and tasks hang off the event record instead of a free-floating project |
 | ClickUp | Tasks with dependency types, Brain and Super Agents for dependency tracking and prioritisation ([AI task manager](<https://clickup.com/features/ai-task-manager>), [dependency agent](<https://clickup.com/p/ai-agents/dependency-management>)) | Match: agent prioritisation and dependency alerts. Differ: offline-first on mobile, which general work tools treat as secondary |
 | Aisle Planner / Planning Pod (event-specific) | Checklist templates with due dates relative to the event date that move when the event is rescheduled ([template due dates](<https://integration-tag-api.aisleplanner.com/blog/feature-spotlight/introducing-checklist-due-dates-template-level>), [rescheduling](<https://aisleplanner.com/blog/work-life/rescheduling-made-easy-aisle-planner>), [Planning Pod checklists](<https://planningpod.com/checklists-and-task-management>)) | Match: event-relative templates and cascade on reschedule. Differ: anchors can be any F1 date (Phase start, Segment), not only the event day, and on-site checklists carry sign-off and evidence |
 
@@ -58,7 +58,7 @@ Gap none of them fill well: crew checklists that work offline at a venue and syn
 
 ## 4. Capabilities as actions
 
-Every operation is an inventory action (<issue id="dc89a6af-338c-417b-a352-80cbfb05ec1e" label="EVE-40" href="https://linear.app/resnovas/issue/EVE-40/p11-build-the-action-contract-and-inventory-in-effect-schema" />): Effect Schema input and output, typed errors, one permission check (<issue id="7f612e80-3332-4acf-a74c-d35db06fe4e8" label="EVE-43" href="https://linear.app/resnovas/issue/EVE-43/p14-build-identity-and-access-orgs-authorization-user-profiles-and" />), receipt, change record with undo where it mutates. Side-effect class in brackets.
+Every operation is an inventory action ([EVE-40](https://app.plane.so/tgtgamer/browse/EVE-270/)): Effect Schema input and output, typed errors, one permission check ([EVE-43](https://app.plane.so/tgtgamer/browse/EVE-267/)), receipt, change record with undo where it mutates. Side-effect class in brackets.
 
 | Action | Input | Output | Permission | Approval |
 | -- | -- | -- | -- | -- |
@@ -89,22 +89,22 @@ Every operation is an inventory action (<issue id="dc89a6af-338c-417b-a352-80cbf
 | `task.watch` / `task.unwatch` \[write\] | id | Watch | `tasks:read` | none |
 | `guest.inviteToTask` \[external\] | taskId, contact | invite | `tasks:assign` and `guests:invite` | confirm |
 
-Comments and mentions use <issue id="b7f17f15-c893-46e9-9b3b-2aefae473802" label="EVE-27" href="https://linear.app/resnovas/issue/EVE-27/port-comments-mentions-and-review-suggestions-on-any-resource" /> (`comment.*`), attachments <issue id="8d8d301b-d679-4dac-95bb-c24889179cd0" label="EVE-25" href="https://linear.app/resnovas/issue/EVE-25/port-files-private-attachments-artifacts-and-document-import" />, navigation <issue id="91297309-acc4-4bb9-ad68-33fbc2720e5a" label="EVE-50" href="https://linear.app/resnovas/issue/EVE-50/p111-build-screen-awareness-app-state-navigation-and-the-screen" /> (`nav.open` with a Task id).
+Comments and mentions use [EVE-27](https://app.plane.so/tgtgamer/browse/EVE-283/) (`comment.*`), attachments [EVE-25](https://app.plane.so/tgtgamer/browse/EVE-285/), navigation [EVE-50](https://app.plane.so/tgtgamer/browse/EVE-260/) (`nav.open` with a Task id).
 
 ## 5. Data model
 
-All tables tenant-scoped (<issue id="e4fa521d-c5d2-4f24-ab86-ed41def53953" label="EVE-42" href="https://linear.app/resnovas/issue/EVE-42/p13-build-the-storage-layer-drizzle-on-postgres-and-sqlite-state" /> tenant guard), soft delete with undo, attributed edits.
+All tables tenant-scoped ([EVE-42](https://app.plane.so/tgtgamer/browse/EVE-268/) tenant guard), soft delete with undo, attributed edits.
 
 * **TaskList**: id, tenantId, scope (Event id, or tenant-level), optional Phase id and Department id, name, owner, archivedAt.
-* **Task**: id, tenantId, listId, parentId (subtask, max depth 3), title, optional Phase, Department and Segment refs (F1), description (Yjs document embedded in the record per [EVE-51](<https://linear.app/resnovas/issue/EVE-51/p112-build-collaboration-yjs-for-text-and-canvas-with-record-sync-and>)), status (category: todo, in_progress, blocked, done, cancelled; tenant-renameable label), priority (none, low, medium, high, urgent), due (absolute instant or relative: anchor ref plus offset), start (same shape), estimateMinutes, labels, position (fractional index), completedAt, completedBy, createdBy (person or agent on behalf of person).
+* **Task**: id, tenantId, listId, parentId (subtask, max depth 3), title, optional Phase, Department and Segment refs (F1), description (Yjs document embedded in the record per [EVE-51](<https://app.plane.so/tgtgamer/browse/EVE-259/>)), status (category: todo, in_progress, blocked, done, cancelled; tenant-renameable label), priority (none, low, medium, high, urgent), due (absolute instant or relative: anchor ref plus offset), start (same shape), estimateMinutes, labels, position (fractional index), completedAt, completedBy, createdBy (person or agent on behalf of person).
 * **TaskAssignee**: taskId, principalId (member or guest), assignedBy, assignedAt. Many per task.
 * **TaskDependency**: fromTaskId, toTaskId, type (finish-to-start), lagMinutes. Cycles rejected.
-* **ChecklistItem**: id, taskId, text, position, done, doneBy, doneAt, evidence (attachment refs, [EVE-25](<https://linear.app/resnovas/issue/EVE-25/port-files-private-attachments-artifacts-and-document-import>)), required.
+* **ChecklistItem**: id, taskId, text, position, done, doneBy, doneAt, evidence (attachment refs, [EVE-25](<https://app.plane.so/tgtgamer/browse/EVE-285/>)), required.
 * **SignOff**: taskId, role, principalId, at, note. Immutable once written; a reopen adds a new row.
 * **TaskTemplate** and **TemplateTask**: tasks, checklists, dependencies and assignee roles (mapped to F1 TeamMember roles and Departments on apply) with offsets relative to an anchor (Event start or end, Phase start or end, Segment time, ItineraryItem).
-* **Reminder**, **Recurrence** (rule from [EVE-33](<https://linear.app/resnovas/issue/EVE-33/port-scheduling-primitives-for-availability-bookings-and-rosters>)), **TaskWatch**, **TaskLink** (task to any resource ref).
+* **Reminder**, **Recurrence** (rule from [EVE-33](<https://app.plane.so/tgtgamer/browse/EVE-277/>)), **TaskWatch**, **TaskLink** (task to any resource ref).
 
-Offline sync and conflict rules per field (S4 engine, <issue id="60101c56-d4e4-4e4f-b7c8-b4c40f44ada0" label="EVE-17" href="https://linear.app/resnovas/issue/EVE-17/s4-choose-the-offline-sync-engine-for-record-edits-and-live-text-and" />):
+Offline sync and conflict rules per field (S4 engine, [EVE-17](https://app.plane.so/tgtgamer/browse/EVE-293/)):
 
 | Field | Syncs offline | Conflict rule |
 | -- | -- | -- |
@@ -117,11 +117,11 @@ Offline sync and conflict rules per field (S4 engine, <issue id="60101c56-d4e4-4
 | dependencies | yes | add-wins set; a cycle created by two offline adds is rejected at sync and flagged to both editors |
 | relative due recalculation | computed on server and device | server result wins on reconnect; device shows a "dates updated" notice |
 
-Authorization at sync: a guest's device only receives tasks assigned to them; revocation removes them on next sync (<issue id="a1348819-43cc-4005-8e8d-a896a761af03" label="EVE-51" href="https://linear.app/resnovas/issue/EVE-51/p112-build-collaboration-yjs-for-text-and-canvas-with-record-sync-and" />).
+Authorization at sync: a guest's device only receives tasks assigned to them; revocation removes them on next sync ([EVE-51](https://app.plane.so/tgtgamer/browse/EVE-259/)).
 
 ## 6. Screens
 
-All components from Rambo-UI; every control binds to an action id; each screen declares a screen-context projection (<issue id="91297309-acc4-4bb9-ad68-33fbc2720e5a" label="EVE-50" href="https://linear.app/resnovas/issue/EVE-50/p111-build-screen-awareness-app-state-navigation-and-the-screen" />).
+All components from Rambo-UI; every control binds to an action id; each screen declares a screen-context projection ([EVE-50](https://app.plane.so/tgtgamer/browse/EVE-260/)).
 
 | Screen | Platforms | Rambo-UI parts | Projection | Controls to actions |
 | -- | -- | -- | -- | -- |
@@ -136,7 +136,7 @@ Accessibility: WCAG 2.2 AA; drag has a keyboard and menu alternative (move to co
 
 ## 7. Agent behaviour
 
-When asked: break a brief into a task plan for an Event (preview, then `template.apply`-style creation with confirm over 25 tasks); answer "what is blocking X" from `dependency.blockers`; reassign a person's tasks when they drop out (confirm); reschedule after an Event date change (preview then confirm); fill a checklist from a document (<issue id="8d8d301b-d679-4dac-95bb-c24889179cd0" label="EVE-25" href="https://linear.app/resnovas/issue/EVE-25/port-files-private-attachments-artifacts-and-document-import" /> import).
+When asked: break a brief into a task plan for an Event (preview, then `template.apply`-style creation with confirm over 25 tasks); answer "what is blocking X" from `dependency.blockers`; reassign a person's tasks when they drop out (confirm); reschedule after an Event date change (preview then confirm); fill a checklist from a document ([EVE-25](https://app.plane.so/tgtgamer/browse/EVE-285/) import).
 
 Proactive (behind the flag, opt-in per user): a daily digest of the user's overdue and due-soon tasks; a warning when a dependency chain makes a due date impossible; a nudge when an on-site checklist is incomplete at its Segment anchor. Proactive work only reads and suggests; any write it proposes waits for the user.
 
@@ -146,9 +146,9 @@ Approvals: as in section 4. An agent never signs off a checklist, never deletes 
 
 None required for phase 1. Each later integration sits behind a neutral port:
 
-* Calendar feed of my tasks (ICS out, then Google and Microsoft through the <issue id="97915f03-fb56-4efc-bb5a-15e8b62b96b2" label="EVE-33" href="https://linear.app/resnovas/issue/EVE-33/port-scheduling-primitives-for-availability-bookings-and-rosters" /> calendar providers).
+* Calendar feed of my tasks (ICS out, then Google and Microsoft through the [EVE-33](https://app.plane.so/tgtgamer/browse/EVE-277/) calendar providers).
 * Import from CSV and from other task tools (port `TaskImport`; vendors later, each approved on its issue).
-* Notifications through <issue id="9aae6a50-4a43-4327-ae6a-51d18bc69b35" label="EVE-24" href="https://linear.app/resnovas/issue/EVE-24/port-notifications-messaging-channels-and-transactional-email" /> channels (push, email, chat platforms).
+* Notifications through [EVE-24](https://app.plane.so/tgtgamer/browse/EVE-286/) channels (push, email, chat platforms).
 
 ## 9. Permissions and roles
 
@@ -160,13 +160,13 @@ None required for phase 1. Each later integration sits behind a neutral port:
 | Crew member | tasks on Events they are rostered for (F2) | own tasks, claim open tasks, toggle checklists, sign off where their role is named |
 | Guest (vendor, freelancer) | only tasks assigned to them, with the Event name and the relevant date | status, checklist, comments on those tasks |
 | Attendee | nothing in F3 | nothing |
-| Agent | exactly what the person it acts for can see and do (<issue id="7f612e80-3332-4acf-a74c-d35db06fe4e8" label="EVE-43" href="https://linear.app/resnovas/issue/EVE-43/p14-build-identity-and-access-orgs-authorization-user-profiles-and" />) | same, plus the approvals above |
+| Agent | exactly what the person it acts for can see and do ([EVE-43](https://app.plane.so/tgtgamer/browse/EVE-267/)) | same, plus the approvals above |
 
 ## 10. Telemetry and flags
 
 * Flags (PostHog, safe in-code default off): `tasks` (the set), `tasks-dependencies`, `tasks-templates`, `tasks-agent-proactive`, `tasks-guests`, `tasks-rules`.
 * Events: `task created`, `task completed`, `task reopened`, `task assigned`, `template applied`, `checklist signed off`, `dependency added`, `tasks rescheduled`, `task created offline` (with sync delay), each with source (ui, agent, api, mcp) and no task text.
-* Spans on every action from <issue id="a03acb76-125b-4ead-815e-10ec986d8413" label="EVE-44" href="https://linear.app/resnovas/issue/EVE-44/p15-build-telemetry-opentelemetry-spans-on-every-call-and-a-vendor" />; metric for sync conflict count per field.
+* Spans on every action from [EVE-44](https://app.plane.so/tgtgamer/browse/EVE-266/); metric for sync conflict count per field.
 * Success metric: share of Event tasks completed by their due date, and share of task writes made by agents that the user keeps (not undone within 24 hours).
 
 ## 11. Compliance
@@ -187,12 +187,12 @@ None required for phase 1. Each later integration sits behind a neutral port:
 
 ## 13. Out of scope
 
-Time tracking and timesheets (F12), shift rosters (F2), rules over non-task triggers and actions (F14 extends the <issue id="cbcfb707-a7d4-4089-8e84-d9e2a2bd4d94" label="EVE-235" href="https://linear.app/resnovas/issue/EVE-235/f310-build-the-task-rule-builder-when-x-then-y-on-a-generic-rule" /> engine), portfolio and resource-levelling views across tenants, Gantt baselines, dependency types other than finish-to-start, public task boards for attendees.
+Time tracking and timesheets (F12), shift rosters (F2), rules over non-task triggers and actions (F14 extends the [EVE-235](https://app.plane.so/tgtgamer/browse/EVE-212/) engine), portfolio and resource-levelling views across tenants, Gantt baselines, dependency types other than finish-to-start, public task boards for attendees.
 
 ## 14. Dependencies
 
-* Phase 1: [EVE-40](<https://linear.app/resnovas/issue/EVE-40/p11-build-the-action-contract-and-inventory-in-effect-schema>) (actions), [EVE-42](<https://linear.app/resnovas/issue/EVE-42/p13-build-the-storage-layer-drizzle-on-postgres-and-sqlite-state>) (storage, state machines, tenant guard), [EVE-43](<https://linear.app/resnovas/issue/EVE-43/p14-build-identity-and-access-orgs-authorization-user-profiles-and>) (permissions, approvals, guests), [EVE-44](<https://linear.app/resnovas/issue/EVE-44/p15-build-telemetry-opentelemetry-spans-on-every-call-and-a-vendor>) (telemetry), [EVE-45](<https://linear.app/resnovas/issue/EVE-45/p16-build-the-change-flow-domain-events-and-a-durable-resource-change>) (change feed), [EVE-46](<https://linear.app/resnovas/issue/EVE-46/p17-build-the-http-api-streaming-and-the-typed-client-from-the-action>) (HTTP), [EVE-48](<https://linear.app/resnovas/issue/EVE-48/p19-build-inbound-mcp-from-the-action-inventory>) (MCP), [EVE-50](<https://linear.app/resnovas/issue/EVE-50/p111-build-screen-awareness-app-state-navigation-and-the-screen>) (screen awareness), [EVE-51](<https://linear.app/resnovas/issue/EVE-51/p112-build-collaboration-yjs-for-text-and-canvas-with-record-sync-and>) (sync and Yjs), [EVE-52](<https://linear.app/resnovas/issue/EVE-52/p18a-build-the-agent-turn-loop-with-actions-as-tools>) and [EVE-54](<https://linear.app/resnovas/issue/EVE-54/p18c-build-durable-agent-runs-on-effect-cluster-and-workflow>) (agent loop and durable runs). Spikes: [EVE-16](<https://linear.app/resnovas/issue/EVE-16/s3-prove-runtime-loading-and-switching-of-a-remote-module-on-expo-web>), [EVE-17](<https://linear.app/resnovas/issue/EVE-17/s4-choose-the-offline-sync-engine-for-record-edits-and-live-text-and>).
-* Port later: [EVE-24](<https://linear.app/resnovas/issue/EVE-24/port-notifications-messaging-channels-and-transactional-email>) (notifications), [EVE-25](<https://linear.app/resnovas/issue/EVE-25/port-files-private-attachments-artifacts-and-document-import>) (attachments), [EVE-26](<https://linear.app/resnovas/issue/EVE-26/port-search-and-embeddings-across-every-resource>) (search), [EVE-27](<https://linear.app/resnovas/issue/EVE-27/port-comments-mentions-and-review-suggestions-on-any-resource>) (comments), [EVE-33](<https://linear.app/resnovas/issue/EVE-33/port-scheduling-primitives-for-availability-bookings-and-rosters>) (recurrence and calendars).
+* Phase 1: [EVE-40](<https://app.plane.so/tgtgamer/browse/EVE-270/>) (actions), [EVE-42](<https://app.plane.so/tgtgamer/browse/EVE-268/>) (storage, state machines, tenant guard), [EVE-43](<https://app.plane.so/tgtgamer/browse/EVE-267/>) (permissions, approvals, guests), [EVE-44](<https://app.plane.so/tgtgamer/browse/EVE-266/>) (telemetry), [EVE-45](<https://app.plane.so/tgtgamer/browse/EVE-265/>) (change feed), [EVE-46](<https://app.plane.so/tgtgamer/browse/EVE-264/>) (HTTP), [EVE-48](<https://app.plane.so/tgtgamer/browse/EVE-262/>) (MCP), [EVE-50](<https://app.plane.so/tgtgamer/browse/EVE-260/>) (screen awareness), [EVE-51](<https://app.plane.so/tgtgamer/browse/EVE-259/>) (sync and Yjs), [EVE-52](<https://app.plane.so/tgtgamer/browse/EVE-313/>) and [EVE-54](<https://app.plane.so/tgtgamer/browse/EVE-311/>) (agent loop and durable runs). Spikes: [EVE-16](<https://app.plane.so/tgtgamer/browse/EVE-294/>), [EVE-17](<https://app.plane.so/tgtgamer/browse/EVE-293/>).
+* Port later: [EVE-24](<https://app.plane.so/tgtgamer/browse/EVE-286/>) (notifications), [EVE-25](<https://app.plane.so/tgtgamer/browse/EVE-285/>) (attachments), [EVE-26](<https://app.plane.so/tgtgamer/browse/EVE-284/>) (search), [EVE-27](<https://app.plane.so/tgtgamer/browse/EVE-283/>) (comments), [EVE-33](<https://app.plane.so/tgtgamer/browse/EVE-277/>) (recurrence and calendars).
 * Feature sets: F1 (Event, Phase, Segment, ItineraryItem as anchors), F2 (Shift links and who is on the Event), F4 (guests as contacts), F6, F7 and F10 (link targets), F14 (custom fields, custom views, and extending the F3 rule engine to other sets).
 * Rambo-UI has no components yet; the screens need its list, board, sheet, checkbox, date picker and rich text editor.
 
@@ -206,42 +206,42 @@ Decided 2026-11-08 on one card: 1A, 2A, 3A, 4A, 5A, 6A, 7B.
 4. **Task description.** A: Yjs rich text embedded in the record (recommended: same model as other documents, co-editable). B: plain text field.
 5. **External assignees.** A: guests in F3, limited to their own tasks (recommended: vendors and freelancers are a large share of event work). B: wait for F4 and F5.
 6. **Agent writes.** A: agent creates and edits for the requester freely (undoable), confirm for assigning others, bulk over 10 or 25 for templates, never signs off (recommended). B: confirm every agent write.
-7. **Automation rules.** A: no rule builder in F3; F3 emits events and the agent plus F14 rules act on them (was recommended). B: build a "when X then Y" rule builder in F3. **Chosen: B.** Built as a domain-agnostic rule engine that F14 extends, so there is still only one engine (<issue id="cbcfb707-a7d4-4089-8e84-d9e2a2bd4d94" label="EVE-235" href="https://linear.app/resnovas/issue/EVE-235/f310-build-the-task-rule-builder-when-x-then-y-on-a-generic-rule" />).
+7. **Automation rules.** A: no rule builder in F3; F3 emits events and the agent plus F14 rules act on them (was recommended). B: build a "when X then Y" rule builder in F3. **Chosen: B.** Built as a domain-agnostic rule engine that F14 extends, so there is still only one engine ([EVE-235](https://app.plane.so/tgtgamer/browse/EVE-212/)).
 
 ## 16. Child issues
 
 In build order. F3.2, F3.3, F3.6, F3.7 and F3.8 can run in parallel once F3.1 lands.
 
- 1. <issue id="d63643eb-423b-4502-b0a5-e4b99c887f54" label="EVE-64" href="https://linear.app/resnovas/issue/EVE-64/f31-build-task-lists-and-tasks-as-synced-records-with-actions" /> F3.1 Task lists and tasks as synced records
- 2. <issue id="f941b8f6-0309-45e0-9d56-60feddd2f985" label="EVE-70" href="https://linear.app/resnovas/issue/EVE-70/f32-build-checklists-with-photo-evidence-and-sign-off-that-work" /> F3.2 Checklists, evidence and sign-off
- 3. <issue id="b092122b-6aea-4fec-b8c4-e1baf084c342" label="EVE-72" href="https://linear.app/resnovas/issue/EVE-72/f33-build-subtasks-and-finish-to-start-dependencies-with-blocker" /> F3.3 Subtasks and dependencies
- 4. <issue id="5a6f845d-5c7a-450c-8e8d-cef1b7ddbc80" label="EVE-84" href="https://linear.app/resnovas/issue/EVE-84/f34-build-event-relative-due-dates-task-templates-and-reschedule" /> F3.4 Event-relative dates, templates and rescheduling
- 5. <issue id="1bd1df6b-b667-44f0-a5c5-5c560cec94e4" label="EVE-86" href="https://linear.app/resnovas/issue/EVE-86/f35-build-the-task-screens-with-screen-projections-on-web-and-mobile" /> F3.5 Task screens
- 6. <issue id="d838fcc2-59de-47d6-a932-ab003b58cbab" label="EVE-89" href="https://linear.app/resnovas/issue/EVE-89/f36-build-task-reminders-watchers-and-notifications" /> F3.6 Reminders, watchers and notifications
- 7. <issue id="f473bd5a-7c18-4d18-9c69-ef2e48648a7d" label="EVE-93" href="https://linear.app/resnovas/issue/EVE-93/f37-build-recurring-tasks-on-the-shared-scheduling-rules" /> F3.7 Recurring tasks
- 8. <issue id="a4c6a5ee-ff88-4b6c-b564-dee9d8c82f59" label="EVE-109" href="https://linear.app/resnovas/issue/EVE-109/f38-build-guest-assignees-so-vendors-and-freelancers-see-only-their" /> F3.8 Guest assignees
- 9. <issue id="ce4d47c5-899a-4972-b02e-c6297c0c3a40" label="EVE-110" href="https://linear.app/resnovas/issue/EVE-110/f39-build-agent-behaviour-for-tasks-planning-blockers-digests-and" /> F3.9 Agent behaviour for tasks
-10. <issue id="cbcfb707-a7d4-4089-8e84-d9e2a2bd4d94" label="EVE-235" href="https://linear.app/resnovas/issue/EVE-235/f310-build-the-task-rule-builder-when-x-then-y-on-a-generic-rule" /> F3.10 Rule builder (after F3.1 and F3.3; can run alongside F3.4 to F3.9)
+ 1. [EVE-64](https://app.plane.so/tgtgamer/browse/EVE-221/) F3.1 Task lists and tasks as synced records
+ 2. [EVE-70](https://app.plane.so/tgtgamer/browse/EVE-220/) F3.2 Checklists, evidence and sign-off
+ 3. [EVE-72](https://app.plane.so/tgtgamer/browse/EVE-219/) F3.3 Subtasks and dependencies
+ 4. [EVE-84](https://app.plane.so/tgtgamer/browse/EVE-218/) F3.4 Event-relative dates, templates and rescheduling
+ 5. [EVE-86](https://app.plane.so/tgtgamer/browse/EVE-217/) F3.5 Task screens
+ 6. [EVE-89](https://app.plane.so/tgtgamer/browse/EVE-216/) F3.6 Reminders, watchers and notifications
+ 7. [EVE-93](https://app.plane.so/tgtgamer/browse/EVE-215/) F3.7 Recurring tasks
+ 8. [EVE-109](https://app.plane.so/tgtgamer/browse/EVE-214/) F3.8 Guest assignees
+ 9. [EVE-110](https://app.plane.so/tgtgamer/browse/EVE-213/) F3.9 Agent behaviour for tasks
+10. [EVE-235](https://app.plane.so/tgtgamer/browse/EVE-212/) F3.10 Rule builder (after F3.1 and F3.3; can run alongside F3.4 to F3.9)
 
-## Linear comments (5)
+## Comments (5)
 
 ### Comment a08e9429-48f2-44a2-ab38-47d45f081e42
 
-Author: GitHub. Created: 2026-11-01T13:05:33.754Z; updated: 2026-11-01T13:05:33.714Z. [Live discussion source](https://linear.app/resnovas/issue/EVE-62/f3-tasks-task-lists-assignments-dependencies-and-checklists-per-event) (comment ID above). Parent: None. Resolved: Not recorded.
+Author: GitHub. Created: 2026-11-01T13:05:33.754Z; updated: 2026-11-01T13:05:33.714Z. Parent: None. Resolved: Not recorded.
 
 This comment thread is synced to a corresponding [GitHub issue](https://github.com/Resnovas/Eventiva/issues/829). All replies are displayed in both locations.
 
 
 ### Comment 19700bfd-4017-4333-a804-af412c2bf840
 
-Author: jonathan@resnovas.com. Created: 2026-11-13T20:13:02.804Z; updated: 2026-11-13T20:13:02.786Z. [Live discussion source](https://linear.app/resnovas/issue/EVE-62/f3-tasks-task-lists-assignments-dependencies-and-checklists-per-event) (comment ID above). Parent: None. Resolved: Not recorded.
+Author: jonathan@resnovas.com. Created: 2026-11-13T20:13:02.804Z; updated: 2026-11-13T20:13:02.786Z. Parent: None. Resolved: Not recorded.
 
 Cross-feature requirement from Eventiva live-operations design (Jonathan, 2026-11-13; canonical discussion on EVE-71): Event-relative task templates are needed for repeatable production jobs on tours/multi-venue events. Example: "Rig sound system in Space X" for Crew A, repeated across tour stops with per-venue assignments, locations and dates. Tasks scheduled ahead of time remain in **Scheduled/Upcoming**, then become eligible for the active CAD dispatch board near their planned start; active dispatch and completed history remain distinct. Preserve the association between the Task/template/event milestone and its operational assignment/status/log; don't duplicate separate task execution logic inside F7. Rescheduling an event should recompute future relative deadlines, flag conflicts, and preserve in-progress/completed history. Exact release/activation semantics (automatic vs controller confirmation) remain open for Jonathan's decision. This comment clarifies product requirements only, not implementation approval.
 
 
 ### Comment 9dd1bd87-d4e8-46d0-9d08-658789a0d8b7
 
-Author: jonathan@resnovas.com. Created: 2026-11-13T20:16:00.222Z; updated: 2026-11-13T20:16:00.178Z. [Live discussion source](https://linear.app/resnovas/issue/EVE-62/f3-tasks-task-lists-assignments-dependencies-and-checklists-per-event) (comment ID above). Parent: None. Resolved: Not recorded.
+Author: jonathan@resnovas.com. Created: 2026-11-13T20:16:00.222Z; updated: 2026-11-13T20:16:00.178Z. Parent: None. Resolved: Not recorded.
 
 ## Live-operations scheduling and dependency decision — Jonathan, 13 Nov 2026
 
@@ -260,7 +260,7 @@ This records UX/functional policy, not approval for code changes or dependencies
 
 ### Comment 6ac23009-f0ee-44d4-967b-651ccdf69549
 
-Author: jonathan@resnovas.com. Created: 2026-11-13T20:23:20.022Z; updated: 2026-11-13T20:23:20.012Z. [Live discussion source](https://linear.app/resnovas/issue/EVE-62/f3-tasks-task-lists-assignments-dependencies-and-checklists-per-event) (comment ID above). Parent: None. Resolved: Not recorded.
+Author: jonathan@resnovas.com. Created: 2026-11-13T20:23:20.022Z; updated: 2026-11-13T20:23:20.012Z. Parent: None. Resolved: Not recorded.
 
 Decision from Jonathan (13 November 2026): **Automatically and continuously recalculate the working/forecast schedule of dependency-linked tasks as their predecessors run late. Preserve the original planned schedule unchanged for comparison and audit.** This supersedes the earlier proposal for human confirmation of each automatic cascade, but does not grant any agent authority to bypass execution approvals or safety-critical sign-offs.
 
@@ -280,7 +280,7 @@ F3 owns persisted baseline/revision history, dependencies, and forecast computat
 
 ### Comment d7caf802-c15c-4a1d-9398-5e01083cad0c
 
-Author: jonathan@resnovas.com. Created: 2026-11-13T20:25:23.091Z; updated: 2026-11-13T20:25:23.062Z. [Live discussion source](https://linear.app/resnovas/issue/EVE-62/f3-tasks-task-lists-assignments-dependencies-and-checklists-per-event) (comment ID above). Parent: None. Resolved: Not recorded.
+Author: jonathan@resnovas.com. Created: 2026-11-13T20:25:23.091Z; updated: 2026-11-13T20:25:23.062Z. Parent: None. Resolved: Not recorded.
 
 **Product decision, 13 Nov 2026 (Jonathan): delay tolerance for automated dependency rescheduling.** Set default tolerance to **10 minutes** (correcting initial verbal suggestion of five). It must be configurable as **any numeric minute value from 5 to 60 inclusive**, with range validation; do not limit to preset options such as 5/10/15-minute increments. Expose an editable tolerance in the appropriate authorised scheduling configuration, inherited as the default for new schedules/events, with effective value visible in the UI.
 
@@ -288,7 +288,7 @@ Author: jonathan@resnovas.com. Created: 2026-11-13T20:25:23.091Z; updated: 2026-
 
 Avoid making per-person terminology/preferences override tenant operational governance; decide the exact configuration scope as part of the UI/policy design. This is a requirements decision, not permission to change code, introduce packages or interrupt the foundation orbs.
 F3 owns the tolerance setting, forecast computation, automatic cascade trigger, revision history and validation.
-<!-- linear:generated:end -->
+<!-- planning:generated:end -->
 
 ## Repository context (human-maintained)
 

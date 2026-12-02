@@ -1,6 +1,6 @@
 # Private kit composition
 
-[EVE-81](https://linear.app/resnovas/issue/EVE-81) remains open. This bounded
+[EVE-81](https://app.plane.so/tgtgamer/browse/EVE-210/) remains open. This bounded
 backend slice follows rank 2 of revision 7 of the
 [implementation packet](https://ampcode.com/artifacts/next-implementation-packets-cd16f2fd-d187-4163-9463-9270422c87b0)
 and its [2026-11-18 dispatch](https://ampcode.com/threads/T-01a1e940-37a3-7691-a5c0-e935b711c99a).

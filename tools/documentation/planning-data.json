@@ -1,7 +1,7 @@
 {
     "version": 1,
     "artifacts": ["docs/architecture/eventiva-platform-and-marketplace.md", "docs/architecture/modular-platform.md"],
-    "snapshotHash": "260d973ea34a37d723044f243a1a27faac916d9f81acf6a7d3327f37e82c716d",
+    "snapshotHash": "d0d8ac690efc2f22cff3f27f0c61426ef2ca8fe93d7eb723e40faa4218bf2d38",
     "decisions": [
         {
             "id": "portable-topology",
@@ -1671,7 +1671,7 @@
                 "EVE-251/description"
             ],
             "implementation": "Document maintenance contract only; no new owner decision is inferred from diagram color, register labels or implemented APIs.",
-            "parameters": "The 2026-11-17 owner-directed source reconciliation designates docs/architecture/eventiva-platform-and-marketplace.md as the current replacement/index below applicable Linear owner decisions and above derivative sheets. The original remains unavailable and unread, not recovered. Historical missing-source/archive statements are explicitly superseded for current source status, not edited. EVE-250 91db949b and EVE-251 15483735, dated 2026-11-16, govern bounded architecture/provider-neutral implementation. Concrete composition and policy parameters remain gated. The modular spec has its own scoped source hierarchy; no universal precedence rule is invented.",
+            "parameters": "The 2026-11-17 owner-directed source reconciliation designates docs/architecture/eventiva-platform-and-marketplace.md as the current replacement/index below applicable tracker owner decisions and above derivative sheets. The original remains unavailable and unread, not recovered. Historical missing-source/archive statements are explicitly superseded for current source status, not edited. EVE-250 91db949b and EVE-251 15483735, dated 2026-11-16, govern bounded architecture/provider-neutral implementation. Concrete composition and policy parameters remain gated. The modular spec has its own scoped source hierarchy; no universal precedence rule is invented.",
             "supersededBy": [],
             "supersessionNote": "Replacement designation resolves the missing-file blocker, not original recovery, new approval, implementation acceptance or production authorization. Source: Jonathan's 2026-11-17 Puck reconciliation instruction; exact instruction time unavailable."
         },
@@ -3211,7 +3211,7 @@
             "scope": ["EVE-62", "EVE-71", "EVE-84"],
             "sources": ["EVE-84/description"],
             "implementation": "Planning decision only; EVE-84 remains Backlog with implementation prerequisites. The frozen description establishes broad Event scope; the later owner relay supplies the explicit cascade distinction, not implementation acceptance.",
-            "parameters": "Jonathan supplied the conditional choice through Puck on 2026-11-17; exact owner-selection time is unknown. The complete live description and sole synchronization comment establish general Event templates and F1-owned Event/Phase/Segment/Itinerary anchors, so the broad-scope option B applies. Supplemental relay: https://linear.app/resnovas/issue/EVE-84#comment-f9c96ce3-873a-46ba-9702-bf00bcebc44d at 2026-11-17T12:31:56.867Z; authority route: https://ampcode.com/threads/T-01a1e940-37a3-7691-a5c0-e935b711c99a. Preserve absolute/completed-date exclusions, baseline/history, locks, authorization and readiness. The captured source has not been rewritten or silently reacquired.",
+            "parameters": "Jonathan supplied the conditional choice through Puck on 2026-11-17; exact owner-selection time is unknown. The complete live description and sole synchronization comment establish general Event templates and F1-owned Event/Phase/Segment/Itinerary anchors, so the broad-scope option B applies. Supplemental relay: https://app.plane.so/tgtgamer/browse/EVE-218/ at 2026-11-17T12:31:56.867Z; authority route: https://ampcode.com/threads/T-01a1e940-37a3-7691-a5c0-e935b711c99a. Preserve absolute/completed-date exclusions, baseline/history, locks, authorization and readiness. The captured source has not been rewritten or silently reacquired.",
             "supersededBy": [],
             "supersessionNote": "Resolves the earlier anchor-confirmation ambiguity and narrows only automatic rescheduling that changes an Event/Phase anchor. Does not remove template-application confirms, other anchor controls or safety gates; does not authorize deployment."
         },
@@ -4906,7 +4906,7 @@
             "timestamp": "2026-11-17T13:17:48.704Z",
             "scope": ["EVE-60", "EVE-19"],
             "sources": ["EVE-60/55507185-3858-42e4-b1f9-e868357b54f7"],
-            "implementation": "Authenticated owner selection was at 2026-11-17T13:16:16.737Z; this record timestamp is the later Amp Linear relay. Synthetic local admission remains the implemented prerequisite, not production ingress or identity export.",
+            "implementation": "Authenticated owner selection was at 2026-11-17T13:16:16.737Z; this record timestamp is the later Amp tracker relay. Synthetic local admission remains the implemented prerequisite, not production ingress or identity export.",
             "parameters": "Current consent/issuer/ingress/export enforcement, client/native replay compatibility, captured-error/AI linkage and release remain unproved. The agent relay additionally prohibits raw SDK tracing headers; it is not quoted owner wording.",
             "supersededBy": [],
             "supersessionNote": "Narrows the historical EVE-19/EVE-60 raw-header sketch for actual identities without changing the finite synthetic fixture."
@@ -4939,15 +4939,15 @@
     "sources": [
         {
             "id": "docs/architecture/eventiva-platform-and-marketplace.md",
-            "hash": "2869683ae6b050b237dcca20a23b74e564ed81a83b4c3a4c0813a5686c297c77",
+            "hash": "270178f78b9400426fccb9d836a45b83871e5a798b625ed1b7e9196e23c57d0f",
             "disposition": "decision",
-            "reason": "Full changed source reread on 2026-11-17, including preserved four diagram sources, register and revision instructions. Owner-directed replacement/index designation resolves the historical missing-file prerequisite below Linear authority; archive comments stay unchanged and explicitly superseded only for current source status. Exact EVE-250/251 owner comment IDs/creation dates and unknown replacement-instruction time are recorded. Original remains unavailable/unread; concrete composition/policy and acceptance gates remain open. Earlier authenticated artifact review evidence is unchanged, not rerun or expanded here. Full changed source reread on 2026-11-18 after recording Jonathan's same-day approval of standard concrete choices (relayed through the Puck coordination thread; exact instruction time unavailable): M2 envelope, algorithms, custody/rotation, freshness/rechecks, recovery/compensation, reconciliation basis and default retention now marked approved with diagrams updated; staff access, region/jurisdiction/lawful basis, M3, A2 and vendor/provisioning rows remain proposed."
+            "reason": "Full changed source reread on 2026-11-17, including preserved four diagram sources, register and revision instructions. Owner-directed replacement/index designation resolves the historical missing-file prerequisite below tracker authority; archive comments stay unchanged and explicitly superseded only for current source status. Exact EVE-250/251 owner comment IDs/creation dates and unknown replacement-instruction time are recorded. Original remains unavailable/unread; concrete composition/policy and acceptance gates remain open. Earlier authenticated artifact review evidence is unchanged, not rerun or expanded here. Full changed source reread on 2026-11-18 after recording Jonathan's same-day approval of standard concrete choices (relayed through the Puck coordination thread; exact instruction time unavailable): M2 envelope, algorithms, custody/rotation, freshness/rechecks, recovery/compensation, reconciliation basis and default retention now marked approved with diagrams updated; staff access, region/jurisdiction/lawful basis, M3, A2 and vendor/provisioning rows remain proposed. Changed source reread on 2026-12-01 for Plane EVE-375, recorded by a Claude Code session (Claude Opus 5.5): only tracker wording and link targets changed; archived comment links now point at their archive anchors and issue links at the Plane work items. No decision, authority, acceptance limit or historical timestamp changed."
         },
         {
             "id": "docs/architecture/modular-platform.md",
-            "hash": "6dc04c1c3fc8a70ddfe058a3c924c14565468f88571c6fdcbac99b09daefde05",
+            "hash": "82fddac3c1e8de020109497574e509c44e0f26ad6c0ae0e9cdbd401e9cd37bef",
             "disposition": "decision",
-            "reason": "Full exact delivered repository artifact reviewed, including decision register, narrative, diagrams and acceptance limits. Public HTTP404 did not prove artifact unavailability: authenticated artifact.read subsequently verified architecture-sheet revision3, foundation-approval revision3, modular-spec revision10 and SQL-evidence revision9. Original owner-thread hold release, narrow reflection exception and Rambo deferral were also verified. This source and its digest are unchanged. The separate marketplace index's 2026-11-17 replacement designation resolves the historical missing-file prerequisite without claiming unseen original content or reopening this source's scoped authority. Full changed source reread on 2026-11-18 for the separately approved EVE-276 Option A section3.4 addition, relayed by the sequencing coordinator; exact human-selection time unknown. This later review supersedes only the earlier unchanged-source statement: immutable tenant exact module/provider/config/schema acceptance, monotonic owner-incarnation epoch and tenant-transfer COMMIT linearization, same-transaction pre-dedup A1 fencing and independent output/receipt fencing match the approved boundary. Earlier ordered transactions may finish; absent exact artifacts fail recovery-required without latest fallback. No immediate membership-change fence, distribution service, lifecycle-policy expansion, production authorization, external-effect reversal or whole EVE-276/core acceptance is inferred. Other source content, authority, curated decisions and historical timestamps remain unchanged. Changed source reread on 2026-11-29 for Plane EVE-322 (Linear EVE-258), recorded by a Claude Code workflow subagent; exact time unknown. Only resource-specific stale statements changed: the two-provider transaction guard now cites tests/resources/src/resource.spec.ts and failure-typing.spec.ts instead of reported, uninspected evidence, and the export hold and failing resource root check text now states the installed exports and regenerated LLMS.md. A same-day review reread replaced the point-in-time `node --run check` passes claim with what that check covers. No decision, authority, acceptance limit or historical timestamp changed."
+            "reason": "Full exact delivered repository artifact reviewed, including decision register, narrative, diagrams and acceptance limits. Public HTTP404 did not prove artifact unavailability: authenticated artifact.read subsequently verified architecture-sheet revision3, foundation-approval revision3, modular-spec revision10 and SQL-evidence revision9. Original owner-thread hold release, narrow reflection exception and Rambo deferral were also verified. This source and its digest are unchanged. The separate marketplace index's 2026-11-17 replacement designation resolves the historical missing-file prerequisite without claiming unseen original content or reopening this source's scoped authority. Full changed source reread on 2026-11-18 for the separately approved EVE-276 Option A section3.4 addition, relayed by the sequencing coordinator; exact human-selection time unknown. This later review supersedes only the earlier unchanged-source statement: immutable tenant exact module/provider/config/schema acceptance, monotonic owner-incarnation epoch and tenant-transfer COMMIT linearization, same-transaction pre-dedup A1 fencing and independent output/receipt fencing match the approved boundary. Earlier ordered transactions may finish; absent exact artifacts fail recovery-required without latest fallback. No immediate membership-change fence, distribution service, lifecycle-policy expansion, production authorization, external-effect reversal or whole EVE-276/core acceptance is inferred. Other source content, authority, curated decisions and historical timestamps remain unchanged. Changed source reread on 2026-11-29 for Plane EVE-322 (archive record EVE-258), recorded by a Claude Code workflow subagent; exact time unknown. Only resource-specific stale statements changed: the two-provider transaction guard now cites tests/resources/src/resource.spec.ts and failure-typing.spec.ts instead of reported, uninspected evidence, and the export hold and failing resource root check text now states the installed exports and regenerated LLMS.md. A same-day review reread replaced the point-in-time `node --run check` passes claim with what that check covers. No decision, authority, acceptance limit or historical timestamp changed. Changed source reread on 2026-12-01 for Plane EVE-375, recorded by a Claude Code session (Claude Opus 5.5): only tracker wording and link targets changed; archived comment links now point at their archive anchors and issue links at the Plane work items. No decision, authority, acceptance limit or historical timestamp changed."
         },
         {
             "id": "EVE-100/7a6b78cd-ecbe-46d2-a224-e8c994bba829",
@@ -4957,7 +4957,7 @@
         },
         {
             "id": "EVE-100/description",
-            "hash": "6531e94d8f52df4c6cc5fab2b89ad8c76326d92be4baa581d4fc9cf325e54374",
+            "hash": "43ff65d94e48e1cf70302d3e3be748345bbefef2c77c06d8f87386180ef6c337",
             "disposition": "evidence",
             "reason": "Vehicle booking/allocation conflict prevention is a specification, not measured concurrency evidence or acceptance."
         },
@@ -4969,7 +4969,7 @@
         },
         {
             "id": "EVE-101/description",
-            "hash": "aabc09458a107615d25d1dd9fe8ab029442756a82d3777fef75ad4a5330c2d90",
+            "hash": "2144fb991fd2dc0d962324b3d72f62a2b0c7eae754e758db0331a6f31c424857",
             "disposition": "evidence",
             "reason": "Event/phase labour-cost reporting specifies read models, not proof costs were posted."
         },
@@ -4981,13 +4981,13 @@
         },
         {
             "id": "EVE-102/description",
-            "hash": "e70c34a2c32fec741ec3c9163f61cb1fc500082248b01fe1229f5f5048e5f46b",
+            "hash": "9283a7da7f0dee3bf506bebb5bec55effe5e639b98c8f50fa9c3215397266bd1",
             "disposition": "evidence",
             "reason": "Tags/lists/smart filters are contact organisation requirements without separate decision authority."
         },
         {
             "id": "EVE-103/description",
-            "hash": "99d9d6030099a698a698cda06730ad406fdaf8aaf9016d4a12906173a5622b9c",
+            "hash": "99dab3bd391467e005c092bb95611f393102803fb3a7b4593d69f81f603e835e",
             "disposition": "evidence",
             "reason": "Append-only movements/derived location balances are inventory requirements, not completed reconciliation evidence."
         },
@@ -5005,7 +5005,7 @@
         },
         {
             "id": "EVE-104/description",
-            "hash": "e5777e7165e6049fc5f074561985f074fcb21506d9d617a04e20654a94fef550",
+            "hash": "266694e3def98a5e604422ad2a1a77e5449a8843f1fbdcb60c4252239ba63ef9",
             "disposition": "evidence",
             "reason": "Payroll-agent explanations/anomaly suggestions retain approval gates and do not authorize a pay run."
         },
@@ -5017,7 +5017,7 @@
         },
         {
             "id": "EVE-105/description",
-            "hash": "54b652a90cae11a330d78a5b21bf3482c2f165b89b758a82523d21ace132eeb9",
+            "hash": "aa9da6216ae32be345489000cff3afcb525e46cd8bfd35a43e6cdffe518a7004",
             "disposition": "evidence",
             "reason": "Consent/contact privacy-request workflows are requirements, not legal clearance or completed erasure evidence."
         },
@@ -5029,7 +5029,7 @@
         },
         {
             "id": "EVE-106/description",
-            "hash": "1efbdb867ca6d075949ff545ef961dc79c571734931e71b3c7605bd958c4e48b",
+            "hash": "6923a560e2ccdebcdaf6196b96d3041e5f88780806a505337a7a0d9521bb8989",
             "disposition": "evidence",
             "reason": "Offline vehicle inspections/defect capture are requirements, not vehicle safety certification."
         },
@@ -5041,7 +5041,7 @@
         },
         {
             "id": "EVE-107/description",
-            "hash": "e43404fa7385f84dc82a87c1055a8999286033af28de3505379a475cab35ab83",
+            "hash": "233632d4906d79d499f260d2e8d6f0ac43601972abdac822a2a5129aca47f8b5",
             "disposition": "decision",
             "reason": "Explicit Jonathan sales D1-D7 approval covers connected-account Stripe direction and bounded offline cards; dependencies/accounts remain child-issue gates."
         },
@@ -5053,7 +5053,7 @@
         },
         {
             "id": "EVE-108/description",
-            "hash": "268deb60eb04bcfdc76210f8f3018505224bdfcfc78a4d641fc60d59b9693430",
+            "hash": "ba2a64fdfd970da52981db6be47981626b13082af9e1e51b8392b2c90ffff77b",
             "disposition": "decision",
             "reason": "Explicit Jonathan map-engine/seating/imagery choices coexist with recommended layer permissions, location collector and imports; research is not delivery proof."
         },
@@ -5071,7 +5071,7 @@
         },
         {
             "id": "EVE-109/description",
-            "hash": "033579ef5193243c31bc1c2d117af04c459c03c17f7ed1294b4c892a2b650c1d",
+            "hash": "a2c94b9383c9ec6ccc6e22a2acaffb2ffbd7767233639480e58984563759b6a3",
             "disposition": "evidence",
             "reason": "Guest assignees see own tasks only under shared permissions; no broader cross-tenant data authorization."
         },
@@ -5095,13 +5095,13 @@
         },
         {
             "id": "EVE-110/description",
-            "hash": "31e23e5207cbdcbc3b2c2f344015021dfa09e4669d5d9cab84dc09df5180ab76",
+            "hash": "fe8a20fce2d8a29a4c877ccb05baba81aa2c7ffa1873ce1a27e723d52526ec78",
             "disposition": "evidence",
             "reason": "Task-agent planning/blockers/digests/rescheduling specify approval-constrained flows rather than accepted execution."
         },
         {
             "id": "EVE-111/description",
-            "hash": "904503596951c71e4a0fc5da3f478659551cee4bf0be0665bad3ccdc06316fd7",
+            "hash": "3a91ac715c0d29680fc3a29db23c7112de01189e13f56a89ec593a87f1808996",
             "disposition": "decision",
             "reason": "Explicit Jonathan F14 D1-D6 option A choices cover Studio first, shared SSR blocks, JSON fields, Vercel direction, declarative customizations and native-capable editor."
         },
@@ -5119,13 +5119,13 @@
         },
         {
             "id": "EVE-112/description",
-            "hash": "5c3bedfd68308a5d4b4fcbe9fbfd494abbb07072c417e127cc8cc0b092fb5711",
+            "hash": "cf3e6a1f6935b8a1f2ef0c89afa8be55acb8b0aacf6c9558aaab9e475c6ba357",
             "disposition": "evidence",
             "reason": "Ticket types/pools/windows/access codes are catalogue requirements, not proof ticketing shipped."
         },
         {
             "id": "EVE-113/description",
-            "hash": "cd1fa49cbe374cdfa5b682b657633ed01f6687835ef3e1b0d654fe0e737ba173",
+            "hash": "01e1580495eb330d4a9fea9f3075f1e859d5bf1b26fd5ec0502851552fc67548",
             "disposition": "evidence",
             "reason": "Anonymous indexable directory/SEO projections implement public listings, not private tenant publication authority."
         },
@@ -5143,7 +5143,7 @@
         },
         {
             "id": "EVE-114/description",
-            "hash": "dd243ca7258d388f1a4f210012bf52d77a38d56946e1647c5d1cf99a1afd6d47",
+            "hash": "e7b27b35114cc645ce8d4507b8455e59db62e9c2ec5f9aace4cc4a92ea082f0c",
             "disposition": "evidence",
             "reason": "Authoritative pool holds and F9 provider integration specify oversell prevention; load-test targets are not observed results."
         },
@@ -5155,7 +5155,7 @@
         },
         {
             "id": "EVE-115/description",
-            "hash": "d154dae2f61a8a6d27467a6fa8a393347b34435a8313252fe22753d1e2b9ac59",
+            "hash": "3b4003aebedef5bf4a4db4630cdcd0fbd62a170e55e1ca940da2b2f6b730b991",
             "disposition": "evidence",
             "reason": "Event supplier shortlists/comparison inputs are requirements, not procurement awards or supplier-contact approval."
         },
@@ -5167,13 +5167,13 @@
         },
         {
             "id": "EVE-116/description",
-            "hash": "b4641384a86c81cf7bc9747bde3eab60da115acd6902e39a7d979f744b82a5dd",
+            "hash": "13312d4748384ddfeaab526df96c31a0cccb9d0ec68f67c1e5c76cf447499164",
             "disposition": "evidence",
             "reason": "Sensitive HR masking/reveal/retention scope has explicit Jonathan policy in a comment; completion status is not erasure proof."
         },
         {
             "id": "EVE-116/ec9c79b0-6d3d-4ffd-8f1c-28958f7799bf",
-            "hash": "ef96e2fc602b35f34be9ab93824f3c34c4cae976080c5f6b828998fc95260fab",
+            "hash": "005e8e057213607750fff16e90a9dfbacc30e51d7372388fbc4a501a4eb06732",
             "disposition": "decision",
             "reason": "Explicit Jonathan retention reference separates immediate access/exchange revocation, lawful evidence retention, separable PII erasure, holds and delayed crypto-shredding."
         },
@@ -5185,7 +5185,7 @@
         },
         {
             "id": "EVE-117/description",
-            "hash": "7830a2bfe609ba37a70c8ee342f19b238b1e4e8d9990687682dfa4ffe3f45488",
+            "hash": "5b2d6182cd700e0ebdf113de2423f9d93e530c87b66c7bb84d9d0f7c63ecae6d",
             "disposition": "evidence",
             "reason": "Signed paid-order issuance/comps/void/reissue specifies lifecycle, not a real payment or issuance authorization."
         },
@@ -5197,7 +5197,7 @@
         },
         {
             "id": "EVE-118/description",
-            "hash": "38e4cdb0f32f1acf494742005c95576ba6989e3df49d9b4e85ab254d7f3db7c2",
+            "hash": "2706dea6815699d923200963f22a2665178320ae1b8550ef4633a7670b3b4277",
             "disposition": "evidence",
             "reason": "Serialized assets/containers/labels are inventory scope, not hardware/library purchase approval."
         },
@@ -5209,7 +5209,7 @@
         },
         {
             "id": "EVE-119/description",
-            "hash": "235be4fbf29702a478e27913a0e84eee598efc763e685afa274626a5e4f1470d",
+            "hash": "ab8c43aa73e8b08e2f2c11a06e4b8631e22cee998c66a8801b462e7e2114b6cb",
             "disposition": "evidence",
             "reason": "Private enquiries carry exact/functional briefs, controlled supplier alternatives and catalogue intake; commercial communication remains approval-gated."
         },
@@ -5221,13 +5221,13 @@
         },
         {
             "id": "EVE-120/description",
-            "hash": "c2089021e3c85a859f12f264611a6f3ace4cdca3dd7f422add3a3da52a5f7d5c",
+            "hash": "77062237b0ec77e5c38abd13a552a2b54a103b855f3c75af03bc57d339b87778",
             "disposition": "decision",
             "reason": "Explicit Jonathan MapLibre/open-tile choice; spike must confirm criteria, not evidence that web/device/offline performance passed."
         },
         {
             "id": "EVE-121/description",
-            "hash": "6e581fd437f26db9c34d61179d75272139c4142d1298d47d08bc1a8fd04a70e5",
+            "hash": "fb6f69c61374de4d307e0f2863ce612bfe3316546f646f7150a3d6a035f9e020",
             "disposition": "evidence",
             "reason": "HR document/template/simple-signature evidence requirements do not establish legal assurance or vendor acceptance."
         },
@@ -5245,7 +5245,7 @@
         },
         {
             "id": "EVE-122/description",
-            "hash": "9a4de22b9bec08b8abb41aa87e845839b7a62b11d0022f742f8854dc386a53f4",
+            "hash": "5a6fcf70ae68ae212044be297a86e718f85e53143e4f8e67b152ba96d9d566eb",
             "disposition": "evidence",
             "reason": "Attendee own-ticket details/transfers specify same-app access boundaries without new authority."
         },
@@ -5257,7 +5257,7 @@
         },
         {
             "id": "EVE-123/description",
-            "hash": "6f7d0e06fedda850326e8746da521ce1a528a4f620c188fe16822d8af78af053",
+            "hash": "32a8d2179cb6a5ee807e24e2f744663e53271402a0a974a04e386048c2c8b432",
             "disposition": "evidence",
             "reason": "Inventory availability/reservations reference events/carts/plans; concurrency/expiry criteria are future checks."
         },
@@ -5269,7 +5269,7 @@
         },
         {
             "id": "EVE-124/description",
-            "hash": "e52f19b9c2312c4e4826217456c8171b64f674b02bcbd3bfcdf1bb919e28304d",
+            "hash": "ffc547fe2f0b19d73efbc8d0b0a43c08e04d91fd29929952e08ffe285da34ecb",
             "disposition": "decision",
             "reason": "D5-7 through D5-14 and D5-16 additions specify granular sourcing policy without named Jonathan provenance; attached detailed comparison document is unavailable in capture."
         },
@@ -5281,13 +5281,13 @@
         },
         {
             "id": "EVE-125/description",
-            "hash": "2ea8c4abab5c495d06789b6380de38388dab6cd84eddbeac56a6e397ee394fb7",
+            "hash": "0629969ef4cd685cf9156b68ded34fa74ddaac0d863739da13cb91e8199ef93a",
             "disposition": "evidence",
             "reason": "Event dimensions/budget-versus-actual are accounting requirements, not accepted financial results."
         },
         {
             "id": "EVE-126/description",
-            "hash": "88e388683184b42898ab2819de97f344eeeeef9ad097f12ae54fe8b0489c7f5c",
+            "hash": "2925d542664c8f72fca3a72c6e479197f9a429c334f4c104192c25b1a5dd2967",
             "disposition": "evidence",
             "reason": "Invoice/credit-note/receivable workflows are requirements, not authority to issue a real invoice."
         },
@@ -5305,7 +5305,7 @@
         },
         {
             "id": "EVE-127/description",
-            "hash": "64b703675a4cbf4049878bcdd4b0cd48c84b2d40dc75c9276ec7445f4afc19e6",
+            "hash": "db960cb1fd8908db39acb7b40f502bcef65172b26626179b66fb97023f42b638",
             "disposition": "evidence",
             "reason": "Bills/expense/payable approval controls do not approve a payment or vendor."
         },
@@ -5317,13 +5317,13 @@
         },
         {
             "id": "EVE-128/description",
-            "hash": "525dd921095df827af02b04c19e10551bd59b7b08913200d3b31bcf097f99012",
+            "hash": "1f7101fac0b8cf1a569e160c09fd63886a8e896aefb52995611d74a5e3a31239",
             "disposition": "evidence",
             "reason": "Crew profiles/roles/availability reuse worker/contact identity; no separate owner choice established."
         },
         {
             "id": "EVE-129/description",
-            "hash": "049f017ed53453ec7d13c909a00aa3cc7d3083bb582147bca57dd172582b59e7",
+            "hash": "4703998d56246559790974b615c34aec3e87bbe149f8ad09d7969d136536b2e6",
             "disposition": "evidence",
             "reason": "Crew requirements/shifts anchor to canonical event records; no actual roster approved."
         },
@@ -5521,7 +5521,7 @@
         },
         {
             "id": "EVE-13/7fb440f7-39c2-43c3-9543-430a7d7e1af1",
-            "hash": "adb11a29db4caa717900c41757218f51d6b713cc84758495e57ac657a3dcb95c",
+            "hash": "f569e1b4fe1c7c3cba5a7c02d6a09dfd6bba92169c8208e06552b5b1b37626c4",
             "disposition": "evidence",
             "reason": "Read full S2 research follow-up: implementation investigation and proposed mechanism, not an independent approval; later approved consistency policy remains separately recorded."
         },
@@ -5713,7 +5713,7 @@
         },
         {
             "id": "EVE-13/description",
-            "hash": "9ece60c805386d81a29413a6c2c77c51cd5d50f32ee476e1704c33dfb90da859",
+            "hash": "05bbdbdb9dfbaf917995e71e9f615cc7fc31c9d85f4a09b8fb85c775fe4a9200",
             "disposition": "decision",
             "reason": "Full body semantically reviewed, including architecture, reported owner directions, policies, historical spike evidence and modular-platform quality gates. Supplemental original origin:human messages verified the later scoped release of separate main-delivery permission, narrow validated reflection exception and Rambo deferral. Authenticated architecture/modular artifacts were read; public HTTP404 was not an access finding. Delivery and production acceptance remain separate; no source sections remain unread."
         },
@@ -5761,7 +5761,7 @@
         },
         {
             "id": "EVE-130/description",
-            "hash": "27c815733bb5100d245bcea7cc96342707021091006077a5bbf533d281faf9e0",
+            "hash": "38e671b54dd5aa5dfc9b922828c5e506eeabcfa86852b9c2463a0ca5bee51d05",
             "disposition": "evidence",
             "reason": "UK-first working-time/conflict packs are requirements, not legal certification or actual eligibility."
         },
@@ -5773,13 +5773,13 @@
         },
         {
             "id": "EVE-131/description",
-            "hash": "74c80b542ac2f37a96418b5ddb122216aa9470050da7a8eb8aa1cb08648d1199",
+            "hash": "b118e1a4f8ab4c83545683cec4f9bdc8e0488f4c276438bd6dcd8c06c06d1abe",
             "disposition": "evidence",
             "reason": "Assignments/offers/roster confirmation specify transitions/checks, not permission to book people."
         },
         {
             "id": "EVE-132/description",
-            "hash": "f65a1ba035b1680a60d3c456170b41f9fee85c734e4fc3a6b0d2151ab0954da6",
+            "hash": "62380ba1d1a8992567c7612c89d29eabf7d417de4e4b9b17c38160f91a492f8f",
             "disposition": "evidence",
             "reason": "Guest crew and single-use response links implement limited access, not wider worker-data sharing."
         },
@@ -5797,7 +5797,7 @@
         },
         {
             "id": "EVE-133/description",
-            "hash": "eb14ce7b706b627b5b585acc7758884037562a321e440ce9e226d025a9786452",
+            "hash": "2f1d99aeed9ddfccf7ad54cea0f9b5c88d278bac8f976ead2dd7ca706e396cfa",
             "disposition": "evidence",
             "reason": "Custom fields/schema augmentation/action-inventory exposure implement F14 choices without new owner approval."
         },
@@ -5809,7 +5809,7 @@
         },
         {
             "id": "EVE-134/description",
-            "hash": "96694c5efbdc00c6d2ff1196e43b9646b8009a6eca92f2795fbb596f7d3189b7",
+            "hash": "2e12f18f418660e336c3424ae38d2ad97039d33c804fdce2ec7c4c53035d96c0",
             "disposition": "evidence",
             "reason": "Roster-board/staffing-screen parity is required, not demonstrated implementation."
         },
@@ -5821,7 +5821,7 @@
         },
         {
             "id": "EVE-135/description",
-            "hash": "3e834e3f84196fb611106938e7d8b18e7a8affddcca10da4b492fc6f91dd506c",
+            "hash": "5fa18ae024f3968f74c1c307545263211c4b88eca6dd375314dc7dec44c4d9a6",
             "disposition": "evidence",
             "reason": "Role-filtered call-sheet generation/distribution is scoped; no live send authorized."
         },
@@ -5833,7 +5833,7 @@
         },
         {
             "id": "EVE-136/description",
-            "hash": "000470dddbbbffd11722ec9ba4f2959153356b7ce0a33541941a139b09f8e307",
+            "hash": "2a59905d65e2633bf76d4cefea68d2693c14f9c0e0cf7f7a98537dc5db76a13d",
             "disposition": "evidence",
             "reason": "Open shifts/swaps retain eligibility/approval gates; autonomous staffing changes are not authorized."
         },
@@ -5845,7 +5845,7 @@
         },
         {
             "id": "EVE-137/description",
-            "hash": "30289132642550978ae6456828fd91ce59ad354b943897444e46e2f50d902a74",
+            "hash": "4ea13344d175af88fdb6dcefd0562dbd569b48466fe5733855d81200cef46af5",
             "disposition": "evidence",
             "reason": "CRM pipeline/Event conversion is specification evidence; parent pipeline choice remains proposed absent owner selection."
         },
@@ -5857,7 +5857,7 @@
         },
         {
             "id": "EVE-138/description",
-            "hash": "c30e7821ee32648aaa9da5a1e77e23ffc77a077b2c127d31b7e9d366c59aa3b2",
+            "hash": "415e58932270c60da8d7fd2dcfe0fbe54aaffd38aad5b35eef64efce9406ef30",
             "disposition": "evidence",
             "reason": "F2 timesheets plus payroll coordination establish shared ownership requirements, not independently approved/delivered integration."
         },
@@ -5875,7 +5875,7 @@
         },
         {
             "id": "EVE-139/description",
-            "hash": "ff8f3d5a5bf282b480255ece24381d9440c0a920a5d0bddb3e5501db32de7bf2",
+            "hash": "564ea0e15f1f9a8d353da9169c9a24d24b9b971b1ad28914959e2037d8c0b768",
             "disposition": "evidence",
             "reason": "Mailbox/calendar ports, forwarding fallback and vendor gates specify proposals, not accepted provider connections."
         },
@@ -5899,7 +5899,7 @@
         },
         {
             "id": "EVE-14/description",
-            "hash": "2acb66207f8d6b2ea8431221c77b2906f63c27550546011795d2f816128a57ea",
+            "hash": "b3fe6895f6e4deb1083a1644b432b59b5291d9fac395d595e0403d3530d79f92",
             "disposition": "decision",
             "reason": "Defines bounded throwaway action-projection parity research and explicitly separates spike dependencies from main adoption."
         },
@@ -5911,7 +5911,7 @@
         },
         {
             "id": "EVE-140/description",
-            "hash": "aa25a115b3528b44d799548e5f45b1e2fb8247f0834c2797eea7bc9872e98b50",
+            "hash": "a36874e0e7d3bcc4762cd40f657b661df7a47cfb0f66bab07e0b369498f9bd7b",
             "disposition": "evidence",
             "reason": "Read-only ICS feeds specify initial integration; no two-way calendar vendor approved."
         },
@@ -5923,7 +5923,7 @@
         },
         {
             "id": "EVE-141/description",
-            "hash": "5e466b5de52a5fc522bd8d5bed463058acc7c2d1e152c7ee28582079e578a6a9",
+            "hash": "9046849c61a49bf7fe93716d22370c2bf5dbebac6788c95addc6e6497d7b910b",
             "disposition": "evidence",
             "reason": "External contact self-service is restricted to own details/consent, not cross-tenant data access."
         },
@@ -5935,7 +5935,7 @@
         },
         {
             "id": "EVE-142/description",
-            "hash": "468ff794828f235c64e72a81c8afdda3712f0bdee6220173de5a745384ef1b70",
+            "hash": "711a302e0ae3bcb3c50478138e463051a4510ae816980e79811cbc69bf9efa88",
             "disposition": "evidence",
             "reason": "Deterministic roster proposals and explanations retain assignment confirmation; no actual roster accepted."
         },
@@ -5947,7 +5947,7 @@
         },
         {
             "id": "EVE-143/description",
-            "hash": "11d74909209b0214faffbdcd834307392c923a29f68a1ce244fdfaedb3c4a618",
+            "hash": "2ca6979f0714614b1d5700efab830167ffb5f8e41f5e51d1f153d32708ead2a8",
             "disposition": "evidence",
             "reason": "Maintenance/fuel/mileage/cost export requirements do not prove inspection or accounting posting."
         },
@@ -5959,7 +5959,7 @@
         },
         {
             "id": "EVE-144/description",
-            "hash": "1785dfef9700d1b8c169a8c663f5e093fb10dd4517569ead7a56d5cb24419abd",
+            "hash": "6f5fa748491d9ea73443375064b6ea1eb3a41a716283a3c8096cacb78c4bb7d3",
             "disposition": "evidence",
             "reason": "CRM-agent summaries/follow-up/health checks remain permission/approval constrained; no explicit new owner decision."
         },
@@ -5971,7 +5971,7 @@
         },
         {
             "id": "EVE-145/description",
-            "hash": "809d38b9a634373b7a0284a22e1d6bff745cf7d8fe87adb84617f539b955e4a8",
+            "hash": "68b777c250f084ecce98297ba9babba18915a53a4e3bd7bfb3f2b6cb050e8b9a",
             "disposition": "evidence",
             "reason": "Unit status and ordered offline queues preserve provenance/DispatchBoard authority, not live safety deployment acceptance."
         },
@@ -5983,13 +5983,13 @@
         },
         {
             "id": "EVE-146/description",
-            "hash": "9a5121ec793ac2c464a77e60a6d6c2b89cb7a037dccfbf7dc3b8f4d34e305782",
+            "hash": "c1972c428b03f560126edc58189c3f38ea9e1b6922d235015e4887cf536d9395",
             "disposition": "evidence",
             "reason": "Sites/levels/import/calibration specify map reference layers; conversion-library/vendor licences remain gated."
         },
         {
             "id": "EVE-147/5e4ac4bd-3e3c-4994-b75c-c711e5f0d087",
-            "hash": "497ec971e24e1f48db969664cac18ca9c0526f74a827a75c0e464596b998b8f3",
+            "hash": "e7e4830e8ccce95a97a017c3e903b9c36c1c3f3f1774e20e7b98636939919bee",
             "disposition": "decision",
             "reason": "Explicit Jonathan A2-A4/S2-S4 approval reference; linked decision sheet is unavailable in snapshot and no dependency/implementation approval follows."
         },
@@ -6007,7 +6007,7 @@
         },
         {
             "id": "EVE-147/description",
-            "hash": "f68da5203bd51ff84203f9458c76752c21facd862a56567ef2c1fc7c8417fa7c",
+            "hash": "4d1952166173f8a6b24dc54d255ffef668a3c442a732e853785875d6c9e16850",
             "disposition": "decision",
             "reason": "Binding owner emergency human-initiation policy distinguishes ordinary armed cues and independent certified systems; versioned F1 preset bridge does not duplicate playback."
         },
@@ -6019,7 +6019,7 @@
         },
         {
             "id": "EVE-148/description",
-            "hash": "cadca12c81ea7397859f07e982c49e103589e4e2138c02f7e844104a176fceef",
+            "hash": "c2382a50195d7c7369d5d0a6b6882f5dd8dc77fb76cb3f607c3fe7c4ba2a91f2",
             "disposition": "evidence",
             "reason": "Crew MDT incident/status/messages/preset surfaces do not expand crew privileges or allow emergency automation."
         },
@@ -6031,7 +6031,7 @@
         },
         {
             "id": "EVE-149/description",
-            "hash": "948ecdcf405e646ceec31311ffb5bffcc09d5de673b529f6cae8e0d6139fa1ba",
+            "hash": "ec497ee7e4edd0346176a9ef5a9c5f562270c34fddb775288b3ad21c90255f95",
             "disposition": "evidence",
             "reason": "Prep/pick/offline scan-out/in preserve append-only movements; no completed reconciliation proven."
         },
@@ -6049,13 +6049,13 @@
         },
         {
             "id": "EVE-15/5ce9da61-4401-40bd-a013-ee9e1f9f30e6",
-            "hash": "23fc5fcf69ae49591b4e4b5bbc7323469c1bd33f932444f6179f964a9efa4eda",
+            "hash": "30904d4e33b436e5f8341ea1664c902fb8afd2a6bf1bd4171c6e1320f1123b0c",
             "disposition": "decision",
             "reason": "Research report proposes a P1 implementation order after a 126-row inventory; its upstream protocol gaps are evidence, not an approval supplied by completion wording."
         },
         {
             "id": "EVE-15/description",
-            "hash": "435d503b3e9eefb665e9d31736e49b8b072b3af5a73def85ff7bd1e0c11e364e",
+            "hash": "68f6f71656b47b1afd0a15f09ebf05fdd216698a60bf637007f207b730236c5a",
             "disposition": "decision",
             "reason": "Specifies pinned, exhaustive capability classification and protocol conformance research rather than framework implementation."
         },
@@ -6067,7 +6067,7 @@
         },
         {
             "id": "EVE-150/description",
-            "hash": "a078e34c136bdb140ea7272ae7dde529563467cb79baf7a8c1ee81b53dbb9acc",
+            "hash": "28a89d6c26adfa97b23981336e37ea9d3f3197b8ad0911723c3d2323bd9531cd",
             "disposition": "evidence",
             "reason": "Discrepancy/damage/quarantine workflows retain review/audit; not safety sign-off or delivery proof."
         },
@@ -6079,7 +6079,7 @@
         },
         {
             "id": "EVE-151/description",
-            "hash": "feef1c319ad2b4ddc070aae669585d317da9c4978ff11fe0da7dc3600dcd903e",
+            "hash": "893695679899f643e6484dcb9ce2cd4b955d53bc6df7f5c7dfcd26f0a5caf59d",
             "disposition": "evidence",
             "reason": "Equipment lifting/electrical maintenance/inspection requirements require competent evidence; specification is not certification."
         },
@@ -6091,7 +6091,7 @@
         },
         {
             "id": "EVE-152/description",
-            "hash": "f522e0cf4215cf06c6649f5b678c148ccaf0bfd1e245067ad5092cd686587765",
+            "hash": "003c9edcb12eb27eab2321eda6bfefd58c15d6c414cdca9bf20ec3d073ae747c",
             "disposition": "evidence",
             "reason": "Per-layer Yjs and derived feature mirror define authorization/convergence requirements, not approved renderer performance."
         },
@@ -6103,7 +6103,7 @@
         },
         {
             "id": "EVE-153/description",
-            "hash": "a9753018524e95a4025362c599704e89bd941db1947626e2fc7c4bc76d43af50",
+            "hash": "c3ac21d15d7c257a6f8398451e90b32cc53d70deac9fa5c59eeab4cb858882ee",
             "disposition": "evidence",
             "reason": "Onboarding/offboarding/access removal are requirements, not executed revocation/retention proof."
         },
@@ -6139,7 +6139,7 @@
         },
         {
             "id": "EVE-154/description",
-            "hash": "36c2c85f24d09aef25e6887f655aae53fc2bc571aaeeb1e2ab4462aa28b71bc5",
+            "hash": "efa015848f1b0a3ee261074e9bb20c61717025a7e4c70d238d5eabc5ba0e59fd",
             "disposition": "evidence",
             "reason": "Qualification/eligibility scope is evidence; explicit Jonathan evidence/trust/assessment/retraining comments already classified decision are skipped."
         },
@@ -6151,13 +6151,13 @@
         },
         {
             "id": "EVE-155/description",
-            "hash": "9346cf7a7140e05cceca4b1209836bd42d9c35b6374d7246e730325930a36504",
+            "hash": "ae5ba45f70bc03568d237430d130ff05cd35f0ae1bf836c2ca9e1e31e87b1c58",
             "disposition": "evidence",
             "reason": "Custom-record grants/generated actions implement declarative Studio scope without arbitrary code approval."
         },
         {
             "id": "EVE-156/description",
-            "hash": "ea97d1e68dbc29bbf6c04fd20ee2220283701b45bce7a03daa79ef4c52deed3d",
+            "hash": "8371b9623cc3a106e2011e2a70ff158c643c9d57e949c0d92872faa141944cf2",
             "disposition": "evidence",
             "reason": "Manual right-to-work/background-check evidence/reminders do not approve a certified provider or automatic clearance."
         },
@@ -6175,7 +6175,7 @@
         },
         {
             "id": "EVE-157/description",
-            "hash": "c3fa9478e65af62031562add2ed25a63e234f9632e2e36617a6c7de7704d01cc",
+            "hash": "572cb1419e5db3a9a89f04e2e317bcae3e138d4c2a877b468ad41aa5c540dd28",
             "disposition": "evidence",
             "reason": "File-first bank import/matching/reconciliation is a specification; feeds remain separately approval-gated."
         },
@@ -6187,7 +6187,7 @@
         },
         {
             "id": "EVE-158/description",
-            "hash": "5e25fb20c1e0a6d3eaa0657d43ea2b2d939b88b3ed27afcf89e7277facc89800",
+            "hash": "81a7ff6f05c0f5e51d031f55c34a0b9b3b2ab7caf7eb96720da3df2413c992f0",
             "disposition": "evidence",
             "reason": "VAT/MTD requirements do not establish owner selection of the still-proposed parent tax option or tax-service acceptance."
         },
@@ -6199,7 +6199,7 @@
         },
         {
             "id": "EVE-159/description",
-            "hash": "b427d7da3c8fafb5e54c1ac2343afbd6fdc7f7c61a076fb6e2b87675495baead",
+            "hash": "6df431942286b3cf0e0174809380fd25b3014efb8c4ea269236e1e3f75cc40c3",
             "disposition": "evidence",
             "reason": "Financial reports/event P-and-L/exports are goals, not independently verified ledger results."
         },
@@ -6229,7 +6229,7 @@
         },
         {
             "id": "EVE-16/description",
-            "hash": "c38f754a5da854aba15110f0b944994705793ecf7cf10e84017113aefe11588f",
+            "hash": "e5840ea3dfc7d90cecd595b6c8c2ecafc8efbbbae72dbec22119548af5e13bbc",
             "disposition": "decision",
             "reason": "Requires target-specific executable federation proof and separately preserves the initial declarative-only extension lane; web and bundling evidence cannot establish native runtime support."
         },
@@ -6247,7 +6247,7 @@
         },
         {
             "id": "EVE-160/description",
-            "hash": "e957da6f3e6c8a127c2b1754d9c462c5be75e504fea61ee3f6d6380ac2cd58c7",
+            "hash": "c0f4f30ecf99b5e279cd29d3202bcd45669d4b42ab5784ad5758ce3480309e5e",
             "disposition": "evidence",
             "reason": "Period-close/year-end/migration export specifies integrity controls without approving a production migration/close."
         },
@@ -6259,7 +6259,7 @@
         },
         {
             "id": "EVE-161/description",
-            "hash": "166ef2889e4cca9624c6541b85412e155ab7c85cef35287595a7120dcf080136",
+            "hash": "3c7c59050f0f485d76fae8d22f1e43af75d450f330b7d47db5ddcc1c16220d3d",
             "disposition": "evidence",
             "reason": "Older public availability publication opt-in is separate from later default-on private matching; it does not authorize disclosure of hidden stock."
         },
@@ -6271,7 +6271,7 @@
         },
         {
             "id": "EVE-162/description",
-            "hash": "a8c43d50538fcb952660bc20126655388a75a0ecb6515eb7227613de0f03ab4e",
+            "hash": "deca830b4e66cc614c36e3538b8b6bda4565a99f2f69d78e2f86c73a4b150532",
             "disposition": "evidence",
             "reason": "Online check-in/scanning/admission ledger tests are requirements, not demonstrated real gate safety."
         },
@@ -6283,7 +6283,7 @@
         },
         {
             "id": "EVE-163/description",
-            "hash": "15bf93c5e7695083d4e74580fd1305875c9835ac5594d5a1b57f8d3004a49fc2",
+            "hash": "a2260815b8d3ac9c0aa0f2d49a2130b3a9743b47fb229ca2dd50b87cf8e2c336",
             "disposition": "evidence",
             "reason": "Verified reviews/responses/moderation implement marketplace scope; no live solicitation/publication authorized."
         },
@@ -6295,7 +6295,7 @@
         },
         {
             "id": "EVE-164/description",
-            "hash": "482be1661b5d95116a4cea55d56931d542ee673f81785428ebdfb2cd5062a9ff",
+            "hash": "77e94701a5ca80279b2fed1eb4307e8fa5c44b5f0328cf705b107a1ff6c5717b",
             "disposition": "evidence",
             "reason": "Vendor listing insights/privacy-limited reporting are requirements, not observed traction/delivery."
         },
@@ -6307,7 +6307,7 @@
         },
         {
             "id": "EVE-165/description",
-            "hash": "dbc9599998962f32e2f5b46b28eda4181498e58dc8efab5985ef03ec4c3f3ad9",
+            "hash": "9d527140517cd46d30fb89e22d6a962b9ea7131ff13421facd42c00c3e71bdf1",
             "disposition": "evidence",
             "reason": "Supplier sourcing/quote drafting retain manual outbound gates and injection evals; no supplier contact or award approved."
         },
@@ -6319,7 +6319,7 @@
         },
         {
             "id": "EVE-166/description",
-            "hash": "d559e348b1d29eefad369510b71b8462beeba1387565751b8910f9141e3ce1ae",
+            "hash": "fbddf91ae7b770bf921fe43a539021463808469f9a37046a736d6ace8ef1ae05",
             "disposition": "evidence",
             "reason": "Full event-model specification and fixed canonical-name claims; no independent owner approval in this source. State machine, sync defaults and grants remain specification evidence."
         },
@@ -6331,7 +6331,7 @@
         },
         {
             "id": "EVE-167/description",
-            "hash": "4c9edf35f173654981aa35118c1cacdd9dc43d862ddc815a8f4c0f64850589fd",
+            "hash": "49b8bd08e64475cd01d557b30f7e976699061fec49dcd3371c64a7af868f51bc",
             "disposition": "evidence",
             "reason": "Collaborative-document and rider planning specification; sharing, revocation and confirmation tests are requirements proposed for implementation, not approval evidence."
         },
@@ -6343,7 +6343,7 @@
         },
         {
             "id": "EVE-168/description",
-            "hash": "07d0facdaa9dda725198e7b44ec0e17cec37829c61cd05c653ddf3eb4cb988bf",
+            "hash": "340217eaac2b17b0f95c76e0c2688cb3ecdaf74ec91d86606c8674c0847ec54f",
             "disposition": "evidence",
             "reason": "View-definition, patch and protected-control design; references parent decisions but adds no independently recorded owner choice."
         },
@@ -6355,7 +6355,7 @@
         },
         {
             "id": "EVE-169/description",
-            "hash": "725b1b527d24dbcbbb44b4b959010909c4d31e6975e141f6da42030b5598b07b",
+            "hash": "c01b87e631bb62de7cad9d07fdbcc2e9780e00efa72b63c8bb7680e1edb43a88",
             "disposition": "evidence",
             "reason": "Run-of-show timing and publishing specification; cited parent D3 is not reproduced as a new owner instruction."
         },
@@ -6391,7 +6391,7 @@
         },
         {
             "id": "EVE-17/94eceb77-6ac3-41ed-8ec8-61b08ffc35c2",
-            "hash": "2b7b08acf7ef9ce0a2c98d7378bcba64e2fd8003137476e974b92b36fc9bf62f",
+            "hash": "b0772ea00cc40bb9eedab010cb4c630169dbf50191fbd7eb6e07ba961e9f7368",
             "disposition": "evidence",
             "reason": "Mirrors the later approved A2-A4/S2-S4 policy and explicitly grants no dependencies or implementation; concrete architecture-register reconciliation remains central-owned."
         },
@@ -6409,7 +6409,7 @@
         },
         {
             "id": "EVE-17/description",
-            "hash": "e6aa3f4e80636b240591bd4f8a586a8cd9849819357d6824073eef5d8047923a",
+            "hash": "4e8d54e96202c243eb1ec669c0aa78ce423db6e91227159094e45658b6e90835",
             "disposition": "decision",
             "reason": "Requires record and document convergence, durable offline queues and revoked-write rejection to be evaluated together on the prescribed SQLite/Postgres foundation."
         },
@@ -6433,7 +6433,7 @@
         },
         {
             "id": "EVE-170/description",
-            "hash": "5eb39e9596b7af18ff09aee3a2419956508537af0ac9731904773e8d4e54e28b",
+            "hash": "eb96e8a36be9d1942440b32f2e3edcce32ed1c651921b60f0e2258e88eeb9eb7",
             "disposition": "evidence",
             "reason": "Catalogue, Money and tax-resolution implementation design with rounding and storage proposals; no approval provenance here."
         },
@@ -6445,7 +6445,7 @@
         },
         {
             "id": "EVE-171/description",
-            "hash": "48b6676e1be6bb5ba12ae37be65a44b6371f563dd513c7bf47c1a57289dcfb9c",
+            "hash": "7f44c39fa36aeea2acccf1e7383c534476fdb7de44739eb18202314e78b518ee",
             "disposition": "evidence",
             "reason": "Itinerary, calendar and sensitive-data specification; opt-in fields and regeneration behavior do not themselves establish approval."
         },
@@ -6457,7 +6457,7 @@
         },
         {
             "id": "EVE-172/description",
-            "hash": "9bdb8a924a40b02be01d22127633da339f4b96cbd6d4e16305d22d4dad9c1fd4",
+            "hash": "6f8a0c1abdc80d7c43e9ccb888e7583c9750c10e94e43664e60d815ef338bc95",
             "disposition": "evidence",
             "reason": "Cart and line-provider contract specification, including offline modes and expiry proposals. A reference to an agreed parent boundary does not approve all the detailed mechanics."
         },
@@ -6469,7 +6469,7 @@
         },
         {
             "id": "EVE-173/description",
-            "hash": "8270b850c011703dbeb56269ec22c8044966d15229ba27ae031b0d021314c24b",
+            "hash": "0ad1611f1dd0ac518453dab7089f90af8efc7ca947c2fd6a9035d5a40b7817d5",
             "disposition": "evidence",
             "reason": "Cue-list, numbering and export design; console-specific adapters expressly await a real target and their own issues."
         },
@@ -6481,7 +6481,7 @@
         },
         {
             "id": "EVE-174/description",
-            "hash": "acdfc5ab8260603026d1340e41430e0f198b92f2ec73f5aa3be7fed70ab89ce2",
+            "hash": "dc68103832b8651b4cfdbfbccdc3a0fa28c43f391ed52a5ef9d67f6d7e837dc3",
             "disposition": "evidence",
             "reason": "Gateway proposal explicitly withholds vendor account and SDK approval pending D2; recommended connected-account provider is not an authorized integration."
         },
@@ -6493,7 +6493,7 @@
         },
         {
             "id": "EVE-175/description",
-            "hash": "068f5c64ee0803486372d726efe65196be9e667331094fdd01d1692dc1bad639",
+            "hash": "d2e6fcf29c5c367fbf2899e783fef1cf22d3544d653e2852240f0a9299de4740",
             "disposition": "evidence",
             "reason": "Storefront and checkout specification with legal-copy and test proposals; no recorded approval of those details."
         },
@@ -6505,13 +6505,13 @@
         },
         {
             "id": "EVE-176/description",
-            "hash": "aafcf5bfaa4fead8538cc2aafcb35725f52fb12789f3f91bb89381379253cf6f",
+            "hash": "45ed8d3277e529fd9c469b97dd5f1bb1a50b3ca8f8a451d06ef8d74bb20aa7af",
             "disposition": "evidence",
             "reason": "POS and offline-sales planning, explicitly blocked on offline-card and capacity decisions; test targets and zero limits are not validated approval."
         },
         {
             "id": "EVE-177/description",
-            "hash": "459cefcf8d48d7312d86920519fd0c7b624e8b722bbcbc34e9c13e9f115990cc",
+            "hash": "932b9d7a70968c874be91028878f8e266c2c4bbcde99a4a5de050152a0c9a078",
             "disposition": "evidence",
             "reason": "Acknowledged messaging specification; in-app-only v1 is labelled recommended, not newly owner-approved here."
         },
@@ -6529,7 +6529,7 @@
         },
         {
             "id": "EVE-178/description",
-            "hash": "22deb27d1001e2f9be157a4dfbd440109bdf6f853ad9a57bc8d460ade31ebfa3",
+            "hash": "ce2fd04d6189a7266b6109847934a9c2d567fa401c5f5b6443b11f7500ab59d9",
             "disposition": "evidence",
             "reason": "Map editor implementation and performance specification; UI component ownership and engine dependencies are cited, not independently approved here."
         },
@@ -6541,7 +6541,7 @@
         },
         {
             "id": "EVE-179/description",
-            "hash": "4bed685ce7dd100f95507420ba6b26d3be805efeb73e710889b7dd6a3eb8cd44",
+            "hash": "02d8e697f1aaf323ad364a603b72917e8349a320ded804f65abceaeefbd0a93f",
             "disposition": "evidence",
             "reason": "Leave-ledger and UK-rule-pack planning; jurisdiction pack is recommended and expressly requires adviser review before launch."
         },
@@ -6565,7 +6565,7 @@
         },
         {
             "id": "EVE-18/description",
-            "hash": "7accef25f379960077fc3ae4e2fe8646bd3af43cce1f14c6c92c85febcc93f09",
+            "hash": "dd74fe06c9fca0757d2ae5c042936786b167dacfe5688f87a5c09e07e09039e9",
             "disposition": "decision",
             "reason": "Requires independent-runner sharding/drain/crash measurements and truthful delivery guarantees, with no exactly-once claim or production deployment."
         },
@@ -6577,7 +6577,7 @@
         },
         {
             "id": "EVE-180/description",
-            "hash": "4881a3708a3ce3e8e3fb7cad394d0f7eaac6f33a9ac652d64d5c6012577d19cb",
+            "hash": "de16266fdc3003d0685277db5712365a719438716e17000c4184ad2da01e39e3",
             "disposition": "evidence",
             "reason": "Symbol library and linking contract design; starter quantities and footprints are planning detail, not an independent approved policy."
         },
@@ -6589,7 +6589,7 @@
         },
         {
             "id": "EVE-181/description",
-            "hash": "64bc3c725517774e47ab0af796ae02ccf09aca4d84ad2bd1d36bba1143d934eb",
+            "hash": "52545e8a5697db52d4f3cdc377edac50b38ad95a5f3cb30bc58fef4cdec18d29",
             "disposition": "decision",
             "reason": "Together with EVE-205 explicitly records the shared single-collector boundary and opt-in current-shift crew scope. Extract only that reported settled contract; reporting intervals, retention values, dependencies and execution are not owner-approved by specification existence."
         },
@@ -6601,7 +6601,7 @@
         },
         {
             "id": "EVE-182/description",
-            "hash": "068005e63948f67be542ce2c075d85433e429b3f0b8948d0f1f1ceb7a12825bd",
+            "hash": "bd2f9885538b027f36effd4fadef4705d0d2988a4850e9ffdd89e57df14e6696",
             "disposition": "evidence",
             "reason": "HR self-service, agency and offline-site-check screen specification; device demonstrations and federation are prospective, not proven."
         },
@@ -6613,7 +6613,7 @@
         },
         {
             "id": "EVE-183/description",
-            "hash": "bf6e710a7b137e0961981287a7d01ea4bca15a0116528292fe99177be00bfe48",
+            "hash": "5191a90ebda3bfb351bc05b340f7b080c19686c0236f39dd09eace531edfa408",
             "disposition": "evidence",
             "reason": "Geometry and rule-check planning with indicative safety figures; cited guides, including a subscription-only guide, were not accessed or legally/technically validated by this review."
         },
@@ -6625,7 +6625,7 @@
         },
         {
             "id": "EVE-184/description",
-            "hash": "50136ccaafc64b74c7227213ae54c336417924ee38c675ab0fc4b31009df2d2a",
+            "hash": "64fb95ea763cd4d70935e0f6d5ab582a44e21d817895a235a3e1ea1f6cc5fb1a",
             "disposition": "evidence",
             "reason": "Telematics port and fixture-adapter proposal; no provider SDK or vendor sign-up authorized and future provider adoption is conditional."
         },
@@ -6637,7 +6637,7 @@
         },
         {
             "id": "EVE-185/description",
-            "hash": "7d784fe1f1ae3776afec36ff4e91a126896271b6624f14cb99a347bf2e757c16",
+            "hash": "cf81f902aa3efcd317f2025e100c062f7914e33ed561e5942109608b0b711c1a",
             "disposition": "evidence",
             "reason": "Studio change-set and rollback implementation design. The described interim path and replacement are not evidence either path has shipped."
         },
@@ -6649,7 +6649,7 @@
         },
         {
             "id": "EVE-186/description",
-            "hash": "a94df3113baea67e72b858ec10210e8d30fba267ff91f13e2a4c480b0f18fb69",
+            "hash": "446ac009a5033443023f39121a304ad712f6e43e4366eb09df5605d7340299b6",
             "disposition": "evidence",
             "reason": "Fleet/dispatch watcher and approval-test specification; proposed agent operations must still honor later emergency human-initiation policy."
         },
@@ -6661,7 +6661,7 @@
         },
         {
             "id": "EVE-187/description",
-            "hash": "514eeeab3529830f7736a79d59a05a03c09e77e395e3a433911d2d7ff8acfb2f",
+            "hash": "b15c402a5656c3b90d3a0eda01fc4ee683aa9e0f5fc72eaf99bee1ee172b2f1c",
             "disposition": "decision",
             "reason": "Explicitly reports a dated F6/F11 ownership agreement on purchasing, goods receipts and accounting. Extract boundary as reported settled requirement, not approval of the recommended purchasing design or costs."
         },
@@ -6673,7 +6673,7 @@
         },
         {
             "id": "EVE-188/description",
-            "hash": "36b3ddf91eae58643801eb7f9811506ef6595ec6ea209cbd70ec2c088f3dc567",
+            "hash": "aad39eeebde4b282b02aa1e5ec19b6eba804fa894183db095a89bde2cbff4f1c",
             "disposition": "evidence",
             "reason": "Sub-hire workflow and supplier-ranking specification; approval gates are designed requirements, not an actual supplier commitment."
         },
@@ -6685,7 +6685,7 @@
         },
         {
             "id": "EVE-189/description",
-            "hash": "d43a23fe26b6286e9b735d8c569864cebbe693f85ad3759d791163240e42dc50",
+            "hash": "e7eec8d59af10154d2ba7b607c45337148c5118c4663673d876710e95c780f2b",
             "disposition": "evidence",
             "reason": "Offline stock-count and adjustment design; snapshot arithmetic and finalization tests have not been executed or approved by this source."
         },
@@ -6709,7 +6709,7 @@
         },
         {
             "id": "EVE-19/description",
-            "hash": "48ffb611b1458313ba61110708c90c911c90440cabc59705638e7503b3ef443c",
+            "hash": "5549d1a6abc3f881820a85c0cf9108574c5e1cee34a4e7e3cbed14168459bba7",
             "disposition": "decision",
             "reason": "Requires a source-backed runtime/signal matrix and neutral telemetry contract while withholding project provisioning and main changes."
         },
@@ -6727,7 +6727,7 @@
         },
         {
             "id": "EVE-190/description",
-            "hash": "890206ae4136a62eb3a62c06c0cb07f3998caa337d243e74cea5ead34d22b3af",
+            "hash": "bb0bb64484ee4c1a182d14684dce0316f0ea457256df7ade78e9f28887abf887",
             "disposition": "decision",
             "reason": "Explicitly reports the same dated F6/F11 receipt-versus-period-export agreement as EVE-187. Depreciation and average-cost methods remain recommended rather than approved owner choices."
         },
@@ -6739,7 +6739,7 @@
         },
         {
             "id": "EVE-191/description",
-            "hash": "43a01062f1a0bd90c814e75684c11cc6afea190efb77a000879b9b50839665d9",
+            "hash": "e44fbcec05436416248f55619d80fe6a50e62a098a116bd89c96bd08781f2c6f",
             "disposition": "decision",
             "reason": "Attributes rule-builder approval to Jonathan and expressly replaces the separate Studio automation design with the F3 engine. Later step extensions are still proposals, not blanket owner approval."
         },
@@ -6751,7 +6751,7 @@
         },
         {
             "id": "EVE-192/description",
-            "hash": "961f6e6ca4a991c07d238352cae6d63090e83d9ff56b721e3ae384d24bc3ab4d",
+            "hash": "aadc708a33f30c355613b5978af34a2628539be0e2815d3e5fe141f08f0cff88",
             "disposition": "evidence",
             "reason": "Explicitly proposed offline-scanning design; signed snapshots, expiry, duplicate handling and performance criteria are not accepted operational proof."
         },
@@ -6763,13 +6763,13 @@
         },
         {
             "id": "EVE-193/description",
-            "hash": "d285209ad6fab25045744c268f930fd40c6fecd1760dd59efbf25028f307b399",
+            "hash": "2506edc128fe35e7b80c31d5ea772d0804c39bfd083abee701cb6aea8404540d",
             "disposition": "evidence",
             "reason": "Explicitly proposed box-office quota design; reported F9 coordination does not authorize device signing keys, offline sales or physical admission execution."
         },
         {
             "id": "EVE-194/description",
-            "hash": "1782378c497076f57db070efccda038451e0ce76b2186edb4a85829cf947c27d",
+            "hash": "d0ae1728316cf700f6fecbe31c46ad0ae6e95c50f4fa882be196e92c6e97cd78",
             "disposition": "evidence",
             "reason": "Explicitly proposed waiting-list and resale design, including pricing/legal and compensation assumptions requiring validation."
         },
@@ -6787,7 +6787,7 @@
         },
         {
             "id": "EVE-195/description",
-            "hash": "c2807c0ba0f22cbaf96f5544496baacd7ea5da7646059e1328e90a6b294c0f77",
+            "hash": "d5a7b9dcb480065d2d4c69285cf6912f2c3b5a029910a5ab0537ccc1c9f455e6",
             "disposition": "evidence",
             "reason": "Explicitly proposed ticket reporting and personal-data retention specification; no approval or launch evidence for the 12-month default."
         },
@@ -6799,13 +6799,13 @@
         },
         {
             "id": "EVE-196/description",
-            "hash": "c0506f8be149cb7381f589d4677530c002e110b3b98a9b96873ba8c59d2949fc",
+            "hash": "9ece3010e32ab0a0e5eab956bb0d2e96614f3d4a2dd0355fe308776c06ce8624",
             "disposition": "evidence",
             "reason": "HR watcher, evidence-reading and compliance evaluation plan; human-only lists and proposed automation do not prove implementation or approval."
         },
         {
             "id": "EVE-197/description",
-            "hash": "08c7122f963dfa8a7d95a9c634c0bb287d6c24d18198ae29b6938b1ea77a47e9",
+            "hash": "237da3420da8db0681cfd77748ccc2be5af77855bd2b09c4ac565b1e3a310cf4",
             "disposition": "evidence",
             "reason": "Studio and AI-field design with budget and engine constraints; references earlier AI direction without a new owner decision here."
         },
@@ -6817,7 +6817,7 @@
         },
         {
             "id": "EVE-198/description",
-            "hash": "6853e2cede91e887c24bf2751a9c39437c81ade7fe54e8ee8d88b8e857487fbc",
+            "hash": "7b8ef94da3fad1480f204d8d6c4d6db9fe5cc346cdf2ff0a257b8813ffaf1318",
             "disposition": "evidence",
             "reason": "Inventory agent watcher and evaluation specification; suggestions and confirmation paths are prospective requirements."
         },
@@ -6835,7 +6835,7 @@
         },
         {
             "id": "EVE-199/description",
-            "hash": "c3d00ba582b06484fd456a67e96bac7853ce26079c2328d60e907d2133ac310b",
+            "hash": "faacb9ef711601ee16d1ffec2ef4c5f62761423a75c319bd2cdd52610bb1fdb7",
             "disposition": "evidence",
             "reason": "Quantity/export and tiled-rendering design; renderer approval is expressly outstanding and dimensions are acceptance targets, not measured results."
         },
@@ -6853,7 +6853,7 @@
         },
         {
             "id": "EVE-2/description",
-            "hash": "c0e7212e51744330a8fd367ca368f39d648d4c0ad1bf5fa88d0089bb971a1bbf",
+            "hash": "8babeca2e21b80340ad9d924a30b11f28725f297fff5127f59d708b20623bacc",
             "disposition": "evidence",
             "reason": "Historical Discord compiler mismatch report and linked checklist; neither the checklist nor archived fix establishes current platform approval."
         },
@@ -6865,7 +6865,7 @@
         },
         {
             "id": "EVE-20/description",
-            "hash": "443caab4766d1270a5706db598d4dfabaf60be80e483deac4ece99872fa788bd",
+            "hash": "9dae7d02df3707c7c26abb96a53410da12f34ae036111376599893f891aca8b6",
             "disposition": "decision",
             "reason": "Requires sanctioned provider/identity/billing evidence and forbids unofficial tokens or silent funded fallback; launch choice remains a separate decision in the description."
         },
@@ -6883,7 +6883,7 @@
         },
         {
             "id": "EVE-200/description",
-            "hash": "8eaf924766dc7e9054e51a75fc0226c73343f31ec5626918f528f6f801687d94",
+            "hash": "8cd7e3a64b539ca3a4f265b64b82e7400084b5b7a885c389aae9af4f52b4905a",
             "disposition": "evidence",
             "reason": "Revision/share-link and external-review design; expiry, audit identity and approval semantics have no separate approval provenance here."
         },
@@ -6901,7 +6901,7 @@
         },
         {
             "id": "EVE-201/description",
-            "hash": "e0c40a4da8520262f7726146587a6df641dbe7ccdb2e1c2eacdee6b8814c3a08",
+            "hash": "8658a653ff8827dee94b9541e749ccf2af136756fc3a49116c3751585a45b540",
             "disposition": "evidence",
             "reason": "Collaborative production-canvas and MVR design; parsing dependencies explicitly require approval, and no round-trip proof is supplied."
         },
@@ -6913,7 +6913,7 @@
         },
         {
             "id": "EVE-202/description",
-            "hash": "bd3cd0cb3977d563cc8ff6f9b5a8a643f5bd9e34b1509f8cad603f69468d686c",
+            "hash": "e6f43289cc68625718536da23591f1fc11d7e8f2732cb5e3967cb652ae9af73f",
             "disposition": "evidence",
             "reason": "Offline-map pack design with licence-dependent imagery and download defaults; linked tile-licence/spike evidence was not independently reviewed."
         },
@@ -6925,7 +6925,7 @@
         },
         {
             "id": "EVE-203/description",
-            "hash": "281c8f17b7203d1c33a143bc4e4325aa62aae12b1000acfda94d5f6f3f0ef6ac",
+            "hash": "04dd2865d25db2fe0215b8c7064aac412d54e8d30a0c1a6b3a657f391448fc57",
             "disposition": "evidence",
             "reason": "Fixture-library and patch specification; dependency reuse is conditional on approval and sample-file licensing remains to be verified."
         },
@@ -6937,7 +6937,7 @@
         },
         {
             "id": "EVE-204/description",
-            "hash": "ea155f63ce65212900858acc47c0d205446e512484b51e9a6632e0a2b2b91757",
+            "hash": "649c60d1bccaf5c2f8755d9f5803e54004eb88e6b06a000a07891b00b8bcf7ed",
             "disposition": "evidence",
             "reason": "Site/page/block registry implementation specification; cites parent decisions without independently ratifying detailed rendering, federation or migration design."
         },
@@ -6949,7 +6949,7 @@
         },
         {
             "id": "EVE-205/description",
-            "hash": "fd1b7f899b7b2602797f521efc3a31d304cb91578663e8bd663a066aeb6b6623",
+            "hash": "1473988e82513b54b461a61768b882754cc16598794e4a0cfdf36910a41b6cca",
             "disposition": "decision",
             "reason": "Explicitly states dated agreement with F7 to reuse one location collector and stream. Extract reported settled ownership boundary, not unverified field-test results or approval of every retention value."
         },
@@ -6961,7 +6961,7 @@
         },
         {
             "id": "EVE-206/description",
-            "hash": "11a340088ebf19200de2299717a2092ddf4b74ea29b3dc5d6265d2f8970cc337",
+            "hash": "b686ebe8fc59345af8e7a28613c3d8ced8084f6db37e998b2a173c975101c798",
             "disposition": "evidence",
             "reason": "Rigging and qualification contract specification; reported F13 coordination is context, not engineering certification or independent owner approval of load calculations."
         },
@@ -6973,7 +6973,7 @@
         },
         {
             "id": "EVE-207/description",
-            "hash": "f24d1d574b4bcb6d1c907cf4c261d14b2910b2e64850c7886d315d6796125802",
+            "hash": "d7bdb8f41f5163ca9b57403c247e3fc76ebb04f4945444d7aa3137c8d63b26e0",
             "disposition": "evidence",
             "reason": "Public-map and embed specification; public-only reads, caching and accessibility checks are proposed delivery requirements."
         },
@@ -6985,7 +6985,7 @@
         },
         {
             "id": "EVE-208/description",
-            "hash": "27acd1f9ad4f788deb7e2bfb74df89ad8ec5a96bedd84c5bf30c8925e52cb6b6",
+            "hash": "a1ce10669fa64330eff1acc6e198227461ad0a889c652be43d6b7044eace55c9",
             "disposition": "evidence",
             "reason": "Sound/input-list and stage-plot specification; no independent owner decision in this description."
         },
@@ -6997,7 +6997,7 @@
         },
         {
             "id": "EVE-209/description",
-            "hash": "037982361267379220fc6f624e091a62742703e9f0d4c314660fb8e41d221b49",
+            "hash": "b92d7159d163c9371a84f0dc02a8b91d4bb6b212e2b02a4695876749f8333aeb",
             "disposition": "evidence",
             "reason": "Explicitly proposed wallet-pass work with vendor-account and SDK approvals outstanding; no sign-up authorization."
         },
@@ -7009,7 +7009,7 @@
         },
         {
             "id": "EVE-21/description",
-            "hash": "0a5a82ffaa02483bca63ef14c9cbb0c182deca993475b68f7a8b36a99116aa4b",
+            "hash": "a2e6fe579a4fa54130a01e4813bd73ebdc994c146ff8f115341e6ad61cab9a88",
             "disposition": "decision",
             "reason": "Specifies vendor-neutral telemetry and removal of legacy Sentry core coupling; historical paths and the cited parent decision are not fresh exporter/dependency authorization."
         },
@@ -7021,7 +7021,7 @@
         },
         {
             "id": "EVE-210/description",
-            "hash": "6473a2a5421db6bdf7083c8bfe08e8192fca258c00cb317945c07658e85b2b4f",
+            "hash": "ca4ec900580b9e5245fcb65fd7f6c98a0296fac1a2da10bf758d43e0dd5638ed",
             "disposition": "evidence",
             "reason": "Staging/content-grid design excludes native playback in this slice. Later EVE-231 owner clarification expands product playback scope in a separate module, not necessarily this slice."
         },
@@ -7033,7 +7033,7 @@
         },
         {
             "id": "EVE-211/description",
-            "hash": "5339597295c59cb6086b30b0721283ddffe292beccf91688638a4146aeb2acbf",
+            "hash": "5516dc784e98b176f86be6730903b44ce866b3a6d3aa0ad414d35e79d523f5fb",
             "disposition": "decision",
             "reason": "Explicitly attributes the independent F8 seating editor and reuse of the chosen map-rendering port to owner choices. Extract named scope/engine decisions only; detailed seat-model and performance requirements remain specification."
         },
@@ -7045,7 +7045,7 @@
         },
         {
             "id": "EVE-212/description",
-            "hash": "25450bb5a08d7b9fe809b31ec3c53d310f35c44c71897ef90abb48eab5d97d23",
+            "hash": "06b094eed0f9689bb25634e8f77a544a0edd10f6030b32cdd1ad5e960a18056f",
             "disposition": "evidence",
             "reason": "Explicitly proposed ticketing-agent watchers and tests; references existing actions are not proof those actions or evaluations have shipped."
         },
@@ -7057,13 +7057,13 @@
         },
         {
             "id": "EVE-213/description",
-            "hash": "106f33a49130ba5d670aae4f3fc4e9f6b0045752d0cc0bb585dfe6089640b3ec",
+            "hash": "840c3183315cc7f7b8f37e0efad392d90e34432a12f2f62d6d9bab6a08d4d196",
             "disposition": "evidence",
             "reason": "Hardware/offline-card research and proposed design explicitly require fresh provider support matrix, decisions and dependency/hardware approval. Historical market claims are not current verified capabilities."
         },
         {
             "id": "EVE-214/description",
-            "hash": "36e23c9e45f72fb13ac577f9678e4edacee766c2f778f4e3bb4b59fe5d194de2",
+            "hash": "77209fdd10b0ede911b3b6243d09f0f2b382df1f6c8706a5dd812a76e016df79",
             "disposition": "evidence",
             "reason": "Fulfilment and offline-handover design; carrier port is manual-only planning and duplicate reconciliation is not proof of safe offline operation."
         },
@@ -7081,7 +7081,7 @@
         },
         {
             "id": "EVE-215/description",
-            "hash": "cf9c287aa4f0984543b73d95e2439cfde2ad926b8f9c9b71603f9f4d643f1ccc",
+            "hash": "90b2dc682fa9baac833e0a2ab826e00f4cfa914121c8fd694b20cd69576f0649",
             "disposition": "evidence",
             "reason": "Refund, exchange and dispute specification; approval and original-method flows are designed requirements, not authorization to move money."
         },
@@ -7093,7 +7093,7 @@
         },
         {
             "id": "EVE-216/description",
-            "hash": "5aa40d4d7943437ce46b391f0c89842a354c0c3b591032b5a218576d068deafe",
+            "hash": "6fa9b03124b4da45091213cafc63b11806aee58e0984a6efee2a3624843cac1b",
             "disposition": "evidence",
             "reason": "Discount and gift-card proposal distinguishes offline overuse review from online-only redemption; no independent approval of either financial policy."
         },
@@ -7105,7 +7105,7 @@
         },
         {
             "id": "EVE-217/description",
-            "hash": "db6f18fcc93157a87ae0fa00d06b14575ce5bc63f4371105f0ffda80c82e3448",
+            "hash": "133b1a9ba859e7caa35ba1dd0f4aa89ca6dca4fc95bec835821aff3e4226c2ec",
             "disposition": "evidence",
             "reason": "Visual-editor implementation specification; cited component/parent choices do not establish drag-library or cross-repository implementation approval."
         },
@@ -7117,7 +7117,7 @@
         },
         {
             "id": "EVE-218/description",
-            "hash": "2fe8a16ef32e87ebf731887d24a3ab4d29fecdff5b9cfcaae5b4ba0a81657cd8",
+            "hash": "64a5d79127f84d933d1c361fb49266bbb3cc8ac55f3be8ef69df642f0a86d53a",
             "disposition": "evidence",
             "reason": "Bookable-services planning explicitly leaves provider action names to future agreement with F2 before code; contract is not settled here."
         },
@@ -7129,7 +7129,7 @@
         },
         {
             "id": "EVE-219/description",
-            "hash": "c5c1fbd6df0efc79466a42f0320564efbcd9f04dd8ff177e6bac4749ac1550a4",
+            "hash": "ff1aa0dd7656439b3baf515025d6573620f1cc0efb17ec5e0ca843d63c7f3c57",
             "disposition": "evidence",
             "reason": "Bindings/forms design; anonymous-read and form-principal security mechanics are proposed, and bot-challenge vendor approval remains outstanding."
         },
@@ -7141,7 +7141,7 @@
         },
         {
             "id": "EVE-22/description",
-            "hash": "f1f0ec280b869b31918816dc09f6572f1239752db3735e347befa7b72a60f49d",
+            "hash": "15c4a07600c97a71825942044d96d79f361e4efe3fd9319ef239464a1c883f07",
             "disposition": "decision",
             "reason": "Specifies colon-tag documentation aligned with lint and upstream-template repair; historical database-import permission is not approval to weaken later boundaries."
         },
@@ -7153,13 +7153,13 @@
         },
         {
             "id": "EVE-220/description",
-            "hash": "0cc2213de6bdab25ceac3de1dbe29158281c6406bcf728b61ae26bffefa90d40",
+            "hash": "455c0a84a121475f23a821e8b81066f1c1ee2cec73eeaea3bcbc3b978f521735",
             "disposition": "evidence",
             "reason": "Agent-layout drafting and template design; placement thresholds and evaluation success bars are prospective parameters, not owner-approved results."
         },
         {
             "id": "EVE-221/description",
-            "hash": "179637a543e8feb5b0ddf2c0f3236978f6cd5ff4afc62a084d0da73ba8b75adb",
+            "hash": "8c52d9ff83aff85fdf746dc23fddb63f0b7cc44da6053f3466be62dd2d886d26",
             "disposition": "evidence",
             "reason": "Publishing/rendering design includes an explicit quality gate and reopening path, not measured proof that the proposed renderer passes or a new owner renderer choice."
         },
@@ -7177,13 +7177,13 @@
         },
         {
             "id": "EVE-222/description",
-            "hash": "12edc3e98732dea261d141c024de97ea9a1128dea23a3f91a6df682f6357b85f",
+            "hash": "b3da0f917e8f4048ee8349af82dd9298b7a4300cd7f636248e32cf15905f8cf3",
             "disposition": "decision",
             "reason": "Explicitly records the agreed F9/F11 event-versus-ledger/invoice/tax ownership boundary. Extract reported settled contract, not authorization of provider payout integration or reconciliation settings."
         },
         {
             "id": "EVE-223/description",
-            "hash": "dc0bb8122985dd41dd81e986859ec20f6460333a2dfec211b6b209faf087da7e",
+            "hash": "9fe0fc2d63203d7946116f50be98425c69e6a77a65b7edbaf64eab452bd48f8a",
             "disposition": "decision",
             "reason": "Explicitly attributes directory quote-payment direction to the owner and restates non-custodial payment contract. General vendor-cart split design and vendor SDK remain approval-gated."
         },
@@ -7201,13 +7201,13 @@
         },
         {
             "id": "EVE-224/description",
-            "hash": "14db6b8515dcb867fc9ea73e31881b871359ba18fadbbc218f5053d232007de1",
+            "hash": "1f96010a57c6afb27ef10719d39b6f37b60065a9a37e9ec9e0558b5e42f4722f",
             "disposition": "evidence",
             "reason": "Sales-agent behavior and approval-test specification; all evaluations and proactive suggestion metrics remain unverified."
         },
         {
             "id": "EVE-225/description",
-            "hash": "decafc5041d47dfd8124d77289f35761e9f05ff8eb6580ef16e3f4ea7b4b40a8",
+            "hash": "07e32e1f97c52ef9cb26d6be6d35b25e48aa8f5594d6d391d5f3b75b16b9907f",
             "disposition": "decision",
             "reason": "Explicitly reports F6, F4 and F11 ownership agreements separating inventory reservations, CRM enquiries, sales quotes/prices and accounting invoices. Extract boundary only, not blanket approval of deposits and damage-charge mechanics."
         },
@@ -7225,7 +7225,7 @@
         },
         {
             "id": "EVE-226/description",
-            "hash": "512b3c128b1894db3aa3d0110bfe95a61e8e7f0ac0553ea3ec3dc0c0f7ddf901",
+            "hash": "1b861150e44e2e59372f8fdb6301e03e1abe47c986b3a484fec115da8ec61f2a",
             "disposition": "evidence",
             "reason": "Domains/hosting proposal names a first adapter but explicitly withholds vendor sign-up, dependencies and production DNS changes pending owner approval."
         },
@@ -7237,13 +7237,13 @@
         },
         {
             "id": "EVE-227/description",
-            "hash": "45e942ad9d89d8ef001289822649e49f99331e14672dc1dc3a5fb130cd7d015f",
+            "hash": "6798886a4103543977007d19ed9a14d29e330f9efcd6d89105c20a24db8b36a5",
             "disposition": "evidence",
             "reason": "AI-site generation specification; image engines, model providers, draft acceptance and translation requirements are not independent implementation approval."
         },
         {
             "id": "EVE-228/description",
-            "hash": "cb69d2ae11d134f6eecb4e69dc18191523c5f6c65baf9ebc06ec809b2bb73e77",
+            "hash": "ac5b51d684015a73937c6e0772c48a3cccecfe079a97ab580b85dd6199e9a073",
             "disposition": "evidence",
             "reason": "SEO/localisation/consent implementation plan; cited source packages and analytics adapter are not newly approved by this issue's existence."
         },
@@ -7261,7 +7261,7 @@
         },
         {
             "id": "EVE-229/description",
-            "hash": "8bf58b12dffe047832a79a557b3a7a48a214b96022dcac8fc907f91f9f8a801b",
+            "hash": "0bf69eb395ae5dbe4fb6a2672e8a88dea6e76066bc7965981637d87d4dbb496f",
             "disposition": "decision",
             "reason": "Contains a separate dated planning-policy section for exact versus functional requirements and alternative adoption. No owner attribution accompanies that section, so extract as proposal, not owner-approved policy."
         },
@@ -7291,7 +7291,7 @@
         },
         {
             "id": "EVE-23/description",
-            "hash": "9bae755d63d2839738adbb52b0cc0be0f76480142a7d20a585527b7ca717fe8d",
+            "hash": "f9aab04ec9dff887570926a8deb0ae9b823c56c585eb5f11f1a62a679357c5bd",
             "disposition": "decision",
             "reason": "Explicit approval selects three fresh portable/schema/runtime packages and supersedes the older behavior-preserving legacy extraction; architecture approval alone does not start implementation or approve new dependencies."
         },
@@ -7303,13 +7303,13 @@
         },
         {
             "id": "EVE-230/description",
-            "hash": "c2f07233c0314e4f327aeac35e79c4ee0b1de5d91c4a4b228b755e84c4f693ca",
+            "hash": "990f58ee4ad2f368669fb22d1b700de0b7334ce645182797ffd41608ec0c67d5",
             "disposition": "evidence",
             "reason": "Live show-calling specification and delegated ordinary-cue behavior; requires later incident-response boundary and provides no implementation evidence."
         },
         {
             "id": "EVE-231/4ae25b66-f20f-4cc9-a442-843ed6ae6669",
-            "hash": "04237ac882dd9afff3629eeaebe971a149d439e791f1c5954354240f02b1b74e",
+            "hash": "f4a4133f5ad0e28568386c62e49d4d3c3e7fb49b1420bfd6eed10a054c27746b",
             "disposition": "decision",
             "reason": "Explicit binding scope statement confirms native local playback and all inspired cue types in a separate module, preserves one authorization/fire path and requires inbound-source proof. Dependencies, devices and executable implementation remain unapproved."
         },
@@ -7321,13 +7321,13 @@
         },
         {
             "id": "EVE-231/description",
-            "hash": "bf84d622fa823e832a46700a17cd5b3c2e9242310ec8bb83e67839d0f1280d8b",
+            "hash": "bacc4c12fea997d10ad46f87dd90c8a1aead496d78703304b8025638b5badd6c",
             "disposition": "decision",
             "reason": "Explicit binding owner incident-response and bidirectional-bridge clarifications distinguish emergency human initiation, ordinary show automation and independent certified systems. Surrounding transport implementation/dependencies remain unapproved."
         },
         {
             "id": "EVE-231/f3592592-be83-46ba-834c-1dfd7c47195f",
-            "hash": "f23e3e71e88bc06d1006a978300952569f7f6a72781b660341bf8804912ed9cf",
+            "hash": "0b588ac6d589764ae233bcf230596c58d544b5e3e17b13df15a032a787c26a44",
             "disposition": "decision",
             "reason": "Explicitly reports owner goal for cue/media and whole production lifecycle while leaving native playback open. Later same-day scope comment resolves that narrow open question; neither authorizes implementation."
         },
@@ -7339,7 +7339,7 @@
         },
         {
             "id": "EVE-232/description",
-            "hash": "824ef6599cf97a7eb9775131ee571f771472e0d05b29b596d51be879ab037956",
+            "hash": "7e9d4a644d2f54000a698423781929a6fb5b81e2cbdb626ab8cfff72f8d867fe",
             "disposition": "decision",
             "reason": "Explicitly attributes bridge triggers plus direct DMX product scope to Jonathan's option C choice. Packet/frame/fade details remain specification, not implementation or certified-safety approval."
         },
@@ -7351,13 +7351,13 @@
         },
         {
             "id": "EVE-233/ca5cf26b-1530-44f2-8015-8c56662861ab",
-            "hash": "388e521d99f2d35850c28725e6d0c29d3272db8cd7d35f05360f8ca24dc0daa2",
+            "hash": "3f2ecbb4e5bd692bdb1eeac2d275ba5bebad0fb45bc171925a4f17419397fb8a",
             "disposition": "decision",
             "reason": "Explicit binding owner repeatable-show requirement, versioned cue/output reuse, deliberate template adoption and clone exclusions; product goals only, not implementation authority."
         },
         {
             "id": "EVE-233/description",
-            "hash": "d4b4f73e80e76520195973a1f8c0991ea7e3a8d4d2e2c7cace5f2332470ab0dd",
+            "hash": "26dfd45597c3a72559edd863ca081c7285165382115870f25c804f7923173a6d",
             "disposition": "evidence",
             "reason": "Event-template/clone implementation specification; later comment supplies explicit owner repeat-show scope and safety refinement rather than proving this clone design shipped."
         },
@@ -7369,7 +7369,7 @@
         },
         {
             "id": "EVE-234/description",
-            "hash": "d4bfc2065ce39c9ff9544af0ad55f9a0f50efd72100f11981933741aabb08a72",
+            "hash": "e41c92bd1cba10fb95ff59319fc508c2af44a80959a86f5d4e3ac46303e9a354",
             "disposition": "evidence",
             "reason": "Site-template and brand-theme design; launch template list and quality checks have no separate owner approval evidence here."
         },
@@ -7381,13 +7381,13 @@
         },
         {
             "id": "EVE-235/ac968f9e-e251-40ad-a874-0ae0d93afead",
-            "hash": "4c3ee3dc0704de0deb377e909168df0dd34cf59ba913f0d8ba104845c919f89d",
+            "hash": "e24693fc5b7a47dbe549e912972dcb86af557bca6bd0dcbe854bdd9fc90c95db",
             "disposition": "decision",
             "reason": "Explicit approved guided-SOP governance and single rules-engine boundary; requires shared durable workflow/approvals for SOP execution, without permission to change implementation."
         },
         {
             "id": "EVE-235/description",
-            "hash": "9e5669b7c5788e8986c4380e65d9c54dfdbcd45840dac183c594ca58d5232f03",
+            "hash": "3fe09c93efdd1c25d451b56acef32fbc5c9b09d357f5683878009b4b133c0bb7",
             "disposition": "decision",
             "reason": "Explicitly attributes rule-builder choice to Jonathan and says planning only until implementation requested. Shared engine replacement is corroborated by EVE-191 and the later SOP boundary; numeric loop/preview settings remain specification."
         },
@@ -7399,7 +7399,7 @@
         },
         {
             "id": "EVE-236/description",
-            "hash": "277025b060a1858501e48ceabafa96eb9ac1c84b870e3af45763b7b4518b4e39",
+            "hash": "9671f905c2775b302b452c3df22e8b62719ec4e211cda210bb58587c88cda532",
             "disposition": "decision",
             "reason": "Despite proposed overall status, explicitly records owner choice permitting unclaimed seeded listings. Extract that scope direction; seeding detail, invitations, deadlines and legal assumptions remain proposed requirements."
         },
@@ -7411,13 +7411,13 @@
         },
         {
             "id": "EVE-237/description",
-            "hash": "0a61ae5a4c4de237ceb2ea7773ff585b6c0abee46764926517fcd406365d3710",
+            "hash": "347969ce8e5bfbe8ab0e31a4fb88aef7e9910f9ab702fd6c3ed2219962e59b67",
             "disposition": "decision",
             "reason": "Explicit owner commission-at-source choice and reported F9 reuse contract. Does not approve production rate, vendor accounts or provider legal compliance; 5 percent is a test fixture."
         },
         {
             "id": "EVE-238/description",
-            "hash": "24bf365df923151deae30ba78f2244b36a85d8949d84a8d02a08c7a94a279094",
+            "hash": "01c4e93310705fcd8ba7eb95812c84b098373f2e05e55fe8180699e798f0d8d5",
             "disposition": "decision",
             "reason": "Contains a specifically attributed owner instruction extending maps to arenas, buildings and festivals beyond street maps. Detailed import formats, geometry and performance implementation are not covered by that approval."
         },
@@ -7435,7 +7435,7 @@
         },
         {
             "id": "EVE-239/description",
-            "hash": "3635e02c2481a581d5edf02f27fdb08818789c386bf2ca80f7ec67795803d585",
+            "hash": "98c3290cb1d0fb5add9e8d56cb737cae539fc21a4c200322cfdc635b46960f06",
             "disposition": "decision",
             "reason": "Explicitly records Jonathan choosing performance reviews as F13 product scope. Sensitive-data defaults, ratings use, retention and agent-drafting design are not separately ratified by that scope choice."
         },
@@ -7447,7 +7447,7 @@
         },
         {
             "id": "EVE-24/description",
-            "hash": "9057a0deb2f76fedf8a4a7a9fb9dbe59b17aa40ceac1b5e24fc7671b964b8720",
+            "hash": "9f8490f3b5460c390382fe926e782393f4b417485b1ec7ace37805e0f0f752da",
             "disposition": "decision",
             "reason": "Defines notification, linked-user messaging and transactional-email requirements, including verified webhooks and redaction; preferred SDKs remain subject to dependency approval."
         },
@@ -7459,7 +7459,7 @@
         },
         {
             "id": "EVE-240/description",
-            "hash": "d48c9085cc58503e751fa7887d7fd6fd8e0f275eba9b022f2920c39d97099756",
+            "hash": "f5d8a5b246606033ab29b66bf6db89df70a17ec64a095c6945ff2a27ef7d49d8",
             "disposition": "decision",
             "reason": "Requires iOS device/simulator and Safari sync checks; expressly says unrun iOS validation does not prevent initial collaboration work but prevents iOS support claims."
         },
@@ -7489,19 +7489,19 @@
         },
         {
             "id": "EVE-242/9a75b7d5-81c3-4ba1-8c5e-c5dfc100565f",
-            "hash": "ea3480fbd4965dfd3019fd26ab01e0a9dee61034c9ef0d19e5dcaf6acf8f1478",
+            "hash": "4146e709bd917fcd7c95e4b8d3721860c42cde6b76f66fb1d1c2130a0d76ae0a",
             "disposition": "decision",
             "reason": "Agent proposes retaining test/declaration tooling pending owner clarification; baseline inventory and gate failures support the concern, but the later reset expressly rejects retention."
         },
         {
             "id": "EVE-242/9cb40c4f-fe18-4863-8185-05972703cdd3",
-            "hash": "7f472a64b259b9daf58467dffcdaf65016f18418625f033531c074cd187d170c",
+            "hash": "e632025586236c484636a12db9f71b2fe83d9241b387c2bb26e7ab76a4ae3681",
             "disposition": "evidence",
             "reason": "Reports byte-preserving local archive and clean skeleton, withdrawing the retention blocker after explicit reset; pending acceptance, missing application tests and orphan gitlink are disclosed rather than passed."
         },
         {
             "id": "EVE-242/description",
-            "hash": "f5d7affbb743d263d538e121ec5726955dbef8a00223fcb601ac06cc7116c961",
+            "hash": "da7daec3103ba0e62e43bd267bc7f804c0421690e493ea72cfa669b6a8e7a7a5",
             "disposition": "decision",
             "reason": "Explicit final owner reset retires all manual active tooling, preserves both archives/history and sequences reset, house enrollment, then fresh foundation; older retain-tooling proposals are superseded."
         },
@@ -7543,13 +7543,13 @@
         },
         {
             "id": "EVE-243/433d9ae3-188a-4394-8ec8-ab9f4a496f80",
-            "hash": "c21bda82b7d79b54ff18b7f46e720f0eb980d902134d25b7f5566d4b3ad7c96d",
+            "hash": "62916a371c2ed1c37df8cc32f3b8e5bea0c5fde57d0ec86f5d6fd3226fcdf794",
             "disposition": "evidence",
             "reason": "Enrollment sources/local checks delivered, but live jobs did not start and settings read-back was restricted; later successful settings evidence supersedes this operational blocker, not the spending controls."
         },
         {
             "id": "EVE-243/435b52df-3340-49d8-90d7-971142667e74",
-            "hash": "1fd2dacd783ead9cfd449087fb0e24a94454bf6a91e3cbab650da19ce6a2bdd9",
+            "hash": "e40543646a98e5891e30579924edf938caef8f7a8ed215ca11a52b781ca9e70d",
             "disposition": "evidence",
             "reason": "Reports prepared split-preset/orphan-gitlink repairs awaiting separate house merge, with checks and no Eventiva push yet; historical hold is later resolved."
         },
@@ -7567,13 +7567,13 @@
         },
         {
             "id": "EVE-243/b3587ec4-b6d3-4624-ac7c-3579cc7e29f3",
-            "hash": "73dd2139695c1cd1091aee55680fc4b6b368624c17854daeaa63b5ad2fb0f89f",
+            "hash": "230012f1736c2968871a92a409cdac9b6e6c02bc3697bddd85fbf2044fc5301e",
             "disposition": "decision",
             "reason": "Explicitly reconfirms owner direct-main direction for Eventiva while preserving separate house/bot workflows; connector permission failures and empty human-review fields do not establish owner review completion."
         },
         {
             "id": "EVE-243/description",
-            "hash": "71534bf837fe568a4c19ae9b300e32a4d9cf995d791f230de0bf8f06872e7c57",
+            "hash": "07c33f9d266215318c4ec6cca3274121a3cb533628b475ab6852754e94099aa6",
             "disposition": "decision",
             "reason": "Records owner-authorized house enrollment and spending safeguards, then separate reported billing findings; early live-CI blockers are historical and must be read with later successful enrollment and explicit manual-limit waiver."
         },
@@ -7873,7 +7873,7 @@
         },
         {
             "id": "EVE-244/description",
-            "hash": "ec59a13a9a3eced1b525658f413f446653d489280482c50dc3a90081603e376d",
+            "hash": "fa41373f5bcbd1652a30435d1415cf258168384e3a409fb7950e43669fcadd2f",
             "disposition": "decision",
             "reason": "Full foundation body reviewed, preserving exact reported version/architecture approvals and their no-provisioning limits. Authenticated foundation approval artifact revision3 corroborates the matrix; the earlier public HTTP404 does not establish an unavailable approval. Installed package correctness and current whole-target implementation acceptance were not independently rerun by this semantic review."
         },
@@ -7987,13 +7987,13 @@
         },
         {
             "id": "EVE-245/description",
-            "hash": "8d75ef854579b40706f43a44d90ed5c055b59e15a1a3033232a9cd46c4a4605b",
+            "hash": "645e6c1f6ec4d9c46c121af299902f4a21187b29f9991e861e4603b4dd7e459d",
             "disposition": "decision",
             "reason": "Defines integrated learning/evidence/versioning/credential governance and planning-only scope; later owner decisions narrow core proctoring and simulations, without granting implementation."
         },
         {
             "id": "EVE-245/fc5bad0d-14b9-488c-929f-7e2aa081f181",
-            "hash": "8b45a71a11f1ee87c9706f7d3c8f6e7c89951d5fd680f7cba4b2e19f2cdb7dae",
+            "hash": "4de5c2b067f1d0aa6623ee6b02844e75eba520ecaff4cedb56794e7ed5064c51",
             "disposition": "decision",
             "reason": "Explicitly records owner approval of advisory-by-default shared SOPs with configurable mandatory steps/evidence/independent sign-off and isolated training reuse; implementation stays unapproved."
         },
@@ -8005,13 +8005,13 @@
         },
         {
             "id": "EVE-246/description",
-            "hash": "490fff26a4dfe1ae949260f98a6baae064c4e4f634b2b334e1aab3d5e60b8eab",
+            "hash": "cd93988a0b0c06ea31b80b0204b9b8495f939cfe6b9bf082cef174f757307eb9",
             "disposition": "decision",
             "reason": "Explicit approved planning direction selects supplier-merchant noncustodial neutral payments with an initial direct-charge adapter and detailed fulfillment/maturity governance; calibration and provider capability proof are not final provider agreements or code authorization."
         },
         {
             "id": "EVE-247/description",
-            "hash": "d8b2f8a294501a4dfed6da20f3c649962dbbec99742229fdb9c0cebe5edbe90f",
+            "hash": "e8d23491d4879a1d00fb5cbec135035b8d1238efba7ff3d3cf16086b5c6a6370",
             "disposition": "decision",
             "reason": "Explicitly defers catalogue onboarding to later research, separates public model references from private stock and lists unresolved source rights/coverage/import quality; no scraper/vendor/outreach is selected or authorized."
         },
@@ -8029,7 +8029,7 @@
         },
         {
             "id": "EVE-248/description",
-            "hash": "debef05f1e0efdca082aebcdf834d715bc397c3cf10dfdd46c4aaf56bbd2773c",
+            "hash": "1ecfeb9b4c9fe0b96bfac02dd5f76f7a47d20f1b83e670a495f8ac56abaf12c2",
             "disposition": "decision",
             "reason": "Restoring paid AI gates is explicitly conditional on owner-approved budgets and a separate restoration decision; current CI success cannot satisfy that authorization."
         },
@@ -8053,7 +8053,7 @@
         },
         {
             "id": "EVE-25/description",
-            "hash": "2e2d323ef337145e48a6ce3ed016f372041d0dbd7441a7406c6c066dbec3b9e1",
+            "hash": "d76ea49be773900bfee4d4fa6cbe2b08c16d72c1babeaed93c5644f40397418b",
             "disposition": "decision",
             "reason": "Defines authorized private files, offline upload, source-specific import and versioned artifacts; attachment deletion policy is explicitly unwritten, not silently settled."
         },
@@ -8065,19 +8065,19 @@
         },
         {
             "id": "EVE-250/47ac2058-6f81-41b4-8826-9751b577db28",
-            "hash": "b0811b3fd0754e1f515738635082bfbd74afc3cd03cbb4dad332c02bfb3b7706",
+            "hash": "2d7f635c814cdff089b7dd6afd2dc728e9b43d7a0e9f953a25ffcac02cbe7702",
             "disposition": "decision",
             "reason": "Explicit region-cell approval limits global replication to public projections/minimum metadata and requires lawful compatible private transfers; exact regions/vendors remain open."
         },
         {
             "id": "EVE-250/4cae40dc-9eb5-40c7-b0fd-40201234c261",
-            "hash": "a9ed5992e33182692cb7de6d817c950f8330ff74942f1f0c784ba69597b32cca",
+            "hash": "4f191f734e00d7818cd4ed7d6eaecc00c5d6df786b824a1e6120abffec98f649",
             "disposition": "decision",
             "reason": "Explicit marketplace classification defaults and achieved A4 floor for Restricted server decryption; no implementation or provider approval follows."
         },
         {
             "id": "EVE-250/64bbd7e5-dc1c-47ac-aced-add8427a8657",
-            "hash": "33caea25aa688afb4ef69037b4daadfe78e17a92b30519b6704c88935c157f47",
+            "hash": "0e188ee78eb14d0cafe95a5e3822bd8bb110ffa2f79d6f4af56f96b5a5ca5459",
             "disposition": "decision",
             "reason": "Approves service KEKs, per-record DEKs and scoped gates while explicitly retaining retention interaction as proposal; later retention approval supersedes that proposal clause only."
         },
@@ -8089,7 +8089,7 @@
         },
         {
             "id": "EVE-250/804a4ef1-945e-41b6-9343-d4ef9cb58fe1",
-            "hash": "c84b87782e6a98ebe09b2feaf59f3a8be9b3754bf38510f70bc80a28f3d63c53",
+            "hash": "25935c281672dd193ede300cfea249e2342ea599aaa7c9e6f65e85a76ca0e7ed",
             "disposition": "decision",
             "reason": "Explicit narrow canonical-ownership approval; historical missing-key-design report is later reconciled, and this comment alone did not authorize implementation."
         },
@@ -8101,7 +8101,7 @@
         },
         {
             "id": "EVE-250/a58060eb-3896-456e-b3ac-79eef83c4a75",
-            "hash": "027fdc45c898d930a8ca7e7b81be381220bff43307fe7c578714adc05e8f4116",
+            "hash": "fa9eb9d6122b9723aa90b1adcf81d40621db58210258e1327da045ff38322582",
             "disposition": "evidence",
             "reason": "Full unchanged historical comment reread on 2026-11-17. Documentation checks/citation corrections remain historical evidence. Jonathan's source reconciliation and current EVE-250/251 descriptions explicitly supersede its missing-source prerequisite by designating the existing architecture index as current replacement. The absent original remains unread, not recovered or reclassified as reviewed; no unseen approval or completed implementation is inferred."
         },
@@ -8119,19 +8119,19 @@
         },
         {
             "id": "EVE-250/cf103d23-9d8d-46fb-98f3-b456947158e7",
-            "hash": "ef0443eac4638518663ba19076673c0a0363ddcde4bd14597e81cb5ffe6f894d",
+            "hash": "d6a01de19315a797fce49b150d88434b04c1574e56eecb3cc1fa13c1fa58ca35",
             "disposition": "decision",
             "reason": "Explicit standard-profile decryption approval with four independent gates and separate Vault workflow; its encryption-boundary question is settled by the subsequent private-envelope approval."
         },
         {
             "id": "EVE-250/dee7bd36-24be-4806-8f27-6e2f806561c1",
-            "hash": "0f96a193cc3e7b7d22ea3b7b1ce08a94172a6a5146a54ec4224f9b3edc8b2abc",
+            "hash": "7c13bfa5d403543f032f3bc31efa6006cd00f5da89892e3686ea9b69dd7bfd96",
             "disposition": "decision",
             "reason": "Explicitly approves revocation versus independently lawful evidence retention, lawful erasure and delayed shredding; jurisdiction-specific schedules remain unresolved."
         },
         {
             "id": "EVE-250/description",
-            "hash": "afe2a9f96b455ce03bea728eba75fd271204018d37523544d5843a273e79132b",
+            "hash": "a339f9c9bfcd88ba9991c7c307b26eb5574fb2c4e8b1d26471671d87946845cc",
             "disposition": "decision",
             "reason": "Full updated live description read on 2026-11-17 after the source-status prepend. It names the canonical current replacement/index, explicit limited supersession of unchanged historical/archive statements, original-unavailable status, dated owner decisions and unknown instruction time. The original architecture/product requirements remain; implementation pending and composition/policy gates are not cleared."
         },
@@ -8143,7 +8143,7 @@
         },
         {
             "id": "EVE-250/eb60bd20-60cc-4e93-b44b-f66d214b287b",
-            "hash": "605e93709e3c04bde75efe50414cdbcb68721e1bd262a1c0c1caf434c84c50c9",
+            "hash": "953cb7fb413fca4836e42819c270c7e91e4451486a2f37cc84f17282e05e350c",
             "disposition": "decision",
             "reason": "Explicitly requires an application envelope for every private exchange, preserving public-field exception and independent gates without approving algorithms or infrastructure."
         },
@@ -8155,7 +8155,7 @@
         },
         {
             "id": "EVE-250/f5ee36bc-a792-4c73-bdf6-25ee64ba20b1",
-            "hash": "0487f6046bdb4ae85644efa862cfd5296939230923b711ab33ea17fa4f60ae81",
+            "hash": "bb99f645f2d1ed235d4d0816790d3251cd6bacb1868fd616d8847ef6c75cb286",
             "disposition": "evidence",
             "reason": "Explicitly agent-authored five-file volatile conformance report, with LLMS/import failures and no durable SQL, external saga or release proof; not approval despite owner-account posting."
         },
@@ -8203,13 +8203,13 @@
         },
         {
             "id": "EVE-251/a62ccfbf-0c3f-4a81-b0ea-5f2414298a13",
-            "hash": "964917d30dd9be0dcb132cfa3a06b8e9be96b45d66b6c2e182b72761f4df8aaa",
+            "hash": "7901ee6d1869acaffc4c20f6c706de714a804e0833b330763652336e71920c47",
             "disposition": "evidence",
             "reason": "Full unchanged historical comment reread on 2026-11-17. Its documentation/citation report is preserved, but the current descriptions and owner-directed replacement/index designation explicitly supersede the missing-source prerequisite. This reviews the accessible historical report, not the unavailable original; original recovery, concrete crypto/composition approval and implementation completion are not claimed."
         },
         {
             "id": "EVE-251/a81300d7-254f-4ae7-b2f7-2f8f1204ea27",
-            "hash": "244fa53f671e314b0f6fbb790208ace985709d0b11209476d1290af34a7da0c9",
+            "hash": "6b4010b0d47bce61b3faf33229b8b4223c412e9301472385141d1788c63aa536",
             "disposition": "decision",
             "reason": "Explicit decryption-profile direction separates signatures/transport from plaintext authority and preserves Vault; later private-envelope direction closes only the stated envelope-coverage question."
         },
@@ -8233,7 +8233,7 @@
         },
         {
             "id": "EVE-251/description",
-            "hash": "b23b34b49e3f7a57553eb542115ff41c2e31649d5f60146ce7c4edc39ea14624",
+            "hash": "8be3001c6d717dd654f913791010a5679b568654fc8deffef8b304260d9a0555",
             "disposition": "decision",
             "reason": "Full updated live description read on 2026-11-17 after the source-status prepend. Current replacement/index resolves the historical missing-source prerequisite without reading/recovering the original or editing archive comments. Binding EVE-13 security and 2026-11-16 neutral-contract authorization remain separate from concrete composition, timing/custody and residual legal policy. Later stale proposal text is subordinate, not a renewed whole-architecture blocker."
         },
@@ -8251,7 +8251,7 @@
         },
         {
             "id": "EVE-252/039ae7a2-32c5-4b44-a7cb-1fad64e372b9",
-            "hash": "00295eda6158fd59c70220951d9d788969f752b7f0dc0f568b14a7c2b53507ce",
+            "hash": "626d23f6fd408fcf0e7991c756c13edae51224fb85506fbe9ba0f7c60c3d6adf",
             "disposition": "evidence",
             "reason": "Phase A checkpoint has profile/protocol tests but no real SQL recovery evidence yet; no cloud, managed pooler or SQLite-only cluster claim is made."
         },
@@ -8287,7 +8287,7 @@
         },
         {
             "id": "EVE-252/description",
-            "hash": "692ac14200d51bd01beb05574bed1b889a09a1e69b764e41b1d3707470418cac",
+            "hash": "0bdb47a9cd67e95ea5227b4fcd7a1cbebe46261344c1cd3a23e55e06bfaa9dd9",
             "disposition": "decision",
             "reason": "Owner requires one cluster-capable execution architecture across single/multi-runner editions; specification also requires durable exact-generation recovery and explicitly rejects process-local leases as distributed fencing."
         },
@@ -8299,7 +8299,7 @@
         },
         {
             "id": "EVE-253/description",
-            "hash": "5902059aad2b1da5c2a24dadef24e0ca137f98b5e3d9bd33d5bc48d0b48105c3",
+            "hash": "d36a7328a29988e76a90641b9f54b44a31b239456ce1dec9bcf12f0a39dd2618",
             "disposition": "decision",
             "reason": "Records approved advisory-by-default shared SOPs and unconditional deliberate-human initiation for operational emergency outputs, without restricting independent certified safety systems or ordinary human-armed nonemergency automation."
         },
@@ -8311,7 +8311,7 @@
         },
         {
             "id": "EVE-254/description",
-            "hash": "6be71d5042a6777c7b81e0b98d10bcc99ee503e5ef594b6639b59de89eb61b20",
+            "hash": "490e0041bc5537d7bb758e98084e346cb73642ce1aa14ac4d452c249ebd39069",
             "disposition": "decision",
             "reason": "Explicit owner scope resolves native playback plus external control and reusable pinned show assets in a separate local engine; historical orchestration-only question is superseded, implementation and engine selection remain gated."
         },
@@ -8323,7 +8323,7 @@
         },
         {
             "id": "EVE-255/description",
-            "hash": "25bf7801290ca689baae6d64963bfde2a8f56c2afc8888b79ece3bba3c038d9b",
+            "hash": "0cf87d6cdf04c1e8534d407aa8aec0359ffa06203397f55e186b3d97fdfa3161",
             "disposition": "decision",
             "reason": "Requires independent deterministic local playback, real hardware/platform proof and fenced cue execution separate from MDT, with deliberate human emergency response and no implied driver/code approval."
         },
@@ -8335,7 +8335,7 @@
         },
         {
             "id": "EVE-256/description",
-            "hash": "969099d42479d8e9b3321c943a07af0bb3f8308d03e04cdcdcb59eb977681f5f",
+            "hash": "6033d9c85f47506a44bd80e8b1b6d059da234f13334feae19b636019ff8611c4",
             "disposition": "decision",
             "reason": "Requires bidirectional authorized MDT/show/external mappings while forbidding automated incident-response outputs; apparent default-only wording is explicitly narrowed to an unconditional human decision later in the same full body."
         },
@@ -8353,7 +8353,7 @@
         },
         {
             "id": "EVE-257/description",
-            "hash": "beef2dd3a00394e624ca7e7d4d3fd70e2e8b2eb4085d3a455666a7f3fab1a1f5",
+            "hash": "654b619b3c86dde7e520dd9569dffff7fc0d0396989a4f21a0fe97347d218854",
             "disposition": "decision",
             "reason": "Defines exact manifests/provider bindings, lifecycle and scoped generation leases with preflight/restart-safe updates; embedded older unknown-type/checkpoint issues are evidence, not permission to erase types or current blanket delivery prohibition."
         },
@@ -8383,7 +8383,7 @@
         },
         {
             "id": "EVE-258/description",
-            "hash": "d15645c7b1688faeea4b757ad922a25711fb15aeaed35e7a9b7478d9cc370009",
+            "hash": "eeb2b1a3fcaf688bedee20b00e6ffe83fe0f8aa1359780771103fbf728180862",
             "disposition": "decision",
             "reason": "Specifies one authorized tenant-bound Resources transaction API and privileged forward-only migrations, no SQL reachability in features and no parallel registry/transaction engine; historical isolated checkpoint does not satisfy all integration gates."
         },
@@ -8401,7 +8401,7 @@
         },
         {
             "id": "EVE-259/description",
-            "hash": "ea4063f2f5e73723e496d0884ecc8271500381ea85c3645ab41b6350753263cb",
+            "hash": "b95e3ba710f7a6842afbed04b296606699101069980411e993b50b25e94ea5f3",
             "disposition": "decision",
             "reason": "Initial third-party UI is data-only over installed approved components with atomic lifecycle, viewer-filtered actions/projections and actual target/accessibility proof; neutral injected renderer is not Rambo/native adoption."
         },
@@ -8413,7 +8413,7 @@
         },
         {
             "id": "EVE-26/description",
-            "hash": "5a21f1b239d3305e82b2d2ac5e037592bba21672415c68d3a967eeb88f1904e2",
+            "hash": "781e2a0ef769e09fe278a6059e9f44202bc052b02a56981d595587256e596967",
             "disposition": "decision",
             "reason": "Requires permission-filtered search including counts, offline keyword capability and no paid embedding fallback; implementation technology mentions are not dependency approval."
         },
@@ -8425,7 +8425,7 @@
         },
         {
             "id": "EVE-260/description",
-            "hash": "96429ed56ad41953b2451bcfb7fa9aa7b92f0421e62cbe646ecf4ed5cae9437f",
+            "hash": "237b177ff87daa564ccad2e83f50f382fd48c1a1c4b64cdf86f7845065fa4ab1",
             "disposition": "decision",
             "reason": "Requires exact historical banner as a clean reference extension only after verified ready, with durable consumer dedup and resource/UI/action evidence; no editable banner product, fake-ready or exactly-once physical console claim."
         },
@@ -8533,7 +8533,7 @@
         },
         {
             "id": "EVE-261/description",
-            "hash": "534349c285ebf912b2136ba3fdd522018dfc51d945b959a3725139da9bcd4351",
+            "hash": "751526f83067a3be40a88d848c94e67c66de50aba6b5630bc5f222029b7d06ea",
             "disposition": "decision",
             "reason": "Full integration specification reviewed. Supplemental original owner messages on 2026-11-16 at 01:36:34.954Z and 07:51:01.844Z expressly release the earlier separate main-approval hold for verified ready repository work only. Production/settings/dependency boundaries and conjunctive acceptance remain. No approval is inferred from agent delivery reports."
         },
@@ -8551,7 +8551,7 @@
         },
         {
             "id": "EVE-262/description",
-            "hash": "07c0656d4917acc2b5955df49a4b13233a09b6011fa90106de24101839887763",
+            "hash": "7ce226f7c4dc763bd5eff548cc70916e858e406c27e01665172e35866d3539e3",
             "disposition": "decision",
             "reason": "Separates immutable producer/outbox from governed observer dispatch and separate authorized additive actions; initial policy denies decrypting/emergency hooks, protected executable observers and financial dispatch, stricter than future conceptual capabilities."
         },
@@ -8575,7 +8575,7 @@
         },
         {
             "id": "EVE-263/description",
-            "hash": "4188cba94395974fe12fd728acc434135e02fa669e29a06a77b1d6355a280a2d",
+            "hash": "219edac39ad4b9c247d421401b8692cc40d9099116ee82487c66cbe398736334",
             "disposition": "decision",
             "reason": "Binding owner constraint covers static/type/generated/runtime dependency cycles and exact Effect types; historical isolated violations are not grandfathered, and narrow later callback approval does not authorize public erasure."
         },
@@ -8599,7 +8599,7 @@
         },
         {
             "id": "EVE-27/description",
-            "hash": "5c2819b730e4c679e7cabee949693cc5aa432a7dc0d72b13b4f1bfdbc8b300f1",
+            "hash": "0dd5bf4e19f38df3383adea4e2c28b1f70e7505fb3c5333556bc268b202548f9",
             "disposition": "decision",
             "reason": "Requires review suggestions to execute the original action under the accepter's authority and preserve proposer attribution; this is specification, not approval for any particular proposed action."
         },
@@ -8635,13 +8635,13 @@
         },
         {
             "id": "EVE-28/description",
-            "hash": "33f1ff3fe234bbf9c8aaa506ec62bd29cb5766eef76ed69d174d7d32114a23cb",
+            "hash": "850addd41317b7bfc15aa3b0e711fc137432c240c80fc6346ecfd498bb8b7510",
             "disposition": "decision",
             "reason": "Specifies translatable modular messages, offline bundles and canonical terminology separated from presentation; does not select an approved i18n dependency."
         },
         {
             "id": "EVE-29/description",
-            "hash": "ca56d3541870801377ee78b5ab3533267d3b8570dab897f36cccf6332c80637b",
+            "hash": "1af67b4bbcb0fcf206d27deeec90db27a5e393562980e6f154085b401247b0f4",
             "disposition": "decision",
             "reason": "Specifies repeatable agent evaluations, redacted trace cases and deliberate-regression detection; does not authorize dataset ingestion or paid evaluation infrastructure."
         },
@@ -8671,7 +8671,7 @@
         },
         {
             "id": "EVE-30/description",
-            "hash": "53cb47d1827541b2110fa74df8f15d08857533de336072bed34b02c6a8bee5d2",
+            "hash": "bd13433f1cfcee10f36d77f69a0151871ee8f993fc6580f20a4c046ef758a30f",
             "disposition": "decision",
             "reason": "Specifies portable widgets and dashboards that rerun queries with viewer permissions rather than storing privileged snapshots, with organization brand styling."
         },
@@ -8683,7 +8683,7 @@
         },
         {
             "id": "EVE-31/description",
-            "hash": "6e9df12e855ec831f3b8a04eae10ce2917636e2042fead9c56e2f774f2cdd933",
+            "hash": "1a05e730f2ee1a6f14f99c1a8bd2d04e3fa75643b924e79904d82e6ea6c524c8",
             "disposition": "decision",
             "reason": "Specifies voice transcription through the same confirmed actions, event vocabulary and opt-in audio retention; does not authorize offline dispatch commitment or a transcription provider."
         },
@@ -8701,7 +8701,7 @@
         },
         {
             "id": "EVE-32/description",
-            "hash": "5c4f3dc4c8c1ca7396fcda1513af1c76f37f01cc15e49cc4bbee6a437c65bacb",
+            "hash": "71ea4bc774ca33db215d7add47354f8b50002d1d96bbc689bf47cb5a2f60eca1",
             "disposition": "decision",
             "reason": "Specifies schema-driven scoped settings, profile/onboarding actions and permission-filtered navigation; excludes billing settings and cannot grant agents additional setting authority."
         },
@@ -8713,13 +8713,13 @@
         },
         {
             "id": "EVE-33/description",
-            "hash": "93d2f6b322eeb921d1c00007b1359811860d6127ea0f8a38b0af63de93cc369c",
+            "hash": "9666975c1af085543b9b623ba6847c9ab842cad901bc35d9c6d651511626ab1c",
             "disposition": "decision",
             "reason": "Defines reusable scheduling, DST and offline-conflict requirements; the offline booking example is preparation/conflict evidence, not authority to confirm scarce resources offline."
         },
         {
             "id": "EVE-34/01bffbbf-3f7b-433e-9397-e964b555037c",
-            "hash": "1289712179cb5727c8d0dc2487dc479f2142f10826a464eb422fb72ce5396eee",
+            "hash": "18bb5b9c44060340037002502752cf0b62d6f5650c59796acae827cb6d204e55",
             "disposition": "evidence",
             "reason": "Read the complete agent-authored proposed checkpoint, current seams and acceptance boundaries. It scopes scripted run recovery before session/stream/full lifecycle work; it is not owner approval, executed evidence or production pin/fence acceptance."
         },
@@ -8731,19 +8731,19 @@
         },
         {
             "id": "EVE-34/b52be1a7-b8d8-426f-877a-296deb20d658",
-            "hash": "13aa4babd51e4cdb15f8b46e817d0dd3b2e1a5a6f1dff45ebcfede65e36a5b5a",
+            "hash": "0a14b65b54a2975a861c89a9abbf27bcddd0bdbc39347d0618f680f6b7a40a79",
             "disposition": "evidence",
             "reason": "Read the complete source-lane evidence: completed Activity entry counts, process recovery and security negatives are bounded reported results. Coordinator integration and combined coverage remain separate; no whole-issue, cancellation-latency or external-effect exactly-once acceptance."
         },
         {
             "id": "EVE-34/description",
-            "hash": "fd4084f47ee7b49e1623595e9da38fdba7162f793f767fd9e243c4d5e33b7d88",
+            "hash": "deca8a9ded8ed3163a6aad6a93753eb22ead336a45cc894f52b06c2f9361dd93",
             "disposition": "decision",
             "reason": "Specifies activity-journaled resumable runs and kill-between-steps proof; cited historical tests and dependency paths do not establish fresh implementation or dependency clearance."
         },
         {
             "id": "EVE-35/description",
-            "hash": "0c32f8dae2190a0d0738e2872a690a661598ab8f46031c6c5e237b4631e3cdef",
+            "hash": "b14c83ca49dbd8d04a8e5fa79973d8b480b58cce4459a5678bf62d59ce4a2094",
             "disposition": "decision",
             "reason": "Requires short session handlers separate from long workflows and a measured subsecond cancel response while busy; no completed latency proof is present."
         },
@@ -8761,7 +8761,7 @@
         },
         {
             "id": "EVE-36/description",
-            "hash": "3c804ad13d8d5b6138ffed8115d8316eb8dcb08261077b96b2743bd9bce10352",
+            "hash": "06c5e61326f163cd93c3bfac8499d4b9869ad2ce0445fbc8fbb5e5bdde7a87c9",
             "disposition": "decision",
             "reason": "Specifies durable offset-based output replay and two-runner gap/duplicate tests; exactly-once client presentation is not exactly-once RPC or external effect delivery."
         },
@@ -8773,7 +8773,7 @@
         },
         {
             "id": "EVE-37/description",
-            "hash": "118fff711e79b175327f29c76f4d694c292f003e0e1cd471ac3abefa8785a6f8",
+            "hash": "5ab753bc115f9cb367ed7c8cbfe24656ee9e53d31306565ad107e1dc25da8daf",
             "disposition": "decision",
             "reason": "Specifies removal of an entity-empty shard-owning process from historical demos and two entity-hosting runners; does not authorize copying the archived deployment into the fresh foundation."
         },
@@ -8785,7 +8785,7 @@
         },
         {
             "id": "EVE-38/description",
-            "hash": "a9e3e604012d9bf8e5d1d4d16e25d03507995f8b4f8088620a932eac66ca4b4e",
+            "hash": "15c9eed41d6c8fb5e199830ff1db6b4a0ff37b520ec7b095d659330f3bc0bd0b",
             "disposition": "decision",
             "reason": "Contains a proposed 10-second failover tuning target plus schema configuration and layer-typing repairs; proposed timings and historical paths are not an approved production SLO."
         },
@@ -8797,13 +8797,13 @@
         },
         {
             "id": "EVE-39/description",
-            "hash": "0250e608b3c34d60ec91574320a14d765590e9b5ccb5c6100d28a82e25c33062",
+            "hash": "3c9fc71958a3cf0ac8015bffb049e504443626ab10710d126b6df004bbd56d50",
             "disposition": "decision",
             "reason": "Requires persisted mutating entity actions and transactionally coupled idempotency with two-runner double-application proof; no exactly-once transport claim follows."
         },
         {
             "id": "EVE-39/f801aab4-5db2-4be2-8605-af7158ec3876",
-            "hash": "951f0d3cb449250affcba52ae1af60b3f6aaaa23eca553b7e17e254d6dab6527",
+            "hash": "ec638ca502fc698751a965ae764fca34db3b60ef967486d969d8750e418319ca",
             "disposition": "evidence",
             "reason": "Cross-reference repeats foundation policy approval while explicitly denying implementation/dependency authorization; canonical A2-A4/S2-S4 sources remain in the reviewed model."
         },
@@ -8845,7 +8845,7 @@
         },
         {
             "id": "EVE-40/113741bc-14bd-483f-ae51-af9ae630366c",
-            "hash": "078a488fbb9427b49c855244f1e77055efa1bdadeaef1429f9bee73dcb4048fa",
+            "hash": "943775ca9f47c62b4d1bfefa0f62abdd826d6f8b53fb57483096faeacc3db7a0",
             "disposition": "evidence",
             "reason": "Explicit autonomous-agent delivery/API/test report; durable Integrity/Audit integration and remote CI were still limited, so this is not owner acceptance."
         },
@@ -8857,7 +8857,7 @@
         },
         {
             "id": "EVE-40/a412365e-b4df-4172-a316-606b06a7e763",
-            "hash": "2800e39cecfc3239b635bd94281c8588d2befe9a9d7252fee3a6c011b434353c",
+            "hash": "9d0c5d7544945ed9578ce671c565a0df149d8d5e624d4f0a6ceffce93becba97",
             "disposition": "decision",
             "reason": "Explicit A1 approval couples state, idempotency, history, outbox and receipt atomically and requires live replay gates; product decision expressly excludes implementation authorization."
         },
@@ -8869,13 +8869,13 @@
         },
         {
             "id": "EVE-40/aba96798-42e6-4502-b8c0-7f18b6ca6b35",
-            "hash": "92d24e5a3fdfeb717327ea2273064efa5454e3bf68a68b29dea4886c41309664",
+            "hash": "7e562543b74111a953d394d76be5d673b06b014f553ebdda469e2e24864f0883",
             "disposition": "decision",
             "reason": "Explicitly records approval of routine, authoritative and safety-sensitive offline categories and immutable safeguards; explicitly leaves other policy cards unapproved at that time."
         },
         {
             "id": "EVE-40/description",
-            "hash": "6517c37492aa79f53b6b7ad0750af921cea73f44a4bea8335a9c586a4a950c92",
+            "hash": "0b8622d813c956348e07fccdb7462afad5ffd15d287cb7174d32e93229b125f3",
             "disposition": "decision",
             "reason": "Records the portable action/runtime split and concrete inventory/parity requirements; description has no evidence date and architecture approval is explicitly narrower than implementation authorization."
         },
@@ -8905,7 +8905,7 @@
         },
         {
             "id": "EVE-41/description",
-            "hash": "af527c421621f674790323ed8019d46ad6e776e677ef582bf32d4ba1e9df1fc8",
+            "hash": "edc77907c6a0f8d2990144583977578a55b8f302a14bc0b86fae23b8507d3220",
             "disposition": "decision",
             "reason": "Defines scoped Config/settings, opaque revocable credentials and prepublication validation/redaction matrices; kernel bootstrap validation is only one increment, not full credential-store completion."
         },
@@ -8917,7 +8917,7 @@
         },
         {
             "id": "EVE-42/1807bbaf-0431-4f46-8282-535bfa78aa7b",
-            "hash": "d057c73af1a35f99bccce5bfbd26a719a3c5adffef8792f5eeda4d7e3fd55bc8",
+            "hash": "dfa70aa5242421a32615c3b9db092d3853ce5cdf287993e324d4f47802c2f48e",
             "disposition": "decision",
             "reason": "Explicitly approves the three offline categories and distinct pending/confirmed/rejected/expired outcomes, without approving the then-open storage cards."
         },
@@ -8989,13 +8989,13 @@
         },
         {
             "id": "EVE-42/description",
-            "hash": "d7d114aec5c6d52c15a2ac931fe6da88b846e30116325a822b101a22c443d994",
+            "hash": "dfc4a258b9b7dad32258365d83a9a1b68c31f430e7331edd58a89e8431ec2f96",
             "disposition": "decision",
             "reason": "Full storage body reviewed, including exact SQL-only batch and bounded image-risk exception. The linked SQL evidence artifact was successfully read through authenticated artifact access at revision9; public HTTP404 was not proof of inaccessibility. Exception scope, expiry/triggers and unsuppressed findings are recorded separately, without production acceptance."
         },
         {
             "id": "EVE-42/e7459930-9d89-4f53-b7cb-d6b76d4c8cfc",
-            "hash": "b4ea166ac7bed0d5829e398eed936aad3fb316f164c874b3b059c2299cc1b30a",
+            "hash": "f9af76049fd6e5f0a8d6389d927341e35dc5d78cafa2fdbfcaea3d28cba7af3c",
             "disposition": "decision",
             "reason": "Explicit S1 approval requires authenticated tenant database routing and narrow shared metadata; separately excludes direct marketplace database access and global ACID inference."
         },
@@ -9037,13 +9037,13 @@
         },
         {
             "id": "EVE-43/74d9c741-14f3-492b-936b-5199ba81f55e",
-            "hash": "db62563942432a20af49858a490a53b204ba6139206b7f3ac50b481f584a1d13",
+            "hash": "f11b7e2d34295c447fb85b6a8186072009aa3b879b28b875db0f2b9c34652b16",
             "disposition": "evidence",
             "reason": "Cross-references approved A2-A4/S2-S4 policy without adding implementation/dependency approval; central owns its concrete register reconciliation."
         },
         {
             "id": "EVE-43/9568315f-3e37-430c-9b0c-dbf743d98695",
-            "hash": "9be80ee8eb4492697acce7ed94549f8b6aa1267c11d29b6f446c8233020e5b16",
+            "hash": "764c2278ce37c7232becf72cdd0189b993dd8e9f54cbb12f1ba30eb8a83d1adb",
             "disposition": "evidence",
             "reason": "Reports provider-neutral identity delivery and negative tests but mocked standards verification, default-off administration and unexecuted Keycloak proof; old general hold is narrowed by later batch approval without clearing material findings."
         },
@@ -9055,13 +9055,13 @@
         },
         {
             "id": "EVE-43/a49505fd-7f92-42d4-96ee-0e6c3d0f2833",
-            "hash": "4fdfc0e8c331a212677051b05220a1228c9f37d806ed14aa3d419ed381fd5c97",
+            "hash": "f915653e13a2b4b62c4cb4cdc4d3bb3ce5644b2309ee09e5959c10021da58af5",
             "disposition": "decision",
             "reason": "Explicitly proposes the marketplace trust investigation and reports a then-missing hierarchy source; later EVE-251 binding root-trust direction governs, not this absence report."
         },
         {
             "id": "EVE-43/description",
-            "hash": "c3cc9abaf60d6e0c973c893238ef4a7d29939d9dbe3757414b77768d226adc5b",
+            "hash": "2c5c92a940cd9140a256a11319b1a86b58c5a5dbf4d6eea3683c7e136d9ee219",
             "disposition": "decision",
             "reason": "Selects Keycloak 26.8.2, implementation and conditional reviewed-batch scope while retaining security gates, Eventiva-owned authorization and nonsecret SessionId semantics; no universal protocol or production approval."
         },
@@ -9073,7 +9073,7 @@
         },
         {
             "id": "EVE-43/efd5a3a9-1bbf-4fdf-afe9-ee48a6657840",
-            "hash": "119b7cf974945c4b29b69ea2bb78f536fc038a104ba31a5b177e952ade2cc155",
+            "hash": "92794281842a855d06e7a77a89aa41c88cfc2d175a5ac6a549824a4fc941d457",
             "disposition": "evidence",
             "reason": "Technical revalidation confirms the candidate digests but unresolved advisory, authenticity and inventory gaps; the author explicitly disclaims owner risk acceptance."
         },
@@ -9121,7 +9121,7 @@
         },
         {
             "id": "EVE-44/description",
-            "hash": "4f8189c1445f12016ad2393453504abf4b5ccc71e1af72bf1359f100983326eb",
+            "hash": "8234f3185dab0d7e3959e27bf8bef5099401a5f337c66c601e510286325d9635",
             "disposition": "decision",
             "reason": "Requires central structured console/file/OTel logging, bootstrap-safe redaction, exact historical banner fixture and separate mandatory audit; embedded isolated/recovery reports are evidence, not full observability acceptance or a still-current general delivery hold."
         },
@@ -9181,7 +9181,7 @@
         },
         {
             "id": "EVE-45/description",
-            "hash": "4c110564ee7309eeefadf6ab49bd09f43f3f9d38de2cb9f6c7b17ced74050877",
+            "hash": "9931854a16b5f82b6989e6d5924ca685e79a7530a520c8e36e238ab393c0410d",
             "disposition": "decision",
             "reason": "Records explicit approval of fresh runtime incarnations, reconciled ambiguous callbacks and committed-transition provenance, alongside observation-only delivery requirements; description date is unavailable and acceptance is not claimed."
         },
@@ -9241,7 +9241,7 @@
         },
         {
             "id": "EVE-5/1499dc46-7e54-4265-8a30-156e84ca1123",
-            "hash": "9e98a90cadf16674789a7184d93937213ec26b24879804202bfc86fd790219c3",
+            "hash": "b5aa0a253410f61cba520669f9e656d5cc3740aa0cee5a1c1c52b223f0b618f5",
             "disposition": "evidence",
             "reason": "All 83,233 characters were read in four contiguous windows. The automation report embeds the unrelated parent PR diff, its own timer refactor and two failed build-lane runs; none is owner acceptance or permission to revive archived tooling."
         },
@@ -9271,7 +9271,7 @@
         },
         {
             "id": "EVE-50/description",
-            "hash": "22acdf2ec92b648f7965bd7ff271cedb868fc4208a88e8c77d2a9e965d596141",
+            "hash": "5f6e21a46a35242a6721e30fbded3578184e6d0be8ca42b9f708772caa417b20",
             "disposition": "decision",
             "reason": "Requires canonical action-bound, viewer-filtered screen context and reuse of the declarative registry; web or portable schema tests cannot establish Android/native acceptance."
         },
@@ -9301,7 +9301,7 @@
         },
         {
             "id": "EVE-51/description",
-            "hash": "0f4081702ee0ae6bd1635b36bfd9292c690613e6f7d53bd8b5bc8940d199424c",
+            "hash": "18b9bf4550bc6d40a2e8fc33ae4f49d210c5083ae9b6502097e3f644d72ba5f8",
             "disposition": "decision",
             "reason": "Specifies record/Yjs conflict rules and immediate revocation teardown; same-property canvas convergence is explicitly not last-arrival-wins, and production dependencies remain gated."
         },
@@ -9325,7 +9325,7 @@
         },
         {
             "id": "EVE-53/description",
-            "hash": "addd5230f0766e4961bfe8d3862391435d8796412d82f81589fe59a6cec69629",
+            "hash": "670ce5321814109be4ddfeb85facf0246e17c6c7bd4fd3e653494f2d46c10dee",
             "disposition": "decision",
             "reason": "Records a specific attributed owner launch-provider/payment-flow matrix and no payer fallback; conditional ChatGPT access and exact SDK dependencies remain gated."
         },
@@ -9337,7 +9337,7 @@
         },
         {
             "id": "EVE-54/description",
-            "hash": "323d47516aecf8b54c0e51653e8baa896aa84947cdafff426663f1f7fb76dd54",
+            "hash": "f4dfae62633de348a9c78e38c9fd2dc591d7b36e714a53407d65b7579e5aea6f",
             "disposition": "decision",
             "reason": "Requires journaled durable runs, guarded module updates and live replay checks with two-runner proof; local kernel leases are not durable workflow acceptance."
         },
@@ -9373,7 +9373,7 @@
         },
         {
             "id": "EVE-57/description",
-            "hash": "b06a882284a065cdb90a42836fbcf4f4779b5ba3ae6162d5836330aaa62a7bc0",
+            "hash": "212f7b1afcc79c4f72924c07468464e3285e2179f614cd38b5f0cafa7a1af5c8",
             "disposition": "decision",
             "reason": "Defines an isolated native OTLP measurement spike and conditional fallback, not a proven exporter or authorized production ingestion path; no hosted project is authorized."
         },
@@ -9385,7 +9385,7 @@
         },
         {
             "id": "EVE-58/description",
-            "hash": "eb21e083fa0d0a54961daf2d028af428087cbce286a6c48f255ffa3ea2e9fbfa",
+            "hash": "9233536ddcb6165d8ba9464eae368a0d35e2498e6e4aeba3dd01394b77164233",
             "disposition": "decision",
             "reason": "Defines signal/auth verification blocked on a separately authorized dedicated project; documented candidate endpoints are hypotheses to test, not confirmed configuration."
         },
@@ -9397,7 +9397,7 @@
         },
         {
             "id": "EVE-59/description",
-            "hash": "d41877e8f7f54aaf9eaa007ef16085bda02283504d2bd8e13c22a5ee433fb749",
+            "hash": "dfbbffc245e6c898f8d5f4dff731dc98466395a9b989fe3609fafc0390739741",
             "disposition": "decision",
             "reason": "Specifies cross-runtime Early Access parity through the Flags service and a permission-checked server list; expected vendor event fields require source/golden verification before implementation."
         },
@@ -9421,19 +9421,19 @@
         },
         {
             "id": "EVE-60/description",
-            "hash": "3d85045e92a54ed61565dcde75c7e5ead687f56dd2c333f9956e4227ab62bc4e",
+            "hash": "df667400e0eb1123c56aead293772c41c7e22cf1898c7d61a9fdf70151271d1b",
             "disposition": "evidence",
             "reason": "Instrumentation for propagating client session/person context into server/AI telemetry; specification, not owner approval."
         },
         {
             "id": "EVE-60/ed4d2185-de8f-48cf-bd7d-ec3741619162",
-            "hash": "49516b96054e8739d1c04b8cf4f5e4d4f2baa988fe44353dc8d7c0577efd47cd",
+            "hash": "7a85dbba876753fc5f23f6c50d9e7bc05d256bd4fd4a39268bb7785e1de5a938",
             "disposition": "evidence",
             "reason": "Read the complete readiness analysis, six synthetic acceptance groups and exact scope. No production identity/header/export authorization, SDK/device evidence, tests or delivery is established by that analysis."
         },
         {
             "id": "EVE-60/f1fbb53f-8bc1-433b-abbe-679e8419dfc2",
-            "hash": "d49a5c738c802e04cd29f9f76975031a5a661876a8d905341af48630afe6b7ea",
+            "hash": "63958c25234d03fe8fec38efc1c631fd88a87b0744bda9a624e254561687f57f",
             "disposition": "evidence",
             "reason": "Read all synthetic source/test/coverage evidence and limitations. Six groups and full local telemetry suite are lane-reported, not central combined acceptance; the historical pending-owner wording is narrowed by the separately captured authenticated pseudonym/key choices, with production still held."
         },
@@ -9445,7 +9445,7 @@
         },
         {
             "id": "EVE-61/description",
-            "hash": "7d27b60fa1ef6ad1f27ec79cbedf23bb8d142bab6ebcd1e8f76b62b9ee007655",
+            "hash": "92927971afab6a1ad4e5737f3ef30f2ce5a5238bbeb6125e0ef2d69502b8d51d",
             "disposition": "decision",
             "reason": "Payroll D1-D5 remain recommendations for provider boundary, jurisdiction, self-billing, two-person approval and location capture, not explicit owner choices."
         },
@@ -9481,7 +9481,7 @@
         },
         {
             "id": "EVE-62/description",
-            "hash": "cc3f7dc8921107ae531c74c9e60cee3f3dc1a5bf8931581bcb2531a0612005a4",
+            "hash": "95077a1d341a4b3ee7eae8bce03c7d43ac1a6d92e159100cb18b634d1786f8cc",
             "disposition": "decision",
             "reason": "Explicit Jonathan task decisions 1A-6A and 7B coexist with later release/forecast/tolerance refinements; planning only."
         },
@@ -9493,7 +9493,7 @@
         },
         {
             "id": "EVE-63/description",
-            "hash": "28484552b4b2b8cdbea8ee46d18170c615780d0030298f3b782f3ce26a8a77cb",
+            "hash": "0f93f5b8b048246581cc3c3fc290a0600581d57278d1d1cd83e89cb8d9ceea08",
             "disposition": "decision",
             "reason": "Explicit Jonathan inventory D1-D6 choices and later structured catalogue/disclosure/matching requirements; later additions do not name Jonathan and matching opt-in is explicitly superseded."
         },
@@ -9505,7 +9505,7 @@
         },
         {
             "id": "EVE-64/description",
-            "hash": "eacea57a62f289fc7f73073ef6229798b1069d1196b275f94b6461f5f36169ca",
+            "hash": "4b871fddb865c039de4fb530088010604eb59026c928b5426519f8d7928e27bc",
             "disposition": "evidence",
             "reason": "Task/list synced records and completion conflict tests are implementation requirements, not additional approval."
         },
@@ -9517,7 +9517,7 @@
         },
         {
             "id": "EVE-65/description",
-            "hash": "bcc9f87f9e8b8c72d417e977ad86e2475f85a4a1b6d799bec3bb7755df907cfa",
+            "hash": "e174784dd06eac6e75f9bf98c268b9ccfcd0b01d19d9b6b819e5b6470e3e4498",
             "disposition": "decision",
             "reason": "Person/User, pipeline, mailbox, enrichment and merge choices remain explicit proposals without owner selection."
         },
@@ -9529,7 +9529,7 @@
         },
         {
             "id": "EVE-66/description",
-            "hash": "36ad6dfe0aa0bb711498063fca13f5c44ce8c76d0c5f58aee2dae6adcc842d67",
+            "hash": "4b8c4f16bb175ab6f9cbd842c88259ea814a77d67af5177844322f1b596df8ca",
             "disposition": "decision",
             "reason": "Explicit Jonathan D5-1 to D5-6 choices include seeded listings, commission and PostGIS; later visibility/default-on matching clauses are planning requirements without named-owner provenance."
         },
@@ -9541,7 +9541,7 @@
         },
         {
             "id": "EVE-67/description",
-            "hash": "a9376e6052766eb50fa434288c122161223f1c89982b34f1ea610a2a32fe907c",
+            "hash": "948648191725c0ff5b3f59c361f925c56503ae36da264e447951f2d27098c57d",
             "disposition": "decision",
             "reason": "Explicit Jonathan six-option roster decision covers ownership, deterministic solver, UK rules, guests and ICS first."
         },
@@ -9553,7 +9553,7 @@
         },
         {
             "id": "EVE-68/description",
-            "hash": "0bf20074d0ca1a11b44c28401b3d507094e46c752a638f45dfb70c91c295f463",
+            "hash": "b9abe8e40d30e8abdeb219b7426a219cce57cf072ee304b6c6f26b9d799339ca",
             "disposition": "evidence",
             "reason": "CRM people/organisations/contact-point actions specify a model, not independent approval of the parent proposal."
         },
@@ -9565,7 +9565,7 @@
         },
         {
             "id": "EVE-69/description",
-            "hash": "023fc993d498c1cef6c54992958bbe308bf240f961582958b8f38604770c5f07",
+            "hash": "3515d2c9aa1c9cd74329d244351ee3cfaea6df8c7d8c24d8d170fe59f1d07495",
             "disposition": "decision",
             "reason": "Explicit Jonathan own-ledger choice overrides Blnk; tax, bank-data and extraction recommendations remain proposals."
         },
@@ -9577,7 +9577,7 @@
         },
         {
             "id": "EVE-70/description",
-            "hash": "47519ca269f7b6e3ab16c16e41c043247a52de7214473029c5a568bb03e873c2",
+            "hash": "c0e2e26a818e9ef52646cbe2b79d7d0119de5eba9ff7cac32646dac8052ce3d2",
             "disposition": "evidence",
             "reason": "Offline checklist evidence and human sign-off requirements do not authorize agent sign-off or prove implementation."
         },
@@ -9637,13 +9637,13 @@
         },
         {
             "id": "EVE-71/aaa4f6c3-c97c-4fbc-86f0-c7e50ab84214",
-            "hash": "51cfc4f80fff5aee14a7be93f701c5ef5245c746e9691ee6cd6e5645dce36680",
+            "hash": "60edef6922238512b2e1a709ef3a88fea030bffb12e472db449d73f9668b3d7c",
             "disposition": "decision",
             "reason": "Full cited comment reviewed and public-safe policy clauses extracted; status is not implementation acceptance."
         },
         {
             "id": "EVE-71/b4e8e82c-9a5f-456a-8240-7a9d2bed3bf5",
-            "hash": "eb928604c1d4d5bc07163b37323655e0bec0ebf4b70eea003873836a1d965a55",
+            "hash": "b8f625f9e2b51f82135a7338b90be6f64b0393a273a8246dc44e2462e15ef450",
             "disposition": "decision",
             "reason": "Explicit owner direction for native QLab-class local playback separate from F7 MDT/CAD, sharing lifecycle/actions; no F7 scripts/playback or implementation authorization."
         },
@@ -9661,13 +9661,13 @@
         },
         {
             "id": "EVE-71/description",
-            "hash": "f1df436dea173f531c540cf5a787e6d52b1df7ab64d61b928ac53701911ede59",
+            "hash": "ab8c6dc8b065605cd8d037b7f84581047783804a25a496312d1512c6e8195f2d",
             "disposition": "decision",
             "reason": "Binding owner human-initiation emergency policy and playback/MDT boundaries coexist with still-proposed F7 D1-D6."
         },
         {
             "id": "EVE-71/e49f736c-0dd1-4abf-abe7-70515e14e203",
-            "hash": "8fda09df14f50972222315aee85aa213022b30a63b89b5e6a019b5acc6a25dcb",
+            "hash": "9e8539d2c2c0b24a8a585a7d02dd57470ea17701684e6a04905ca133f7f0d584",
             "disposition": "decision",
             "reason": "Explicit Jonathan A2-A4/S2-S4 approval reference states limited constraints; linked decision sheet is unavailable in snapshot, so unseen details are not inferred."
         },
@@ -9679,13 +9679,13 @@
         },
         {
             "id": "EVE-72/description",
-            "hash": "8fc3a12b855a8544e11f69c771c257e6cba1c3c294917b6b6aca1dde49d59a9e",
+            "hash": "d4941e91815cd6b0d6cd6bfc91c3987cfa45e95f878a2c0bb2134e9bb5688a0b",
             "disposition": "evidence",
             "reason": "Subtasks, finish-to-start dependencies, cycle detection and blocker queries are scoped requirements, not new approval."
         },
         {
             "id": "EVE-73/42d78d06-088c-4d4b-8ba2-b74ee22042fe",
-            "hash": "1da487b5effe7cae2c64d3d6df867c6a530fb30ac075398f1dc1ac002dd61871",
+            "hash": "ff36857abae107ce8459330171a9fb66a248d41011e2385701061a7cca39f3f2",
             "disposition": "decision",
             "reason": "Explicit owner lifecycle/QLab benchmark request; authored deterministic execution proposal is separate and native-versus-orchestration question is answered by later EVE-71 direction."
         },
@@ -9697,7 +9697,7 @@
         },
         {
             "id": "EVE-73/description",
-            "hash": "6358246e04ed18fe0786f62f5d5e748859a0de6fbcc996e1033e89cfdb5ee7ca",
+            "hash": "411da71b6845911f4c3eb6783c5f05e4d76418986751ef5e45bd828ab2e00dcd",
             "disposition": "decision",
             "reason": "Explicit Jonathan direct-DMX choice C; shared event/MDT graph is specified, but hierarchy/timing/fixture/rigging/bridge recommendations are not owner approvals."
         },
@@ -9709,7 +9709,7 @@
         },
         {
             "id": "EVE-74/description",
-            "hash": "7931dd2c1fe38ba64f20a4e17d5b5ef2b536cc0693ca78afe47b0c36d9032b72",
+            "hash": "b1725b1b2e2dccb263b9f9137deb97a3f0cccc89d2599b3d7ae61b20c7fb41df",
             "disposition": "decision",
             "reason": "Explicit corroboration of Jonathan Postgres/Drizzle LedgerPort choice over Blnk, retaining online migration compatibility."
         },
@@ -9721,7 +9721,7 @@
         },
         {
             "id": "EVE-75/description",
-            "hash": "321185147747fbcdf3152803320950afbca6b794769f7c27b01ec89b84811465",
+            "hash": "ab0d9b59e8fd4db558c7dab2dfde8ea9e390a1d50597945728b791ee53682708",
             "disposition": "evidence",
             "reason": "Seeded/claimable listing implementation scope is evidence, not independently approved by its title or parent reference."
         },
@@ -9733,7 +9733,7 @@
         },
         {
             "id": "EVE-76/description",
-            "hash": "548c3091663e84f5d23a34d4558722dcf7480a46d1f35dd1d061cf62f0c40af6",
+            "hash": "d199af56aef4bf9c6d0d3b0530679bfe5e16e2704df85a127c9bd5bc346d0f18",
             "disposition": "decision",
             "reason": "Explicit Jonathan F8 D1,D2,D4,D5 approval and D3 seat-map editor now; offline duplicate reconciliation is not global disconnected double-entry prevention."
         },
@@ -9745,7 +9745,7 @@
         },
         {
             "id": "EVE-77/description",
-            "hash": "8f0cfcee1c256866ba413d16f6aece97ac833a0f7d5b875fcf4368a3fa2ef1c6",
+            "hash": "49956a23da33ec4657ac05feecbb54272baf26f375d19682b3d93159a03d077b",
             "disposition": "evidence",
             "reason": "Listing editor screens/projections and role-limited updates are scoped requirements, not owner approval."
         },
@@ -9757,7 +9757,7 @@
         },
         {
             "id": "EVE-78/description",
-            "hash": "517cb69924017ad688b85cea2f7b55abf9ba6317696fe50067b4d141265ccdf4",
+            "hash": "8f005ff4fb94cd5e181388e1b97c33337915f4fd5a0b168ac8ecdaff2ee8c979",
             "disposition": "evidence",
             "reason": "Business verification, publishing and moderation requirements do not prove verification or deployment acceptance."
         },
@@ -9769,7 +9769,7 @@
         },
         {
             "id": "EVE-79/description",
-            "hash": "564cfdf0f3118fe72a96d397214481bd524808024b6cc05155c077966d270cd3",
+            "hash": "cba2c3c9cc64f05ac829a4b98f764162fce4e3daa4e439d39f7cb3a5b28db796",
             "disposition": "decision",
             "reason": "Explicit Jonathan approval of PostGIS on Neon for geo search; ranking/performance tests remain proof obligations."
         },
@@ -9793,7 +9793,7 @@
         },
         {
             "id": "EVE-80/description",
-            "hash": "246cf14effd0f44b10e75e618342f668f6c66b15e29755a3985b00a6024c688c",
+            "hash": "6ae5fe2a6db546254b0f465fef98ba8b18ea649c96d84e6fcb164ad0af0baa6f",
             "disposition": "decision",
             "reason": "Explicit Jonathan HR 1a-6a and reviews 7b choices; no implementation or vendor sign-up approval follows."
         },
@@ -9811,7 +9811,7 @@
         },
         {
             "id": "EVE-81/description",
-            "hash": "69c2a1b77bba6ba0b21c854afa475eaedaa4c438baeaa0a4926b9f9c13436094",
+            "hash": "d95a441cf98c86261806f90de034a00ddee508c260c7552b0ebef2f4758ea849",
             "disposition": "evidence",
             "reason": "Structured catalogue/reference evidence and supplier import are specification evidence, not technical equivalence certification or new dependency approval."
         },
@@ -9823,7 +9823,7 @@
         },
         {
             "id": "EVE-82/description",
-            "hash": "b7edcbebbead349f33e25e3bd33b738e42fdbf4326eb28072779a8d184122593",
+            "hash": "501ac37a79764529e1d6492e4cd5d14a0995f0486c5f40a62c2f561a3cd36068",
             "disposition": "evidence",
             "reason": "Pay profiles/rate cards/rules specify gross calculation inputs; parent payroll alternatives remain unapproved."
         },
@@ -9835,15 +9835,15 @@
         },
         {
             "id": "EVE-83/description",
-            "hash": "f9cee246fb972d60d21ce224aef7f56eb85262ced7520b88bc4902425b44beb8",
+            "hash": "c6fde51cc51b515a868001fff066ed94d85ea78c8da79194745b7a3d5b992318",
             "disposition": "evidence",
             "reason": "Time capture is coordination evidence now assigned to F2; duplicate closure does not prove delivery."
         },
         {
             "id": "EVE-84/description",
-            "hash": "663a78f98666c27f98635d5abb1b642c7c6e8304013a81513210c254be32fdba",
+            "hash": "5d78efe16e0710ffd4abd48656c18807bbad935168690fc2c7c203349acc86a6",
             "disposition": "decision",
-            "reason": "Complete captured and live description reviewed: general Event templates and F1-owned Event/Phase/Segment/Itinerary anchors establish scope beyond MDT. The former conflict is resolved by Jonathan's conditional 2026-11-17 option B, relayed at https://linear.app/resnovas/issue/EVE-84#comment-f9c96ce3-873a-46ba-9702-bf00bcebc44d: confirm every Event/Phase anchor-date change including cascades; non-anchor dates may cascade automatically. The later relay is separately dated in annotations; the captured source/hash is unchanged and does not itself contain that later clarification."
+            "reason": "Complete captured and live description reviewed: general Event templates and F1-owned Event/Phase/Segment/Itinerary anchors establish scope beyond MDT. The former conflict is resolved by Jonathan's conditional 2026-11-17 option B, relayed at https://app.plane.so/tgtgamer/browse/EVE-218/: confirm every Event/Phase anchor-date change including cascades; non-anchor dates may cascade automatically. The later relay is separately dated in annotations; the captured source/hash is unchanged and does not itself contain that later clarification."
         },
         {
             "id": "EVE-84/ef284a62-955b-4003-985a-a61e4c581299",
@@ -9859,7 +9859,7 @@
         },
         {
             "id": "EVE-85/description",
-            "hash": "eff9d4f009512abc4a410090e262d351d493735dbfec5afea6f19c850944bb0a",
+            "hash": "aeb842946bbab6d6d89a5fb990639c082a6a9f78caca2f2724779f01e676f922",
             "disposition": "evidence",
             "reason": "Timesheet drafting/submission/approval scope is coordination evidence for F2, not delivered payroll acceptance."
         },
@@ -9871,7 +9871,7 @@
         },
         {
             "id": "EVE-86/description",
-            "hash": "34d7476238129152c293bd5726a812e183bde9890468d304216fd2456b33470b",
+            "hash": "9ba0242105adefd0e625316ae7e691c4e071d5885bbfbe3ffce7e23ea1584257",
             "disposition": "evidence",
             "reason": "Task web/mobile screens and screen-context parity are requirements, not owner architectural choices."
         },
@@ -9883,7 +9883,7 @@
         },
         {
             "id": "EVE-87/description",
-            "hash": "ffffa716b975e13aabb8378af32c12a3ac665a94382e9b984f9d8a5398e32b55",
+            "hash": "e8ba1fcec6fa5e8eda032957be2e1392d09593d538895498ccb833c263e27523",
             "disposition": "evidence",
             "reason": "Durable reproducible pay-run calculations are future requirements, not authorization to execute payroll."
         },
@@ -9895,7 +9895,7 @@
         },
         {
             "id": "EVE-88/description",
-            "hash": "98b95fad7bb36fd66789490886838805b06b88739cdf452bedbb18651f37d870",
+            "hash": "b52614b3f860d5a9086dad7a5ab8997358289f08a448644c95a24f325d327aef",
             "disposition": "evidence",
             "reason": "PayrollProvider port/adapter remains dependent on parent provider choice and separate approval; no provider accepted here."
         },
@@ -9907,7 +9907,7 @@
         },
         {
             "id": "EVE-89/description",
-            "hash": "2d63b9984abd48eb904ee87b3d88f3b6c64e40c179db362164566eccf9650282",
+            "hash": "10fb2b2754357723951ac7d3fa1fd1566ba37694dfb4d887811b2b0673b8dc0d",
             "disposition": "evidence",
             "reason": "Task reminders/watchers/notifications are requirements, not independently approved escalation policy."
         },
@@ -9931,7 +9931,7 @@
         },
         {
             "id": "EVE-90/3b6caf28-6c0c-427e-bb4c-51aa94af312b",
-            "hash": "02cb07d13e8b03c0620a5eb7c3c4dde28678c29c573b253e6b2eef6d885277df",
+            "hash": "c9704c668f077ff3b3a28ae5f73e52290467afb925ab2db56f3743c97f1254ee",
             "disposition": "evidence",
             "reason": "Agent-authored engineering response adopts bounded account identity/idempotence/gross-net ideas and excludes US/vendor promotion; not owner approval."
         },
@@ -9943,7 +9943,7 @@
         },
         {
             "id": "EVE-90/description",
-            "hash": "25e15df1050db48651b446f085eaea262bf331442a8e5f5858b77c0c2adf8051",
+            "hash": "67839b09dcadf1adc8b3eb9e5933d4b57af752dddf4059c2b56b437b3d511c25",
             "disposition": "evidence",
             "reason": "Posting-rule integrity and external-feedback refinements are engineering evidence, not owner vendor/implementation approval."
         },
@@ -9955,7 +9955,7 @@
         },
         {
             "id": "EVE-91/description",
-            "hash": "2da6e29517f65e7131342ed8a9c24a0a379f31aa6ba56202ffa6d7f4dd11a2a7",
+            "hash": "086357fbfb54eb6a083273149d9588d0705707d34af645d2519e67bbeb5a7af2",
             "disposition": "evidence",
             "reason": "Event contact roles and CRM relationships are scoped model requirements without new owner authority."
         },
@@ -9967,13 +9967,13 @@
         },
         {
             "id": "EVE-92/description",
-            "hash": "9f71e7dd00b78212433df3ba00901f72d195d3272809a367875252fdeedf63b5",
+            "hash": "c668c6e81d8f44eb1a87fc485a2548e6e07cbc2b541465670d0f0bdc3aafae4f",
             "disposition": "evidence",
             "reason": "Freelancer status/self-billing records specify the proposed slice, not owner selection of self-billing."
         },
         {
             "id": "EVE-93/description",
-            "hash": "dedf26937acdc5e042f5a206ab4a03c29215fe1a83c92fb570ca2ca88e6d093c",
+            "hash": "a20fc2654ff29b7e3058099784a838ae382ddac9e845f917240352bb3be851d5",
             "disposition": "evidence",
             "reason": "Recurring tasks reuse shared scheduling rules; test criteria are not verified implementation results."
         },
@@ -9991,7 +9991,7 @@
         },
         {
             "id": "EVE-94/description",
-            "hash": "4357d2924342fb49fbfaf50b6f1231f9f181e5982bb0b962567e64f0c0963b11",
+            "hash": "7f6c01097f7a838ed6d186b73d6c6f2c2ca400da1a6e54a49e1506c547d42388",
             "disposition": "evidence",
             "reason": "Vehicle register/types/documents are scoped fleet requirements, not new approval."
         },
@@ -10003,7 +10003,7 @@
         },
         {
             "id": "EVE-95/description",
-            "hash": "182e5287505e86000aa9276962406c51d7c7ff3637091ad4710040cec7211607",
+            "hash": "1b003b6a9251534f1cf0d53cc27d4ec25f98c5cc99071ef76de18c3c8c5dc786",
             "disposition": "evidence",
             "reason": "Contact activity timeline and source links are CRM history requirements, not a new authoritative data master."
         },
@@ -10015,7 +10015,7 @@
         },
         {
             "id": "EVE-96/description",
-            "hash": "813783a7092f194586500fecf5a0dfd198fa32aefcd8347e0480b7b339c36506",
+            "hash": "db92f86d22d44c800747ddaf54f1a3e62a6b2ab73529c18f746c60b54af0d73b",
             "disposition": "evidence",
             "reason": "Payments-file generation/accounting events specify outputs, not authority to transmit payments or proof of reconciliation."
         },
@@ -10027,7 +10027,7 @@
         },
         {
             "id": "EVE-97/description",
-            "hash": "f5c17c064681f65854fe5619a4fa5a7034221cce936f92037665b0ffb6435256",
+            "hash": "d04636aae8f3500a09060ff3401cc947a2c7c91a3bb0a0425cdff4c64d89dda9",
             "disposition": "evidence",
             "reason": "Driver eligibility reads HR qualifications; the specification does not certify an actual driver's operational eligibility."
         },
@@ -10039,7 +10039,7 @@
         },
         {
             "id": "EVE-98/description",
-            "hash": "d88ea0fbe6b0ea39590e76eb8e75d05c261fbbdfe31b890451d50cffc201d33a",
+            "hash": "65fa811ecbceb1e283e80867e23550dd23d9fa5a917d639f922b89a4db49f7d9",
             "disposition": "evidence",
             "reason": "Worker/engagement/organisation structure implements the HR model without independent owner authorization."
         },
@@ -10051,7 +10051,7 @@
         },
         {
             "id": "EVE-99/description",
-            "hash": "32281ff695f4f1fa35b51a0b7709fb133b01c465afa2def24ad5ad1e823c80b3",
+            "hash": "19ca962505494104b4747adaba8e8ec1b157d58e7a0ec1adb0fcb637f816641b",
             "disposition": "evidence",
             "reason": "Duplicate suggestions, confirmed merge/unmerge and import/export controls are requirements, not automatic shared-email merge approval."
         }
@@ -10065,8 +10065,8 @@
             "statusType": "backlog",
             "summary": "Live description and terminal five-comment page retain Backlog. Rank-2 revision-7 dispatch adds private online-only kit define/get alongside existing products, using default-off inventory and catalogue permissions. Kit-owned tenant CAS guard serializes complete bounded graph validation and full composition replacement on the existing Resources/Integrity owner; no Product/product-guard or stock write. Focused real PostgreSQL/SQLite kit/product/import tests pass, including opposite-edge initialization contention, nested exact values, replay/history, rollback, cycle/limit, retained-target/corrupt-codec and live policy controls. Check and fixture-backed full verify pass after both HTTP batch main 21438ec0 and CRM main dd2e9796 rebases: 34 aggregate projects, source/declaration boundaries and three smoke projects. Both CRM and kit exports are preserved. Final strict scanner reports 264 editable files with zero findings; Nx sync and strict reviewed planning pass. Engineering ceilings are 100 components, integer quantities up to 1000000, 1000 total tenant kit definitions and 1000 distinct reachable Products including leaves; exact each units only. These reversible memory/IO safeguards are not owner-selected business parameters. Exact signed SHAs and remote CI are recorded separately on the issue. Discovery/provider parity, UI/sync, rich product fields, stock/fulfilment and broad EVE-81 acceptance remain open. Compiler/product/import/SQL/protected execution sources are unchanged. EVE-248 stays deferred until January 2027; no paid work or production activation. Frozen historical issue capture is unchanged.",
             "sources": [
-                "https://linear.app/resnovas/issue/EVE-81#comment-990d77fb-141a-4ce0-8195-f10727cfcf25",
-                "https://linear.app/resnovas/issue/EVE-81#comment-200caff5-26f0-4c7c-94d9-9cc9c3925dc7",
+                "https://app.plane.so/tgtgamer/browse/EVE-210/",
+                "https://app.plane.so/tgtgamer/browse/EVE-210/",
                 "https://ampcode.com/threads/T-01a1ee61-3b8d-76e1-acd9-cd77319ec06c",
                 "https://ampcode.com/artifacts/next-implementation-packets-cd16f2fd-d187-4163-9463-9270422c87b0"
             ]
@@ -10079,7 +10079,7 @@
             "statusType": "backlog",
             "summary": "Owner-relayed revision-10 physical location metadata slice: four sensitive online-only actions, existing default-off inventory flag, immutable kinds and revisioned parent/name under tenant graph guard. Focused actual PostgreSQL/SQLite host proof passes 13 tests including reopen, paging/root filters, history/replay, bounded complete ancestry, rollback/interruption/recovery and live policy. Independent PostgreSQL client races isolate the graph lock from unrelated identity serialization; reverse/disjoint cycles have one winner, and deliberately bypassing guard CAS yields two winners. Latest-main full gates and signed delivery are recorded separately on the live issue/timeline. No stock/ledger/archive authority, Resources/SQL/compiler API, dependency or production activation. Broader EVE-103 remains Backlog/open; frozen capture is unchanged. EVE-248 stays January 2027 only.",
             "sources": [
-                "https://linear.app/resnovas/issue/EVE-103#comment-ddd54a8f-bada-472f-a508-6c5cce1998e5",
+                "https://app.plane.so/tgtgamer/browse/EVE-209/",
                 "https://ampcode.com/threads/T-01a1e940-37a3-7691-a5c0-e935b711c99a"
             ]
         },
@@ -10091,7 +10091,7 @@
             "statusType": "backlog",
             "summary": "Revision-2 Packet 2 bounded scripted-output slice. Live description and complete one-comment page retain Backlog. SQL log serializes tenant/run offset allocation and deduplicates stable step/chunk identities, with authorized exclusive bounded reads. Focused real SQLite/PostgreSQL tests pass. Two real PostgreSQL runners prove SIGKILL after two output commits before Activity reply: survivor re-enters without resubmission/restarting victim; reconnect cursor 1 reconstructs offsets 0..6 and seven unique exact payloads with raw executor counts 2/1/1. Existing completed-step SIGKILL/SIGTERM and community total restart controls also pass. Full gates and signed delivery are recorded separately in the timeline and owning issue. No shared engine/log transaction or exactly-once transport, provider, paid model, public deployment, EVE-35 rewrite or EVE-54 cancellation acceptance. EVE-248 remains deferred until January 2027; frozen issue capture is unchanged.",
             "sources": [
-                "https://linear.app/resnovas/issue/EVE-36#comment-c1f49f5a-c95a-4ade-baa2-cb5160482ba8",
+                "https://app.plane.so/tgtgamer/browse/EVE-274/",
                 "https://ampcode.com/threads/T-36b919dc-3a62-4551-b698-48f4511ddb58"
             ]
         },
@@ -10103,20 +10103,20 @@
             "statusType": "started",
             "summary": "Owner-relayed revision-10 rank-1 continuation adds six sensitive online-only organisation work email/phone actions to the delivered tenant-private organisation backend. Existing lowercase grammar requires crm.contact-point.* and set-primary, without shared naming changes or aliases. Stable UUIDv7 identity, immutable parent/kind/work label, exact unverified values, duplicate distinction and revisioned tombstones retain default-off crm.enabled and live crm.read/write/target/resource authority. Persisted per-organisation/kind guards serialize complete-page primary changes without parent-pair revision writes. Seventeen focused tests pass, including fourteen actual-host PostgreSQL/SQLite scenarios: reopen, original-key/lost-reply replay, post-write rollback/interruption, revision/primary races, whole tombstone-page traversal, tenant isolation, live revocation and actual span/logger/error canaries. Full check/verify repeats preserve kit, catalogue-import, task-traceability, location dcfca0df and authenticated HTTP c88b5cb0 main: 104 aggregate and 17 smoke/dependency tasks; strict scanner 270 files/0 findings, ratchet 0 violations, source/emitted boundaries and cycles zero. Strict reviewed planning and Nx sync pass. Generated outputs, signed SHAs and independent hosted CI are recorded separately in the maintained timeline and verified EVE-68/GitHub835 pair. Unmirrored task comments were explicitly synchronized to GitHub without claiming automatic synchronization. Archive blocks fresh contact operations but is not replay authorization revocation. Intact-schema provider discovery remains incomplete; UUID normalization does not fix bounds/composed/union restrictions. Person/personal kinds, affiliations, private/team sharing, masking/undo, UI/offline/native, transport/provider parity and broad EVE-68 remain open. Frozen capture is unchanged; EVE-248 stays January 2027-deferred, without paid work or production activation.",
             "sources": [
-                "https://linear.app/resnovas/issue/EVE-68",
-                "https://linear.app/resnovas/issue/EVE-68#comment-6ee19fe8-b30c-474b-a1d3-f024ed5812df",
+                "https://app.plane.so/tgtgamer/browse/EVE-198/",
                 "https://github.com/Resnovas/Eventiva/issues/835#issuecomment-6986135835",
-                "https://linear.app/resnovas/issue/EVE-68#comment-95d4b0f3-124a-492d-8283-0ba30092ce5e",
-                "https://linear.app/resnovas/issue/EVE-68#comment-395f9a4b-16a5-4d3c-b52c-2bc39300593d",
-                "https://linear.app/resnovas/issue/EVE-68#comment-cd5e2833-38a7-4ca8-9ff4-f5972d5f1489",
-                "https://linear.app/resnovas/issue/EVE-68#comment-0486f3bc-e25d-4585-9056-a9ead4035b31",
+                "https://github.com/Resnovas/Eventiva/issues/835#issuecomment-6986135835",
+                "https://app.plane.so/tgtgamer/browse/EVE-198/",
+                "https://app.plane.so/tgtgamer/browse/EVE-198/",
+                "https://app.plane.so/tgtgamer/browse/EVE-198/",
+                "https://app.plane.so/tgtgamer/browse/EVE-198/",
                 "https://github.com/Resnovas/Eventiva/issues/835#issuecomment-6984409366",
-                "https://linear.app/resnovas/issue/EVE-68#comment-207dc958-d085-4886-95ea-97d66d2b50c3",
-                "https://linear.app/resnovas/issue/EVE-68#comment-2ab7c5ec-9d28-4283-964d-bb422021dba5",
-                "https://linear.app/resnovas/issue/EVE-68#comment-1fb5f620-046e-4144-8f24-64e20c3ca4a3",
-                "https://linear.app/resnovas/issue/EVE-68#comment-3601c5f9-a453-4a11-be9a-d3447fbe8ef3",
-                "https://linear.app/resnovas/issue/EVE-68#comment-ca2f3188-82eb-49a1-92c8-cd4105fdb0ba",
-                "https://linear.app/resnovas/issue/EVE-68#comment-51e7e3a9-f92f-4bc7-95ac-5a1057a3c941",
+                "https://app.plane.so/tgtgamer/browse/EVE-198/",
+                "https://app.plane.so/tgtgamer/browse/EVE-198/",
+                "https://app.plane.so/tgtgamer/browse/EVE-198/",
+                "https://app.plane.so/tgtgamer/browse/EVE-198/",
+                "https://app.plane.so/tgtgamer/browse/EVE-198/",
+                "https://app.plane.so/tgtgamer/browse/EVE-198/",
                 "https://ampcode.com/threads/T-01a1e940-37a3-7691-a5c0-e935b711c99a"
             ]
         },
@@ -10129,7 +10129,7 @@
             "summary": "Jonathan resumed the named issues on 2026-11-18. First bounded slice adds a schema-validated advisory per-obligation fulfilment assessment with fake-clock 14/7/3-day boundaries, no-response reminders and dispute/unsupported-hold refusal. Focused tests and TypeScript compilation pass; full gates and signed delivery are recorded separately. No provider command, payment, dependency, production integration or whole-issue acceptance. The historical issue capture is unchanged.",
             "sources": [
                 "https://ampcode.com/threads/T-01a1e940-37a3-7691-a5c0-e935b711c99a#M-034zciY2mZuppwjcEvwc6g",
-                "https://linear.app/resnovas/issue/EVE-246#comment-1301864e"
+                "https://app.plane.so/tgtgamer/browse/EVE-87/"
             ]
         },
         {
@@ -10141,7 +10141,7 @@
             "summary": "Owner resumed the named issue. First bounded library slice previews mapped bulk stock against separate public model identities. Exact case-insensitive matching retains punctuation/variants; invalid rows, all colliding valid SKUs and ambiguous references remain explicit. Conservative 1000-row/10000-reference limits are implementation choices, not researched coverage. Eight focused tests across the payment/catalogue modules and TypeScript compilation pass; full gates and signed delivery follow separately. The catalogue guide separately cites two official manufacturer samples and two inventory-tool format guides; source rights, connector compatibility and supplier discovery remain open. No scraping, source-rights claim, stock persistence, dependency or broader acceptance. Frozen source remains historical.",
             "sources": [
                 "https://ampcode.com/threads/T-01a1e940-37a3-7691-a5c0-e935b711c99a#M-034zciY2mZuppwjcEvwc6g",
-                "https://linear.app/resnovas/issue/EVE-247#comment-719b971b"
+                "https://app.plane.so/tgtgamer/browse/EVE-211/"
             ]
         },
         {
@@ -10151,7 +10151,7 @@
             "summary": "Jonathan's superseding 2026-11-18 decision: Leave off for now, revisit in January only. Recorded on EVE-248 with due date 2027-01-04. Keep the AI-gate override and all budgets unchanged; do not reopen before January 2027. No further EVE-248 work or read-only investigation by this lane. Supersedes the earlier same-day readiness checkpoint; EVE-246/247 continue independently. Frozen issue capture remains historical.",
             "sources": [
                 "https://ampcode.com/threads/T-01a1e940-37a3-7691-a5c0-e935b711c99a#M-034zciY2mZuppwjcEvwc6g",
-                "https://linear.app/resnovas/issue/EVE-248#comment-887d205b"
+                "https://app.plane.so/tgtgamer/browse/EVE-250/"
             ]
         },
         {
@@ -10162,7 +10162,7 @@
             "statusType": "backlog",
             "summary": "Live MCP retains Backlog. Owner-relayed dev/staging activation selects existing EU project 344329. Server-only flag aliases target only development/staging; private root HKDF custody and persistent exact-scope SQL consent are implemented locally, not yet delivered. Private project secrets and independently delivered OIDC seam remain prerequisites to exact event/trace arrival proof. No production, full endpoint/auth matrix or whole-issue acceptance. Historical snapshot is unchanged.",
             "sources": [
-                "https://linear.app/resnovas/issue/EVE-58#comment-1ab3f885-5de7-49bc-841d-21126d64fef0",
+                "https://app.plane.so/tgtgamer/browse/EVE-257/",
                 "https://ampcode.com/threads/T-01a1edbf-66b8-7570-b2b1-31c82b6132c5"
             ]
         },
@@ -10174,7 +10174,7 @@
             "statusType": "backlog",
             "summary": "Live MCP retains Backlog. Later owner relay authorizes non-production real identity/consent/root custody composition: HKDF-SHA256 derives exact environment/tenant/destination/purpose/UTC-hour keys from one private root. Existing pseudonym-only, live consent, profile, per-request opt-in and production denials remain. Focused persistent SQL/crypto/composition proof is not real PostHog arrival, native/replay or full issue acceptance; private secrets and delivered EVE-43 integration are pending.",
             "sources": [
-                "https://linear.app/resnovas/issue/EVE-60#comment-0e6caaaf-6444-4066-8c8a-c06f2a69cb06",
+                "https://app.plane.so/tgtgamer/browse/EVE-255/",
                 "https://ampcode.com/threads/T-01a1edbf-66b8-7570-b2b1-31c82b6132c5"
             ]
         },
@@ -10186,7 +10186,7 @@
             "statusType": "started",
             "summary": "Batch 5 slice 1 preserves private admitted kernel manifests across register return values, fresh authority views and staged updates. Red-first public regressions reproduce missing-dependency bypass, renamed-scope leakage and retained authority replacement corruption: seven fail on unchanged production source while all 39 existing tests and three new controls pass. The private typed manifest copy and captured disposal key leave contracts, executable Layers and provider service values unchanged. Focused kernel/telemetry and two-dialect producer checks pass; final latest-main aggregate verification and signed delivery are recorded separately in the timeline and owning issue. EVE-257 remains In Progress; in-process alias isolation is not distributed fencing, durable registry reconstruction, production activation or complete platform acceptance. The historical issue capture is unchanged.",
             "sources": [
-                "https://linear.app/resnovas/issue/EVE-257#comment-b21e1a9b-d224-416a-bd29-a85d3e81ac38",
+                "https://app.plane.so/tgtgamer/browse/EVE-248/",
                 "https://ampcode.com/threads/T-7fb29ae7-0008-4ec1-81c5-7078270fe066"
             ]
         },
@@ -10198,10 +10198,10 @@
             "statusType": "backlog",
             "summary": "Batch 3 slice 2 preserves the already approved A1/A2 exact-input binding in action preparation only; its prior red/green and signed delivery remain cited. Batch 4 slice 1 implements the approved EVE-40 A3 intent lifetime inside the executor: each policy inspection receives a disposable scalar view, never the decoded intent subsequently enforced. Restoring shared-intent behavior makes 14 of 17 public regressions fail, including deadline-0 deletion incorrectly succeeding; all 17 pass with isolation, and the focused execution/host/action-type suite passes 131 tests. Retained references across integrity waits and replay cannot rewrite timing, schedule, expected state/version or idempotency/approval bindings; live identity, policy and approval revocation remain fresh. Full gates and signed delivery evidence are recorded separately on EVE-39/EVE-40. EVE-39 remains Backlog; EVE-40 was already Done, and neither status is changed. This volatile in-process fixture is not an external exploit, payment, durable SQL/crash proof, production authorization or whole-issue completion. The historical issue capture remains unchanged.",
             "sources": [
-                "https://linear.app/resnovas/issue/EVE-39#comment-7f7ed992-bf10-4c34-9161-7afb155f51fc",
+                "https://app.plane.so/tgtgamer/browse/EVE-271/",
                 "https://ampcode.com/threads/T-01a1ea44-9e01-725c-9b01-9126c260a325",
-                "https://linear.app/resnovas/issue/EVE-39#comment-b29e9dc6-13ad-4601-b816-2775d340b154",
-                "https://linear.app/resnovas/issue/EVE-40#comment-f520561e-5fa6-4843-b0f3-5e8c70c885f1",
+                "https://app.plane.so/tgtgamer/browse/EVE-271/",
+                "https://app.plane.so/tgtgamer/browse/EVE-270/",
                 "https://ampcode.com/threads/T-1d187d8d-5a8e-492a-b9f9-66786c3a790a"
             ]
         },
@@ -10213,7 +10213,7 @@
             "statusType": "completed",
             "summary": "Live capability-study issue retains historical Done, not EVE-60 implementation acceptance. The later decision records the owner's hourly rotation with automatic trusted-issuer renewal, no user-visible failure or action replay/drop, and UTC boundary/multi-epoch tests. Only pseudonyms may leave the process with per-request opt-in and current consent/release; raw SDK headers remain forbidden. Dedicated server-only tenant/destination/purpose keys are design-authorized, not provisioned; production remains denied. The source capture stays historical and the later cited annotation supersedes only the lifetime-pending proposal.",
             "sources": [
-                "https://linear.app/resnovas/issue/EVE-19#comment-f9740a5b-d126-4a55-8000-12bf9971a349",
+                "https://app.plane.so/tgtgamer/browse/EVE-291/",
                 "https://ampcode.com/threads/T-01a1e940-37a3-7691-a5c0-e935b711c99a#M-034zDqigs0qoRlB2tOAQYo"
             ]
         },
@@ -10225,7 +10225,7 @@
             "statusType": "backlog",
             "summary": "Bounded live description and terminal comment-page review retains Backlog. Slice 3 adds a single-attempt under-1000-ms authorized Interrupt measurement on healthy registered SQL runners, exact persisted-signal attribution, same-session independent-run and foreign-tenant denial controls. Acknowledgement means persisted signal submission, not cancellation completion. Revision 4's failed-snapshot claim was contradicted by pinned Cluster 0.60.5: after release both runs succeed with output 172 and exact once-only business counts; interrupt-to-failed termination remains EVE-54 work. Execution and signed delivery evidence are separately recorded on EVE-35 and in the maintained timeline; full conversation/user-input/approval orchestration and EVE-54 lifecycle acceptance remain open. No production authorization or complete live snapshot refresh is implied.",
             "sources": [
-                "https://linear.app/resnovas/issue/EVE-35#comment-b06cb0d8-09d1-4d31-bdb2-7e75ca7f274e",
+                "https://app.plane.so/tgtgamer/browse/EVE-275/",
                 "https://ampcode.com/threads/T-01a1ea29-6178-7380-a38b-2ad341f4da81"
             ]
         },
@@ -10235,9 +10235,9 @@
             "date": "2026-11-17",
             "summary": "The initial diagnostic checkpoint did not establish cause. Later CI 44136214792 on 3bb0bb5a reached root/Node exit at 1041 ms before timing out at 10031 ms. A real-server reproduction on pinned Node 24.22.3 with finite test-only allocation/crypto pressure and native gdb stacks proves a reachable forced-exit deadlock: main joins V8 workers while a worker awaits main-thread GC, matching nodejs/node issue 64274. Composition now preserves failed-root code 1 through natural drain; success/interruption callback, scopes, signals, original assertions and 10000 ms bounds remain unchanged. The new actual-child regression fails before at 10091 ms and passes after in 3540 ms. CI lacks native stacks to identify its exact job; earlier occurrences and broader acceptance are not proven resolved. Combined verification, delivery and exact-head CI are separate evidence on EVE-261, not a refreshed historical issue snapshot.",
             "sources": [
-                "https://linear.app/resnovas/issue/EVE-261#comment-0a5d61f4-2406-4d01-93ef-bd20b20abac4",
+                "https://app.plane.so/tgtgamer/browse/EVE-245/",
                 "https://github.com/Resnovas/Eventiva/actions/runs/44136214792/job/134226340803",
-                "https://linear.app/resnovas/issue/EVE-261#comment-c0e0d66f-9f2c-4009-9164-3695a7413038",
+                "https://app.plane.so/tgtgamer/browse/EVE-245/",
                 "https://github.com/Resnovas/Eventiva/actions/runs/44096066749/job/134083384961",
                 "https://ampcode.com/threads/T-1cb8af52-2e52-4924-bb42-cc7c523a6ddc"
             ]
@@ -10250,8 +10250,8 @@
             "statusType": "started",
             "summary": "Slice 2 independently read the live description and terminal comment page: EVE-262 is In Progress (state change recorded 08:14:06.002Z), not the historical Backlog capture. Current bounded work proves hook release reauthorization after claim/revocation/process loss and operator redrive using fixture-persisted policy, with an allowed durable-dedup control. Execution and delivered-head evidence are recorded separately on EVE-262/EVE-45 and in the maintained timeline; this annotation grants no production release or whole-issue acceptance. The complete historical source capture is unchanged.",
             "sources": [
-                "https://linear.app/resnovas/issue/EVE-262",
-                "https://linear.app/resnovas/issue/EVE-262#comment-4cad4584-11e3-45e2-80cc-afc7df728cec",
+                "https://app.plane.so/tgtgamer/browse/EVE-314/",
+                "https://app.plane.so/tgtgamer/browse/EVE-314/",
                 "https://ampcode.com/threads/T-01a1e9e1-a727-7765-932d-bd55c3f03d51"
             ]
         },
@@ -10263,13 +10263,13 @@
             "statusType": "started",
             "summary": "Slice 1 adds a separate self-asserting declaration migration process-loss target to storage test, preserving the held parent spec and its migrationCrashProof:false default report. SQLite and disposable PostgreSQL pass precommit SIGKILL rollback, postcommit acknowledgement loss, empty repeat history, valid changed-prefix refusal and stale-writer rejection with a current-writer control. Separately, batch 4 slice 2 reproduces caller-owned declaration aliasing in the existing EVE-23 host and detaches admitted resource/contribution metadata and returned schema views. Its focused host/execution and schema controls pass; combined gates and signed delivery are recorded separately on the issues and timeline. Jonathan's option B, relayed through Puck on 2026-11-17 with exact selection time unknown, permits auto-added Amp-Thread-ID and generic Amp coauthor trailers as a standing attribution-only exception; model-specific credit, Jonathan's sign-off and all other gates remain required. EVE-23's completed status is unchanged. This is bounded in-process registry and local G04 evidence, not canonical storage integration, power loss, distributed fencing, native execution, production least privilege or whole-issue acceptance. Source capture remains historical; later execution and delivery evidence is cited separately.",
             "sources": [
-                "https://linear.app/resnovas/issue/EVE-258/add-the-database-neutral-resources-api-and-privileged-tenant-migration#comment-79bf922f",
+                "https://app.plane.so/tgtgamer/browse/EVE-322/",
                 "https://ampcode.com/threads/T-a0a1608d-284c-46c6-8bd0-372ce1a02efb",
-                "https://linear.app/resnovas/issue/EVE-258#comment-c32dee12",
-                "https://linear.app/resnovas/issue/EVE-23#comment-4bee9f1d",
+                "https://app.plane.so/tgtgamer/browse/EVE-322/",
+                "https://app.plane.so/tgtgamer/browse/EVE-287/",
                 "https://ampcode.com/threads/T-01a1ea75-2cdd-758c-aa90-a1e5ba6ba432",
-                "https://linear.app/resnovas/issue/EVE-258#comment-585506ae",
-                "https://linear.app/resnovas/issue/EVE-23#comment-5b25448f",
+                "https://app.plane.so/tgtgamer/browse/EVE-322/",
+                "https://app.plane.so/tgtgamer/browse/EVE-287/",
                 "https://ampcode.com/threads/T-01a1e940-37a3-7691-a5c0-e935b711c99a"
             ]
         },
@@ -10281,11 +10281,11 @@
             "statusType": "started",
             "summary": "The 2026-11-17 EVE-258 migration process-loss slice executes on both SQL dialects through the public migrator with fixture-only barriers and three SIGKILL workers; records, exact declaration bytes/checksums and original revisions survive rollback/retry and acknowledgement loss. Newer 2026-11-18 original owner messages accept residual PostgreSQL findings for disposable synthetic local/CI fixtures on a standing basis and approve comparing Bookworm/Alpine to use the lower-finding compatible image. The implementing relay removes the hard expiry, keeps rescans/digest bumps as hygiene, and selects Alpine a77aa70e641402a21411b92b721c58d10f23b50ae5fdd2333efd22d166e1e5f7 conditional on full compatibility checks. Fresh Trivy amd64/arm64 counts: Alpine62 versus unchanged Bookworm586; neither is clean. Non-superuser role and own-role/plain-DROP cleanup stay unchanged. Execution/delivery evidence is recorded separately, not inferred from approval. Deferred Drizzle/device/provider least-privilege and whole-issue acceptance remain open; frozen capture is unchanged.",
             "sources": [
-                "https://linear.app/resnovas/issue/EVE-42/p13-build-the-storage-layer-drizzle-on-postgres-and-sqlite-state#comment-b23c70d9",
+                "https://app.plane.so/tgtgamer/browse/EVE-268/",
                 "https://ampcode.com/threads/T-a0a1608d-284c-46c6-8bd0-372ce1a02efb",
                 "https://ampcode.com/threads/T-01a1e940-37a3-7691-a5c0-e935b711c99a#M-034zdN6MvN88wCu04N6SDf",
                 "https://ampcode.com/threads/T-01a1e940-37a3-7691-a5c0-e935b711c99a#M-034zdRCPlGPp83UkEzUx4k",
-                "https://linear.app/resnovas/issue/EVE-42#comment-83baa9b6-3011-48f2-9924-861ba5bd3b9c"
+                "https://github.com/Resnovas/Eventiva/issues/809"
             ]
         },
         {
@@ -10296,9 +10296,9 @@
             "statusType": "started",
             "summary": "The 14:28:01.568Z slice 4 checkpoint adds independent-process consume-once evidence to the existing default trust fixture: identical and case-equivalent UUID races, one retained matching winner, sanitized fail-closed losers, deterministic replay after all racing clients close, and a distinct-nonce positive control. Both standalone dialect proofs passed; an isolated lowercasing-removal mutation was rejected. The 15:44:16.936Z next-batch slice 2 checkpoint independently read the live description and terminal 16-comment page; EVE-251 remains In Progress. Its A5-policy/A4-evidence adapter-mutation regression reproduced metadata success and nonce consumption before the fix; detached immutable admitted request/policy snapshots passed the initial 170-case checkpoint. The maintained timeline records the final separate suspension barriers, checks and delivery. Aggregate verification and signed delivery are separately recorded on the issue, not inferred from either checkpoint. The captured issue prose remains historical; this is not a full live mirror refresh. No concrete crypto/provider/custody/timing/retention choice, key/plaintext release, production activation or whole-issue completion is established.",
             "sources": [
-                "https://linear.app/resnovas/issue/EVE-251#comment-eaf4d8a6-1612-4ae7-9bde-97244b878250",
+                "https://app.plane.so/tgtgamer/browse/EVE-188/",
                 "https://ampcode.com/threads/T-01a1e9e1-bcd6-7217-97ea-fd5de5a09a96",
-                "https://linear.app/resnovas/issue/EVE-251#comment-b5a4e484-a21b-4b81-8292-566b8b76ba9d",
+                "https://app.plane.so/tgtgamer/browse/EVE-188/",
                 "https://ampcode.com/threads/T-01a1ea29-5659-70f4-acdb-3856f1dc28ae"
             ]
         },
@@ -10308,9 +10308,9 @@
             "date": "2026-11-17T12:31:56.867Z",
             "status": "Backlog",
             "statusType": "backlog",
-            "summary": "Live description and complete comment list independently reviewed: EVE-84 covers general Event planning, not MDT only. Jonathan's conditional 2026-11-17 decision therefore selects option B: confirm every Event/Phase anchor-date change, including dependency-delay cascades; non-anchor dates may cascade automatically. Exact owner-selection time is unknown; this date is the Amp Linear relay, not the owner-selection or capture time. Baseline/history, absolute/completed-date exclusions, manual locks, authorization and readiness remain. The prior source ambiguity is resolved, but implementation prerequisites and whole-issue acceptance remain open. Frozen capture is unchanged; this is not a complete live roadmap refresh.",
+            "summary": "Live description and complete comment list independently reviewed: EVE-84 covers general Event planning, not MDT only. Jonathan's conditional 2026-11-17 decision therefore selects option B: confirm every Event/Phase anchor-date change, including dependency-delay cascades; non-anchor dates may cascade automatically. Exact owner-selection time is unknown; this date is the Amp tracker relay, not the owner-selection or capture time. Baseline/history, absolute/completed-date exclusions, manual locks, authorization and readiness remain. The prior source ambiguity is resolved, but implementation prerequisites and whole-issue acceptance remain open. Frozen capture is unchanged; this is not a complete live roadmap refresh.",
             "sources": [
-                "https://linear.app/resnovas/issue/EVE-84#comment-f9c96ce3-873a-46ba-9702-bf00bcebc44d",
+                "https://app.plane.so/tgtgamer/browse/EVE-218/",
                 "https://ampcode.com/threads/T-01a1e940-37a3-7691-a5c0-e935b711c99a"
             ]
         },
@@ -10324,7 +10324,7 @@
             "sources": [
                 "https://github.com/Resnovas/.github/pull/47",
                 "https://github.com/Resnovas/.github/commit/983ce5595b75f1d485446b320fdc85b322c80dd4",
-                "https://linear.app/resnovas/issue/EVE-22#comment-9b58885c-134f-49a6-aed2-59bfb9a1ef60"
+                "https://app.plane.so/tgtgamer/browse/EVE-288/"
             ]
         },
         {
@@ -10335,7 +10335,7 @@
             "statusType": "backlog",
             "summary": "Bounded EVE-34 refresh retains Backlog and includes the checkpoint plus source-lane evidence. Central immutable-d771b366 verification on 2026-11-17 passed completed-Activity SIGKILL/drain/restart controls, all 85 aggregate Nx tasks and smoke with disposable PostgreSQL. Both new modules remain in normal coverage: AgentRun branches 42/44 and combined server branches 84/86, above the unchanged 90% gate after public-contract tests closed the initial gap. Exact-head CI remains separate. EVE-35/36 consume the run model; EVE-52 and EVE-54 module pin/fence/full lifecycle acceptance remain separate. No production activation or whole-issue completion.",
             "sources": [
-                "https://linear.app/resnovas/issue/EVE-34#comment-01bffbbf-3f7b-433e-9397-e964b555037c",
+                "docs/planning/issues/EVE-34.md#comment-01bffbbf-3f7b-433e-9397-e964b555037c",
                 "https://ampcode.com/threads/T-5a85c8b5-cf76-429d-b85e-30bc35c680a4",
                 "https://ampcode.com/threads/T-66e90dd6-0f21-4bf7-809b-fb3bb8b9eb9c"
             ]
@@ -10349,7 +10349,7 @@
             "summary": "Live MCP recheck retains In Progress. Jonathan's authenticated option-A selection at 2026-11-17T11:38:55.329Z in the cited Puck thread requires mandatory finalizers despite failed durable admission, visible recovery-required and no fabricated fact. The Amp relay was recorded separately at 11:41:17.721Z on EVE-45. Ordinary mutations fail closed before callbacks with no replay. Kernel implementation and focused SQL acceptance are a bounded checkpoint, not full EVE-45/EVE-261 acceptance or production authorization. Historical capture is unchanged.",
             "sources": [
                 "https://ampcode.com/threads/T-01a1e940-37a3-7691-a5c0-e935b711c99a",
-                "https://linear.app/resnovas/issue/EVE-45/p16-build-the-change-flow-domain-events-and-a-durable-resource-change#comment-2ef327d5"
+                "https://app.plane.so/tgtgamer/browse/EVE-265/"
             ]
         },
         {
@@ -10361,7 +10361,7 @@
             "summary": "Live MCP recheck retains Backlog, not accepted. Jonathan's authenticated selection at 2026-11-17T11:40:29.023Z approved adding @effect/opentelemetry and configurable OTLP endpoint/headers. Redaction, compatible 0.64.2/API1.9.0 pins, default-off/local behavior and one-shot no-backlog transport are scoped implementation constraints, not verbatim human wording or production-ingestion approval. Lane reports43 fixture tests; combined delivery remains separately verified. Later evidence is cited without changing the captured description/comments.",
             "sources": [
                 "https://ampcode.com/threads/T-01a1e940-37a3-7691-a5c0-e935b711c99a",
-                "https://linear.app/resnovas/issue/EVE-21/remove-sentry-from-core-and-make-telemetry-export-vendor-neutral#comment-bbcf9d9f"
+                "https://app.plane.so/tgtgamer/browse/EVE-289/"
             ]
         },
         {
@@ -10369,7 +10369,7 @@
             "kind": "blocker",
             "date": "2026-11-17T07:22:23.589Z",
             "summary": "Exact-component adoption remains technically blocked: unresolved security, producer-provenance and inventory/licence evidence must close. Candidate readiness is denied; no risk acceptance or architecture change is established.",
-            "sources": ["https://linear.app/resnovas/issue/EVE-43#comment-f95261be-6166-4781-8e5d-f8cbe2a9ec96"]
+            "sources": ["docs/planning/issues/EVE-43.md#comment-f95261be-6166-4781-8e5d-f8cbe2a9ec96"]
         },
         {
             "issue": "EVE-264",
@@ -10377,10 +10377,10 @@
             "date": "2026-11-17",
             "status": "Done",
             "statusType": "completed",
-            "summary": "Central independently rechecked the live issue via MCP: Done/completed, source updatedAt 2026-11-17T08:24:52.805Z. Acceptance comment and delivered rename commit are cited. Captured Linear remains In Progress; this verified newer state is not full live reacquisition or an acceptance-test rerun.",
+            "summary": "Central independently rechecked the live issue via MCP: Done/completed, source updatedAt 2026-11-17T08:24:52.805Z. Acceptance comment and delivered rename commit are cited. Captured status remains In Progress; this verified newer state is not full live reacquisition or an acceptance-test rerun.",
             "sources": [
-                "https://linear.app/resnovas/issue/EVE-264",
-                "https://linear.app/resnovas/issue/EVE-264/rename-the-top-level-examples-directory-to-lowercase-examples#comment-9e3bcf9c",
+                "https://app.plane.so/tgtgamer/browse/EVE-26/",
+                "https://app.plane.so/tgtgamer/browse/EVE-26/",
                 "https://github.com/Resnovas/Eventiva/commit/980cac6f682336e97da5d72dea72650570dab6c7"
             ]
         }

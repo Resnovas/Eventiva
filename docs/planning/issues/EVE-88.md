@@ -1,9 +1,9 @@
-<!-- linear:generated:start -->
+<!-- planning:generated:start -->
 # EVE-88: F12.5 Build the payroll provider port and the first adapter
 
-[Live Linear source](https://linear.app/resnovas/issue/EVE-88/f125-build-the-payroll-provider-port-and-the-first-adapter) | [Issue index](README.md) | [Maintained timeline](../timeline.md)
+Plane work item: [EVE-226](https://app.plane.so/tgtgamer/browse/EVE-226/) | [Issue index](README.md) | [Maintained timeline](../timeline.md)
 
-Snapshot: 2026-11-17; Linear updated: 2026-11-15T22:28:15.808Z. Generated source mirror; edit Linear and refresh, not this region.
+Snapshot: 2026-11-17; source updated: 2026-11-15T22:28:15.808Z. Generated archive record; regenerate with node tools/documentation/issue-archive.mjs, do not edit this region.
 
 | Field | Value |
 | --- | --- |
@@ -21,11 +21,11 @@ Snapshot: 2026-11-17; Linear updated: 2026-11-15T22:28:15.808Z. Generated source
 
 ## Publication omissions and authority
 
-Enumerated visible EVE set: 259; mirrored: 258. Enumeration timestamp: 2026-11-17T07:42:41.684Z. EVE-10 is deliberately excluded under Jonathan's 2026-11-17 instruction because it belongs to a different repository; its Linear/GitHub records are not deleted by this tool. The identifier hash above, when shown, covers mirrored issues only.
+Enumerated visible EVE set: 259; archived: 258. Enumeration timestamp: 2026-11-17T07:42:41.684Z. EVE-10 is deliberately excluded under Jonathan's 2026-11-17 instruction because it belongs to a different repository; its tracker and GitHub records are not deleted by this tool. The identifier hash above, when shown, covers archived issues only.
 
-Descriptions and all returned comment pages are synchronized verbatim, except reserved generation-marker escaping. Acceptance criteria, prose blockers and decisions stay in their source context below; no approval is inferred from a label, status, author name or automated summary. The latest binding owner comment governs until the human timeline/decision index is updated. Missing authors are marked unavailable; no comments means a successfully enumerated empty connection. Attachment titles are retained when supplied by the acquisition service, but binary content and short-lived signed download URLs are not mirrored. Follow the live source to download attachments; linked external documents and deleted/inaccessible comments are not proven captured.
+Descriptions and all returned comment pages are archived as captured, except reserved generation-marker escaping and the 2026-12-01 rewrite of tracker links and names (Plane EVE-375). Acceptance criteria, prose blockers and decisions stay in their source context below; no approval is inferred from a label, status, author name or automated summary. The latest binding owner comment governs until the human timeline/decision index is updated. Missing authors are marked unavailable; no comments means a successfully enumerated empty connection. Attachment titles are kept where the capture supplied them. Attachment binaries and signed links were not archived. Linked external documents and deleted or inaccessible comments are not proven captured.
 
-## Linear description
+## Description
 
 ## Goal
 
@@ -33,8 +33,8 @@ A locked pay run is sent to a recognised payroll provider that calculates net pa
 
 ## Context
 
-* Parent: <issue id="335d2890-1b10-44eb-89f0-b9a032afacfa" label="EVE-61" href="https://linear.app/resnovas/issue/EVE-61/f12-payroll-pay-staff-and-crew-from-rosters-and-approved-timesheets" />, sections 8, 11 and decision D1. This issue assumes D1 option A (provider calculates net and files). If Jonathan picks B or C, this issue is rewritten before work starts.
-* Credentials and secrets via <issue id="9d08c369-bac9-4eb7-b8a7-329b5ec9bff0" label="EVE-41" href="https://linear.app/resnovas/issue/EVE-41/p12-build-app-config-settings-secrets-and-credentials" />; payslip documents stored with <issue id="8d8d301b-d679-4dac-95bb-c24889179cd0" label="EVE-25" href="https://linear.app/resnovas/issue/EVE-25/port-files-private-attachments-artifacts-and-document-import" />.
+* Parent: [EVE-61](https://app.plane.so/tgtgamer/browse/EVE-45/), sections 8, 11 and decision D1. This issue assumes D1 option A (provider calculates net and files). If Jonathan picks B or C, this issue is rewritten before work starts.
+* Credentials and secrets via [EVE-41](https://app.plane.so/tgtgamer/browse/EVE-269/); payslip documents stored with [EVE-25](https://app.plane.so/tgtgamer/browse/EVE-285/).
 * UK filing (PAYE RTI) requires HMRC PAYE recognition: [https://www.gov.uk/guidance/paye-recognition-for-payroll-software-developers](<https://www.gov.uk/guidance/paye-recognition-for-payroll-software-developers>)
 
 ## Scope
@@ -43,7 +43,7 @@ A locked pay run is sent to a recognised payroll provider that calculates net pa
 2. A file adapter first (CSV in the provider-neutral shape, versioned), so payroll works with any provider by import before any API adapter exists.
 3. One API adapter for the provider Jonathan approves on this issue (candidate: an HMRC-recognised payroll API such as Staffology; no sign-up until approved), in its own integration package.
 4. Actions `payroll.run.submitToProvider` (approval always) and `payroll.run.importResults`; submissions carry an idempotency key and request hash so a retry never double submits.
-5. Tax and NI ids and bank details come from F13's encrypted SensitiveProfile (<issue id="636f7592-553b-41f2-adb0-9a336d0188e3" label="EVE-116" href="https://linear.app/resnovas/issue/EVE-116/f132-build-the-sensitive-profile-with-field-masking-reveal-audit-and" />) at submission time and are sent to the provider; F12 tables keep only provider references.
+5. Tax and NI ids and bank details come from F13's encrypted SensitiveProfile ([EVE-116](https://app.plane.so/tgtgamer/browse/EVE-110/)) at submission time and are sent to the provider; F12 tables keep only provider references.
 
 ## Acceptance criteria
 
@@ -60,14 +60,14 @@ Effect-TS v3; vendor code only in the integration package with `// effect-bounda
 
 Port and file adapter on main; provider choice recorded here; API adapter merged after approval.
 
-## Linear comments (1)
+## Comments (1)
 
 ### Comment 2f777093-9a6a-4f1a-a739-d28e36f708ce
 
-Author: GitHub. Created: 2026-11-01T13:07:13.311Z; updated: 2026-11-01T13:07:13.280Z. [Live discussion source](https://linear.app/resnovas/issue/EVE-88/f125-build-the-payroll-provider-port-and-the-first-adapter) (comment ID above). Parent: None. Resolved: Not recorded.
+Author: GitHub. Created: 2026-11-01T13:07:13.311Z; updated: 2026-11-01T13:07:13.280Z. Parent: None. Resolved: Not recorded.
 
 This comment thread is synced to a corresponding [GitHub issue](https://github.com/Resnovas/Eventiva/issues/855). All replies are displayed in both locations.
-<!-- linear:generated:end -->
+<!-- planning:generated:end -->
 
 ## Repository context (human-maintained)
 
