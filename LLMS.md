@@ -1609,7 +1609,11 @@ them, replace them with Json or validate a transformed value twice as wire input
 avoid the vendor factory's open generic leaking into emitted declarations. The
 reason union is unchanged. `readonly cycle?: ReadonlyArray<ModuleId>` is populated
 only for cycle failures, e.g. `[alpha, beta, gamma, alpha]`; `module` remains
-`alpha`. Never emit Config, raw causes, protected payloads or service values.
+`alpha`. `readonly capability?: ModuleId` is populated only on the
+`provider-unavailable` failure for a capability not bound to a listed provider;
+only then is
+`message` non-empty, built from the module and capability ids alone. Never emit
+Config, raw causes, protected payloads or service values.
 
 Provider instance/requirement names are nonempty local strings, not ModuleIds.
 Module/capability IDs and exact versions retain their original grammar. Both
@@ -1646,6 +1650,31 @@ The real private boundaries emit fixed operation spans through central telemetry
 with finite `eventiva.kernel.outcome` values and no identifiers or configuration.
 Readiness receipts and restart-required updates retain distinct outcomes; these
 diagnostics are not durable lifecycle facts or distributed fencing.
+
+## First-party catalogue expansion
+
+`Kernel.compose` still requires every module to be named and never fetches a
+missing one (decision EVE-356). To start from a short list, call
+`expandComposition(catalogue, composition, definitions)` from
+`@eventiva/runtime/module-catalogue` before compose, then pass its explicit
+`composition` and `definitions` to `Kernel.compose` unchanged. Keep expansion
+outside the kernel: do not teach the planner to add modules or infer bindings.
+Expansion follows dependency pins only and adds only catalogue entries, which
+must be `first-party` and pass `KernelAuthority.admit`; other missing pins stay
+missing for the kernel to reject with `dependency-missing`.
+
+Expansion never adds a module to satisfy a requirement or creates a binding;
+a pinned module is added even if it declares capabilities. The caller lists
+every provider module, including the database (`postgres`, `sqlite` and so on),
+and binds it. Every requirement of every selected module must be bound to a
+caller-listed module declaring that capability, else expansion fails with
+`provider-unavailable` carrying `capability` and an operator message saying to
+list and bind a provider. A caller pin at another
+catalogue version fails `incompatible`; a dependency pin at another catalogue
+version fails `dependency-version`. Report `added` to operators and record
+`expansion.composition` in `RunSnapshot`, using `expandedRunSnapshot`, never
+the short list. `04_catalogue.ts` is the compiling example; `docs/kernel.md`
+has the full rule table.
 
 ## Trusted durable mutation owner
 
@@ -1876,6 +1905,71 @@ export const composeDurableKernel = (
             const receipt = yield* kernel.compose(composition, definitions).pipe(Effect.provideService(Caller, caller));
             return { kernel, receipt };
         }
+    );
+```
+
+### Compose a leaf module and its database from the first-party catalogue
+
+Expansion runs before `Kernel.compose` and hands the unchanged kernel a fully
+explicit composition. It adds pinned first-party modules such as `web` and
+`core`, never a module to satisfy a requirement: the caller lists and binds
+the database. Record the
+expanded composition, not the short list, in the run snapshot. The catalogue,
+authority and caller come from trusted composition.
+
+```ts
+import { Caller, type CallerIdentity } from '@eventiva/contracts/caller';
+import type { RunSnapshot } from '@eventiva/contracts/module-manifest';
+import type { KernelAuthority } from '@eventiva/contracts/module-policy';
+import { Kernel, KernelLive } from '@eventiva/runtime/kernel-runtime';
+import { expandComposition, expandedRunSnapshot, type FirstPartyCatalogue } from '@eventiva/runtime/module-catalogue';
+import { Effect, Layer } from 'effect';
+
+/**
+ * Start `ecommerce` on the chosen database and every first-party module it pins, then build the run snapshot from the
+ * expanded composition.
+ *
+ * @param caller - Authenticated identity that authorizes each lifecycle step.
+ * @param authority - Host policy that attests catalogue entries and authorizes the kernel.
+ * @param catalogue - Host-owned first-party definitions, such as core, web, ecommerce, postgres and sqlite.
+ * @param database - The provider module that serves `ecommerce`'s `records` requirement; never defaulted.
+ * @param record - Provider configuration references, migration history and origin for the run.
+ * @returns The readiness receipt, the modules expansion added and the snapshot to store.
+ * @since 0.0.1
+ * @example
+ * const started = composeLeaf(caller, policy, catalogue, 'postgres', { providers, schema, origin });
+ */
+export const composeLeaf = (
+    caller: CallerIdentity,
+    authority: Layer.Layer<KernelAuthority>,
+    catalogue: FirstPartyCatalogue,
+    database: 'postgres' | 'sqlite',
+    record: Omit<RunSnapshot, 'composition'>
+) =>
+    Effect.gen(
+        /** Expand the short list, compose exactly what expansion returned and snapshot that same composition. */ function* () {
+            const kernel = yield* Kernel;
+            const expansion = yield* expandComposition(
+                catalogue,
+                {
+                    modules: [
+                        { id: 'ecommerce', version: '1.0.0' },
+                        { id: database, version: '1.0.0' },
+                    ],
+                    bindings: [
+                        { consumer: 'ecommerce', requirement: 'records', provider: database, instance: 'primary' },
+                    ],
+                },
+                []
+            );
+            const receipt = yield* kernel.compose(expansion.composition, expansion.definitions);
+            const snapshot = yield* expandedRunSnapshot(expansion, record);
+            return { receipt, added: expansion.added, snapshot };
+        }
+    ).pipe(
+        Effect.provideService(Caller, caller),
+        Effect.provide(KernelLive('example-runtime').pipe(Layer.provideMerge(authority))),
+        Effect.scoped
     );
 ```
 

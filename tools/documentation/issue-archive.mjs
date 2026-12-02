@@ -519,7 +519,12 @@ export const synchronize = (root, snapshot, check = false) => {
     const stale = [];
     for (const [file, content] of rendered) {
         const path = join(directory, file);
-        const current = existsSync(path) ? readFileSync(path, 'utf8') : null;
+        let current = null;
+        try {
+            current = readFileSync(path, 'utf8');
+        } catch (error) {
+            if (error.code !== 'ENOENT') throw error;
+        }
         const next = mergeGenerated(current, content);
         if (next === current) continue;
         stale.push(file);

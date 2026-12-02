@@ -317,10 +317,12 @@ test(
     'escapes markdown/HTML injection without converting metadata into owner approvals',
     /** Render a title full of markup and approval brackets. */ () => {
         const snapshot = fixture();
-        snapshot.issues[0].title = '<script>[APPROVED]|bad\nheading';
-        const page = renderSnapshot(snapshot).get('EVE-3.md');
-        assert.match(page, /&lt;script&gt;&#91;APPROVED&#93;&#124;bad heading/);
-        assert.doesNotMatch(page, /<script>/);
+        for (const tag of ['script', 'SCRIPT', 'ScRiPt']) {
+            snapshot.issues[0].title = `<${tag}>[APPROVED]|bad\nheading`;
+            const page = renderSnapshot(snapshot).get('EVE-3.md');
+            assert.match(page, /&lt;script&gt;&#91;APPROVED&#93;&#124;bad heading/i);
+            assert.doesNotMatch(page, /<script/i);
+        }
     }
 );
 
@@ -388,6 +390,15 @@ test(
                     synchronize(root, fixture());
                 },
                 /Stale issue/
+            );
+            rmSync(join(root, 'docs/planning/issues/EVE-99.md'));
+            rmSync(path);
+            mkdirSync(path);
+            assert.throws(
+                /** Check a page that cannot be read as a file. */ () => {
+                    synchronize(root, fixture(), true);
+                },
+                { code: 'EISDIR' }
             );
         } finally {
             rmSync(root, { recursive: true, force: true });

@@ -40,7 +40,8 @@ Follow the complete [composition example](../ai-docs/src/21_kernel/01_kernel.ts)
    outer Scope open.
 
 The reserved package subpaths are `@eventiva/contracts/module-manifest`,
-`@eventiva/contracts/module-policy` and `@eventiva/runtime/kernel-runtime`.
+`@eventiva/contracts/module-policy`, `@eventiva/runtime/kernel-runtime` and
+`@eventiva/runtime/module-catalogue`.
 Shared export maps are intentionally held for coordinator integration. Isolated
 test aliases are not evidence that these subpaths are published or buildable.
 
@@ -95,7 +96,9 @@ recovery or production isolation of arbitrary executable code.
 ## Cycle diagnostics and lifecycle guarantees
 
 `KernelError` remains a Data.TaggedError with the existing closed reason union.
-It adds `readonly cycle?: ReadonlyArray<ModuleId>`. Kernel-produced cycle failures
+It adds `readonly cycle?: ReadonlyArray<ModuleId>`, and `readonly capability?:
+ModuleId` for a `provider-unavailable` failure that names an unprovided
+capability (see the catalogue section). Kernel-produced cycle failures
 include the closed dependency path, with the repeated module at both ends, and
 keep `module` equal to that module's identity. Other errors omit `cycle` entirely.
 The path contains only validated module identifiers, not inputs, service values,
@@ -141,6 +144,80 @@ effects: failures after publication retain the existing scoped rollback behavior
 Standalone `register` still publishes a registered entry without running Config;
 call `validate` explicitly before `install`. Update and recovery validation are
 unchanged.
+
+## First-party catalogue expansion
+
+`Kernel.compose` still needs every module named; it never fetches a missing
+dependency (decision EVE-356). To list only a leaf module and its providers,
+run `expandComposition(catalogue, composition, definitions)` from
+`@eventiva/runtime/module-catalogue` first. It returns a fully explicit
+`PlatformComposition` with its definitions, which you pass unchanged to
+`Kernel.compose`. The kernel and its planner are unchanged and validate the
+expanded graph as they validate any other.
+
+The catalogue (`FirstPartyCatalogue`) is the host's list of `ModuleDefinition`s
+for modules Eventiva builds and maintains; each manifest fixes the exact
+version. Expansion follows manifest dependency pins only. It adds a missing
+pinned module when it is a catalogue entry, after `KernelAuthority.admit`
+attests a detached copy of its manifest. Caller modules without a caller
+definition use the catalogue's definition.
+
+### Providers are always listed explicitly
+
+Expansion never adds a module to satisfy a requirement and never creates a
+binding. List every provider of a capability, including the database, in the
+composition and bind it yourself. That is how one platform runs on PostgreSQL and another on SQLite:
+a provider cannot be guessed or defaulted. This applies to any capability that
+can have more than one implementation. For example, `ecommerce` pins `web`,
+`web` pins `core`, and `ecommerce` requires the `records` capability:
+
+```ts
+const composition = {
+    modules: [
+        { id: 'ecommerce', version: '1.0.0' },
+        { id: 'postgres', version: '1.0.0' },
+    ],
+    bindings: [{ consumer: 'ecommerce', requirement: 'records', provider: 'postgres', instance: 'primary' }],
+};
+```
+
+Expansion adds `web` (for `ecommerce`) and `core`; the kernel installs and
+activates `core`, `web`, `postgres`, then `ecommerce`. Swap `postgres` for
+`sqlite` in both places to change the database. A pin names one exact module,
+so a pinned module is added like any other dependency, even when it declares
+capabilities; a module that works with several implementations declares a
+requirement instead. A module added through someone else's pin never serves a
+binding: the bound provider must be in your own module list.
+
+Every requirement of every selected module, including added ones, must be bound
+to a module in your list that declares the required capability. Otherwise
+expansion fails before composing with `provider-unavailable`, whether the
+binding is missing, names an unlisted module or names a module that does not
+provide the capability. The error's `module` is the consumer, `capability`
+names the capability, and its `message` says: `Module ecommerce requires
+capability records, but it is not bound to a provider in the module list. List
+a provider module for records and bind it explicitly.` Nothing is added or
+defaulted, even when the catalogue holds only one provider.
+
+| Rule                                                   | Result                                                          |
+| ------------------------------------------------------ | --------------------------------------------------------------- |
+| Catalogue entry not `trust: 'first-party'`             | `assurance-unmet`; vetted and untrusted modules are never added |
+| Pinned module not in the catalogue                     | Left out, so the kernel still fails `dependency-missing`        |
+| Requirement not bound to a listed provider             | `provider-unavailable` with `capability`; no provider is added  |
+| Caller pins a catalogue module at another version      | `incompatible` for that module; no silent override              |
+| A module pins a catalogue module at a version not held | `dependency-version` for the dependent module                   |
+| Host policy refuses to attest an entry                 | The refusal, before anything is composed                        |
+
+Every failure is a `KernelError` with an existing reason. Expansion decodes the
+catalogue, composition and definitions strictly on every call and mutates none
+of them. Provider instance and capability-version checks stay with the kernel.
+
+`added` reports each module expansion supplied and the module whose pin needed
+it (`requiredBy`). Show it to operators so they can see why a module is
+running. Record `expansion.composition`, not the short list, in the run's
+`RunSnapshot`; `expandedRunSnapshot(expansion, record)` builds and strictly
+decodes it, so recovery reselects exactly the expanded modules.
+See the compiling [catalogue example](../ai-docs/src/21_kernel/04_catalogue.ts).
 
 ## Lifecycle diagnostics
 
@@ -207,7 +284,9 @@ No application bootstrap or production migration is enabled here.
 - Fix an `invalid-contract` provider error by checking the producer's decoded
   value and the consumer's precise Schema. Error messages do not echo that value.
 - Fix `provider-unavailable` by checking the explicit binding, declaration and
-  provider lifecycle. Do not substitute another available instance implicitly.
+  provider lifecycle. When it names a `capability`, add a provider module for it
+  to the module list and bind it. Do not substitute another available instance
+  implicitly.
 - Fix `cycle` by removing a dependency edge or extracting a shared lower-level
   contract; do not weaken missing-node or admission checks.
 - Fix `invalid-config` by supplying the module's required Config values, then
@@ -215,8 +294,9 @@ No application bootstrap or production migration is enabled here.
 - Treat ready receipts and leases as process-local only. They do not prove durable
   publication, cross-runner fencing or persisted crash recovery.
 
-The dedicated tests are `tests/contracts/src/module-manifest.spec.ts` and
-`tests/runtime/src/kernel-runtime.spec.ts`. Durable mutation-owner acceptance is
+The dedicated tests are `tests/contracts/src/module-manifest.spec.ts`,
+`tests/runtime/src/kernel-runtime.spec.ts` and
+`tests/runtime/src/module-catalogue.spec.ts`. Durable mutation-owner acceptance is
 in `tests/storage/src/hook-producer.spec.ts`, running the real kernel against
 SQLite and an approved disposable loopback PostgreSQL fixture. Run the runtime
 tests with `pnpm exec vitest run --config tests/runtime/vitest.config.mts
