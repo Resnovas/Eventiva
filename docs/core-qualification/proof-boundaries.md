@@ -2,7 +2,7 @@
 
 ## Current action-integrity reconciliation - 2026-11-29
 
-Refs: Plane EVE-321, Linear [EVE-275](https://linear.app/resnovas/issue/EVE-275), [GitHub #1063](https://github.com/Resnovas/Eventiva/issues/1063).
+Refs: [EVE-275](https://linear.app/resnovas/issue/EVE-275), [GitHub #1063](https://github.com/Resnovas/Eventiva/issues/1063).
 
 This dated reconciliation supersedes the historical 2026-11-19 "no accepting production `Approvals` provider" finding below without altering the historical record:
 

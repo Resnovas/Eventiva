@@ -1539,7 +1539,7 @@ describe('A4: receipts, fail-closed audit and bounded recovery', /** Register au
 
     it.scopedLive(
         'keeps durable receipts and outage denial when optional telemetry is off, failing, dying or saturated',
-        /** Vary only the optional telemetry pipeline around real host execution, first with working audit and then without it (EVE-289). */ () =>
+        /** Vary only the optional telemetry pipeline around real host execution, first with working audit and then without it (EVE-21). */ () =>
             Effect.gen(
                 /** Require the same receipts and the same fail-closed denial whatever happens to optional telemetry. */ function* () {
                     const blocked = yield* Deferred.make<void>();

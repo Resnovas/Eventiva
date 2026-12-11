@@ -1,10 +1,48 @@
 # Decision index
 
-Last checked: 2026-11-17. This is an index, not a new approval register. The owning Linear decision governs; detailed contracts stay in the linked architecture/feature document. `Approved direction` does not mean every implementation or target is accepted.
+Last checked: 2026-12-11. This is an index, not a new approval register. The owning Linear decision governs; detailed contracts stay in the linked architecture/feature document. `Approved direction` does not mean every implementation or target is accepted.
+
+## Linear is the only tracker - 2026-12-11
+
+On 2026-12-11 Jonathan moved task tracking back from Plane to Linear, which he called "my final and only choice for task management". He said this in a Claude Code session in T3 Code that has no shareable link. The exact time of the decision is unknown; it was recorded at about 20:00 UTC. The decision supersedes owner decision 3 in the [traceability assurance record](eve-57-traceability-assurance.md#owner-decisions---2026-11-28). A bare `EVE-N` now means the Linear issue again, as it did before 2026-11-28. The Plane cleanup pull requests, [Resnovas/Eventiva#1212](https://github.com/Resnovas/Eventiva/pull/1212) and [Resnovas/.github#106](https://github.com/Resnovas/.github/pull/106), were closed without merging.
+
+Work done in Plane between 2026-11-28 and 2026-12-11 was copied into the Linear project "Eventiva V1" (P-EVE-21). Plane-only items became EVE-338 to EVE-399, apart from one that merged into EVE-336. Records written in that period kept their Plane wording, and this table translates every Plane number the repository cites. Commit messages and pull request titles from that period, such as #1182 "(EVE-268)" and #1186 "(EVE-322)", also carry Plane numbers. They cannot be changed.
+
+| Plane | Linear | Subject |
+| --- | --- | --- |
+| EVE-11 | [EVE-305](https://linear.app/resnovas/issue/EVE-305) | Ignored local Graphify graphs and daily main artifacts |
+| EVE-24 | [EVE-266](https://linear.app/resnovas/issue/EVE-266) | Development task traceability |
+| EVE-50 | [EVE-325](https://linear.app/resnovas/issue/EVE-325) | Legacy Graphify PR1102 supersession review |
+| EVE-51 | [EVE-324](https://linear.app/resnovas/issue/EVE-324) | Hosted Graphify publisher proof |
+| EVE-57 | [EVE-323](https://linear.app/resnovas/issue/EVE-323) | Traceability adoption and access assurance |
+| EVE-58 | [EVE-322](https://linear.app/resnovas/issue/EVE-322) | Traceability evidence PR1094 |
+| EVE-244 | [EVE-263](https://linear.app/resnovas/issue/EVE-263) | Acyclic module graphs and exact Effect-TS types |
+| EVE-268 | [EVE-42](https://linear.app/resnovas/issue/EVE-42) | Storage layer |
+| EVE-269 | [EVE-41](https://linear.app/resnovas/issue/EVE-41) | App config, settings, secrets and credentials |
+| EVE-271 | [EVE-39](https://linear.app/resnovas/issue/EVE-39) | Idempotent, persisted entity actions |
+| EVE-272 | [EVE-38](https://linear.app/resnovas/issue/EVE-38) | Runner-loss failover and cluster settings |
+| EVE-273 | [EVE-37](https://linear.app/resnovas/issue/EVE-37) | Shard-manager process removal |
+| EVE-288 | [EVE-22](https://linear.app/resnovas/issue/EVE-22) | Boundary docs held to lint |
+| EVE-289 | [EVE-21](https://linear.app/resnovas/issue/EVE-21) | Vendor-neutral telemetry, no Sentry in core |
+| EVE-297 | [EVE-292](https://linear.app/resnovas/issue/EVE-292) | Core-gate classification of durable pins and fencing |
+| EVE-298 | [EVE-278](https://linear.app/resnovas/issue/EVE-278) | Core exact types and acyclic public boundaries |
+| EVE-307 | [EVE-276](https://linear.app/resnovas/issue/EVE-276) | Core SQL Resources and cluster durability |
+| EVE-321 | [EVE-275](https://linear.app/resnovas/issue/EVE-275) | Core action integrity |
+| EVE-322 | [EVE-258](https://linear.app/resnovas/issue/EVE-258) | Database-neutral Resources API |
+| EVE-323 | [EVE-277](https://linear.app/resnovas/issue/EVE-277) | Core bootstrap configuration and diagnostics |
+| EVE-324 | [EVE-291](https://linear.app/resnovas/issue/EVE-291) | Runner-loss useful-delivery bound |
+| EVE-329 | [EVE-391](https://linear.app/resnovas/issue/EVE-391) | Default `Closes:` line in the house PR template |
+| EVE-330 | [EVE-392](https://linear.app/resnovas/issue/EVE-392) | Smartcloud `Closes:` reference rule |
+| EVE-332 | [EVE-394](https://linear.app/resnovas/issue/EVE-394) | AI-03 for a maintainer's own PR |
+| EVE-333 | [EVE-395](https://linear.app/resnovas/issue/EVE-395) | CI scoped by change, with Nx Cloud caching |
+| EVE-334 | [EVE-396](https://linear.app/resnovas/issue/EVE-396) | Nx agent integration and per-machine remote cache |
+| EVE-336 | [EVE-398](https://linear.app/resnovas/issue/EVE-398) | Hook feedback-loop acyclicity |
+
+Plane EVE-356 and EVE-375 kept their numbers in Linear. For this migration only, Jonathan also asked to reopen the issues that Linear's GitHub automation had closed when the migration attached merged pull requests. That overrides, once, the AGENTS.md rule that automatic transitions stand.
 
 ## Nx Cloud remote cache and Nx agent integration - 2026-11-28
 
-Jonathan connected Nx Cloud workspace `6b0b555e63e0c9c562b7cc69` in [Resnovas/Eventiva#1171](https://github.com/Resnovas/Eventiva/pull/1171) (merged 22:34 UTC) and scoped the follow-up in Plane EVE-334 (Nx agent integration and per-machine remote cache) and Plane EVE-333 (CI wiring and self-healing). Those Plane numbers are not the Linear issues of the same numbers. [docs/nx-cloud.md](../nx-cloud.md) records the setup. On 2026-11-29, in the agent session that delivered [Resnovas/Eventiva#1188](https://github.com/Resnovas/Eventiva/pull/1188) (not a PR comment), Jonathan decided: "the env setup can write, the prs can read when authenticated." Asked whether "the env" meant CI's `nx-cloud-write` environment, so that machines stay read-only, he answered: "thats what i meant". Only the static and test jobs of a CI push to `main` write, as since Plane EVE-333 ([Resnovas/Eventiva#1180](https://github.com/Resnovas/Eventiva/pull/1180)). Machines set up by the guide and authenticated pull requests read. He reports Nx Cloud's Default access level set to `none` and Logged in users to `read-only` ("default set to no-cache and logged in is read only default"). Not yet accepted, and waiting on Jonathan's review: the unpinned `nx-mcp@latest` that `nx mcp` runs and the unpinned Nx Claude Code plugin.
+Jonathan connected Nx Cloud workspace `6b0b555e63e0c9c562b7cc69` in [Resnovas/Eventiva#1171](https://github.com/Resnovas/Eventiva/pull/1171) (merged 22:34 UTC) and scoped the follow-up in EVE-396 (Nx agent integration and per-machine remote cache) and EVE-395 (CI wiring and self-healing), tracked in Plane as EVE-334 and EVE-333 until 2026-12-11. [docs/nx-cloud.md](../nx-cloud.md) records the setup. On 2026-11-29, in the agent session that delivered [Resnovas/Eventiva#1188](https://github.com/Resnovas/Eventiva/pull/1188) (not a PR comment), Jonathan decided: "the env setup can write, the prs can read when authenticated." Asked whether "the env" meant CI's `nx-cloud-write` environment, so that machines stay read-only, he answered: "thats what i meant". Only the static and test jobs of a CI push to `main` write, as since EVE-395 ([Resnovas/Eventiva#1180](https://github.com/Resnovas/Eventiva/pull/1180)). Machines set up by the guide and authenticated pull requests read. He reports Nx Cloud's Default access level set to `none` and Logged in users to `read-only` ("default set to no-cache and logged in is read only default"). Not yet accepted, and waiting on Jonathan's review: the unpinned `nx-mcp@latest` that `nx mcp` runs and the unpinned Nx Claude Code plugin.
 
 ## Scoped queue provenance and dependency approval - 2026-11-28
 

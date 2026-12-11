@@ -77,7 +77,7 @@ test('verification preserves every gate and dependency barrier without serializi
         2,
         'Use the measured two-task Nx budget; benchmark changes against the same complete gate and inspect CPU, memory, PostgreSQL and port contention.'
     );
-    assert.equal(nx.neverConnectToCloud, undefined, 'Nx Cloud holds the remote cache (EVE-333); NX_NO_CLOUD=true still opts a machine out.');
+    assert.equal(nx.neverConnectToCloud, undefined, 'Nx Cloud holds the remote cache (EVE-395); NX_NO_CLOUD=true still opts a machine out.');
     assert.match(nx.nxCloudId, /^[0-9a-f]{24}$/);
     assert.match(
         readFileSync(new URL('./run.mjs', import.meta.url), 'utf8'),
@@ -122,7 +122,7 @@ const runs = (job) =>
         .join('\n');
 
 /**
- * EVE-333 splits CI into parallel jobs scoped by change. Every gate the serial job ran must still run,
+ * EVE-395 splits CI into parallel jobs scoped by change. Every gate the serial job ran must still run,
  * in a job the required aggregate waits for, and skip only on the scope job's docs-only order.
  */
 test('CI runs every verification gate in a job the application check requires', /** Guard the parsed workflow, never a text match a comment could satisfy. */ () => {

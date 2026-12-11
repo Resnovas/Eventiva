@@ -1,6 +1,6 @@
-# Nx Cloud cache and Nx agent setup (Plane EVE-334)
+# Nx Cloud cache and Nx agent setup (EVE-396)
 
-Eventiva connects to Nx Cloud workspace `6b0b555e63e0c9c562b7cc69` through `nxCloudId` in `nx.json` (Resnovas/Eventiva#1171). Plane EVE-333 (Resnovas/Eventiva#1180) turned the shared remote cache on and wired CI ([CI scope](foundation.md#ci-scope-eve-333)); this guide covers every other machine. Machines set up by this guide read task results from the cache; only CI pushes to `main` write new ones. Tokens live in Nx Cloud, GitHub secrets, Amp's Secrets & Env Vars on ampcode.com or the login file `~/.config/nxcloud/nxcloud.ini`, never in the repository, `.amp/settings.json` or `nx-cloud.env`.
+Eventiva connects to Nx Cloud workspace `6b0b555e63e0c9c562b7cc69` through `nxCloudId` in `nx.json` (Resnovas/Eventiva#1171). EVE-395 (Resnovas/Eventiva#1180) turned the shared remote cache on and wired CI ([CI scope](foundation.md#ci-scope-eve-395)); this guide covers every other machine. Machines set up by this guide read task results from the cache; only CI pushes to `main` write new ones. Tokens live in Nx Cloud, GitHub secrets, Amp's Secrets & Env Vars on ampcode.com or the login file `~/.config/nxcloud/nxcloud.ini`, never in the repository, `.amp/settings.json` or `nx-cloud.env`.
 
 ## How a machine gets access
 
@@ -24,7 +24,7 @@ Open the workspace's **Access Control** page: <https://cloud.nx.app/go/workspace
 
 1. Set **Default access level** to `none`. Eventiva is a public repository, so with the default `read-write` any clone could write to the cache. Jonathan reports this done on 2026-11-29.
 2. Set **Logged in users** to `read-only`, so a machine's `nx login` reads but never writes. Jonathan reports this done on 2026-11-29.
-3. Check the CI access tokens that Plane EVE-333 uses. Three GitHub secrets are named `NX_CLOUD_ACCESS_TOKEN`. The repository secret and the Dependabot secret should be `read-only` (pull requests, Dependabot's included, and the merge queue). The secret in the `nx-cloud-write` environment should be `read-write`; smartcloud limits that environment to `main` and `v*` tags, and only the static and test jobs of a push to `main` select it. The repository secret was last updated on 2026-11-28, and the environment and Dependabot secrets on 2026-11-29, all after #1171 connected the workspace. Confirm all three tokens come from workspace `6b0b555e63e0c9c562b7cc69`: a token wins over `nxCloudId`, so a token from the pre-reset workspace would send CI there.
+3. Check the CI access tokens that EVE-395 uses. Three GitHub secrets are named `NX_CLOUD_ACCESS_TOKEN`. The repository secret and the Dependabot secret should be `read-only` (pull requests, Dependabot's included, and the merge queue). The secret in the `nx-cloud-write` environment should be `read-write`; smartcloud limits that environment to `main` and `v*` tags, and only the static and test jobs of a push to `main` select it. The repository secret was last updated on 2026-11-28, and the environment and Dependabot secrets on 2026-11-29, all after #1171 connected the workspace. Confirm all three tokens come from workspace `6b0b555e63e0c9c562b7cc69`: a token wins over `nxCloudId`, so a token from the pre-reset workspace would send CI there.
 4. Create one more CI access token for Amp orbs, `read-only`. A separate token can be revoked without touching CI.
 
 ## Per machine
@@ -58,11 +58,11 @@ Orbs are short-lived and cannot keep a login, so they use a token.
 
 ### CI
 
-Plane EVE-333 wired the workflow ([CI scope](foundation.md#ci-scope-eve-333)): the `read-only` repository token for pull requests, the merge queue and manual runs, the Dependabot secret for Dependabot pull requests, and on a push to `main` the `nx-cloud-write` environment token for the static and test jobs. Its `self-healing` job runs `nx fix-ci` on a failed pull request. This change edits no workflow.
+EVE-395 wired the workflow ([CI scope](foundation.md#ci-scope-eve-395)): the `read-only` repository token for pull requests, the merge queue and manual runs, the Dependabot secret for Dependabot pull requests, and on a push to `main` the `nx-cloud-write` environment token for the static and test jobs. Its `self-healing` job runs `nx fix-ci` on a failed pull request. This change edits no workflow.
 
 ## Show a cache hit
 
-Plane EVE-334 is done when a local machine, a T3 worktree, an Amp orb and CI each show a remote cache hit. After a run with write access has stored a result (a CI run on a push to `main`), run this on each machine:
+EVE-396 is done when a local machine, a T3 worktree, an Amp orb and CI each show a remote cache hit. After a run with write access has stored a result (a CI run on a push to `main`), run this on each machine:
 
 ```sh
 pnpm nx reset
@@ -82,7 +82,7 @@ Run it on a checkout of the same `main` commit that the CI run built: a differen
 
 `nx-mcp` is deliberately not in `.agents/mcp.jsonc`, the usual source for MCP servers: from there `surfaces.mjs` would also write it to `.mcp.json`, where Claude Code already gets it from the Nx plugin and where `nx configure-ai-agents` removes it again. Codex and Amp keep their own entries instead.
 
-`monitor-ci` and the Codex `ci-monitor-subagent` can apply Nx Cloud self-healing fixes, which Nx Cloud commits to the branch outside the repository's sign-off and AI-provenance checks. Plane EVE-333 added the `self-healing` job without recording how those commits meet the DCO and AI-02/AI-03; until that is settled, use these only to read CI status.
+`monitor-ci` and the Codex `ci-monitor-subagent` can apply Nx Cloud self-healing fixes, which Nx Cloud commits to the branch outside the repository's sign-off and AI-provenance checks. EVE-395 added the `self-healing` job without recording how those commits meet the DCO and AI-02/AI-03; until that is settled, use these only to read CI status.
 
 Re-running it rewrites `.codex/config.toml` without the `house:mcp` markers and copies the house servers out of the block, so `surfaces.mjs sync` alone would duplicate them. Restore the file with `git checkout -- .codex/config.toml`, carry over any new Nx tables above the block by hand, then run `node tools/dev/surfaces.mjs sync` and `node --run check`. Run it as `NX_SKIP_FORMAT=true npx nx configure-ai-agents ...`: Nx 24.0.6 formats changed files without honouring `.prettierignore`, which rewrites the vendored skills and the house-managed blocks of `AGENTS.md` and `CLAUDE.md` (24.1.0 and later honour it). The command fetches the latest Nx but silently falls back to the installed one if that fails, as it did on 2026-11-28. After a re-run, re-apply the dash replacement each `NOTICE.md` records, or the commit hook rejects the files. Expect `npx nx configure-ai-agents --check=all` to keep reporting Codex as `update available`: Nx compares bytes with its own rewrite, which drops the `house:mcp` comments, reorders tables and respaces arrays, and puts the dashes back.
 

@@ -94,7 +94,7 @@ const portableOnly = [
 ];
 
 /**
- * Telemetry vendor SDKs that core must never import, matched by bare package name (EVE-289): Sentry (including its
+ * Telemetry vendor SDKs that core must never import, matched by bare package name (EVE-21): Sentry (including its
  * internal and Expo packages), OpenTelemetry, the Effect OpenTelemetry bridge and PostHog. The portable allowlist sees only packages in the Nx graph, so an absent
  * or transitive SDK would slip past it. Core emits telemetry through Effect alone; exporters live in integrations.
  */
