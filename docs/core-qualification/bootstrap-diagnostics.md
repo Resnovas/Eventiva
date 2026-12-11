@@ -2,7 +2,7 @@
 
 ## Current published state - Gate 1 qualification, 2026-11-29
 
-Refs: Plane EVE-323, Linear [EVE-277](https://linear.app/resnovas/issue/EVE-277), [GitHub #1065](https://github.com/Resnovas/Eventiva/issues/1065). Parent: Plane EVE-269 / Linear [EVE-41](https://linear.app/resnovas/issue/EVE-41) / [GitHub #808](https://github.com/Resnovas/Eventiva/issues/808).
+Refs: [EVE-277](https://linear.app/resnovas/issue/EVE-277), [GitHub #1065](https://github.com/Resnovas/Eventiva/issues/1065). Parent: [EVE-41](https://linear.app/resnovas/issue/EVE-41) / [GitHub #808](https://github.com/Resnovas/Eventiva/issues/808).
 
 This dated capsule supersedes the stale "Publication is held" line in the historical Packet H section below (Packet H published at `c779e486`, which completed hosted CI with 17 successes, 7 expected skips and 0 failures) and refreshes qualification evidence on `origin/main` `ab6249745`.
 
@@ -22,8 +22,8 @@ This dated capsule supersedes the stale "Publication is held" line in the histor
 
 ### Open boundaries
 
-- `apps/server/src/cluster-profile.ts` stays unchanged (`DeploymentProfile`, `DeploymentProfileFailure`, `deploymentProfile`, `shardingConfig`) so cluster settings work in EVE-272 keeps a stable config API.
-- Jonathan's 2026-11-29 EVE-269 decisions landed in `#1189` (`apps/server/src/credentials-crypto.ts`): built-in AES-256-GCM envelope `SecretSealer` from `Config.redacted` (leaving the port open for a future cloud KMS adapter), keyed HMAC-SHA256 `InputDigest` for `credentials.create`, no app-scope settings, and `telemetry.enabled` deferred.
+- `apps/server/src/cluster-profile.ts` stays unchanged (`DeploymentProfile`, `DeploymentProfileFailure`, `deploymentProfile`, `shardingConfig`) so cluster settings work in EVE-38 keeps a stable config API.
+- Jonathan's 2026-11-29 EVE-41 decisions landed in `#1189` (`apps/server/src/credentials-crypto.ts`): built-in AES-256-GCM envelope `SecretSealer` from `Config.redacted` (leaving the port open for a future cloud KMS adapter), keyed HMAC-SHA256 `InputDigest` for `credentials.create`, no app-scope settings, and `telemetry.enabled` deferred.
 
 ## Current published state - Packet H, 2026-11-20
 

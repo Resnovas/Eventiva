@@ -1,6 +1,6 @@
 # Sealed secrets and credential handles
 
-[EVE-41](https://linear.app/resnovas/issue/EVE-41) (Plane EVE-269 / [GitHub #808](https://github.com/Resnovas/Eventiva/issues/808)) adds write-only sealed secret storage and opaque endpoint-bound credential handles (`credentials.create`, `credentials.revoke`, `credentials.describe`), backed by existing tenant-scoped Resources and resolved only at outbound HTTP call time.
+[EVE-41](https://linear.app/resnovas/issue/EVE-41) ([GitHub #808](https://github.com/Resnovas/Eventiva/issues/808)) adds write-only sealed secret storage and opaque endpoint-bound credential handles (`credentials.create`, `credentials.revoke`, `credentials.describe`), backed by existing tenant-scoped Resources and resolved only at outbound HTTP call time.
 
 ## Architecture and boundaries
 

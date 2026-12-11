@@ -305,7 +305,7 @@ vitest.config.*.timestamp*
 .amp/in/
 # Amp's per-machine write bookkeeping beside the committed .amp/settings.json
 .amp/*.amp-write-meta
-# Nx Cloud reads NX_CLOUD_ACCESS_TOKEN from this file; tokens never enter Git (Plane EVE-334)
+# Nx Cloud reads NX_CLOUD_ACCESS_TOKEN from this file; tokens never enter Git (EVE-396)
 nx-cloud.env
 
 # EVE-244 foundation: test and smoke output

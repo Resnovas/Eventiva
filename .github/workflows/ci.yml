@@ -1,5 +1,5 @@
 # Application acceptance for pushes to main, the merge queue and pull requests
-# (EVE-244), split into parallel jobs and scoped by change (EVE-333).
+# (EVE-244), split into parallel jobs and scoped by change (EVE-395).
 #
 # The scope job classifies the event without installing anything
 # (tools/verification/ci-scope.mjs): pushes, merge groups and manual runs are

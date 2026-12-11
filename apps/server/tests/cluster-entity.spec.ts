@@ -69,7 +69,7 @@ const probe = Rpc.make('Probe', { payload: { value: Schema.Number }, success: Sc
 
 describe(
     'persisted-by-default cluster entities',
-    /** Register helper behavior and the source guard for EVE-271. */ () => {
+    /** Register helper behavior and the source guard for EVE-39. */ () => {
         it(
             'annotates every RPC Persisted=true unless it is explicitly volatile',
             /** Read the same annotations the upstream entity manager consults. */ () => {
@@ -156,7 +156,7 @@ describe(
                             )
                     );
                 expect(found).toEqual([]);
-                /** The two entities named by EVE-271 must exist and use the helper, so the scan cannot pass by deletion. */
+                /** The two entities named by EVE-39 must exist and use the helper, so the scan cannot pass by deletion. */
                 expect(readFileSync(join(sourceRoot, 'cluster-actions.ts'), 'utf8')).toMatch(
                     /actionEntity\('EventivaAction',/
                 );
