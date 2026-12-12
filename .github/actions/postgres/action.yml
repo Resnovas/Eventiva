@@ -1,4 +1,4 @@
-# The disposable PostgreSQL fixture for one CI job (EVE-333 factored it out of
+# The disposable PostgreSQL fixture for one CI job (EVE-395 factored it out of
 # ci.yml unchanged, so every database job uses identical controls).
 #
 # Standing owner acceptance (2026-11-18, EVE-42) is synthetic-fixture-only and

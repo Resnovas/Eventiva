@@ -1,4 +1,4 @@
-# Shared CI workspace setup (EVE-333): Node, pnpm and installed dependencies.
+# Shared CI workspace setup (EVE-395): Node, pnpm and installed dependencies.
 #
 # node_modules is restored whole, keyed on the lockfile, the workspace
 # manifest and every package.json, so any dependency or manifest change takes a

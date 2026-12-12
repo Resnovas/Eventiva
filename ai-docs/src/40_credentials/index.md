@@ -1,4 +1,4 @@
-## Sealed secrets and credential handles (EVE-269 / EVE-41)
+## Sealed secrets and credential handles (EVE-41)
 
 Canonical human documentation: `docs/credentials.md`. The compiling example is `ai-docs/src/40_credentials/01_credentials.ts`.
 

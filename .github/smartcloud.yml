@@ -24,7 +24,7 @@ extends:
 # Do not replace it with a PR-only bypass or require agent-authored PRs.
 # House sync and Graphify bot proposals are not coding-agent delivery.
 # No deployment environments: EVE-244 adds application checks, not deployments.
-# The one environment, nx-cloud-write (EVE-333), holds the read-write Nx Cloud
+# The one environment, nx-cloud-write (EVE-395), holds the read-write Nx Cloud
 # token; smartcloud limits it to the default branch, so only CI pushes to main
 # can write the shared task cache.
 
@@ -48,7 +48,7 @@ sync:
     HOUSE_PRESET: house-base.yml
     # EVE-266: activates only after accepted canonical checker synchronization.
     TASK_LINEAR_PREFIX: EVE
-    # EVE-288: Eventiva's packages are @eventiva/integrations.<vendor>, so the
+    # EVE-22: Eventiva's packages are @eventiva/integrations.<vendor>, so the
     # rendered module-boundary rules name the real scope.
     PACKAGE_SCOPE: '@eventiva'
 

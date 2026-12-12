@@ -2,6 +2,8 @@
 
 This record belongs to Plane EVE-57 / [Eventiva #1143](https://github.com/Resnovas/Eventiva/issues/1143), a child of Plane EVE-24 / [#1053](https://github.com/Resnovas/Eventiva/issues/1053). Plane imported them on 2026-11-28 from [Linear EVE-323](https://linear.app/resnovas/issue/EVE-323) and [Linear EVE-266](https://linear.app/resnovas/issue/EVE-266), reusing the `EVE` key with different numbers. Under owner decision 3, a bare `EVE-N` means the Plane work item. Every Linear number in this record is historical and labelled "Linear".
 
+Superseded on 2026-12-11: Linear is the tracker again ([decision](decisions.md#linear-is-the-only-tracker---2026-12-11)). This record keeps its Plane numbering as history. In Linear, EVE-57 is [EVE-323](https://linear.app/resnovas/issue/EVE-323), EVE-24 is [EVE-266](https://linear.app/resnovas/issue/EVE-266), EVE-58 is [EVE-322](https://linear.app/resnovas/issue/EVE-322), EVE-329 is [EVE-391](https://linear.app/resnovas/issue/EVE-391) and EVE-330 is [EVE-392](https://linear.app/resnovas/issue/EVE-392).
+
 A Claude Code session (Claude Opus 5.5) did this reconciliation on 2026-11-28, against Eventiva main `f8b60fff` and house main `e6e89a1e`. Its only writes are this record and one README paragraph. It changed no token, setting, ruleset or workflow, and it reran and dispatched nothing. The task's instructions said to record outcomes in planning documents and not to edit the timeline while timeline conflicts (Linear EVE-326) are open. No owner decision was found that extends the PR #1118 timeline exception to this item, so the timeline statements below remain as written. This record says where newer evidence supersedes them.
 
 This record is EVE-57's reconciliation. Its pull request closes EVE-57 and #1143 when the owner merges it. The parent EVE-24 stays open.
@@ -59,7 +61,7 @@ Jonathan answered all five questions on 2026-11-28, relayed to this session thro
 
 1. Enforcement: no strict per-commit enforcement. Pull requests get a light check that a `Closes:` reference is present, as a smartcloud rule (EVE-330). The house PR template gets a default `Closes:` line (EVE-329). Both are children of EVE-24, handled by separate tasks.
 2. Exemptions: none by rule, except GitHub-native automations whose pull requests cannot carry a reference. These include Dependabot, the Graphify snapshot workflow and the house sync bot, and the exemption is by bot author. #1121 gets no retroactive exemption and stays a known historical gap.
-3. Tracker identity: `EVE-N` means the Plane work item from now on. Linear is disconnected from GitHub and its tasks are being deleted, so Linear numbering is ignored. The house templates, the `TASK_LINEAR_PREFIX` name and the guidance still say Linear; changing them is house work.
+3. Tracker identity (superseded on 2026-12-11, when Linear became the tracker again): `EVE-N` means the Plane work item from now on. Linear is disconnected from GitHub and its tasks are being deleted, so Linear numbering is ignored. The house templates, the `TASK_LINEAR_PREFIX` name and the guidance still say Linear; changing them is house work.
 4. Sync acceptance: #1087 does not count as the sync acceptance C6 requires. The next house sync that passes its checks will be used instead.
 5. Settings evidence: the cancelled dispatch is not accepted as-is. The next settings run will be used instead.
 

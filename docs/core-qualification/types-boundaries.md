@@ -2,7 +2,7 @@
 
 ## Current published state - Gate 1 qualification, 2026-11-29
 
-Refs: Plane EVE-298, Linear [EVE-278](https://linear.app/resnovas/issue/EVE-278), [GitHub #1066](https://github.com/Resnovas/Eventiva/issues/1066). Parent: Plane EVE-244 / Linear [EVE-263](https://linear.app/resnovas/issue/EVE-263) / [GitHub #1037](https://github.com/Resnovas/Eventiva/issues/1037).
+Refs: [EVE-278](https://linear.app/resnovas/issue/EVE-278), [GitHub #1066](https://github.com/Resnovas/Eventiva/issues/1066). Parent: [EVE-263](https://linear.app/resnovas/issue/EVE-263) / [GitHub #1037](https://github.com/Resnovas/Eventiva/issues/1037).
 
 This dated reconciliation refreshes core exact-type and acyclic-boundary qualification evidence on `origin/main` `ab6249745` (Node 24.22.3) and closes the bounded fixture gaps identified for Gate 1 without weakening any gate, adding dependencies or changing production runtime code.
 
@@ -23,13 +23,13 @@ This dated reconciliation refreshes core exact-type and acyclic-boundary qualifi
 | `pnpm exec vitest run --config tests/runtime/vitest.config.mts tests/runtime/src/action-types.spec.ts tests/runtime/src/kernel-runtime.spec.ts --coverage.enabled=false` | Passed: 2 files, 52/52 tests (`kernel-runtime.spec.ts` 51/51, `action-types.spec.ts` 1/1 with 19 line-attributed negatives and 18 new host/layer pins). |
 | `pnpm nx test @eventiva/boundaries-tests --skip-nx-cache`                                                                                                                | Passed: 1 file, 40/40 tests (9.7 s), including F7 `import type` and transitive reverse-edge cycles.                                                     |
 
-### Resolved 2026-11-29 EVE-244 owner decisions
+### Resolved 2026-11-29 EVE-263 owner decisions
 
 - **Typed ESLint (`projectService` / type-checked preset):** landed in `#1193` strictly for production `packages/**/src` and `apps/*/src` (excluding tests and `tools/`), keeping Nx caching and affected-only execution, with one narrow reviewed override for `@typescript-eslint/no-unsafe-argument` on `packages/runtime/src/telemetry.ts` (Effect's `FiberRef.currentLoggers`).
 - **Single-use generic ingress parameters:** replaced `<Wire>` and `<Manifest>` generics in `packages/runtime/src/{host,invocation,execution,approval}.ts` with explicit `JsonValue` inputs in `#1192`.
 - **Test-code type-escape scope:** Jonathan confirmed test suites stay excluded from the strict syntactic type-escape audit while strict `tsc` and `@typescript-eslint/no-explicit-any: error` still apply everywhere.
 - **Hot-update cycle diagnostic:** extended `UpdateResult` in `packages/contracts/src/module-manifest.ts` and `Kernel.update` in `packages/runtime/src/kernel-runtime.ts` with `{ status: 'restart-required', reason: 'cycle', cycle }` in `#1192`.
-- **Hook feedback-loop acyclicity:** tracked separately under the extensions gate in `#1194` (Plane `EVE-336`).
+- **Hook feedback-loop acyclicity:** tracked separately under the extensions gate in [EVE-398](https://linear.app/resnovas/issue/EVE-398) / [#1278](https://github.com/Resnovas/Eventiva/issues/1278).
 
 ## Current published state - Packet H, 2026-11-20
 

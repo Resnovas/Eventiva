@@ -206,7 +206,7 @@ describe(
 
         it(
             'F15 keeps telemetry vendor SDKs and their adapters out of core, which still imports effect',
-            /** Pin the name-based vendor rule for every import form, the graph allowlist for installed SDKs, and the integration-owned control (EVE-289). */ async () => {
+            /** Pin the name-based vendor rule for every import form, the graph allowlist for installed SDKs, and the integration-owned control (EVE-21). */ async () => {
                 const vendor = 'eventiva/no-vendor-telemetry';
                 /**
                  * Lint one probe at a real project path and keep only the rule identities, sorted.
@@ -267,7 +267,7 @@ describe(
         );
 
         it(
-            'EVE-321 blocks direct .handler() and prepared.run calls in production source outside execution.ts while allowing unit tests',
+            'EVE-275 blocks direct .handler() and prepared.run calls in production source outside execution.ts while allowing unit tests',
             /** Verify single-path action execution lint enforcement across production files, wrappers and tests. */ async () => {
                 /**
                  * Lint synthetic code as if it lived at `probe` and return reported rule ids.

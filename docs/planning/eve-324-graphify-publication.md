@@ -6,6 +6,8 @@ The session's instruction on 2026-11-28 was not to change `timeline.md` or the r
 
 Plane now holds the Graphify issues under new numbers: EVE-324 is Plane EVE-51, EVE-325 is Plane EVE-50 and EVE-305 is Plane EVE-11. Plane numbers collide with unrelated Linear issues, so repository references keep the Linear identifiers.
 
+On 2026-12-11 Linear became the tracker again ([decision](decisions.md#linear-is-the-only-tracker---2026-12-11)), so the Linear identifiers in this record are current.
+
 A Claude Code session (`claude-opus-5-5`) in T3 Code checked the evidence below at about 20:25 UTC on 2026-11-28. It has no shareable thread link. GitHub values come from the REST API or from downloaded artifacts; mappings come from Linear and Plane. This session dispatched, re-ran, merged and reconfigured nothing.
 
 ## Scheduled runs

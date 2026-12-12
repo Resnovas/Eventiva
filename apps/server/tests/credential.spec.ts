@@ -111,7 +111,7 @@ const stubServer = Effect.acquireRelease(
 );
 
 describe(
-    'EVE-269 end-to-end credential handle custody and redaction',
+    'EVE-41 end-to-end credential handle custody and redaction',
     /** Prove an outbound call uses a sealed secret via a handle without leaking it to any observable surface. */ () => {
         it.scopedLive(
             'uses a sealed secret through a handle against a loopback stub, leaks to no surface, and fails with CredentialRevoked after revoke',

@@ -821,7 +821,7 @@ try {
     );
     console.log(JSON.stringify({ event: 'live-security-tenant-audit-and-replay-invariants-passed' }));
 
-    /** EVE-271: SIGKILL one runner while a bounded stream of persisted Execute RPCs is still committing on it. Rows, not log lines, prove each logical operation applied exactly once; a raw executor log shows retries. */
+    /** EVE-39: SIGKILL one runner while a bounded stream of persisted Execute RPCs is still committing on it. Rows, not log lines, prove each logical operation applied exactly once; a raw executor log shows retries. */
     {
         const [victimState] = await until(() => snapshots(a, b), distributed);
         const victim = a;
