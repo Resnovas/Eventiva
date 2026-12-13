@@ -185,11 +185,11 @@ Paths below are relative to `.agents/skills/coding-preferences/`. The generated 
 | Feature-flag standard: default helper/identity/group | A, C | Test single fallback owner, isolation and failure; do not identify real people in test evidence. |
 | Feature-flag standard: names/owner/removal criteria | B, C, D | Preserve Eventiva's dotted names; reconcile upstream kebab-case preference instead of renaming public keys. |
 | Feature-flag standard: archive after rollout, exclusions | D, C | Production flag deletion/rollout is separately authorized; tests verify removed branch semantics. |
-| `ai.md`: AI SDK/Effect AI and tool selection | D, A | Dependency/architecture choices, not authorization to add every listed SDK. |
+| `ai.md`: AI SDK/Effect AI and tool selection | D, A | Its AI SDK recommendation does not apply to Eventiva: owner decision INT-1 ([ADR-0009](adr/0009-first-party-effect-native-interop-integrations.md)) keeps first-party code on Effect AI or plain HTTP, and restricted libraries only in optional `capability:interop` integrations in `packages/integrations/`. Other choices are dependency/architecture preferences, not authorization to add every listed SDK. |
 | `ai.md`: remote prompts/flags/traces; sensitive data | D, C | Controlled evals/egress tests after approval; no hosted model call in verification by default. |
-| `vercel.md`: deployment/platform portability | D, B | Deployment remains separate; vendor imports stay behind integrations. |
+| `vercel.md`: deployment/platform portability | D, B | Deployment remains separate; vendor imports stay behind the `packages/integrations` adapters, which are first-party integrations under INT-1 and so never use a restricted library. |
 | `vercel.md`: local agent plugin, not CI/headless | D | Do not install during this task. |
-| `vercel.md`: Connect/eve/Sandbox/BotID/Workflow/Chat | D, C | Capability preferences and sandbox isolation tests, not a mandate to replace Eventiva Cluster. |
+| `vercel.md`: Connect/eve/Sandbox/BotID/Workflow/Chat | D, C | Capability preferences and sandbox isolation tests, not a mandate to replace Eventiva Cluster. eve is an agent framework other than Effect AI, so INT-1 keeps it out of first-party code, and the Chat SDK's AI SDK replies do not apply ([ADR-0009](adr/0009-first-party-effect-native-interop-integrations.md)). |
 | `docs.md`: people + agent docs, compiled examples/LLMS | A, C | Existing docgen/drift gate; generate indexes from canonical Markdown. |
 | `docs.md`: emitted callable contracts | B, C, D | Existing JSDoc gate plus declaration checks; semantic truth still reviewed. |
 | `docs.md`: MDX/Mintlify/Docs7/creator agent | E, D | This task explicitly selects Markdown; shared preference needs upstream reconciliation. |

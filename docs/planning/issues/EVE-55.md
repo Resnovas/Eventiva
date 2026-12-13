@@ -67,3 +67,7 @@ This comment thread is synced to a corresponding [GitHub issue](https://github.c
 ## Repository context (human-maintained)
 
 Add implementation notes here, with source links. This section never grants owner approval.
+
+### Decision INT-1 supersedes AI SDK wording - 2026-11-30
+
+Owner decision INT-1 ([ADR-0009](../../adr/0009-first-party-effect-native-interop-integrations.md)) supersedes storing messages "in the AI SDK UI message format" on this page: threads use the canonical agent message-part contract, and the AI SDK UI format exists only in the optional `@eventiva/integrations.ai-sdk-ui` interop integration (`capability:interop`). This note records an owner decision; it approves no dependency.

@@ -15,7 +15,7 @@ Every `project.json` carries one `type:*`, one `layer:*` and one `capability:*` 
 - Layers: `layer:shared`, `layer:frontend`, `layer:backend`, `layer:test`.
 - Capabilities: pick the existing tag for what the project provides. A new capability tag needs a matching edit to the foundation guide.
 
-An import must satisfy every matching constraint at once. `type:test` may target any type but stays bound by its layer. There is no `type:database` tier, and neither `import type` nor a `devDependency` is an exemption. SQL adapters, drivers and vendor SDKs are integrations that apps compose.
+An import must satisfy every matching constraint at once. `type:test` may target any type but stays bound by its layer. There is no `type:database` tier, and neither `import type` nor a `devDependency` is an exemption. SQL adapters, drivers and vendor SDKs are integrations that apps compose. Under Decision INT-1 (see `AGENTS.md`) those adapters are first-party integrations and never use a restricted library such as Zod or the AI SDK, directly or indirectly; only an interop integration, a `packages/integrations/` project that also carries `capability:interop`, may.
 
 ## Fixing a violation
 
