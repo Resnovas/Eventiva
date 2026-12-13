@@ -170,7 +170,6 @@ catalogs:
 
 overrides:
   '@expo/cli>zod': 4.6.7
-  '@effect/sql-pg@0.53.1>pg': 8.23.1
   glob@>=9.0.0 <14.0.2: 14.0.4
   minimatch@>=7.0.0 <11.0.1: 11.0.7
 
