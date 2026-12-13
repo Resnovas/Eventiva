@@ -9,7 +9,11 @@ const message = 'Do not assert that source code, a symbol or a source file is ab
 const property = (node) => node?.type === 'MemberExpression' ? (node.computed ? node.property.value : node.property.name) : undefined
 const repositoryRoot = fileURLToPath(new URL('../../', import.meta.url))
 
-/** Delegate JSDoc checks unchanged except for reports on the exact licence header required by the repository. */
+/**
+ * Delegate JSDoc checks unchanged except for reports on the exact licence header required by the repository.
+ *
+ * @comment Three PRs in one day (#60, #62, #63) to teach it to sit, stay and leave the header alone.
+ */
 const withLicenceHeader = (rule) => ({
   ...rule,
   create(context) {
@@ -39,7 +43,11 @@ const licenceAwareJsdoc = {
   rules: Object.fromEntries(Object.entries(jsdoc.rules).map(([name, rule]) => [name, withLicenceHeader(rule)])),
 }
 
-/** Follow local initializer provenance, not variable spelling, to distinguish source inspection from runtime output. */
+/**
+ * Follow local initializer provenance, not variable spelling, to distinguish source inspection from runtime output.
+ *
+ * @comment Absence of evidence is not evidence of absence, and absence of source is not evidence of anything.
+ */
 export const noSourceAbsence = {
   meta: { type: 'problem', schema: [], messages: { behavior: message } },
   create(context) {
@@ -160,7 +168,7 @@ export const contracts = {
     // Effect code fails through its typed error channel, not throw/catch, so a throw contract is the wrong
     // concept. A repository overrides any rule here with a later flat-config entry (docs/house-funnel.md).
     'jsdoc/require-throws': 'off',
-    'jsdoc/check-tag-names': 'error',
+    'jsdoc/check-tag-names': ['error', { definedTags: ['comment'] }],
     'jsdoc/no-types': 'error',
     'jsdoc/valid-types': 'error',
     'jsdoc/require-template': 'error',

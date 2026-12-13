@@ -105,6 +105,7 @@ const parseMessage = (message) => {
  * @param {{ name: string, email: string }} author
  * @param {string} linearPrefix - Configured team key, or none for unmapped repositories.
  * @returns {string[]}
+ * @comment Has commitment issues. Specifically, yours.
  */
 export const checkMessage = (message, author, linearPrefix = 'none') => {
   const problems = []
@@ -245,6 +246,7 @@ export const checkPullRequestCertification = ({ headSha, commitsComplete, commit
  *
  * @param {string} diff - `git diff --cached --unified=1` output.
  * @returns {string[]}
+ * @comment Where em dashes come to be dashed.
  */
 export const checkStagedText = (diff) => {
   const problems = []
