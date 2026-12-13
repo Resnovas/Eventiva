@@ -28,7 +28,7 @@ import {
 } from '@eventiva/contracts/approval';
 import { Authorizer, Caller, type CallerIdentity } from '@eventiva/contracts/caller';
 import { IdentityStore } from '@eventiva/contracts/identity';
-import { Json, type JsonValue } from '@eventiva/contracts/storage';
+import { JsonDocumentText, type JsonValue } from '@eventiva/contracts/storage';
 import { Clock, Context, Effect, Layer, Option, Schema } from 'effect';
 import type { ActionBinding } from './action.ts';
 import { Approvals, ExecutionPolicy, IdentityResolver, InputDigest, InvocationDenied } from './invocation.ts';
@@ -71,7 +71,10 @@ export const prepareApproval = (action: ActionBinding, input: JsonValue, caller:
             });
             const events = yield* Effect.serviceOption(ApprovalEvents);
             const resolved = Option.isSome(events)
-                ? yield* events.value.resolve(binding, yield* Schema.decode(Json)(yield* prepared.canonicalInput))
+                ? yield* events.value.resolve(
+                      binding,
+                      yield* Schema.decode(JsonDocumentText)(yield* prepared.canonicalInput)
+                  )
                 : undefined;
             const eventScope = resolved === undefined ? undefined : yield* decode(ApprovalEventScope, resolved);
             // Decode into detached data so a retained policy map cannot mutate the review after it is shown.

@@ -16,7 +16,7 @@
 
 import { Authorizer, type CallerIdentity } from '@eventiva/contracts/caller';
 import { Forbidden } from '@eventiva/contracts/errors';
-import { Json, JsonValue } from '@eventiva/contracts/storage';
+import { JsonDocumentText, JsonValue } from '@eventiva/contracts/storage';
 import { Context, Effect, FiberRef, Layer, Ref, Schema } from 'effect';
 import {
     type Approval,
@@ -231,7 +231,10 @@ const testLedger = (refs: HarnessRefs) =>
                     const staged = yield* FiberRef.get(refs.transaction);
                     if (staged === undefined)
                         return yield* Effect.dieMessage('TestOnlyLedger write outside Integrity transaction');
-                    const decoded = yield* canonicalJson(value).pipe(Effect.flatMap(Schema.decode(Json)), Effect.orDie);
+                    const decoded = yield* canonicalJson(value).pipe(
+                        Effect.flatMap(Schema.decode(JsonDocumentText)),
+                        Effect.orDie
+                    );
                     yield* Ref.update(
                         staged,
                         /** Append only to this transaction's selected ledger partition. */ (current) => ({
@@ -270,7 +273,7 @@ const commitTest = <E, Value>(
             const staged = yield* Ref.make<Staged>({ domain: [], history: [], outbox: [] });
             const completed = yield* execute.pipe(Effect.locally(refs.transaction, staged));
             const output = yield* canonicalJson(completed.output).pipe(
-                Effect.flatMap(Schema.decode(Json)),
+                Effect.flatMap(Schema.decode(JsonDocumentText)),
                 Effect.mapError(
                     /** Refuse test commit output that cannot cross the same canonical JSON boundary as durable output. */ () =>
                         new AuditUnavailable({ action: request.action })

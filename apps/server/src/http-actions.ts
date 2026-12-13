@@ -24,7 +24,7 @@ import * as OpenApi from '@effect/platform/OpenApi';
 import type { CallerIdentity } from '@eventiva/contracts/caller';
 import { Flags, type Flag } from '@eventiva/contracts/flags';
 import { ActionInventory, type ActionMetadata } from '@eventiva/contracts/inventory';
-import { CurrentTenant, JsonValue } from '@eventiva/contracts/storage';
+import { CurrentTenant, JsonDocument, type JsonValue } from '@eventiva/contracts/storage';
 import { authenticateTokenSession, type TokenPolicy } from '@eventiva/runtime/identity';
 import { Effect, Option, Redacted, Schema } from 'effect';
 import { ClusterActions } from './cluster-actions.ts';
@@ -39,7 +39,7 @@ export const httpActionsFlag: Flag = {
 };
 
 const Envelope = Schema.Struct({
-    input: JsonValue,
+    input: JsonDocument,
     idempotencyKey: Schema.String.pipe(Schema.pattern(/^[A-Za-z0-9._:-]{1,128}$/)),
 });
 
@@ -55,13 +55,13 @@ const endpoint = (action: ActionMetadata, path: `/${string}`) =>
     HttpApiEndpoint.post(action.id, path)
         .setPayload(
             Schema.Struct({
-                input: JsonValue.annotations({ jsonSchema: action.providerSchemas.anthropic.input }),
+                input: JsonDocument.annotations({ jsonSchema: action.providerSchemas.anthropic.input }),
                 idempotencyKey: Envelope.fields.idempotencyKey,
             })
         )
         .addSuccess(
             Schema.Struct({
-                output: JsonValue.annotations({ jsonSchema: action.providerSchemas.anthropic.output }),
+                output: JsonDocument.annotations({ jsonSchema: action.providerSchemas.anthropic.output }),
                 receiptId: Schema.String,
             })
         )

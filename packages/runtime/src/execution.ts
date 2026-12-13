@@ -17,7 +17,7 @@
 import type { ActionSpec, ApprovalPolicy } from '@eventiva/contracts/action';
 import { Authorizer, Caller, type CallerIdentity } from '@eventiva/contracts/caller';
 import { type ActionFailed, type PlatformError } from '@eventiva/contracts/errors';
-import { CurrentRunFence, Json, type JsonValue } from '@eventiva/contracts/storage';
+import { CurrentRunFence, JsonDocumentText, type JsonValue } from '@eventiva/contracts/storage';
 import { Cause, Clock, Effect, Either, Exit, Option, Random, Schema } from 'effect';
 import type { ActionBinding } from './action.ts';
 import {
@@ -350,7 +350,7 @@ const admit = (invocation: Invocation) =>
             // inspection receives a disposable view, never the values we enforce.
             const live = yield* prepared.inspect(services.policy, invocation.caller, { ...intent });
             // Reparse private canonical bytes for each provider call; it cannot mutate a later lookup's target.
-            const approvalTarget = Schema.decode(Json)(canonical).pipe(
+            const approvalTarget = Schema.decode(JsonDocumentText)(canonical).pipe(
                 Effect.orDie,
                 Effect.map(
                     /** Supply exact registered wire input and the target key, never the consent transport key. */
@@ -550,7 +550,10 @@ const executeMutation = (invocation: Invocation, admitted: Admitted) =>
             );
             if (saved.replayed) yield* revalidate(invocation, admitted, 'admission');
             invocation.committed = saved;
-            return yield* canonicalJson(saved.output).pipe(Effect.flatMap(Schema.decode(Json)), Effect.orDie);
+            return yield* canonicalJson(saved.output).pipe(
+                Effect.flatMap(Schema.decode(JsonDocumentText)),
+                Effect.orDie
+            );
         }
     );
 

@@ -1,6 +1,6 @@
 # SQL storage increment (EVE-42)
 
-`JsonValue` admits at most 2 MiB of compact UTF-8 JSON, 64 levels of containers, 10,000 items per array and 1,000 keys per record. Counts are checked before member values. Shared children count each time they appear. Accessors, array holes and non-finite numbers fail decoding. A machine transition requires an own source state, including when its name matches an inherited property.
+`JsonValue` admits at most 64 KiB of compact UTF-8 JSON, 64 levels of containers, 10,000 items per array and 1,000 keys per record. `JsonDocument` and its text codec `JsonDocumentText` apply the same rules with a 2 MiB budget; only action inputs, outputs and receipts, stored records, resource records and import preview rows use it, so a 1 MiB invoice snapshot fits after JSON escaping. Counts are checked before member values. Shared children count each time they appear. Accessors, array holes and non-finite numbers fail decoding. A machine transition requires an own source state, including when its name matches an inherited property.
 
 This increment supplies provider-neutral storage contracts and PostgreSQL/Node SQLite implementations. It does not complete EVE-42's deferred Drizzle or device-sync scope and does not activate storage in the server. The server remains fail-closed until a separate durable-wiring integration.
 

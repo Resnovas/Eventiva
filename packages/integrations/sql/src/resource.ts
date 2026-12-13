@@ -34,7 +34,7 @@ import {
     type ResourceProvider,
     type ResourceRecord,
 } from '@eventiva/contracts/resource';
-import { CurrentTenant, JsonValue, UuidV7 } from '@eventiva/contracts/storage';
+import { CurrentTenant, JsonDocument, JsonDocumentText, UuidV7 } from '@eventiva/contracts/storage';
 import { Context, Effect, Either, Option, Redacted, Schema } from 'effect';
 import { hookContext } from './hook.ts';
 import type { Dialect } from './migrations.ts';
@@ -595,8 +595,8 @@ const writeRecord = (
                     'Migration changed the active resource; recompose before writing',
                     'schema-mismatch'
                 );
-            const json = yield* Schema.decodeUnknown(JsonValue)(value).pipe(Effect.mapError(sqlFailure));
-            const payload = yield* Schema.encode(Schema.parseJson(JsonValue))(json).pipe(Effect.mapError(sqlFailure));
+            const json = yield* Schema.decodeUnknown(JsonDocument)(value).pipe(Effect.mapError(sqlFailure));
+            const payload = yield* Schema.encode(JsonDocumentText)(json).pipe(Effect.mapError(sqlFailure));
             const rows =
                 revision === 0
                     ? yield* sql<Row>`INSERT INTO resource_record (resource, id, revision, schema_version, payload) VALUES (${resource.id}, ${id}, 1, ${resource.version}, ${payload}) ON CONFLICT (resource, id) DO NOTHING RETURNING id, revision, schema_version, payload`

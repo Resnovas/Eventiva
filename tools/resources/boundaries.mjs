@@ -567,8 +567,8 @@ const reflectionPins = new Map([
         {
             binding: 'member',
             reader: 'admitMember',
-            end: 'JsonValue',
-            digest: '7107c98352b9cd9fc287909bb71bb5215d0726d46630c463b73383b7cdcd8f97',
+            end: 'JsonDocument',
+            digest: '00242a3fc609c198308614f139e844f3c005df0cbcef766537c6de5a2db6553a',
         },
     ],
 ]);

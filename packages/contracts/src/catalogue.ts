@@ -18,7 +18,7 @@ import { type Cause, Context, Data, Effect, Schema } from 'effect';
 import { define } from './action.ts';
 import { SubjectId, TenantId } from './ids.ts';
 import { ProductFields } from './inventory-product.ts';
-import { JsonValue, UuidV7 } from './storage.ts';
+import { JsonDocument, type JsonValue, UuidV7 } from './storage.ts';
 
 const strict = { parseOptions: { onExcessProperty: 'error' } } as const;
 const name = Schema.NonEmptyTrimmedString.pipe(Schema.maxLength(200));
@@ -199,7 +199,7 @@ const key = (value: string): string => value.toLowerCase();
 export const previewStockImport = (rows: JsonValue, references: JsonValue) =>
     Effect.gen(
         /** Validate bounded containers before deriving row-local correction outcomes without writes. */ function* () {
-            const input = yield* Schema.decodeUnknown(Schema.Array(JsonValue).pipe(Schema.maxItems(1000)))(rows);
+            const input = yield* Schema.decodeUnknown(Schema.Array(JsonDocument).pipe(Schema.maxItems(1000)))(rows);
             const catalogue = yield* Schema.decodeUnknown(Schema.Array(ProductReference).pipe(Schema.maxItems(10000)))(
                 references
             );

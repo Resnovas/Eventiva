@@ -15,7 +15,14 @@
  */
 
 import { Receipt } from '@eventiva/contracts/receipt';
-import { Conflict, CurrentRunFence, CurrentTenant, Json, Storage, StorageFailure } from '@eventiva/contracts/storage';
+import {
+    Conflict,
+    CurrentRunFence,
+    CurrentTenant,
+    JsonDocumentText,
+    Storage,
+    StorageFailure,
+} from '@eventiva/contracts/storage';
 import { type Context, Effect, Layer, Option, Schema } from 'effect';
 import {
     Audit,
@@ -31,7 +38,7 @@ type StorageService = Context.Tag.Service<typeof Storage>;
 
 /** Encode validated receipt structure into portable JSON for the storage boundary without preserving class instances. */
 const receiptJson = (receipt: Receipt) =>
-    Schema.encode(Schema.parseJson(Receipt))(receipt).pipe(Effect.flatMap(Schema.decodeUnknown(Json)));
+    Schema.encode(Schema.parseJson(Receipt))(receipt).pipe(Effect.flatMap(Schema.decodeUnknown(JsonDocumentText)));
 
 /**
  * Persist a tenant-bound receipt durably; allowSpool does not enable an unimplemented fallback.
@@ -112,7 +119,10 @@ const bindMutation = <E, Value>(
             if (receiptMismatch(receipt, request, tenant)) {
                 return yield* new AuditUnavailable({ action: request.action });
             }
-            const output = yield* Effect.flatMap(canonicalJson(result.output), Schema.decodeUnknown(Json)).pipe(
+            const output = yield* Effect.flatMap(
+                canonicalJson(result.output),
+                Schema.decodeUnknown(JsonDocumentText)
+            ).pipe(
                 Effect.mapError(
                     /** Roll back instead of retaining output that cannot be represented as canonical JSON. */ () =>
                         new AuditUnavailable({ action: request.action })

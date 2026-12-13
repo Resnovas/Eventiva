@@ -93,13 +93,15 @@ export type JsonValue =
  * R3).
  */
 const maxJsonDepth = 64;
-const maxJsonBytes = 2 * 1024 * 1024;
+const maxJsonBytes = 64 * 1024;
+const maxDocumentBytes = 2 * 1024 * 1024;
 const maxJsonItems = 10_000;
 const maxJsonKeys = 1_000;
 
 /** Charge each occurrence of a shared child, since JSON repeats it at every reference. */
 interface JsonBudget {
     readonly stack: Array<JsonContainer>;
+    readonly limit: number;
     bytes: number;
 }
 
@@ -107,10 +109,11 @@ interface JsonBudget {
  * Count compact JSON scalar bytes, including quotes and escapes. Reject oversized text before allocating its encoding.
  *
  * @param value - An admitted scalar or a record key.
+ * @param limit - The byte budget of the whole value.
  * @returns Its UTF-8 size, or an over-budget sentinel.
  */
-const encodedBytes = <Value>(value: Value): number => {
-    if (typeof value === 'string' && value.length > maxJsonBytes) return maxJsonBytes + 1;
+const encodedBytes = <Value>(value: Value, limit: number): number => {
+    if (typeof value === 'string' && value.length > limit) return limit + 1;
     let size = 0;
     for (const character of JSON.stringify(value)) {
         const code = character.codePointAt(0) ?? 0;
@@ -148,8 +151,8 @@ const isJsonScalar = <Value>(value: Value): boolean =>
  */
 const admitJson = <Value>(value: Value, depth: number, budget: JsonBudget): boolean => {
     if (isJsonScalar(value)) {
-        budget.bytes += encodedBytes(value);
-        return budget.bytes <= maxJsonBytes;
+        budget.bytes += encodedBytes(value, budget.limit);
+        return budget.bytes <= budget.limit;
     }
     if (typeof value !== 'object' || value === null || depth > maxJsonDepth) return false;
     const prototype = Reflect.getPrototypeOf(value);
@@ -159,7 +162,7 @@ const admitJson = <Value>(value: Value, depth: number, budget: JsonBudget): bool
     if (!plain) return false;
     budget.bytes += 2;
     budget.stack.push({ container: value, depth });
-    return budget.bytes <= maxJsonBytes;
+    return budget.bytes <= budget.limit;
 };
 
 /**
@@ -210,8 +213,8 @@ const readJsonMembers = (frame: JsonContainer, budget: JsonBudget): boolean => {
     for (let index = 0; index < count; index += 1) {
         const key = isArray ? String(index) : keys[index];
         if (typeof key !== 'string') return false;
-        if (!isArray) budget.bytes += encodedBytes(key) + 1;
-        if (budget.bytes > maxJsonBytes) return false;
+        if (!isArray) budget.bytes += encodedBytes(key, budget.limit) + 1;
+        if (budget.bytes > budget.limit) return false;
         if (!admitMember(frame, key, budget)) return false;
     }
     return true;
@@ -222,10 +225,11 @@ const readJsonMembers = (frame: JsonContainer, budget: JsonBudget): boolean => {
  * (Power of Ten R1, R2).
  *
  * @param input - The value to check.
+ * @param limit - The most compact UTF-8 JSON bytes the whole value may encode to.
  * @returns Whether every member is a JSON scalar or a plain container, nested at most `maxJsonDepth` levels.
  */
-const isJsonValue = <Input>(input: Input): boolean => {
-    const budget: JsonBudget = { stack: [], bytes: 0 };
+const isJsonValue = <Input>(input: Input, limit: number): boolean => {
+    const budget: JsonBudget = { stack: [], limit, bytes: 0 };
     if (!admitJson(input, 1, budget)) return false;
     for (let frame = budget.stack.pop(); frame !== undefined; frame = budget.stack.pop()) {
         if (!readJsonMembers(frame, budget)) return false;
@@ -236,7 +240,7 @@ const isJsonValue = <Input>(input: Input): boolean => {
 /**
  * The schema for `JsonValue`. Numbers must be finite, and values that JSON text cannot carry fail to decode:
  * `undefined`, functions, symbols, symbol keys, accessors, sparse arrays and objects that are not plain arrays or
- * records. Compact UTF-8 JSON is at most 2 MiB and nests at most 64 levels. Each array holds at most 10,000 items
+ * records. Compact UTF-8 JSON is at most 64 KiB and nests at most 64 levels. Each array holds at most 10,000 items
  * and each record at most 1,000 keys. Counts are checked before member values. Accepted values round-trip unchanged.
  *
  * @since 0.0.1
@@ -251,7 +255,7 @@ export const JsonValue: Schema.Schema<JsonValue> = Schema.declare(
      * @param input - The raw value.
      * @returns Whether it is a JSON value within the depth limit.
      */
-    (input): input is JsonValue => isJsonValue(input),
+    (input): input is JsonValue => isJsonValue(input, maxJsonBytes),
     {
         identifier: 'JsonValue',
         /**
@@ -264,6 +268,34 @@ export const JsonValue: Schema.Schema<JsonValue> = Schema.declare(
     }
 );
 /**
+ * The schema for an action or resource envelope: the same rules as `JsonValue`, with a compact UTF-8 budget of
+ * 2 MiB instead of 64 KiB, so a 1 MiB invoice snapshot or a 1,000,000-character import row still fits after JSON
+ * escaping. Use it only where a whole action input, output, receipt or resource record crosses a boundary; general
+ * stored values stay on `JsonValue`.
+ *
+ * @since 0.0.1
+ * @example
+ * const input = yield* Schema.decodeUnknown(JsonDocument)({ format: 1, snapshot: '...' });
+ */
+export const JsonDocument: Schema.Schema<JsonValue> = Schema.declare(
+    /**
+     * Narrow raw input to a `JsonValue` within the document budget.
+     *
+     * @param input - The raw value.
+     * @returns Whether it is a JSON value within the depth and document limits.
+     */
+    (input): input is JsonValue => isJsonValue(input, maxDocumentBytes),
+    {
+        identifier: 'JsonDocument',
+        /**
+         * Name what the value must be, without echoing any of it.
+         *
+         * @returns The fixed failure message.
+         */
+        message: () => `Expected a JSON document: a JSON value of at most 2 MiB nested at most ${maxJsonDepth} levels`,
+    }
+);
+/**
  * A codec between JSON text and a validated `JsonValue`. Decoding parses and then validates; encoding validates before
  * serializing, so a nonfinite number fails instead of silently becoming `null`.
  *
@@ -272,6 +304,14 @@ export const JsonValue: Schema.Schema<JsonValue> = Schema.declare(
  * const text = yield* Schema.encode(Json)({ amount: '-9007199254740993.1200' });
  */
 export const Json: Schema.Schema<JsonValue, string> = Schema.parseJson(JsonValue);
+/**
+ * A codec between JSON text and a validated `JsonDocument`, for action and resource envelopes stored as text.
+ *
+ * @since 0.0.1
+ * @example
+ * const text = yield* Schema.encode(JsonDocumentText)({ format: 1, snapshot: '...' });
+ */
+export const JsonDocumentText: Schema.Schema<JsonValue, string> = Schema.parseJson(JsonDocument);
 
 /** Sanitized storage operation and optional bounded failure reason; raw driver errors do not cross this port. */
 interface StorageFailureFields {

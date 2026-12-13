@@ -94,6 +94,7 @@ node --run ai-docs  # after ai-docs/src edits
 Deliver by the [AI-21](AI_POLICY.md#ai-21) exception above, recording that authorization and your verification evidence in the PR; agent-authored PRs still need the accountable human's AI-03 certification review on the current head.
 
 - Amp commits as the configured `Jonathan Stevens <jonathan@resnovas.com>`; agents on other platforms commit and sign with their own agent identity, never Jonathan's (EVE-299). Commits use one AI-02 `Co-authored-by` per AI tool and ASCII only.
+- Coverage (Jonathan, 2026-12-13): aim for 100% on new additions and keep every test project at 95% or more on all four metrics. Below 95% prints a warning; below 90% fails the run and blocks merging. 90% is the floor, never the goal.
 - Throwaway spikes live on `spike/*` branches and never merge. Production changes, provisioning and anything outside this repository need the owner's explicit go-ahead.
 
 ## Oracle-first changes

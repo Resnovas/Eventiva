@@ -21,8 +21,9 @@ import {
     Conflict,
     EpochMillis,
     GuardedCommand,
-    Json,
-    JsonValue,
+    JsonDocument,
+    JsonDocumentText,
+    type JsonValue,
     MinorUnits,
     Quantity,
     RunFence,
@@ -39,10 +40,10 @@ const StoredRecord = Schema.Struct({
     id: UuidV7,
     state: Schema.NonEmptyString,
     version: Version,
-    payload: JsonValue,
+    payload: JsonDocument,
     leaseUntil: Schema.NullOr(EpochMillis),
 });
-const StoredResult = Schema.Struct({ output: JsonValue, receipt: JsonValue });
+const StoredResult = Schema.Struct({ output: JsonDocument, receipt: JsonDocument });
 /** Driver row before schema validation; PostgreSQL and SQLite differ in integer and timestamp representations. */
 interface Row {
     id: string;
@@ -80,7 +81,7 @@ const decode = <A, I>(schema: Schema.Schema<A, I>, value: NoInfer<I>) =>
  * @fails StorageFailure when JSON encoding fails.
  */
 const encode = (value: JsonValue) =>
-    Schema.encode(Json)(value).pipe(
+    Schema.encode(JsonDocumentText)(value).pipe(
         Effect.mapError(
             /**
              * Hide serialization diagnostics and rejected payload content.
@@ -248,7 +249,7 @@ const decodeRow = (row: Row) =>
     Effect.gen(
         /** Reject corrupted retained records instead of returning unchecked driver data. */ function* () {
             // The JSON codec and record codec enforce separate boundaries: valid JSON need not be a valid stored record.
-            const payload = yield* decode(Json, row.payload);
+            const payload = yield* decode(JsonDocumentText, row.payload);
             return yield* decode(StoredRecord, {
                 id: row.id,
                 state: row.state,
@@ -396,7 +397,7 @@ const runReader = (scope: StorageScope): Storage['Type']['getRun'] => {
                 }>`SELECT s.input, s.snapshot, o.owner, o.epoch FROM module_run_snapshot s JOIN module_run_owner o ON s.tenant_id = o.tenant_id AND s.run_id = o.run_id WHERE s.tenant_id = ${tenant} AND s.run_id = ${id}`;
                 if (!row) return undefined;
                 return {
-                    input: yield* decode(Json, row.input),
+                    input: yield* decode(JsonDocumentText, row.input),
                     snapshot: yield* decode(Schema.parseJson(RunSnapshot), row.snapshot),
                     owner: row.owner,
                     epoch: yield* decode(Version, Number(row.epoch)),

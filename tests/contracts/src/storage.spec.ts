@@ -21,6 +21,8 @@ import {
     GuardedCommand,
     IntentOutcome,
     Json,
+    JsonDocument,
+    JsonDocumentText,
     JsonValue,
     MinorUnits,
     Quantity,
@@ -28,7 +30,7 @@ import {
     Version,
 } from '@eventiva/contracts/storage';
 import { expect, it } from '@effect/vitest';
-import { Effect, Schema } from 'effect';
+import { Effect, Either, Schema } from 'effect';
 
 it.effect(
     'portable value codecs reject precision loss and non-v7 IDs without driver imports',
@@ -107,31 +109,71 @@ it.effect(
         )
 );
 
-it(
-    'bounds compact JSON by encoded size, container depth and member count',
-    /** Exercise both sides of each limit through the public storage codec. */ () => {
-        const accepts = Schema.is(JsonValue);
-        const exact = 'é'.repeat(1_048_575);
-        expect(accepts(exact)).toBe(true);
-        expect(accepts(exact + 'a')).toBe(false);
-        expect(accepts('\\'.repeat(1_048_576))).toBe(false);
-        expect(accepts('a'.repeat(2 * 1024 * 1024 - 2))).toBe(true);
-        expect(accepts('a'.repeat(2 * 1024 * 1024 + 1))).toBe(false);
-        expect(accepts({ a: exact })).toBe(false);
-        expect(accepts(new Array<number>(10_000).fill(0))).toBe(true);
-        expect(accepts(new Array<number>(10_001).fill(0))).toBe(false);
-        const record: Record<string, number> = {};
-        for (let key = 0; key < 1_000; key += 1) record[String(key)] = key;
-        expect(accepts(record)).toBe(true);
-        expect(accepts({ ...record, extra: 0 })).toBe(false);
-        let nested: JsonValue = null;
-        for (let depth = 0; depth < 64; depth += 1) nested = [nested];
-        expect(accepts(nested)).toBe(true);
-        expect(accepts([nested])).toBe(false);
-        const child = { text: 'x'.repeat(1_050_000) };
-        expect(accepts([child, child])).toBe(false);
-        expect(accepts(new Array<number>(1))).toBe(false);
-        expect(accepts(Object.assign([0], { extra: true }))).toBe(false);
-        expect(accepts(Object.defineProperty({}, 'x', { get: Math.random, enumerable: true }))).toBe(false);
-    }
+for (const [name, schema, limit] of [
+    ['JsonValue', JsonValue, 64 * 1024],
+    ['JsonDocument', JsonDocument, 2 * 1024 * 1024],
+] as const) {
+    it(
+        `${name} bounds compact JSON by encoded size, container depth and member count`,
+        /** Exercise both sides of each limit through the public storage schema. */ () => {
+            const accepts = Schema.is(schema);
+            const exact = 'é'.repeat(limit / 2 - 1);
+            expect(accepts(exact)).toBe(true);
+            expect(accepts(exact + 'a')).toBe(false);
+            expect(accepts('\\'.repeat(limit / 2))).toBe(false);
+            expect(accepts('a'.repeat(limit - 2))).toBe(true);
+            expect(accepts('a'.repeat(limit + 1))).toBe(false);
+            const euro = '€'.repeat(Math.floor((limit - 2) / 3));
+            const euroExact = euro + 'a'.repeat(limit - 2 - euro.length * 3);
+            expect(accepts(euroExact)).toBe(true);
+            expect(accepts(euroExact + 'a')).toBe(false);
+            const emoji = '\u{1F600}'.repeat(Math.floor((limit - 2) / 4));
+            const emojiExact = emoji + 'a'.repeat(limit - 2 - (emoji.length / 2) * 4);
+            expect(accepts(emojiExact)).toBe(true);
+            expect(accepts(emojiExact + 'a')).toBe(false);
+            expect(accepts({ a: exact })).toBe(false);
+            expect(accepts({ ['k'.repeat(limit)]: 0 })).toBe(false);
+            expect(accepts(new Array<number>(10_000).fill(0))).toBe(true);
+            expect(accepts(new Array<number>(10_001).fill(0))).toBe(false);
+            const record: Record<string, number> = {};
+            for (let key = 0; key < 1_000; key += 1) record[String(key)] = key;
+            expect(accepts(record)).toBe(true);
+            expect(accepts({ ...record, extra: 0 })).toBe(false);
+            expect(accepts(Object.assign(Object.create(null) as object, { id: 'run-1' }))).toBe(true);
+            expect(accepts(new Date(0))).toBe(false);
+            expect(accepts({ [Symbol('hidden')]: 1 })).toBe(false);
+            let nested: JsonValue = null;
+            for (let depth = 0; depth < 64; depth += 1) nested = [nested];
+            expect(accepts(nested)).toBe(true);
+            expect(accepts([nested])).toBe(false);
+            const child = { text: 'x'.repeat(limit / 2 + 100) };
+            expect(accepts([child])).toBe(true);
+            expect(accepts([child, child])).toBe(false);
+            expect(accepts(new Array<number>(1))).toBe(false);
+            expect(accepts(Object.assign([0], { extra: true }))).toBe(false);
+            expect(accepts(Object.defineProperty({}, 'x', { get: Math.random, enumerable: true }))).toBe(false);
+        }
+    );
+}
+
+it.effect(
+    'keeps general JSON at 64 KiB while envelope text carries a 1 MiB snapshot',
+    /**
+     * An envelope over the general budget round-trips as document text but not as general JSON text.
+     *
+     * @returns The Effect that runs these assertions.
+     */
+    () =>
+        Effect.gen(
+            /** Encode and decode one envelope through both codecs. */ function* () {
+                const envelope = { format: 1, snapshot: 'x'.repeat(1024 * 1024) };
+                expect(Schema.is(JsonValue)(envelope)).toBe(false);
+                const text = yield* Schema.encode(JsonDocumentText)(envelope);
+                expect(yield* Schema.decode(JsonDocumentText)(text)).toEqual(envelope);
+                expect(Either.isLeft(Schema.decodeEither(Json)(text))).toBe(true);
+                expect(
+                    Either.isLeft(Schema.encodeEither(JsonDocumentText)({ snapshot: 'x'.repeat(2 * 1024 * 1024) }))
+                ).toBe(true);
+            }
+        )
 );

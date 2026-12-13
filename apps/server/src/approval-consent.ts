@@ -20,7 +20,7 @@ import { Authorizer, Caller, CallerIdentity } from '@eventiva/contracts/caller';
 import { Forbidden } from '@eventiva/contracts/errors';
 import type { Flag } from '@eventiva/contracts/flags';
 import { IdentityStore } from '@eventiva/contracts/identity';
-import { EpochMillis, JsonValue, UuidV7 } from '@eventiva/contracts/storage';
+import { EpochMillis, JsonDocument, UuidV7 } from '@eventiva/contracts/storage';
 import { openOidcSession } from '@eventiva/integrations.oidc/session';
 import type { OidcAccessClaims } from '@eventiva/integrations.oidc/token';
 import { implement } from '@eventiva/runtime/action';
@@ -39,7 +39,7 @@ export const approvalConsentFlag = {
 } satisfies Flag;
 const intent = Schema.Struct({
     action: ActionName,
-    input: JsonValue,
+    input: JsonDocument,
     principal: CallerIdentity,
     writeKey: Schema.NonEmptyTrimmedString.pipe(Schema.maxLength(512)),
     version: Schema.Number.pipe(Schema.int(), Schema.positive()),

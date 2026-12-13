@@ -16,7 +16,7 @@
 
 import type { ActionSpec, Failure, Input, Output } from '@eventiva/contracts/action';
 import { ActionFailed, InvalidInput } from '@eventiva/contracts/errors';
-import { Json } from '@eventiva/contracts/storage';
+import { JsonDocumentText } from '@eventiva/contracts/storage';
 import { Effect, Option, Schema } from 'effect';
 import { canonicalJson, type ActionBinding, type PreparedAction } from './invocation.ts';
 
@@ -58,7 +58,7 @@ const publishFailure = <S extends ActionSpec>(spec: DeclaredSpec<S>, error: Fail
         onSome: (schema) =>
             Schema.encode(schema)(error).pipe(
                 Effect.flatMap(canonicalJson),
-                Effect.flatMap(Schema.decode(Json)),
+                Effect.flatMap(Schema.decode(JsonDocumentText)),
                 Effect.catchAll(
                     /** Treat error-codec or JSON incompatibility as a sanitized defect, never unchecked error output. */ () =>
                         Effect.dieMessage('Action error cannot be encoded.')
@@ -87,7 +87,7 @@ const publishFailure = <S extends ActionSpec>(spec: DeclaredSpec<S>, error: Fail
 const publishOutput = <S extends ActionSpec>(spec: DeclaredSpec<S>, output: Output<S>) =>
     Schema.encode(spec.output)(output).pipe(
         Effect.flatMap(canonicalJson),
-        Effect.flatMap(Schema.decode(Json)),
+        Effect.flatMap(Schema.decode(JsonDocumentText)),
         Effect.catchAll(
             /** Do not turn invalid implementation output into an apparently successful unchecked response. */ () =>
                 Effect.dieMessage('Action output cannot be encoded.')

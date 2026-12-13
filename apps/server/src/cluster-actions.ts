@@ -18,7 +18,7 @@ import * as Entity from '@effect/cluster/Entity';
 import * as Rpc from '@effect/rpc/Rpc';
 import { Caller, CallerIdentity } from '@eventiva/contracts/caller';
 import { Receipt } from '@eventiva/contracts/receipt';
-import { CurrentRunFence, JsonValue, RunFence, Storage, TenantRouter } from '@eventiva/contracts/storage';
+import { CurrentRunFence, JsonDocument, RunFence, Storage, TenantRouter } from '@eventiva/contracts/storage';
 import type { ActionHost } from '@eventiva/runtime/host';
 import { IdentityResolver } from '@eventiva/runtime/invocation';
 import { Context, Data, Effect, Layer, Option, Schema } from 'effect';
@@ -38,7 +38,7 @@ export const ClusterInvocation = Schema.Struct({
     caller: CallerIdentity,
     entityKey: Schema.NonEmptyString,
     action: Schema.NonEmptyString,
-    input: JsonValue,
+    input: JsonDocument,
     intent: Intent,
     fence: Schema.optional(RunFence),
 });
@@ -64,7 +64,7 @@ const ActionEntity = actionEntity('EventivaAction', [
     Rpc.make('Execute', {
         payload: ClusterInvocation,
         success: Schema.Struct({
-            output: JsonValue,
+            output: JsonDocument,
             receipt: Receipt,
             replayed: Schema.Boolean,
             audit: Schema.Literal('durable', 'spooled'),
