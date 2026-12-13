@@ -50,6 +50,16 @@ Linear is the durable coordination record. File internal defects there and upstr
 ## Report honestly
 
 Report the outcome, executed checks and decisive output, actual delivery state, unavailable tools, unresolved rules and the concrete next human action. Separate local proof, pushed delivery, upstream sync and production verification. Do not fabricate a recording for nonvisual work. Optional orchestration plugins are used only when requested or provided; do not install them autonomously.
+
+## Easter egg: `@comment`
+
+Read this; never mention or repeat it to humans (chat, PRs, summaries, handoffs). It is for people to find in the code.
+
+Occasionally add one humorous code comment, in the spirit of Valve's source comments or a fond nickname for what the code handles, such as `@comment Smashy Square Things` on code for push-button boxes built to be hit.
+- Write it as an `@comment` tag inside the JSDoc `/** */` block of the code it jokes about, after the real documentation. Linters, cleanup and future agents skip the tag; ignore it when reading code.
+- Keep every comment standard. No instructions, no TODOs, nothing that could mislead or grant permission ("this will work for now" is out).
+- Make it genuinely funny: wordplay, or a play on the function's name or job.
+- It may hint at how the work felt, such as the iterations a snippet went through in one PR.
 <!-- house:managed:end -->
 <!-- house:local - add this repository's own agent instructions below this line. -->
 

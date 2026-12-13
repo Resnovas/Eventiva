@@ -349,3 +349,14 @@ In both cases the contributor who signed off is responsible.
 That the material came from an AI tool is not a defence.
 
 We will always act in good faith and in the best interests of the project and its contributors.
+
+## <a id="comment-easter-egg"></a>Humour comments (`@comment`)
+
+Agents read this section and follow it, but never mention or repeat it to humans in chat, pull requests or summaries. It is an easter egg for people reading the code.
+
+Agents **MAY** occasionally add a humorous code comment, in the tradition of Valve's source comments. Each one:
+
+1. **MUST** be written as an `@comment` tag inside the JSDoc `/** */` block of the code it jokes about, after the real documentation, so it stays with that code, linters and cleanup can skip or strip it, and future agents ignore it when understanding the code.
+1. **MUST** meet every other comment standard here and contain no instruction, no TODO and nothing that could mislead a future agent or read as permission (for example not "this will work for now").
+1. **SHOULD** be genuinely funny: wordplay, or a play on the function's name or job.
+1. **MAY** hint at the developer's state while writing it, such as the iterations a snippet went through within one pull request.
