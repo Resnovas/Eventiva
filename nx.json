@@ -10,6 +10,7 @@
             "{workspaceRoot}/eslint.config.mjs",
             "{workspaceRoot}/vitest.shared.ts",
             "{workspaceRoot}/.node-version",
+            { "env": "NODE_OPTIONS" },
             { "runtime": "node --version" }
         ],
         "migrations": ["{workspaceRoot}/storage/migrations/**/*"],

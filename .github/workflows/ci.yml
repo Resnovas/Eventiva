@@ -38,6 +38,7 @@ concurrency:
 
 env:
     NX_DAEMON: 'false'
+    NODE_OPTIONS: --throw-deprecation
     # R10: actions/checkout runs `git init`, which prints a default-branch hint in every job unless one is set.
     GIT_CONFIG_COUNT: '1'
     GIT_CONFIG_KEY_0: init.defaultBranch

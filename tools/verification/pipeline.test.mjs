@@ -295,6 +295,21 @@ await test('CI runs every verification gate in a job the application check requi
     );
 });
 
+await test('CI fails Node deprecations and preserves application warning logs', /** Exercise the flag inherited by child processes in both workflows. */ async () => {
+    const options = workflow('workflows/ci.yml').env.NODE_OPTIONS;
+    const house = workflow('workflows/smartcloud.yml').jobs['house-check'];
+    assert.equal(options, '--throw-deprecation');
+    assert.equal(house.env.NODE_OPTIONS, options);
+    const run = promisify(execFile);
+    const env = { NODE_OPTIONS: options };
+    const log = await run(process.execPath, ['-e', "console.warn('application log')"], { env });
+    assert.match(log.stderr, /application log/);
+    await assert.rejects(
+        run(process.execPath, ['-e', "process.emitWarning('obsolete call', 'DeprecationWarning')"], { env }),
+        { code: 1, stderr: /DeprecationWarning: obsolete call/ }
+    );
+});
+
 await test('Nx test hashes include every reused spec family and restore exactly without hashing unrelated docs', /** Exercise installed Nx against real configs and source bytes, never a hand-written hash approximation. */ async () => {
     const root = resolve(import.meta.dirname, '../..');
     const parent = join(root, '.amp/in/orb-backup/test-output/cache-input-regression');
@@ -363,9 +378,10 @@ const { createTaskGraph } = req('./node_modules/nx/dist/src/tasks-runner/create-
      * Compute Nx's test-target hashes for one fixture workspace in a child process.
      *
      * @param {string} cwd - The fixture copy to hash.
+     * @param {string} nodeOptions - Node flags inherited by the test process.
      * @returns {Promise<Array<string>>} The hash of each test target.
      */
-    const hashes = async (cwd) =>
+    const hashes = async (cwd, nodeOptions = '') =>
         JSON.parse(
             (
                 await run(process.execPath, ['-e', probe], {
@@ -375,6 +391,7 @@ const { createTaskGraph } = req('./node_modules/nx/dist/src/tasks-runner/create-
                     env: {
                         PATH: process.env.PATH,
                         HOME: process.env.HOME,
+                        NODE_OPTIONS: nodeOptions,
                         NX_DAEMON: 'false',
                         NX_CACHE_PROJECT_GRAPH: 'false',
                         NX_NO_CLOUD: 'true',
@@ -422,6 +439,9 @@ const { createTaskGraph } = req('./node_modules/nx/dist/src/tasks-runner/create-
         assert.deepEqual(await hashes(cwd), before, 'Do not hash files outside these test projects and their dependency closure.');
     };
     try {
+        const strict = await hashes(fixture(), workflow('workflows/ci.yml').env.NODE_OPTIONS);
+        assert.notEqual(strict[0], before[0], 'Contracts must rerun under fatal deprecations.');
+        assert.notEqual(strict[1], before[1], 'Runtime must rerun under fatal deprecations.');
         await Promise.all([...paths.map(mutate), unrelated()]);
     } finally {
         for (const cwd of copies) rmSync(cwd, { recursive: true, force: true });

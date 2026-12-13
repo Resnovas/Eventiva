@@ -133,6 +133,8 @@ jobs:
 
   house-check:
     name: house check
+    env:
+      NODE_OPTIONS: --throw-deprecation
     if: contains(fromJSON('["push", "pull_request", "merge_group", "workflow_dispatch", "schedule"]'), github.event_name)
     runs-on: ubuntu-latest
     timeout-minutes: 10
