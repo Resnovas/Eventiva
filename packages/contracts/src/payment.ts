@@ -78,6 +78,25 @@ export type FulfilmentDecision =
     | { readonly state: 'pending' | 'eligible'; readonly eligibleAt: number };
 
 /**
+ * The first gate that blocks an obligation, in policy order: unsupported provider hold, open dispute, missing or
+ * future fulfilment, then an unconfirmed obligation whose reminders were not sent.
+ *
+ * @param assessment - Decoded version-one evidence.
+ * @param now - The current Effect clock time in epoch milliseconds.
+ * @returns The blocking reason, or undefined when every gate passes.
+ */
+const blockingReason = (
+    assessment: typeof FulfilmentAssessment.Type,
+    now: number
+): Extract<FulfilmentDecision, { readonly state: 'blocked' }>['reason'] | undefined => {
+    if (!assessment.providerHoldSupported) return 'unsupported-hold';
+    if (assessment.openDispute) return 'disputed';
+    if (assessment.fulfilledAt === null || assessment.fulfilledAt > now) return 'unfulfilled';
+    if (assessment.confirmedAt === null && !assessment.remindersSent) return 'reminders-required';
+    return undefined;
+};
+
+/**
  * Assess one obligation using the Effect clock and policy v1 (14/7/3 days).
  * Input is trusted evidence supplied by a future authorized action, not buyer-editable policy.
  * Provider capabilities, authorization and disputes must be checked again before any online release.
@@ -100,12 +119,9 @@ export const assessFulfilment = (input: JsonValue) =>
         /** Decode evidence before computing a clock-relative advisory result; no external command is emitted. */ function* () {
             const assessment = yield* Schema.decodeUnknown(FulfilmentAssessment)(input);
             const now = yield* Clock.currentTimeMillis;
-            if (!assessment.providerHoldSupported) return { state: 'blocked', reason: 'unsupported-hold' } as const;
-            if (assessment.openDispute) return { state: 'blocked', reason: 'disputed' } as const;
-            if (assessment.fulfilledAt === null || assessment.fulfilledAt > now)
-                return { state: 'blocked', reason: 'unfulfilled' } as const;
-            if (assessment.confirmedAt === null && !assessment.remindersSent)
-                return { state: 'blocked', reason: 'reminders-required' } as const;
+            const blocked = blockingReason(assessment, now);
+            if (blocked !== undefined) return { state: 'blocked', reason: blocked } as const;
+            if (assessment.fulfilledAt === null) return { state: 'blocked', reason: 'unfulfilled' } as const;
 
             const eligibility =
                 assessment.confirmedAt ??

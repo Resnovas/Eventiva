@@ -21,7 +21,8 @@ import { noInlineCommentsRule } from './no-inline-comments.mjs';
 import { mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import { execFileSync } from 'node:child_process';
 import { build } from 'vite';
 import { isExemptComment, isInScopeCommentFile, readIfPresent } from './policy.mjs';
 import {
@@ -56,7 +57,7 @@ const lintWithRule = (code, filename, options = {}) => {
     );
 };
 
-test('only the outer, named native generator definition admits the exact compiler directive', /** Exercise both production scanners against placement, binding and eager-argument mistakes. */ () => {
+await test('only the outer, named native generator definition admits the exact compiler directive', /** Exercise both production scanners against placement, binding and eager-argument mistakes. */ () => {
     const path = 'packages/runtime/src/directive.mjs';
     const prefix = "import { Effect } from 'effect';\n";
     const directive = '/* @__PURE__ */';
@@ -89,7 +90,21 @@ test('only the outer, named native generator definition admits the exact compile
     }
 });
 
-test('the approved directive removes only unused native definitions from real Vite output', /** A missing directive retains the canary; an exported annotated generator still runs. */ async () => {
+/**
+ * Run a generated ES module bundle in a separate Node process and read its exported `value`. The bundle is written to a
+ * temporary file that the child loads through one static import, so this process never imports a computed specifier.
+ *
+ * @param {string} code - The self-contained ES module Vite produced.
+ * @returns {unknown} The bundle's exported `value`, read back as JSON.
+ */
+const bundledValue = (code) => {
+    const file = join(mkdtempSync(join(tmpdir(), 'comment-ratchet-bundle-')), 'bundle.mjs');
+    writeFileSync(file, code);
+    const loader = `import { value } from ${JSON.stringify(pathToFileURL(file).href)}; process.stdout.write(JSON.stringify(value));`;
+    return JSON.parse(execFileSync(process.execPath, ['--input-type=module'], { input: loader, encoding: 'utf8' }));
+};
+
+await test('the approved directive removes only unused native definitions from real Vite output', /** A missing directive retains the canary; an exported annotated generator still runs. */ async () => {
     const entry = fileURLToPath(import.meta.url);
     const declaration =
         "const operation = /* @__PURE__ */ Effect.fn('unused-generator-canary')(function* () { return 41; });";
@@ -122,13 +137,13 @@ test('the approved directive removes only unused native definitions from real Vi
         const code = (Array.isArray(output) ? output[0] : output).output[0].code;
         assert.equal(code.includes('unused-generator-canary'), retained);
         assert.equal(
-            (await import(`data:text/javascript;base64,${Buffer.from(code).toString('base64')}`)).value,
+            bundledValue(code),
             live ? 41 : 19
         );
     }
 });
 
-test('rejects inline and block comments while preserving JSDoc, FCL headers, effect-boundary and test @ts-expect-error', /** Exempt comments pass in both scanners while ordinary comments are reported with the corrective message. */ () => {
+await test('rejects inline and block comments while preserving JSDoc, FCL headers, effect-boundary and test @ts-expect-error', /** Exempt comments pass in both scanners while ordinary comments are reported with the corrective message. */ () => {
     const license =
         '/**\n * @file packages/runtime/src/sample.ts\n * DELETING THIS NOTICE AUTOMATICALLY VOIDS YOUR LICENSE.\n */\n';
     const clean = [
@@ -152,7 +167,7 @@ test('rejects inline and block comments while preserving JSDoc, FCL headers, eff
     assert.match(messages[0].message, /\/delete-comment/);
 });
 
-test('allows @ts-expect-error only in test files and rejects it in production code', /** The compiler assertion exemption applies only to test paths. */ () => {
+await test('allows @ts-expect-error only in test files and rejects it in production code', /** The compiler assertion exemption applies only to test paths. */ () => {
     const code = '// @ts-expect-error Invalid literal state.\nconst bad = 1;\n';
     assert.deepEqual(scanBannedComments('tests/contracts/src/storage.spec.ts', code), []);
     assert.deepEqual(lintWithRule(code, 'tests/contracts/src/storage.spec.js', { root: '' }), []);
@@ -160,14 +175,14 @@ test('allows @ts-expect-error only in test files and rejects it in production co
     assert.equal(lintWithRule(code, 'packages/runtime/src/storage.js', { root: '' }).length, 1);
 });
 
-test('skips house-synced files managed by Resnovas/.github', /** Synced files are owned upstream, so neither scanner reports them. */ () => {
+await test('skips house-synced files managed by Resnovas/.github', /** Synced files are owned upstream, so neither scanner reports them. */ () => {
     const synced =
         '// Synced from Resnovas/.github templates/tools/dev/example.mjs.\n// Local note.\nexport const x = 1;\n';
     assert.deepEqual(scanBannedComments('tools/dev/example.mjs', synced), []);
     assert.deepEqual(lintWithRule(synced, 'tools/dev/example.mjs', { root: '' }), []);
 });
 
-test('enforces per-file ratchet budgets in ESLint and rejects excess comments', /** A file may keep its budgeted comments but not add more. */ () => {
+await test('enforces per-file ratchet budgets in ESLint and rejects excess comments', /** A file may keep its budgeted comments but not add more. */ () => {
     const twoComments = '// One.\n// Two.\nexport const x = 1;\n';
     const threeComments = '// One.\n// Two.\n// Three.\nexport const x = 1;\n';
     const budget = { 'packages/runtime/src/legacy.js': 2 };
@@ -187,7 +202,7 @@ test('enforces per-file ratchet budgets in ESLint and rejects excess comments', 
     assert.match(unbudgeted[0].message, /Do not add inline or block comments/);
 });
 
-test('monotonic ratchet rejects increases, flags stale loose budgets and tightens downward cleanly', /** Budgets may only fall, and must be tightened when they do. */ () => {
+await test('monotonic ratchet rejects increases, flags stale loose budgets and tightens downward cleanly', /** Budgets may only fall, and must be tightened when they do. */ () => {
     const prior = buildRatchetLedger({ 'packages/runtime/src/a.ts': 2, 'packages/runtime/src/b.ts': 1 });
     assert.deepEqual(
         evaluateRatchet({
@@ -235,7 +250,7 @@ test('monotonic ratchet rejects increases, flags stale loose budgets and tighten
     );
 });
 
-test('validates ratchet ledger schema and scope boundaries', /** Malformed totals, globs, zero counts and out-of-scope paths are refused. */ () => {
+await test('validates ratchet ledger schema and scope boundaries', /** Malformed totals, globs, zero counts and out-of-scope paths are refused. */ () => {
     assert.throws(
         /** Expect the call to throw. */ () => {
             validateRatchetLedger({ version: 1, policy: 'test', total: 2, files: { 'packages/a.ts': 1 } });
@@ -262,7 +277,7 @@ test('validates ratchet ledger schema and scope boundaries', /** Malformed total
     assert.equal(isExemptComment({ type: 'Block', value: '** banner **', raw: '/*** banner ***/' }), false);
 });
 
-test('counts only real comments, never regex or template text, and agrees with ESLint', /** Regex and template text never count, and both scanners agree. */ () => {
+await test('counts only real comments, never regex or template text, and agrees with ESLint', /** Regex and template text never count, and both scanners agree. */ () => {
     const code = [
         '#!/usr/bin/env node',
         "export const strip = (value) => value.replace(/^\\.\\//, '').replace(/\\/\\*.*\\*\\//g, '');",
@@ -287,7 +302,7 @@ test('counts only real comments, never regex or template text, and agrees with E
     assert.equal(lintWithRule(code, 'packages/runtime/src/strings.mjs', { root: '' }).length, 1);
 });
 
-test('strips banned comments while keeping exempt ones and code intact', /** Stripping removes only banned comments and the blank lines they leave. */ () => {
+await test('strips banned comments while keeping exempt ones and code intact', /** Stripping removes only banned comments and the blank lines they leave. */ () => {
     const code = [
         '/** Contract. */',
         'export const a = 1; // Trailing.',
@@ -315,7 +330,7 @@ test('strips banned comments while keeping exempt ones and code intact', /** Str
     );
 });
 
-test('reads a ledger without a check-then-use race: only a missing file is absent', /** Only ENOENT reads as absent; other read errors propagate. */ () => {
+await test('reads a ledger without a check-then-use race: only a missing file is absent', /** Only ENOENT reads as absent; other read errors propagate. */ () => {
     const dir = mkdtempSync(join(tmpdir(), 'comment-ratchet-'));
     const file = join(dir, 'ratchet.json');
     assert.equal(readIfPresent(file), undefined);

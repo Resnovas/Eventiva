@@ -353,6 +353,8 @@ The `backend-fixture-isolation` entry in `docs/verification/registry.md` runs `a
 
 # SQL storage increment
 
+`JsonValue` admits at most 64 KiB of compact UTF-8 JSON, 64 levels of containers, 10,000 items per array and 1,000 keys per record. Counts are checked before member values. Shared children count each time they appear. Accessors, array holes and non-finite numbers fail decoding. A machine transition requires an own source state, including when its name matches an inherited property.
+
 EVE-42's first increment is SQL-only, not completion of deferred Drizzle/device-sync scope. Read `docs/storage.md` and `docs/neon-storage.md`. Portable storage/capability and machine contracts occupy distinct subpaths; driver clients remain in `@eventiva/integrations.sql`. PostgreSQL/Neon and in-memory Node SQLite share conformance; Node SQLite is not device storage. Conformance pins `TestClock` to a fixed instant and derives deadlines from `Clock.currentTimeMillis`, never the wall clock.
 
 Authenticate before `TenantRouter.run`. Inject a trusted resolver and an authorization callback that also audits current control-plane access; no caller-supplied URL, cross-tenant operational query or tenant ID in isolated database primary keys. Build the runtime `durable` layer inside that tenant scope and use the same Storage service in handlers. Do not wire server main until a separate durable integration is accepted.
@@ -947,8 +949,8 @@ funnel instead preserves static-first builds, lint and
 typecheck, source/emitted boundaries, root check, boundary/type/runner proofs,
 test/build/parity, smoke and affected-feature evidence. Preserve all dependency
 barriers, assertions, coverage thresholds and the outer 20-minute limit. The additive root
-`export-android -> export-web` dependency serializes only the two Expo `--clear`
-exports that share Metro's temporary cache. Keep server/i18n smoke independent;
+`export-android -> export-web` dependency serializes only the two Expo
+exports that share Metro's cache; neither passes `--clear`, so no cache-reset warning is printed. Keep server/i18n smoke independent;
 browser smoke still waits for web output. The required
 `tools/verification/pipeline.test.mjs` proof guards the manifest; executed Nx
 history, not that assertion alone, qualifies the resource isolation.
@@ -1282,6 +1284,30 @@ import type { Dialect } from '@eventiva/integrations.sql/migrations';
 import { resourceRuntime } from '@eventiva/runtime/resource';
 
 /**
+ * Declare the example receipt and the annotation module's contributed field, leaving the original declaration intact.
+ */
+const declareReceipt = Effect.gen(
+    /** Declare the receipt resource, then contribute one optional annotation field to a copy of it. */ function* () {
+        const initial = yield* declareResource({
+            id: 'example.receipt',
+            owner: 'example',
+            moduleVersion: '1.0.0',
+            fields: {
+                message: { type: 'text', optional: false },
+            },
+        });
+        const annotated = yield* contributeFields(initial, {
+            owner: 'annotation',
+            moduleVersion: '1.2.3',
+            fields: {
+                annotation: { type: 'text', optional: true },
+            },
+        });
+        return { initial, annotated } as const;
+    }
+);
+
+/**
  * Prepare the contributed receipt schema on migrated, authenticated tenant storage after fencing workflow leases.
  *
  * @param dialect - Engine of the routed SQL client.
@@ -1301,21 +1327,7 @@ export const composeExample = (
 ) =>
     Effect.gen(
         /** Declare a contributed resource, apply the approved migration policy and expose unactivated composition helpers. */ function* () {
-            const initial = yield* declareResource({
-                id: 'example.receipt',
-                owner: 'example',
-                moduleVersion: '1.0.0',
-                fields: {
-                    message: { type: 'text', optional: false },
-                },
-            });
-            const annotated = yield* contributeFields(initial, {
-                owner: 'annotation',
-                moduleVersion: '1.2.3',
-                fields: {
-                    annotation: { type: 'text', optional: true },
-                },
-            });
+            const { initial, annotated } = yield* declareReceipt;
             const migration = yield* migrateResources(dialect, tenant, [initial, annotated], policy);
             if (migration.status === 'restart-required') return migration;
             const provider = yield* resourceHookProvider(
@@ -1947,33 +1959,38 @@ import { Effect, Layer } from 'effect';
  * Compose inside the caller's Scope with an already authenticated journal, classification policy and UUID source.
  * The host owns producer migrations/lifetime and authoritative reconciliation; this example enables no consumer.
  *
- * @param caller - Authenticated identity used to authorize composition.
- * @param authority - Admission and lifecycle policy supplied by the host.
- * @param journal - Migrated producer binding for the intended logical runtime.
+ * @param host - Trusted services and identity supplied by the serving host.
+ * @param host.caller - Authenticated identity used to authorize composition.
+ * @param host.authority - Admission and lifecycle policy supplied by the host.
+ * @param host.journal - Migrated producer binding for the intended logical runtime.
  * @param composition - Requested exact module versions and provider bindings.
  * @param definitions - Implementations matching the pinned manifests.
  * @returns The composed kernel and receipt in the serving host's scope.
  * @since 0.0.0
  * @example
- * const prepared = composeDurableKernel(caller, policy, journal, pins, definitions);
+ * const prepared = composeDurableKernel({ caller, authority: policy, journal }, pins, definitions);
  */
 export const composeDurableKernel = (
-    caller: CallerIdentity,
-    authority: Layer.Layer<KernelAuthority>,
-    journal: typeof KernelProducer.Service,
+    host: {
+        readonly caller: CallerIdentity;
+        readonly authority: Layer.Layer<KernelAuthority>;
+        readonly journal: typeof KernelProducer.Service;
+    },
     composition: PlatformComposition,
     definitions: ReadonlyArray<ModuleDefinition>
 ) =>
     Effect.gen(
         /** Retain the kernel service in the enclosing Scope so callers can inspect status even after teardown. */ function* () {
             const context = yield* Layer.build(
-                KernelLive(journal.producer.runtime.logical).pipe(
-                    Layer.provide(authority),
-                    Layer.provide(Layer.succeed(KernelProducer, journal))
+                KernelLive(host.journal.producer.runtime.logical).pipe(
+                    Layer.provide(host.authority),
+                    Layer.provide(Layer.succeed(KernelProducer, host.journal))
                 )
             );
             const kernel = yield* Kernel.pipe(Effect.provide(context));
-            const receipt = yield* kernel.compose(composition, definitions).pipe(Effect.provideService(Caller, caller));
+            const receipt = yield* kernel
+                .compose(composition, definitions)
+                .pipe(Effect.provideService(Caller, host.caller));
             return { kernel, receipt };
         }
     );
@@ -2000,20 +2017,23 @@ import { Effect, Layer } from 'effect';
  * Start `ecommerce` on the chosen database and every first-party module it pins, then build the run snapshot from the
  * expanded composition.
  *
- * @param caller - Authenticated identity that authorizes each lifecycle step.
- * @param authority - Host policy that attests catalogue entries and authorizes the kernel.
- * @param catalogue - Host-owned first-party definitions, such as core, web, ecommerce, postgres and sqlite.
+ * @param host - Trusted services, identity and catalogue supplied by the serving host.
+ * @param host.caller - Authenticated identity that authorizes each lifecycle step.
+ * @param host.authority - Host policy that attests catalogue entries and authorizes the kernel.
+ * @param host.catalogue - Host-owned first-party definitions, such as core, web, ecommerce, postgres and sqlite.
  * @param database - The provider module that serves `ecommerce`'s `records` requirement; never defaulted.
  * @param record - Provider configuration references, migration history and origin for the run.
  * @returns The readiness receipt, the modules expansion added and the snapshot to store.
  * @since 0.0.1
  * @example
- * const started = composeLeaf(caller, policy, catalogue, 'postgres', { providers, schema, origin });
+ * const started = composeLeaf({ caller, authority: policy, catalogue }, 'postgres', { providers, schema, origin });
  */
 export const composeLeaf = (
-    caller: CallerIdentity,
-    authority: Layer.Layer<KernelAuthority>,
-    catalogue: FirstPartyCatalogue,
+    host: {
+        readonly caller: CallerIdentity;
+        readonly authority: Layer.Layer<KernelAuthority>;
+        readonly catalogue: FirstPartyCatalogue;
+    },
     database: 'postgres' | 'sqlite',
     record: Omit<RunSnapshot, 'composition'>
 ) =>
@@ -2021,7 +2041,7 @@ export const composeLeaf = (
         /** Expand the short list, compose exactly what expansion returned and snapshot that same composition. */ function* () {
             const kernel = yield* Kernel;
             const expansion = yield* expandComposition(
-                catalogue,
+                host.catalogue,
                 {
                     modules: [
                         { id: 'ecommerce', version: '1.0.0' },
@@ -2038,8 +2058,8 @@ export const composeLeaf = (
             return { receipt, added: expansion.added, snapshot };
         }
     ).pipe(
-        Effect.provideService(Caller, caller),
-        Effect.provide(KernelLive('example-runtime').pipe(Layer.provideMerge(authority))),
+        Effect.provideService(Caller, host.caller),
+        Effect.provide(KernelLive('example-runtime').pipe(Layer.provideMerge(host.authority))),
         Effect.scoped
     );
 ```
@@ -2066,6 +2086,8 @@ sparsePatterns(['packages/node/src', 'packages/node/package.json']);
 ---
 
 # Marketplace reference and local intent contract
+
+`assessFreshness` returns `unknown` for non-finite observation, expiry or current times. `reconcileInvoice` reports a discrepancy for amounts outside the safe integer domain, even when rounding would make two inputs compare equal. Record exact minor units before converting to a JavaScript number.
 
 Read `docs/marketplace.md`. EVE-250 architecture is confirmed. Canonical operational
 records stay tenant-owned. This isolated increment adds only contracts/schemas,
@@ -2217,6 +2239,8 @@ export const recordLocalMetadata = (dialect: Dialect, input: ClaimExchange) =>
 ---
 
 # Provider-neutral trust preflight
+
+Canonical signing refuses sparse arrays. Both the runtime and signing encoders reject unpaired UTF-16 surrogates in values and keys. A valid surrogate pair remains intact.
 
 Use `@eventiva/contracts/trust` for `Assurance`, `TrustGate`, `TrustScope`, `TrustKeyVersion`, `TrustRequest`, `TrustEvidence`, `TrustPolicy`, `TrustPreflight`, `TrustFailure`, `TrustVerifier`, the four gate tags, `TrustReplay` and `TrustUnavailable`. Use `@eventiva/runtime/trust` for `trustPreflight`.
 
@@ -2611,7 +2635,7 @@ Both APIs accept the existing `JsonValue` contract, not erased `unknown` or unco
 
 Verify with `pnpm exec vitest run --config tests/contracts/vitest.config.mts tests/contracts/src/payment.spec.ts tests/contracts/src/catalogue.spec.ts --coverage.enabled=false`, then the full `node --run check`, fixture-backed `node --run verify` and `node tools/documentation/planning.mjs --check --require-reviewed`. The focused command is not a substitute for package-wide 90% coverage or full delivery gates.
 
-Slice 2 adds `@eventiva/contracts/invoice` canonical `InvoiceRevision` and `InvoiceMapping`, `InvoiceCommand`, `InvoiceProvider` and bounded typed failure. Required identity/revision/currency/lines/total/commission values have no defaults; exact nonnegative integer strings (30 digits max) prevent floating-point money loss. Total equals quantity times net plus whole-line tax; commission cannot exceed total. Bounds: 1-1000 lines, quantity 1-1000000, trimmed descriptions 1-200 characters. Currency syntax is not provider capability. EVE-126 still owns legal numbering, party snapshots, tax calculation, PDFs and persistence.
+Slice 2 adds `@eventiva/contracts/invoice` canonical `InvoiceRevision` and `InvoiceMapping`, `InvoiceCommand`, `InvoiceProvider` and bounded typed failure. Required identity/revision/currency/lines/total/commission values have no defaults; exact nonnegative integer strings (30 digits max) prevent floating-point money loss. Total equals quantity times net plus whole-line tax; commission cannot exceed total. Bounds: 1-1000 lines (counted by `InvoiceLineCount` before any line is decoded), quantity 1-1000000, trimmed descriptions of 1-200 UTF-16 code units. A wrong total fails `InvoiceTotal` at `totalMinor`, then an excess commission fails `InvoiceCommission` at `commissionMinor`, each with fixed text and no amounts; lines whose exact sum exceeds 30 digits are refused. Currency syntax is not provider capability. EVE-126 still owns legal numbering, party snapshots, tax calculation, PDFs and persistence.
 
 `@eventiva/runtime/payment-sandbox` exports `fakeInvoiceProviderLayer({connection, supplier})` plus separate `PaymentSandbox` controls. Its synthetic issue/pay/refund/read-back flow supports simulated card/bank transfer only, immutable historical mapping, exact-input UUID idempotency, cumulative proportional commission refunds and explicit outages. Successful replay returns the original response; reconcile with read-back. `tests/runtime/src/payment-sandbox.spec.ts` is the full compiling flow; run with its runtime Vitest config. This portable test-support composition is not application registration, authorization, human approval, real provider capability, durable accounting or webhook verification. Never register fake settlement/outage controls as business actions. No new dependencies or live credentials. A real Stripe sandbox adapter needs an authorized test platform/connected account, securely injected test-only API/webhook credentials and a test endpoint; never fabricate that evidence or use real money.
 

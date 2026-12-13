@@ -13,6 +13,7 @@ Each record states one non-obvious decision about Eventiva's code, why it was ma
 | [0007](0007-cluster-workflows-and-agent-runs.md) | Cluster sharding, workflows, agent runs and module-run fencing |
 | [0008](0008-verification-tooling-and-test-isolation.md) | Verification tooling, migration safety and test isolation |
 | [0009](0009-first-party-effect-native-interop-integrations.md) | First-party code stays Effect-native; other ecosystems only through optional interop integrations (Decision INT-1) |
+| [0010](0010-oracle-first-and-adapted-power-of-ten.md) | Oracle-first changes and the adapted Power of Ten rules |
 
 ## Add a record
 

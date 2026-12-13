@@ -38,6 +38,75 @@ const OidcSessionRefusedBase: new (
  */
 export class OidcSessionRefused extends OidcSessionRefusedBase {}
 
+/** The session deadline and, for rolling renewal only, its activity anchors. */
+interface SessionTerms {
+    readonly deadline: number;
+    readonly activity: typeof SessionActivity.Type | undefined;
+}
+
+/**
+ * Derive the session deadline and, for rolling renewal, its activity anchors from trusted server policy at `now`.
+ *
+ * @param claims - The verified access-token claims, whose issuer and client the activity records.
+ * @param expiresAt - A fixed session deadline in epoch milliseconds, or rolling renewal settings.
+ * @param now - The clock time read under the identity lock.
+ * @returns An Effect yielding the deadline and, for rolling renewal only, the activity anchors.
+ * @fails {OidcSessionRefused} With `conflict` when the renewal settings do not decode exactly.
+ */
+const sessionTerms = (
+    claims: OidcAccessClaims,
+    expiresAt: number | typeof SessionRenewalSettings.Type,
+    now: number
+): Effect.Effect<SessionTerms, OidcSessionRefused> =>
+    Effect.gen(
+        /** A fixed deadline has no activity anchors; rolling settings anchor sign-in, activity and absolute expiry at now. */ function* () {
+            if (typeof expiresAt === 'number') return { deadline: expiresAt, activity: undefined };
+            const settings = yield* Schema.decode(SessionRenewalSettings)(expiresAt, {
+                onExcessProperty: 'error',
+            }).pipe(
+                Effect.mapError(
+                    /**
+                     * Invalid trusted settings never fall back to an accepting deadline.
+                     *
+                     * @returns The `conflict` refusal.
+                     */
+                    () => new OidcSessionRefused({ reason: 'conflict' })
+                )
+            );
+            const activity: typeof SessionActivity.Type = {
+                issuedAt: now,
+                lastRealActivityAt: now,
+                absoluteExpiresAt: now + settings.absoluteMs,
+                idleMs: settings.idleMs,
+                issuer: claims.issuer,
+                clientId: claims.clientId,
+            };
+            return { deadline: now + settings.idleMs, activity };
+        }
+    );
+
+/**
+ * Resolve the exact issuer and subject to an existing link whose principal is an active human.
+ *
+ * @param claims - The verified access-token claims.
+ * @returns An Effect yielding the linked subject.
+ * @fails {OidcSessionRefused} With `unlinked`, `inactive-principal` or `not-human`.
+ * @fails {StorageFailure} When the identity store cannot be read.
+ */
+const linkedHuman = (claims: OidcAccessClaims) =>
+    Effect.gen(
+        /** Never match by email or another issuer's subject, and never create a principal or link. */ function* () {
+            const store = yield* IdentityStore;
+            const subject = yield* store.lookup({ issuer: claims.issuer, subject: claims.subject });
+            if (subject === undefined) return yield* new OidcSessionRefused({ reason: 'unlinked' });
+            const principal = (yield* store.get('principal', subject))?.value;
+            if (principal === undefined || !principal.active)
+                return yield* new OidcSessionRefused({ reason: 'inactive-principal' });
+            if (principal.kind !== 'human') return yield* new OidcSessionRefused({ reason: 'not-human' });
+            return subject;
+        }
+    );
+
 /**
  * Trusted backend provisioning: open the Eventiva session for a freshly verified access token. Run it only in the
  * server's login completion path with claims from `OidcVerifier.verify`, inside the tenant route the control plane
@@ -68,39 +137,9 @@ export const openOidcSession = (
             const store = yield* IdentityStore;
             yield* store.lock;
             const now = yield* Clock.currentTimeMillis;
-            let deadline: number;
-            let activity: typeof SessionActivity.Type | undefined;
-            if (typeof expiresAt === 'number') deadline = expiresAt;
-            else {
-                const settings = yield* Schema.decode(SessionRenewalSettings)(expiresAt, {
-                    onExcessProperty: 'error',
-                }).pipe(
-                    Effect.mapError(
-                        /**
-                         * Invalid trusted settings never fall back to an accepting deadline.
-                         *
-                         * @returns The `conflict` refusal.
-                         */
-                        () => new OidcSessionRefused({ reason: 'conflict' })
-                    )
-                );
-                deadline = now + settings.idleMs;
-                activity = {
-                    issuedAt: now,
-                    lastRealActivityAt: now,
-                    absoluteExpiresAt: now + settings.absoluteMs,
-                    idleMs: settings.idleMs,
-                    issuer: claims.issuer,
-                    clientId: claims.clientId,
-                };
-            }
+            const { deadline, activity } = yield* sessionTerms(claims, expiresAt, now);
             if (deadline <= now || claims.expiresAt <= now) return yield* new OidcSessionRefused({ reason: 'expired' });
-            const subject = yield* store.lookup({ issuer: claims.issuer, subject: claims.subject });
-            if (subject === undefined) return yield* new OidcSessionRefused({ reason: 'unlinked' });
-            const principal = (yield* store.get('principal', subject))?.value;
-            if (principal === undefined || !principal.active)
-                return yield* new OidcSessionRefused({ reason: 'inactive-principal' });
-            if (principal.kind !== 'human') return yield* new OidcSessionRefused({ reason: 'not-human' });
+            const subject = yield* linkedHuman(claims);
             const existing = yield* store.get('session', claims.session);
             if (existing !== undefined) {
                 const same =

@@ -31,7 +31,6 @@ await access(resolve(bootstrap));
 const children = new Set();
 const ports = new WeakMap();
 const events = [];
-let sequence = 0;
 const scope = await Effect.runPromise(Scope.make());
 const fixture = await Effect.runPromise(
     prepare.pipe(
@@ -52,6 +51,8 @@ const profile = {
 /** The specified runner-loss allowance over lease expiry: the survivor acquires the shard, reroutes and commits the call. */
 const allowanceMs = 3000;
 const usefulDeliveryBoundMs = profile.lockExpiryMs + allowanceMs;
+/** Upper bound on output pages one reconstruction reads: seven events at two per page drain well inside it. */
+const maxOutputPages = 64;
 
 const launch = (port = 0, edition = 'cloud', env = {}) => {
     const child = fork(
@@ -114,37 +115,42 @@ const launch = (port = 0, edition = 'cloud', env = {}) => {
     });
 };
 
-const request = (child, command) =>
-    new Promise((resolveReply, reject) => {
-        const id = ++sequence;
-        const cleanup = () => {
-            clearTimeout(timer);
-            child.off('message', message);
-            child.off('exit', exit);
-        };
-        const timer = setTimeout(() => {
-            cleanup();
-            reject(new Error('Runner response timed out'));
-        }, 90000);
-        const message = (value) => {
-            if (value?.id !== id) return;
-            cleanup();
-            if (value.error) reject(new Error(value.error));
-            else resolveReply(value.value);
-        };
-        const exit = () => {
-            cleanup();
-            reject(new Error('Runner exited during request'));
-        };
-        child.on('message', message);
-        child.once('exit', exit);
-        child.send({ id, ...command }, (error) => {
-            if (error) {
+/** Builds the IPC request sender; each reply is matched to its request by a per-harness sequence number. */
+const requester = () => {
+    let sequence = 0;
+    return (child, command) =>
+        new Promise((resolveReply, reject) => {
+            const messageId = ++sequence;
+            const cleanup = () => {
+                clearTimeout(timer);
+                child.off('message', message);
+                child.off('exit', exit);
+            };
+            const timer = setTimeout(() => {
                 cleanup();
-                reject(error);
-            }
+                reject(new Error('Runner response timed out'));
+            }, 90000);
+            const message = (value) => {
+                if (value?.messageId !== messageId) return;
+                cleanup();
+                if (value.error) reject(new Error(value.error));
+                else resolveReply(value.value);
+            };
+            const exit = () => {
+                cleanup();
+                reject(new Error('Runner exited during request'));
+            };
+            child.on('message', message);
+            child.once('exit', exit);
+            child.send({ messageId, ...command }, (error) => {
+                if (error) {
+                    cleanup();
+                    reject(error);
+                }
+            });
         });
-    });
+};
+const request = requester();
 
 const until = async (read, predicate) => {
     const deadline = Date.now() + 120000;
@@ -176,7 +182,7 @@ const stop = (child, signal) =>
 const snapshots = (...runners) => Promise.all(runners.map((runner) => request(runner, { command: 'status' })));
 const distributed = (states) =>
     states.every((s) => s.status === 'healthy' && s.healthyRunners === 2 && s.ownedShards.length > 0) &&
-    states[0].ownedShards.every((id) => !states[1].ownedShards.includes(id)) &&
+    states[0].ownedShards.every((shard) => !states[1].ownedShards.includes(shard)) &&
     states[0].ownedShards.length + states[1].ownedShards.length === 24;
 
 try {
@@ -244,38 +250,40 @@ try {
         input: { id: id(n), value: n + 7 },
         intent: { idempotencyKey: `business:${n}` },
     });
-    const verifyCommitted = async (request, cell = 'a') => {
+    const verifyCommitted = async (submitted, cell = 'a') => {
         const sql = fixture.sql[cell];
-        const recordId = request.input.id;
+        const recordId = submitted.input.id;
         const rows = await run(sql`SELECT state, version, payload FROM operational_record WHERE id = ${recordId}`);
         assert.equal(rows.length, 1);
         assert.equal(rows[0].state, 'confirmed');
         assert.equal(Number(rows[0].version), 1);
-        assert.deepEqual(JSON.parse(rows[0].payload), { value: request.input.value });
+        assert.deepEqual(JSON.parse(rows[0].payload), { value: submitted.input.value });
         assert.equal((await run(sql`SELECT * FROM transition_history WHERE record_id = ${recordId}`)).length, 1);
         assert.equal((await run(sql`SELECT * FROM command_outbox WHERE id = ${recordId}`)).length, 1);
         const commits = (await run(sql`SELECT key, result FROM action_commit WHERE result IS NOT NULL`))
-            .filter(({ key }) => JSON.parse(JSON.parse(key).at(-1)).at(-1) === request.intent.idempotencyKey)
+            .filter(({ key }) => JSON.parse(JSON.parse(key).at(-1)).at(-1) === submitted.intent.idempotencyKey)
             .map(({ result }) => JSON.parse(result))
-            .filter(({ output }) => output.value === request.input.value && output.tenant === request.caller.tenant);
+            .filter(
+                ({ output }) => output.value === submitted.input.value && output.tenant === submitted.caller.tenant
+            );
         assert.equal(commits.length, 1);
         const receipt = commits[0].receipt;
         assert.equal(receipt.outcome, 'succeeded');
-        assert.deepEqual(receipt.caller, request.caller);
+        assert.deepEqual(receipt.caller, submitted.caller);
         assert.equal(
             (await run(sql`SELECT * FROM action_receipt WHERE receipt::jsonb = ${JSON.stringify(receipt)}::jsonb`))
                 .length,
             1
         );
     };
-    const eventFor = (barrier, request, failure = () => undefined) =>
+    const eventFor = (barrier, submitted, failure = () => undefined) =>
         until(
             () => {
                 assert.ifError(failure());
                 return Promise.resolve(events);
             },
-            (values) => values.some((event) => event.barrier === barrier && event.recordId === request.input.id)
-        ).then((values) => values.find((event) => event.barrier === barrier && event.recordId === request.input.id));
+            (values) => values.some((event) => event.barrier === barrier && event.recordId === submitted.input.id)
+        ).then((values) => values.find((event) => event.barrier === barrier && event.recordId === submitted.input.id));
     const agentInput = (n, tenant = 1) => ({
         caller: caller(tenant),
         runId: id(n + 10000),
@@ -330,12 +338,14 @@ try {
     ];
     const reconstruct = async (runner, input, consumed = []) => {
         const result = [...consumed];
-        for (;;) {
-            const events = await page(runner, input, result.at(-1)?.offset ?? -1);
-            assert.ok(events.length <= 2);
-            if (events.length === 0) break;
-            result.push(...events);
+        let drained = false;
+        for (let pageIndex = 0; !drained && pageIndex < maxOutputPages; pageIndex += 1) {
+            const pageEvents = await page(runner, input, result.at(-1)?.offset ?? -1);
+            assert.ok(pageEvents.length <= 2);
+            drained = pageEvents.length === 0;
+            result.push(...pageEvents);
         }
+        assert.ok(drained, 'Agent output did not drain within the page cap');
         assert.deepEqual(
             result.map(({ offset }) => offset),
             [0, 1, 2, 3, 4, 5, 6]
@@ -463,20 +473,20 @@ try {
         unfinished.some((row) => JSON.parse(row.payload).value?._tag === 'Complete'),
         false
     );
-    const victim = outputPersisted.pid === a.pid ? a : b;
-    const survivor = victim === a ? b : a;
-    const replacementPort = ports.get(victim);
-    assert.equal(victim.pid, outputPersisted.pid);
-    await stop(victim, 'SIGKILL');
+    const outputVictim = outputPersisted.pid === a.pid ? a : b;
+    const outputSurvivor = outputVictim === a ? b : a;
+    const replacementPort = ports.get(outputVictim);
+    assert.equal(outputVictim.pid, outputPersisted.pid);
+    await stop(outputVictim, 'SIGKILL');
     await until(
-        () => snapshots(survivor),
+        () => snapshots(outputSurvivor),
         ([state]) => state.healthyRunners === 1 && state.ownedShards.length === 24
     );
-    await outputBarrier(survivor.pid);
+    await outputBarrier(outputSurvivor.pid);
     assert.deepEqual(counts(await agentEntries(midOutput)), [2, 0, 0]);
-    assert.deepEqual(await page(survivor, midOutput), prefix);
-    assert.deepEqual(await page(survivor, midOutput, 1), []);
-    const waitingOutput = request(survivor, {
+    assert.deepEqual(await page(outputSurvivor, midOutput), prefix);
+    assert.deepEqual(await page(outputSurvivor, midOutput, 1), []);
+    const waitingOutput = request(outputSurvivor, {
         command: 'agentOutputPoll',
         request: {
             caller: midOutput.caller,
@@ -486,14 +496,14 @@ try {
         },
     });
     await run(fixture.sql.c`UPDATE fixture_output_gate SET enabled = false WHERE run_id = ${midOutput.runId}`);
-    await assertAgent(survivor, midOutput, [2, 1, 1]);
-    await reconstruct(survivor, midOutput, [...prefix, ...(await waitingOutput)]);
+    await assertAgent(outputSurvivor, midOutput, [2, 1, 1]);
+    await reconstruct(outputSurvivor, midOutput, [...prefix, ...(await waitingOutput)]);
     console.log(
         JSON.stringify({
             event: 'agent-output-owner-kill-reconnect-passed',
             signal: 'SIGKILL',
             owner: outputPersisted.pid,
-            survivor: survivor.pid,
+            survivor: outputSurvivor.pid,
             cursor: 1,
             offsets: [0, 1, 2, 3, 4, 5, 6],
             counts: [2, 1, 1],
@@ -501,7 +511,7 @@ try {
         })
     );
     const outputReplacement = await launch(replacementPort);
-    if (victim === a) a = outputReplacement;
+    if (outputVictim === a) a = outputReplacement;
     else b = outputReplacement;
     await until(() => snapshots(a, b), distributed);
     await assert.rejects(page(a, { ...control, caller: { ...caller(), tenant: id(2) } }), /denied/);
@@ -910,13 +920,13 @@ try {
         const rawExecutions = raw.reduce((total, row) => total + Number(row.n), 0);
         assert.ok(rawExecutions >= stream.length);
         /** Victim-routed work not committed at the kill can only have been finished by the survivor's own handler. */
-        const interrupted = routedTo.victim.filter((entry) => !committedBeforeTakeover.has(entry.input.id));
+        const unfinishedOnVictim = routedTo.victim.filter((entry) => !committedBeforeTakeover.has(entry.input.id));
         const finishedBySurvivor = await run(
             fixture.sql
-                .c`SELECT DISTINCT record_id FROM fixture_action_entry WHERE pid = ${survivor.pid} AND record_id IN ${fixture.sql.c.in(ids(interrupted))}`
+                .c`SELECT DISTINCT record_id FROM fixture_action_entry WHERE pid = ${survivor.pid} AND record_id IN ${fixture.sql.c.in(ids(unfinishedOnVictim))}`
         );
-        assert.equal(finishedBySurvivor.length, interrupted.length);
-        const takenOver = interrupted.length;
+        assert.equal(finishedBySurvivor.length, unfinishedOnVictim.length);
+        const takenOver = unfinishedOnVictim.length;
         console.log(
             JSON.stringify({
                 event: 'persisted-action-stream-kill-passed',

@@ -70,6 +70,49 @@ const sameIntent = (a: ExchangeIntent, b: ExchangeIntent) =>
     a.onBehalfOf === b.onBehalfOf &&
     sameSnapshot(a.snapshot, b.snapshot);
 
+/**
+ * Decide whether refreshed authority switched the presented principal or session, or crossed the tenant route.
+ *
+ * @param caller - The freshly resolved caller.
+ * @param presented - The caller as presented on this request.
+ * @param tenant - The current tenant route.
+ * @param scope - The requested exchange scope.
+ * @returns True when the caller must be denied.
+ */
+const callerDenied = (caller: CallerIdentity, presented: CallerIdentity, tenant: string, scope: ExchangeScope) =>
+    caller.tenant !== tenant ||
+    caller.subject !== presented.subject ||
+    caller.session !== presented.session ||
+    caller.kind !== presented.kind ||
+    caller.onBehalfOf !== presented.onBehalfOf ||
+    presented.tenant !== tenant ||
+    (tenant !== scope.ownerTenant && tenant !== scope.recipientTenant);
+
+/** The live participant binding a stored grant must match. */
+interface GrantBinding {
+    readonly tenant: string;
+    readonly subject: string;
+    readonly action: 'read' | 'stage';
+    readonly now: number;
+}
+
+/**
+ * Decide whether a stored grant is not the live, unexpired grant for this participant, action and exact scope.
+ *
+ * @param grant - The decoded stored grant.
+ * @param request - The decoded request naming the grant and scope.
+ * @param binding - The participant, action and instant the grant must match.
+ * @returns True when the grant must be denied.
+ */
+const grantDenied = (grant: ParticipantGrant, request: typeof ReadSnapshot.Type, binding: GrantBinding) =>
+    grant.id !== request.grant ||
+    grant.revoked ||
+    grant.expiresAt <= binding.now ||
+    grant.participantTenant !== binding.tenant ||
+    grant.subject !== binding.subject ||
+    grant.action !== binding.action ||
+    !sameScope(grant.scope, request.scope);
+
 /** Resolve session/delegation anew inside every serialized store transaction, including identical retries. */
 const authorize = (tx: MarketplaceTransaction, request: typeof ReadSnapshot.Type, action: 'read' | 'stage') =>
     Effect.gen(
@@ -86,29 +129,12 @@ const authorize = (tx: MarketplaceTransaction, request: typeof ReadSnapshot.Type
                 );
             const caller = yield* decode(CallerIdentity, resolved);
             // Refreshing authority cannot switch the presented principal/session or cross the current tenant route.
-            if (
-                caller.tenant !== tenant.id ||
-                caller.subject !== presented.subject ||
-                caller.session !== presented.session ||
-                caller.kind !== presented.kind ||
-                caller.onBehalfOf !== presented.onBehalfOf ||
-                presented.tenant !== tenant.id ||
-                (tenant.id !== request.scope.ownerTenant && tenant.id !== request.scope.recipientTenant)
-            )
-                return yield* fail('denied');
+            if (callerDenied(caller, presented, tenant.id, request.scope)) return yield* fail('denied');
             const rawGrant = yield* tx.grant(request.grant);
             if (rawGrant === undefined) return yield* fail('denied');
             const grant = yield* decode(ParticipantGrant, rawGrant);
             const now = yield* Clock.currentTimeMillis;
-            if (
-                grant.id !== request.grant ||
-                grant.revoked ||
-                grant.expiresAt <= now ||
-                grant.participantTenant !== tenant.id ||
-                grant.subject !== caller.subject ||
-                grant.action !== action ||
-                !sameScope(grant.scope, request.scope)
-            )
+            if (grantDenied(grant, request, { tenant: tenant.id, subject: caller.subject, action, now }))
                 return yield* fail('denied');
             const rawSnapshot = yield* tx.snapshot(request.snapshot);
             if (rawSnapshot === undefined) return yield* fail('denied');

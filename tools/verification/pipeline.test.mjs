@@ -48,7 +48,7 @@ const regressionTests = [
  * The earlier seven-stage candidate passed at two tasks in 924.58s and failed at four in 935.82s.
  * Reconciled full verification and all three selected proofs passed in 983.71s; assertions alone do not qualify it.
  */
-test('verification preserves every gate and dependency barrier without serializing independent Nx work', /** Guard the actual manifest, not a duplicated runner. @agent-optimization reviewed=2026-11-20; result=best-found; evidence=docs/core-qualification/telemetry-timeouts.md#function-optimization-review */ () => {
+await test('verification preserves every gate and dependency barrier without serializing independent Nx work', /** Guard the actual manifest, not a duplicated runner. @agent-optimization reviewed=2026-11-20; result=best-found; evidence=docs/core-qualification/telemetry-timeouts.md#function-optimization-review */ () => {
     assert.deepEqual(manifest.scripts['verify:static'].split(' && '), [
         'nx run-many -t build',
         'nx run-many -t lint typecheck',
@@ -87,7 +87,7 @@ test('verification preserves every gate and dependency barrier without serializi
     assert.deepEqual(
         nx.targetDefaults['export-android'].dependsOn,
         ['export-web'],
-        'Order Expo --clear exports through the real task graph; keep independent smoke work parallel rather than racing the shared Metro cache.'
+        'Order the two Expo exports through the real task graph; keep independent smoke work parallel rather than racing the shared Metro cache.'
     );
 });
 
@@ -122,10 +122,27 @@ const runs = (job) =>
         .join('\n');
 
 /**
+ * Assert that only the static and test jobs select the Nx Cloud write environment, and only on pushes to main, and that
+ * every job reading the Nx Cloud token reads one token name and stays local without it.
+ *
+ * @param {Record<string, object>} jobs - The parsed CI workflow's jobs, by name.
+ * @returns {void} Nothing; a mismatch fails the assertion.
+ */
+const assertCloudEnvironments = (jobs) => {
+    const write = "${{ (github.event_name == 'push' && github.ref == 'refs/heads/main') && 'nx-cloud-write' || '' }}";
+    for (const [name, job] of Object.entries(jobs)) {
+        assert.equal(job.environment, ['static', 'test'].includes(name) ? write : undefined, `${name}: only pushes to main select the write environment.`);
+        if (job.env?.NX_CLOUD_ACCESS_TOKEN === undefined) continue;
+        assert.equal(job.env.NX_CLOUD_ACCESS_TOKEN, '${{ secrets.NX_CLOUD_ACCESS_TOKEN }}', `${name} reads one token name.`);
+        assert.equal(job.env.NX_NO_CLOUD, "${{ secrets.NX_CLOUD_ACCESS_TOKEN == '' }}", `${name} stays local without a token.`);
+    }
+};
+
+/**
  * EVE-395 splits CI into parallel jobs scoped by change. Every gate the serial job ran must still run,
  * in a job the required aggregate waits for, and skip only on the scope job's docs-only order.
  */
-test('CI runs every verification gate in a job the application check requires', /** Guard the parsed workflow, never a text match a comment could satisfy. */ () => {
+await test('CI runs every verification gate in a job the application check requires', /** Guard the parsed workflow, never a text match a comment could satisfy. */ () => {
     const ci = workflow('workflows/ci.yml');
     assert.deepEqual(ci.on.push, { branches: ['main'] });
     for (const event of ['pull_request', 'merge_group']) assert.ok(event in ci.on, event);
@@ -233,13 +250,7 @@ test('CI runs every verification gate in a job the application check requires', 
 
     for (const name of ['static', 'test', 'features'])
         assert.equal(jobs[name].env.NX_SKIP_NX_CACHE, "${{ github.event_name == 'merge_group' }}", `${name}: the merge queue proves the change uncached.`);
-    const write = "${{ (github.event_name == 'push' && github.ref == 'refs/heads/main') && 'nx-cloud-write' || '' }}";
-    for (const [name, job] of Object.entries(jobs)) {
-        assert.equal(job.environment, ['static', 'test'].includes(name) ? write : undefined, `${name}: only pushes to main select the write environment.`);
-        if (job.env?.NX_CLOUD_ACCESS_TOKEN === undefined) continue;
-        assert.equal(job.env.NX_CLOUD_ACCESS_TOKEN, '${{ secrets.NX_CLOUD_ACCESS_TOKEN }}', `${name} reads one token name.`);
-        assert.equal(job.env.NX_NO_CLOUD, "${{ secrets.NX_CLOUD_ACCESS_TOKEN == '' }}", `${name} stays local without a token.`);
-    }
+    assertCloudEnvironments(jobs);
     const settings = workflow('smartcloud.yml').settings;
     assert.ok(settings.environments.names.includes('nx-cloud-write'), 'smartcloud limits the write environment to main.');
     for (const file of readdirSync(new URL('../../.github/workflows/', import.meta.url)))
@@ -280,7 +291,7 @@ test('CI runs every verification gate in a job the application check requires', 
     );
 });
 
-test('Nx test hashes include every reused spec family and restore exactly without hashing unrelated docs', /** Exercise installed Nx against real configs and source bytes, never a hand-written hash approximation. */ async () => {
+await test('Nx test hashes include every reused spec family and restore exactly without hashing unrelated docs', /** Exercise installed Nx against real configs and source bytes, never a hand-written hash approximation. */ async () => {
     const root = resolve(import.meta.dirname, '../..');
     const parent = join(root, '.amp/in/orb-backup/test-output/cache-input-regression');
     mkdirSync(parent, { recursive: true });

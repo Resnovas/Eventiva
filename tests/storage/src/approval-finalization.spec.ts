@@ -240,6 +240,76 @@ const snapshot = (sql: SqlClient.SqlClient) =>
         }
     );
 
+/**
+ * Seed two issued approvals plus unrelated committed rows on the same database, and corrupt the second proof when the
+ * fault needs a typed body failure after the first deletion.
+ *
+ * @param f - The scenario fixture.
+ * @param dialect - The SQL dialect under test.
+ * @param fault - The finalization fault being injected.
+ * @param records - The two approvals, in cursor order.
+ * @returns The Effect that writes the seed rows.
+ */
+const seedFinalizationPage = (
+    f: Effect.Effect.Success<ReturnType<typeof fixture>>,
+    dialect: Dialect,
+    fault: Fault,
+    [a, b]: readonly [ReturnType<typeof record>, ReturnType<typeof record>]
+) =>
+    Effect.gen(
+        /** Write the page and its unrelated neighbours in the original order. */ function* () {
+            yield* TestClock.setTime(start);
+            yield* f.store.save(a, human, 'issued');
+            yield* f.store.save(b, human, 'issued');
+            yield* f.sql`INSERT INTO action_commit (key, input_hash, result) VALUES (${a.binding.writeKey}, 'hash', 'result')`;
+            yield* f.sql`INSERT INTO action_receipt (id, receipt) VALUES (${a.id}, 'receipt')`;
+            yield* f.sql`INSERT INTO command_outbox (id, command) VALUES (${a.id}, 'outbox')`;
+            yield* f.sql`INSERT INTO operational_record (id, state, version, payload) VALUES (${id(80)}, 'open', 0, '{}')`;
+            yield* f.sql`INSERT INTO transition_history (command_id, record_id, previous_state, next_state, version, occurred_at) VALUES (${id(81)}, ${id(80)}, 'new', 'open', 0, ${dialect === 'postgres' ? new Date(start).toISOString() : start})`;
+            if (fault === 'rollback-before')
+                yield* f.sql`UPDATE approval_proof SET body = ${proofCanary} WHERE id = ${b.id}`;
+        }
+    );
+
+/**
+ * Assert a faulted run failed as a bounded unavailable failure that leaks no SQL, connection or proof canary and
+ * reports no deletion progress.
+ *
+ * @param exit - The exit of the faulted maintenance run.
+ */
+const expectSanitizedUnavailable = (exit: Exit.Exit<unknown, unknown>) => {
+    expect(Exit.isFailure(exit)).toBe(true);
+    const serialized = JSON.stringify(exit);
+    const pretty = Exit.isFailure(exit) ? Cause.pretty(exit.cause) : '';
+    for (const canary of [sqlCanary, connectionCanary, proofCanary]) {
+        expect(serialized).not.toContain(canary);
+        expect(pretty).not.toContain(canary);
+    }
+    expect(exit).toMatchObject({
+        _tag: 'Failure',
+        cause: {
+            _tag: 'Fail',
+            error: { _tag: 'ApprovalRetentionFailure', reason: 'unavailable' },
+        },
+    });
+    expect(serialized).not.toContain('deletedProofs');
+    expect(serialized).not.toContain('next');
+};
+
+/**
+ * The result a retry must report after each fault.
+ *
+ * @param fault - The finalization fault that was injected.
+ * @param first - The first approval's id, the cursor after a one-record page.
+ * @returns The expected retry summary.
+ */
+const expectedRetry = (fault: Fault, first: string) =>
+    fault === 'rollback-before'
+        ? { scanned: 2, deletedDecisions: 2, deletedProofs: 2 }
+        : fault === 'commit-before'
+          ? { scanned: 1, deletedDecisions: 1, deletedProofs: 1, next: first }
+          : { scanned: 1, deletedDecisions: 1, deletedProofs: 1 };
+
 for (const dialect of ['sqlite', 'postgres'] as const) {
     describe(`approval finalization ${dialect}`, /** Exercise both installed drivers with the same observable contract. */ () => {
         // The same page and independent snapshots distinguish acknowledgement loss from pre-commit rejection.
@@ -253,16 +323,7 @@ for (const dialect of ['sqlite', 'postgres'] as const) {
                             const f = yield* fixture(dialect);
                             const a = record(10);
                             const b = record(11);
-                            yield* TestClock.setTime(start);
-                            yield* f.store.save(a, human, 'issued');
-                            yield* f.store.save(b, human, 'issued');
-                            yield* f.sql`INSERT INTO action_commit (key, input_hash, result) VALUES (${a.binding.writeKey}, 'hash', 'result')`;
-                            yield* f.sql`INSERT INTO action_receipt (id, receipt) VALUES (${a.id}, 'receipt')`;
-                            yield* f.sql`INSERT INTO command_outbox (id, command) VALUES (${a.id}, 'outbox')`;
-                            yield* f.sql`INSERT INTO operational_record (id, state, version, payload) VALUES (${id(80)}, 'open', 0, '{}')`;
-                            yield* f.sql`INSERT INTO transition_history (command_id, record_id, previous_state, next_state, version, occurred_at) VALUES (${id(81)}, ${id(80)}, 'new', 'open', 0, ${dialect === 'postgres' ? new Date(start).toISOString() : start})`;
-                            if (fault === 'rollback-before')
-                                yield* f.sql`UPDATE approval_proof SET body = ${proofCanary} WHERE id = ${b.id}`;
+                            yield* seedFinalizationPage(f, dialect, fault, [a, b]);
                             const before = yield* snapshot(f.observer);
                             yield* TestClock.setTime(a.retainUntil);
                             const injection = yield* finalizationFault(f.sql, fault);
@@ -298,37 +359,15 @@ for (const dialect of ['sqlite', 'postgres'] as const) {
                                     _tag: 'Success',
                                     value: { scanned: 1, deletedDecisions: 1, deletedProofs: 1, next: a.id },
                                 });
-                            } else {
-                                expect(Exit.isFailure(exit)).toBe(true);
-                                const serialized = JSON.stringify(exit);
-                                const pretty = Exit.isFailure(exit) ? Cause.pretty(exit.cause) : '';
-                                for (const canary of [sqlCanary, connectionCanary, proofCanary]) {
-                                    expect(serialized).not.toContain(canary);
-                                    expect(pretty).not.toContain(canary);
-                                }
-                                expect(exit).toMatchObject({
-                                    _tag: 'Failure',
-                                    cause: {
-                                        _tag: 'Fail',
-                                        error: { _tag: 'ApprovalRetentionFailure', reason: 'unavailable' },
-                                    },
-                                });
-                                expect(serialized).not.toContain('deletedProofs');
-                                expect(serialized).not.toContain('next');
-                            }
+                            } else expectSanitizedUnavailable(exit);
                             const retry = yield* f.maintenance.run(request);
-                            expect(retry).toEqual(
-                                fault === 'rollback-before'
-                                    ? { scanned: 2, deletedDecisions: 2, deletedProofs: 2 }
-                                    : fault === 'commit-before'
-                                      ? { scanned: 1, deletedDecisions: 1, deletedProofs: 1, next: a.id }
-                                      : { scanned: 1, deletedDecisions: 1, deletedProofs: 1 }
-                            );
+                            expect(retry).toEqual(expectedRetry(fault, a.id));
                             const final = yield* snapshot(f.observer);
+                            const kept = fault === 'commit-before';
                             expect(final).toEqual({
                                 ...before,
-                                proofs: fault === 'commit-before' ? before.proofs.slice(1) : [],
-                                decisions: fault === 'commit-before' ? before.decisions.slice(1) : [],
+                                proofs: kept ? before.proofs.slice(1) : [],
+                                decisions: kept ? before.decisions.slice(1) : [],
                             });
                         }
                     )

@@ -87,10 +87,10 @@ export const router = (
                     /** Provide authenticated tenant context only after the injected admission check succeeds. */ function* () {
                         // Share the same admission rules with SQL-capability routing below.
                         yield* admission(tenant, authorize);
-                        const storage = yield* resolve(tenant);
+                        const routed = yield* resolve(tenant);
                         return yield* Effect.provide(
                             effect,
-                            Context.make(Storage, storage).pipe(Context.add(CurrentTenant, { id: tenant }))
+                            Context.make(Storage, routed).pipe(Context.add(CurrentTenant, { id: tenant }))
                         );
                     }
                 ),

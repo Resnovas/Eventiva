@@ -37,6 +37,34 @@ const launch = (environment: Readonly<Record<string, string>>) =>
         environment
     );
 
+/**
+ * Require schema-valid local JSONL even on failed bootstrap.
+ *
+ * @param text - The full contents of one telemetry file.
+ * @returns The decoded record for each line.
+ */
+const decodeTelemetryLines = (text: string) =>
+    Effect.forEach(
+        text.trimEnd().split('\n'),
+        /**
+         * Reject malformed diagnostic serialization rather than accepting matching text.
+         *
+         * @param line - One JSON line from a telemetry file.
+         * @returns The record decoded from that line.
+         */
+        (line) => Schema.decode(Schema.parseJson(TelemetryRecord))(line)
+    );
+
+/**
+ * Read one persisted telemetry file and decode it independently of its console projection.
+ *
+ * @param fs - The file system service.
+ * @param path - Path of one file in the telemetry directory.
+ * @returns The decoded records from that file.
+ */
+const readTelemetryFile = (fs: FileSystem.FileSystem, path: string) =>
+    fs.readFileString(path).pipe(Effect.flatMap(decodeTelemetryLines));
+
 describe('Core failed bootstrap qualification', /** Fill the partial-acquisition and rendered-Cause gaps left by existing bootstrap tests. @agent-optimization reviewed=2026-11-20; result=best-found; evidence=docs/core-qualification/telemetry-timeouts.md#function-optimization-review */ () => {
     // One declared slot per real process preserves every failure/reacquisition pair under the original aggregate limit.
     childTest(
@@ -86,28 +114,7 @@ describe('Core failed bootstrap qualification', /** Fill the partial-acquisition
                              * @param file - The name of one file in the telemetry directory.
                              * @returns The decoded records from that file.
                              */
-                            (file) =>
-                                fs.readFileString(`${directory}/${file}`).pipe(
-                                    Effect.flatMap(
-                                        /**
-                                         * Require schema-valid local JSONL even on failed bootstrap.
-                                         *
-                                         * @param text - The full contents of one telemetry file.
-                                         * @returns The decoded record for each line.
-                                         */
-                                        (text) =>
-                                            Effect.forEach(
-                                                text.trimEnd().split('\n'),
-                                                /**
-                                                 * Reject malformed diagnostic serialization rather than accepting matching text.
-                                                 *
-                                                 * @param line - One JSON line from a telemetry file.
-                                                 * @returns The record decoded from that line.
-                                                 */
-                                                (line) => Schema.decode(Schema.parseJson(TelemetryRecord))(line)
-                                            )
-                                    )
-                                )
+                            (file) => readTelemetryFile(fs, `${directory}/${file}`)
                         );
                         expect(JSON.stringify(failedRecords)).not.toMatch(/CORE_SECRET|diagnostic.registered/);
                         expect(failedRecords.flat()).toHaveLength('telemetry_capacity' in invalid ? 0 : 1);

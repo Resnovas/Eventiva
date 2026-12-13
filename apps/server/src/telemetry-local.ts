@@ -50,6 +50,74 @@ export const telemetryCommand = Config.literal(
     'probe'
 )('TELEMETRY_COMMAND').pipe(Config.withDefault('status'));
 
+/** Create or verify the environment's private state directory; a shared, linked or wrong-type path is refused. */
+const privateDirectory = (environment: keyof typeof telemetryTenants) =>
+    Effect.gen(
+        /** The directory must be owner-only and resolve to itself, so no other user or link can redirect storage. */ function* () {
+            const root = yield* Config.redacted('TELEMETRY_STATE_DIRECTORY').pipe(
+                Config.withDefault(Redacted.make(fileURLToPath(new URL('../../../.data/telemetry', import.meta.url))))
+            );
+            const directory = `${Redacted.value(root)}/${environment}`;
+            const fs = yield* FileSystem.FileSystem;
+            yield* fs.makeDirectory(directory, { recursive: true, mode: 0o700 });
+            const stat = yield* fs.stat(directory);
+            if (stat.type !== 'Directory' || (stat.mode & 0o077) !== 0 || (yield* fs.realPath(directory)) !== directory)
+                return yield* new TelemetrySinkFailure({ reason: 'configuration' });
+            return directory;
+        }
+    );
+
+/** Compose the migrated private SQLite identity and consent stores on the binding's trusted tenant route. */
+const localStores = (directory: string, binding: TelemetryExportBinding) =>
+    Effect.gen(
+        /** Load the checked-in SQLite migrations before any store can be built. */ function* () {
+            const database = localFile(Redacted.make(`${directory}/tenant.sqlite`));
+            const migrations = yield* load(
+                fileURLToPath(new URL('../../../storage/migrations/sqlite', import.meta.url))
+            );
+            return Layer.merge(identityStore, telemetryConsentStore).pipe(
+                Layer.provideMerge(
+                    Layer.effectDiscard(migrate('sqlite', migrations)).pipe(Layer.provideMerge(database))
+                ),
+                Layer.provideMerge(Layer.succeed(CurrentTenant, { id: binding.tenantId }))
+            );
+        }
+    );
+
+/** Send one connectivity probe through the full governed pipeline and report its trace identifier and health. */
+const probeExport = <E, R, C>(
+    binding: TelemetryExportBinding,
+    authenticated: Effect.Effect<TelemetrySession, E, R>,
+    context: Context.Context<C>
+) =>
+    Effect.gen(
+        /** Only the explicit probe may construct a network provider; status/consent need neither export credential. */ function* () {
+            // Only the explicit probe may construct a network provider; status/consent need neither export credential.
+            const remote = yield* fromConfig;
+            if (Option.isNone(remote)) return yield* new TelemetrySinkFailure({ reason: 'configuration' });
+            const flags = flagLayer([{ source: 'remote', provider: remote.value }]);
+            const policy = { messages: { 'telemetry.probe': 'Telemetry connectivity probe.' } };
+            const pipeline = telemetryLayer({ ...policy, attributes: {} }).pipe(
+                Layer.provide(requestTelemetryLayer(binding, authenticated, true, policy)),
+                Layer.provide(flags)
+            );
+            return yield* Effect.gen(
+                /** Capture only a random trace identifier and bounded health; HTTP acceptance still requires a PostHog query. */ function* () {
+                    // Flush the scoped sink before reading health so this result includes the probe's delivery attempt.
+                    const traceId = yield* Effect.gen(
+                        /** Both records pass through the same central minimizer and request-scoped release gates. */ function* () {
+                            yield* Effect.logInfo('telemetry.probe');
+                            return (yield* Effect.currentSpan).traceId;
+                        }
+                    ).pipe(Effect.withSpan('telemetry.probe'));
+                    const control = yield* TelemetryControl;
+                    yield* control.flush;
+                    return { traceId, health: yield* control.health };
+                }
+            ).pipe(Effect.provide(pipeline.pipe(Layer.provideMerge(Layer.succeedContext(context)))));
+        }
+    );
+
 /**
  * Persistent single-machine dev/staging composition. Supply a real verifier-backed session Effect, never a fixture.
  * Each environment has a distinct private SQLite database and trusted tenant route. No HTTP listener is exposed.
@@ -70,31 +138,8 @@ export const localTelemetryProgram = <E, R>(currentSession: Effect.Effect<Teleme
                     operation: 'ordinary',
                     purpose: 'diagnostics',
                 };
-                const root = yield* Config.redacted('TELEMETRY_STATE_DIRECTORY').pipe(
-                    Config.withDefault(
-                        Redacted.make(fileURLToPath(new URL('../../../.data/telemetry', import.meta.url)))
-                    )
-                );
-                const directory = `${Redacted.value(root)}/${environment}`;
-                const fs = yield* FileSystem.FileSystem;
-                yield* fs.makeDirectory(directory, { recursive: true, mode: 0o700 });
-                const stat = yield* fs.stat(directory);
-                if (
-                    stat.type !== 'Directory' ||
-                    (stat.mode & 0o077) !== 0 ||
-                    (yield* fs.realPath(directory)) !== directory
-                )
-                    return yield* new TelemetrySinkFailure({ reason: 'configuration' });
-                const database = localFile(Redacted.make(`${directory}/tenant.sqlite`));
-                const migrations = yield* load(
-                    fileURLToPath(new URL('../../../storage/migrations/sqlite', import.meta.url))
-                );
-                const stores = Layer.merge(identityStore, telemetryConsentStore).pipe(
-                    Layer.provideMerge(
-                        Layer.effectDiscard(migrate('sqlite', migrations)).pipe(Layer.provideMerge(database))
-                    ),
-                    Layer.provideMerge(Layer.succeed(CurrentTenant, { id: binding.tenantId }))
-                );
+                const directory = yield* privateDirectory(environment);
+                const stores = yield* localStores(directory, binding);
                 const context = yield* Layer.build(identitySecurity.pipe(Layer.provideMerge(stores)));
                 const authenticated = currentSession.pipe(Effect.provide(context));
                 const session = yield* authenticated;
@@ -121,29 +166,7 @@ export const localTelemetryProgram = <E, R>(currentSession: Effect.Effect<Teleme
                 }
                 if (command === 'status' || command === 'onboard')
                     return { command, environment, consent: (yield* consent.get(binding, principal)) ?? null };
-                // Only the explicit probe may construct a network provider; status/consent need neither export credential.
-                const remote = yield* fromConfig;
-                if (Option.isNone(remote)) return yield* new TelemetrySinkFailure({ reason: 'configuration' });
-                const flags = flagLayer([{ source: 'remote', provider: remote.value }]);
-                const policy = { messages: { 'telemetry.probe': 'Telemetry connectivity probe.' } };
-                const pipeline = telemetryLayer({ ...policy, attributes: {} }).pipe(
-                    Layer.provide(requestTelemetryLayer(binding, authenticated, true, policy)),
-                    Layer.provide(flags)
-                );
-                const exported = yield* Effect.gen(
-                    /** Capture only a random trace identifier and bounded health; HTTP acceptance still requires a PostHog query. */ function* () {
-                        // Flush the scoped sink before reading health so this result includes the probe's delivery attempt.
-                        const traceId = yield* Effect.gen(
-                            /** Both records pass through the same central minimizer and request-scoped release gates. */ function* () {
-                                yield* Effect.logInfo('telemetry.probe');
-                                return (yield* Effect.currentSpan).traceId;
-                            }
-                        ).pipe(Effect.withSpan('telemetry.probe'));
-                        const control = yield* TelemetryControl;
-                        yield* control.flush;
-                        return { traceId, health: yield* control.health };
-                    }
-                ).pipe(Effect.provide(pipeline.pipe(Layer.provideMerge(Layer.succeedContext(context)))));
+                const exported = yield* probeExport(binding, authenticated, context);
                 return { command, environment, ...exported };
             }
         )

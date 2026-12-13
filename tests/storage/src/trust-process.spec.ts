@@ -30,12 +30,12 @@ for (const dialect of ['sqlite', 'postgres'] as const)
                         { timeout: 60000, maxBuffer: 1024 * 1024 },
                         /** Reject failed crash proofs with captured streams or resolve their completed report. */ (
                             error,
-                            stdout,
+                            output,
                             stderr
                         ) => {
                             // A truncated crash-proof report cannot count as success even when stdout contains valid JSON.
-                            if (error) reject(new Error(`${error.message}\n${stdout}\n${stderr}`));
-                            else resolve(stdout);
+                            if (error) reject(new Error(`${error.message}\n${output}\n${stderr}`));
+                            else resolve(output);
                         }
                     );
                 }

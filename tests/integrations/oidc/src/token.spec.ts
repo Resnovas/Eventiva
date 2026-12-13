@@ -116,6 +116,58 @@ const fixture = Effect.gen(
     }
 );
 
+/** Each case changes exactly one property of an otherwise valid token. */
+const refuseInvalidTokens = () =>
+    Effect.gen(
+        /** Collect each refusal reason so a wrong classification is visible. */ function* () {
+            // Correctly signed bad claims isolate validation, while the same-kid foreign key independently probes cryptographic trust.
+            const { verifier, mint, now } = yield* fixture;
+            const other = yield* keyPair('k1');
+            /** Verify a token and return the refusal reason it fails with. */
+            const reason = (token: string) =>
+                verifier.verify(Redacted.make(token)).pipe(
+                    Effect.flip,
+                    Effect.map(/** Keep only the closed reason. */ (error) => error.reason)
+                );
+            const valid = yield* mint();
+            const [h, p] = valid.split('.');
+            const cases: ReadonlyArray<readonly [string, string]> = [
+                ['wrong key, same kid', yield* mint({}, {}, other.pair.privateKey)],
+                [
+                    'tampered payload',
+                    `${h}.${b64({ ...JSON.parse(Buffer.from(required(p, 'payload segment'), 'base64url').toString()), sub: 'admin' })}.${valid.split('.')[2]}`,
+                ],
+                ['alg none', `${b64({ alg: 'none', typ: 'at+jwt' })}.${p}.`],
+                ['generic JWT type', yield* mint({}, { typ: 'JWT' })],
+                ['algorithm outside allowlist', yield* mint({}, { alg: 'ES384' })],
+                ['other issuer', yield* mint({ iss: 'https://attacker.test/realms/eventiva' })],
+                ['issuer with trailing slash', yield* mint({ iss: `${issuer}/` })],
+                ['other audience', yield* mint({ aud: 'other-api' })],
+                ['expired one second ago', yield* mint({ exp: now - 1 })],
+                ['not yet valid', yield* mint({ nbf: now + 60 })],
+                ['missing client_id', yield* mint({ client_id: undefined })],
+                ['missing jti', yield* mint({ jti: undefined })],
+                ['malformed', 'not-a-jwt'],
+            ];
+            for (const [name, token] of cases) expect([name, yield* reason(token)]).toEqual([name, 'invalid']);
+            expect(yield* reason(yield* mint({ client_id: 'other-client' }))).toBe('unsupported-client');
+            expect(yield* reason(yield* mint({ sid: undefined }))).toBe('missing-session');
+            expect(yield* reason(yield* mint({ sid: '' }))).toBe('missing-session');
+        }
+    );
+
+/**
+ * Return a value the fixture guarantees, failing the test with a clear error when it is missing.
+ *
+ * @param value - The value that must be present.
+ * @param what - What the value is, for the failure message.
+ * @returns The present value.
+ */
+const required = <T>(value: T | undefined, what: string): T => {
+    if (value === undefined) throw new Error(`Missing ${what}`);
+    return value;
+};
+
 describe('OIDC access-token verifier', /** Signature, RFC 9068 and Eventiva client/session rules. */ () => {
     it.live(
         'normalizes a valid at+jwt token and derives the Eventiva session from the issuer and sid',
@@ -148,44 +200,7 @@ describe('OIDC access-token verifier', /** Signature, RFC 9068 and Eventiva clie
 
     it.live(
         'refuses tokens that fail signature, type, issuer, audience, time, client or session rules',
-        /** Each case changes exactly one property of an otherwise valid token. */ () =>
-            Effect.gen(
-                /** Collect each refusal reason so a wrong classification is visible. */ function* () {
-                    // Correctly signed bad claims isolate validation, while the same-kid foreign key independently probes cryptographic trust.
-                    const { verifier, mint, now } = yield* fixture;
-                    const other = yield* keyPair('k1');
-                    /** Verify a token and return the refusal reason it fails with. */
-                    const reason = (token: string) =>
-                        verifier.verify(Redacted.make(token)).pipe(
-                            Effect.flip,
-                            Effect.map(/** Keep only the closed reason. */ (error) => error.reason)
-                        );
-                    const valid = yield* mint();
-                    const [h, p] = valid.split('.');
-                    const cases: ReadonlyArray<readonly [string, string]> = [
-                        ['wrong key, same kid', yield* mint({}, {}, other.pair.privateKey)],
-                        [
-                            'tampered payload',
-                            `${h}.${b64({ ...JSON.parse(Buffer.from(p!, 'base64url').toString()), sub: 'admin' })}.${valid.split('.')[2]}`,
-                        ],
-                        ['alg none', `${b64({ alg: 'none', typ: 'at+jwt' })}.${p}.`],
-                        ['generic JWT type', yield* mint({}, { typ: 'JWT' })],
-                        ['algorithm outside allowlist', yield* mint({}, { alg: 'ES384' })],
-                        ['other issuer', yield* mint({ iss: 'https://attacker.test/realms/eventiva' })],
-                        ['issuer with trailing slash', yield* mint({ iss: `${issuer}/` })],
-                        ['other audience', yield* mint({ aud: 'other-api' })],
-                        ['expired one second ago', yield* mint({ exp: now - 1 })],
-                        ['not yet valid', yield* mint({ nbf: now + 60 })],
-                        ['missing client_id', yield* mint({ client_id: undefined })],
-                        ['missing jti', yield* mint({ jti: undefined })],
-                        ['malformed', 'not-a-jwt'],
-                    ];
-                    for (const [name, token] of cases) expect([name, yield* reason(token)]).toEqual([name, 'invalid']);
-                    expect(yield* reason(yield* mint({ client_id: 'other-client' }))).toBe('unsupported-client');
-                    expect(yield* reason(yield* mint({ sid: undefined }))).toBe('missing-session');
-                    expect(yield* reason(yield* mint({ sid: '' }))).toBe('missing-session');
-                }
-            )
+        refuseInvalidTokens
     );
 
     it.live(

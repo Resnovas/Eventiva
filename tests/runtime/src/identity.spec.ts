@@ -47,6 +47,17 @@ import { Effect, Either, Exit, Layer, Redacted, Ref, Schema, TestClock } from 'e
 
 /** Derive stable UUID-shaped identifiers for related tenant, principal and session fixtures. */
 const id = (n: number) => `019b0000-0000-7000-8000-${n.toString(16).padStart(12, '0')}`;
+/**
+ * Return a fixture value the test established, failing loudly instead of asserting it away.
+ *
+ * @param value - The possibly absent fixture value.
+ * @param label - What the value is, for the failure message.
+ * @returns The value, known to be present.
+ */
+const defined = <A>(value: A | null | undefined, label: string): A => {
+    if (value === undefined || value === null) throw new Error(`Expected ${label} to be present.`);
+    return value;
+};
 const tenant = TenantId.make(id(1));
 /** Construct presented caller claims; the security layer must still resolve their live stored authority. */
 const person = (n: number, kind: CallerIdentity['kind'] = 'human'): CallerIdentity => ({
@@ -404,8 +415,11 @@ it.scoped(
                 ).toMatchObject({
                     _tag: 'Left',
                 });
-                const session = (yield* f.store.get('session', delegated.session))!.value;
-                yield* f.replace('session', { ...session, delegation: { ...session.delegation!, grants: [] } });
+                const session = defined(yield* f.store.get('session', delegated.session), 'delegated session').value;
+                yield* f.replace('session', {
+                    ...session,
+                    delegation: { ...defined(session.delegation, 'session delegation'), grants: [] },
+                });
                 expect(yield* Effect.either(auth.canInvoke(delegated, profileGet))).toMatchObject({ _tag: 'Left' });
                 yield* f.replace('session', session);
                 yield* f.replace('role', { id: viewerRole, name: 'Revoked', grants: [] });
@@ -450,21 +464,22 @@ it.scoped(
                         )
                     ).toMatchObject({ left: { _tag: 'InvocationDenied' } });
                 expect(yield* resolver.resolve(service)).toEqual(service);
-                const session = (yield* f.store.get('session', delegated.session))!.value;
+                const session = defined(yield* f.store.get('session', delegated.session), 'delegated session').value;
+                const delegation = defined(session.delegation, 'session delegation');
                 for (const change of [
                     { ...session, active: false },
                     { ...session, expiresAt: 1000 },
                     { ...session, delegation: null },
-                    { ...session, delegation: { ...session.delegation!, human: delegated.subject } },
-                    { ...session, delegation: { ...session.delegation!, expiresAt: 1000 } },
-                    { ...session, delegation: { ...session.delegation!, expiresAt: 10001 } },
-                    { ...session, delegation: { ...session.delegation!, session: admin.session } },
+                    { ...session, delegation: { ...delegation, human: delegated.subject } },
+                    { ...session, delegation: { ...delegation, expiresAt: 1000 } },
+                    { ...session, delegation: { ...delegation, expiresAt: 10001 } },
+                    { ...session, delegation: { ...delegation, session: admin.session } },
                 ]) {
                     yield* f.replace('session', change);
                     expect(yield* Effect.either(resolver.resolve(delegated))).toMatchObject({ _tag: 'Left' });
                 }
                 yield* f.replace('session', session);
-                const human = (yield* f.store.get('session', viewer.session))!.value;
+                const human = defined(yield* f.store.get('session', viewer.session), 'human session').value;
                 yield* f.replace('session', { ...human, active: false });
                 expect(yield* Effect.either(resolver.resolve(delegated))).toMatchObject({ _tag: 'Left' });
                 yield* f.replace('principal', { id: admin.subject, kind: 'human', active: false });

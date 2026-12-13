@@ -23,7 +23,7 @@ import {
     TelemetryExportProvider,
     type TelemetryExportOperation,
 } from '@eventiva/contracts/telemetry-export';
-import { Effect, Layer, Schema } from 'effect';
+import { type Context, Effect, Layer, Schema } from 'effect';
 
 /** Optional remote export remains off even when existing local diagnostics are enabled. */
 export const telemetryExportFlag: Flag = {
@@ -32,6 +32,76 @@ export const telemetryExportFlag: Flag = {
     description: 'Allow explicitly authorized minimized diagnostic export.',
     safeDefault: false,
 };
+
+/** One pipeline's admitted scope, reviewed catalog, live services and admission state. */
+interface ExportPipeline {
+    readonly trusted: TelemetryExportBinding;
+    readonly catalog: TelemetryExportPolicy;
+    readonly flags: Context.Tag.Service<typeof Flags>;
+    readonly authority: Context.Tag.Service<typeof TelemetryExportAuthority>;
+    readonly provider: Context.Tag.Service<typeof TelemetryExportProvider>;
+    readonly scope: { closed: boolean };
+}
+
+/**
+ * Recheck the host security floor and live grant at worker delivery, never at enqueue alone.
+ *
+ * @param pipeline - The pipeline releasing the operation.
+ * @param operation - The export operation being released.
+ * @returns Success only while the floor, flag and live grant all admit export.
+ */
+const authorizeExport = (pipeline: ExportPipeline, operation: TelemetryExportOperation) =>
+    Effect.gen(
+        /** Enforce static classification before consulting the current flag and grant. */ function* () {
+            const { trusted, scope } = pipeline;
+            // A permissive injected authority cannot waive the host's protected-operation floor.
+            if (
+                scope.closed ||
+                trusted.operation !== 'ordinary' ||
+                trusted.profile === 'restricted' ||
+                trusted.profile === 'vault'
+            )
+                return yield* new TelemetrySinkFailure({ reason: 'unavailable' });
+            const flag = yield* pipeline.flags.evaluate(telemetryExportFlag);
+            if (!flag.value) return yield* new TelemetrySinkFailure({ reason: 'unavailable' });
+            // Adapters may retain or rewrite their view, never the private admitted scalar binding.
+            yield* pipeline.authority.authorize({ ...trusted }, operation);
+            if (scope.closed) return yield* new TelemetrySinkFailure({ reason: 'unavailable' });
+        }
+    );
+
+/**
+ * Project a catalog-approved record only after matching its static host classification.
+ *
+ * @param pipeline - The pipeline writing the record.
+ * @param input - The caller's diagnostic record.
+ * @returns Success once the minimized projection reaches the provider.
+ */
+const writeExport = (pipeline: ExportPipeline, input: TelemetryRecord) =>
+    Effect.gen(
+        /** Detach and minimize input before granting one current provider release. */ function* () {
+            const { trusted, catalog } = pipeline;
+            // Decode produces a detached value; caller mutation cannot change an in-flight projection.
+            const record = yield* Schema.decode(TelemetryRecord)(input, {
+                onExcessProperty: 'error',
+            }).pipe(
+                Effect.mapError(
+                    /** Never expose rejected diagnostic payloads in validation errors. */ () =>
+                        new TelemetrySinkFailure({ reason: 'invalid-record' })
+                )
+            );
+            if (record.profile !== trusted.profile || !Object.hasOwn(catalog.messages, record.code))
+                return yield* new TelemetrySinkFailure({ reason: 'unavailable' });
+            const projected: TelemetryRecord = {
+                ...record,
+                profile: trusted.profile,
+                text: catalog.messages[record.code] ?? '',
+                attributes: {},
+            };
+            yield* authorizeExport(pipeline, record.signal);
+            yield* pipeline.provider.write({ ...trusted }, projected);
+        }
+    );
 
 /**
  * One trusted tenant/classification binding per pipeline. Use separate pipelines
@@ -62,64 +132,23 @@ export const governedTelemetrySinkLayer = (
                 const flags = yield* Flags;
                 const authority = yield* TelemetryExportAuthority;
                 const provider = yield* TelemetryExportProvider;
-                let closed = false;
+                const scope = { closed: false };
                 yield* Effect.addFinalizer(
                     /** Revoke retained sink handles when the owning scope closes. */ () =>
                         Effect.sync(
                             /** Close admission without flushing records under a stale authority. */ () => {
-                                closed = true;
+                                scope.closed = true;
                             }
                         )
                 );
-                /** Recheck the host security floor and live grant at worker delivery, never at enqueue alone. */
-                const authorize = (operation: TelemetryExportOperation) =>
-                    Effect.gen(
-                        /** Enforce static classification before consulting the current flag and grant. */ function* () {
-                            // A permissive injected authority cannot waive the host's protected-operation floor.
-                            if (
-                                closed ||
-                                trusted.operation !== 'ordinary' ||
-                                trusted.profile === 'restricted' ||
-                                trusted.profile === 'vault'
-                            )
-                                return yield* new TelemetrySinkFailure({ reason: 'unavailable' });
-                            const flag = yield* flags.evaluate(telemetryExportFlag);
-                            if (!flag.value) return yield* new TelemetrySinkFailure({ reason: 'unavailable' });
-                            // Adapters may retain or rewrite their view, never the private admitted scalar binding.
-                            yield* authority.authorize({ ...trusted }, operation);
-                            if (closed) return yield* new TelemetrySinkFailure({ reason: 'unavailable' });
-                        }
-                    );
+                const pipeline: ExportPipeline = { trusted, catalog, flags, authority, provider, scope };
                 return TelemetrySink.of({
                     /** Project a catalog-approved record only after matching its static host classification. */
-                    write: (input) =>
-                        Effect.gen(
-                            /** Detach and minimize input before granting one current provider release. */ function* () {
-                                // Decode produces a detached value; caller mutation cannot change an in-flight projection.
-                                const record = yield* Schema.decode(TelemetryRecord)(input, {
-                                    onExcessProperty: 'error',
-                                }).pipe(
-                                    Effect.mapError(
-                                        /** Never expose rejected diagnostic payloads in validation errors. */ () =>
-                                            new TelemetrySinkFailure({ reason: 'invalid-record' })
-                                    )
-                                );
-                                if (record.profile !== trusted.profile || !Object.hasOwn(catalog.messages, record.code))
-                                    return yield* new TelemetrySinkFailure({ reason: 'unavailable' });
-                                const projected: TelemetryRecord = {
-                                    ...record,
-                                    profile: trusted.profile,
-                                    text: catalog.messages[record.code] ?? '',
-                                    attributes: {},
-                                };
-                                yield* authorize(record.signal);
-                                yield* provider.write({ ...trusted }, projected);
-                            }
-                        ),
+                    write: (input) => writeExport(pipeline, input),
                     flush: Effect.gen(
                         /** Reauthorize the payload-free provider barrier instead of replaying queued metadata. */ function* () {
                             // Flush still reaches the retained provider, so a revoked export grant must stop even this payload-free call.
-                            yield* authorize('flush');
+                            yield* authorizeExport(pipeline, 'flush');
                             yield* provider.flush({ ...trusted });
                         }
                     ),

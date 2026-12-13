@@ -38,6 +38,17 @@ const receipt: Receipt = {
     startedAt: 1,
     durationMs: 0,
 };
+/**
+ * Return a fixture value the test established, failing loudly instead of asserting it away.
+ *
+ * @param value - The possibly absent fixture value.
+ * @param label - What the value is, for the failure message.
+ * @returns The value, known to be present.
+ */
+const defined = <A>(value: A | null | undefined, label: string): A => {
+    if (value === undefined || value === null) throw new Error(`Expected ${label} to be present.`);
+    return value;
+};
 const unavailable = Effect.fail(new StorageFailure({ operation: 'unavailable' }));
 /** Provide only commit/audit behavior; unrelated driver operations deliberately fail closed. */
 const fixture = (overrides: Partial<Storage['Type']> = {}): Storage['Type'] =>
@@ -84,7 +95,7 @@ const run = <A, E>(effect: Effect.Effect<A, E, Audit | Integrity>, storage = fix
     effect.pipe(
         Effect.provide(durable),
         Effect.provideService(Storage, storage),
-        Effect.provideService(CurrentTenant, { id: caller.tenant! })
+        Effect.provideService(CurrentTenant, { id: defined(caller.tenant, 'caller tenant') })
     );
 
 it.effect('durable bridge validates successful evidence and JSON output without a driver', /** Exercise bridge validation independently of persistence implementation. */ () =>

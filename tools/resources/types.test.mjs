@@ -75,8 +75,26 @@ const cases = [
  */
 const isError = (diagnostic) => diagnostic.category === ts.DiagnosticCategory.Error;
 
-/** The compiled cases, built on first use; see `compileCases`. */
-let compiled;
+/**
+ * Wrap a computation so the first successful call runs it and every later call returns the same result.
+ *
+ * @param {() => any} compute - The computation to run once.
+ * @returns {() => any} A function returning the computation's result, computing it on first use.
+ */
+const once = (compute) => {
+    const memo = [];
+    return (
+        /**
+         * Return the remembered result, computing it when no call has succeeded yet.
+         *
+         * @returns {any} The computation's result.
+         */
+        () => {
+            if (memo.length === 0) memo.push(compute());
+            return memo[0];
+        }
+    );
+};
 
 /**
  * Compile every case once, in one program, and keep each case's errors.
@@ -88,8 +106,7 @@ let compiled;
  *
  * @returns {Map<number, { path: string, diagnostics: Array<ts.Diagnostic> }>} Each case's file and errors, by case index.
  */
-const compileCases = () => {
-    if (compiled) return compiled;
+const buildCases = () => {
     mkdirSync(join(root, '.amp/in'), { recursive: true });
     const directory = mkdtempSync(join(root, '.amp/in/resource-types-'));
     try {
@@ -129,7 +146,7 @@ const compileCases = () => {
                  */
                 (file) => ts.getPreEmitDiagnostics(program, file).filter(isError)
             );
-        compiled = new Map(
+        return new Map(
             paths.map(
                 /**
                  * Pair a case with its errors and the shared ones.
@@ -152,14 +169,16 @@ const compileCases = () => {
                 ]
             )
         );
-        return compiled;
     } finally {
         rmSync(directory, { recursive: true, force: true });
     }
 };
 
+/** The compiled cases, built by {@link buildCases} on first use and shared by every case's test. */
+const compileCases = once(buildCases);
+
 for (const [index, [name, , code]] of cases.entries())
-    test(`resource compiler contract: ${name}`, /** Compile the case against the real contracts and expect its exact diagnostic, or none. */ () => {
+    await test(`resource compiler contract: ${name}`, /** Compile the case against the real contracts and expect its exact diagnostic, or none. */ () => {
         const { path, diagnostics } = compileCases().get(index);
         assert.equal(
             diagnostics.length,
@@ -192,6 +211,56 @@ for (const [index, [name, , code]] of cases.entries())
         }
     });
 
+/** The most syntax nodes one audited file may hold; a larger tree fails the audit rather than being cut short. */
+const MAX_AUDIT_NODES = 2_000_000;
+
+/**
+ * List a node and every node below it in depth-first source order, walking an explicit stack capped at
+ * {@link MAX_AUDIT_NODES} nodes.
+ *
+ * @param {ts.Node} top - The subtree to list.
+ * @returns {Array<ts.Node>} The root and its descendants, parents before children, siblings in source order.
+ */
+const subtree = (top) => {
+    const nodes = [];
+    const stack = [top];
+    while (stack.length > 0 && nodes.length < MAX_AUDIT_NODES) {
+        const node = stack.pop();
+        nodes.push(node);
+        const children = [];
+        ts.forEachChild(
+            node,
+            /**
+             * Collect one child; returning nothing keeps `forEachChild` iterating.
+             *
+             * @param {ts.Node} child - One direct child.
+             * @returns {void} Nothing.
+             */
+            (child) => {
+                children.push(child);
+            }
+        );
+        stack.push(...children.reverse());
+    }
+    if (stack.length > 0) throw new Error(`Type audit exceeded ${MAX_AUDIT_NODES} syntax nodes`);
+    return nodes;
+};
+
+/**
+ * Report whether a node writes `any`, `unknown`, `object`, `{}`, `Object`, `Function`, a cast or a non-null assertion.
+ *
+ * @param {ts.Node} node - One syntax node.
+ * @param {ts.SourceFile} ast - The file the node belongs to, used to read type text.
+ * @returns {boolean} Whether the node erases or asserts a type.
+ */
+const isErasedType = (node, ast) =>
+    [ts.SyntaxKind.AnyKeyword, ts.SyntaxKind.UnknownKeyword, ts.SyntaxKind.ObjectKeyword].includes(node.kind) ||
+    ts.isTypeAssertionExpression(node) ||
+    ts.isNonNullExpression(node) ||
+    (ts.isAsExpression(node) && node.type.getText(ast) !== 'const') ||
+    (ts.isTypeLiteralNode(node) && node.members.length === 0) ||
+    (ts.isTypeReferenceNode(node) && ['Object', 'Function'].includes(node.typeName.getText(ast)));
+
 /**
  * Assert that TypeScript text has no erased, placeholder or asserted types and no suppression comments.
  *
@@ -201,32 +270,34 @@ for (const [index, [name, , code]] of cases.entries())
 const preciseTypes = (path, text) => {
     const ast = ts.createSourceFile(path, text, ts.ScriptTarget.Latest, true);
     const findings = [];
-    /**
-     * Record `any`, `unknown`, `object`, `{}`, `Object`, `Function`, casts and non-null assertions below a node.
-     *
-     * @param {ts.Node} node - The subtree to audit.
-     */
-    const visit = (node) => {
-        if (
-            [ts.SyntaxKind.AnyKeyword, ts.SyntaxKind.UnknownKeyword, ts.SyntaxKind.ObjectKeyword].includes(node.kind) ||
-            ts.isTypeAssertionExpression(node) ||
-            ts.isNonNullExpression(node) ||
-            (ts.isAsExpression(node) && node.type.getText(ast) !== 'const') ||
-            (ts.isTypeLiteralNode(node) && node.members.length === 0) ||
-            (ts.isTypeReferenceNode(node) && ['Object', 'Function'].includes(node.typeName.getText(ast)))
-        )
+    for (const node of subtree(ast))
+        if (isErasedType(node, ast))
             findings.push(
                 `${path}:${ast.getLineAndCharacterOfPosition(node.getStart()).line + 1}: ${node.getText(ast)}`
             );
-        ts.forEachChild(node, visit);
-    };
-    visit(ast);
     assert.doesNotMatch(text, /@ts-(?:ignore|nocheck|expect-error)|eslint-disable|@effect-diagnostics[^\n]*:off/);
     assert.deepEqual(findings, []);
 };
 
 const testConfig = ts.readConfigFile(join(root, 'tests/resources/tsconfig.json'), ts.sys.readFile).config;
 const testOptions = ts.parseJsonConfigFileContent(testConfig, ts.sys, join(root, 'tests/resources')).options;
+
+/**
+ * Report whether a node is a variable, parameter, property or binding declaration whose name the checker types as `any`.
+ *
+ * @param {ts.Node} node - One syntax node.
+ * @param {ts.TypeChecker} checker - The program's type checker.
+ * @returns {boolean} Whether the node declares an `any`-typed name.
+ */
+const isAnyDeclaration = (node, checker) =>
+    (ts.isVariableDeclaration(node) ||
+        ts.isParameter(node) ||
+        ts.isPropertyDeclaration(node) ||
+        ts.isPropertySignature(node) ||
+        ts.isPropertyAssignment(node) ||
+        ts.isShorthandPropertyAssignment(node) ||
+        ts.isBindingElement(node)) &&
+    (checker.getTypeAtLocation(node.name).flags & ts.TypeFlags.Any) !== 0;
 
 /**
  * List every variable, parameter, property or binding declaration whose checked type is `any`, written or inferred.
@@ -244,33 +315,16 @@ const anyDeclarations = (files) => {
     for (const file of files) {
         const ast = program.getSourceFile(file);
         assert.ok(ast, file);
-        /**
-         * Record each declaration below a node whose name the checker types as `any`.
-         *
-         * @param {ts.Node} node - The subtree to audit.
-         */
-        const visit = (node) => {
-            if (
-                (ts.isVariableDeclaration(node) ||
-                    ts.isParameter(node) ||
-                    ts.isPropertyDeclaration(node) ||
-                    ts.isPropertySignature(node) ||
-                    ts.isPropertyAssignment(node) ||
-                    ts.isShorthandPropertyAssignment(node) ||
-                    ts.isBindingElement(node)) &&
-                (checker.getTypeAtLocation(node.name).flags & ts.TypeFlags.Any) !== 0
-            )
+        for (const node of subtree(ast))
+            if (isAnyDeclaration(node, checker))
                 findings.push(
                     `${file}:${ast.getLineAndCharacterOfPosition(node.getStart()).line + 1}: ${node.name.getText(ast)}`
                 );
-            ts.forEachChild(node, visit);
-        };
-        visit(ast);
     }
     return findings;
 };
 
-test('owned resource TypeScript and emitted contract declarations contain no erasure or unsafe assertions', /** Audit the resource sources, every resource test source and the declaration the contracts module actually emits. */ () => {
+await test('owned resource TypeScript and emitted contract declarations contain no erasure or unsafe assertions', /** Audit the resource sources, every resource test source and the declaration the contracts module actually emits. */ () => {
     const tests = readdirSync(join(root, 'tests/resources/src'))
         .filter(
             /**
@@ -340,7 +394,7 @@ test('owned resource TypeScript and emitted contract declarations contain no era
     assert.equal(declarations, 1);
 });
 
-test('strict type audit rejects erasure, casts, non-null, placeholders and suppressions', /** Prove the audit fails each unsafe shape and passes a precise one. */ () => {
+await test('strict type audit rejects erasure, casts, non-null, placeholders and suppressions', /** Prove the audit fails each unsafe shape and passes a precise one. */ () => {
     for (const source of [
         'type T = any',
         'type T = unknown',
@@ -360,7 +414,7 @@ test('strict type audit rejects erasure, casts, non-null, placeholders and suppr
     preciseTypes('positive.ts', 'type T = {readonly value:string}; const x = {value:"one"} as const');
 });
 
-test('checked type audit rejects inferred any bindings and accepts precise inference', /** Prove the checker pass fails an evolving and inherited `any` that the syntactic audit passes. */ () => {
+await test('checked type audit rejects inferred any bindings and accepts precise inference', /** Prove the checker pass fails an evolving and inherited `any` that the syntactic audit passes. */ () => {
     mkdirSync(join(root, '.amp/in'), { recursive: true });
     const directory = mkdtempSync(join(root, '.amp/in/resource-any-'));
     try {
@@ -377,7 +431,7 @@ test('checked type audit rejects inferred any bindings and accepts precise infer
     }
 });
 
-test(
+await test(
     'every active tracked tsconfig enforces strict type flags and ESLint rejects explicit any',
     /** Verify strict compiler flags across all active tsconfigs and the computed ESLint no-explicit-any error level. */ async () => {
         const tracked = execFileSync('git', ['ls-files', '*tsconfig*.json'], { cwd: root, encoding: 'utf8' })

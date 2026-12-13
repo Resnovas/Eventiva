@@ -71,6 +71,76 @@ const external = define('payments.refund', {
 });
 const specs = [read, write, external];
 
+/**
+ * Exercise complete surface parity plus isolated membership and metadata mismatches.
+ *
+ * @returns The Effect that runs these assertions.
+ */
+const verifySurfaceParity = () =>
+    Effect.gen(
+        /** Verify required surfaces expose exactly the inventory action names, versions and permissions. */ function* () {
+            const inventory = yield* validateInventory(specs);
+            const actions = inventory.map(
+                /**
+                 * Build the minimal consumer declaration needed for exact inventory parity.
+                 *
+                 * @param entry - One validated inventory entry.
+                 * @returns The surface declaration for that entry.
+                 */
+                (entry) => ({ id: entry.id, version: entry.version, permission: entry.permission })
+            );
+            yield* validateParity(inventory, { ui: actions, agent: actions }, ['ui', 'agent']);
+            yield* validateParity([], {}, []);
+            const first = actions[0] as SurfaceAction;
+            // Each mutation isolates a parity failure so missing authority metadata cannot pass as surface compatibility.
+            const cases = [
+                { inventory, surfaces: { ui: actions }, required: ['ui', 'agent'], reason: 'Missing surface' },
+                { inventory, surfaces: { ui: actions.slice(1) }, required: ['ui'], reason: 'Missing action' },
+                {
+                    inventory,
+                    surfaces: { ui: [...actions, first] },
+                    required: ['ui'],
+                    reason: 'Duplicate action',
+                },
+                {
+                    inventory,
+                    surfaces: { ui: [{ ...first, id: 'unknown.action' }] },
+                    required: ['ui'],
+                    reason: 'Unknown action',
+                },
+                {
+                    inventory,
+                    surfaces: { ui: [{ ...first, permission: undefined } as unknown as SurfaceAction] },
+                    required: ['ui'],
+                    reason: 'Missing or mismatched permission',
+                },
+                {
+                    inventory,
+                    surfaces: { ui: [{ ...first, permission: 'wrong.permission' }] },
+                    required: ['ui'],
+                    reason: 'Missing or mismatched permission',
+                },
+                {
+                    inventory,
+                    surfaces: { ui: [{ ...first, version: 99 }] },
+                    required: ['ui'],
+                    reason: 'Mismatched version',
+                },
+                {
+                    inventory: [...inventory, ...inventory],
+                    surfaces: {},
+                    required: [],
+                    reason: 'Duplicate action',
+                },
+            ];
+            for (const item of cases) {
+                const error = yield* Effect.flip(validateParity(item.inventory, item.surfaces, item.required));
+                expect(error).toBeInstanceOf(InventoryParityError);
+                expect(error.reason).toBe(item.reason);
+            }
+        }
+    );
+
 describe('portable action inventory', /** Cover schema-free published metadata, provider conversion and exact consumer surface parity. */ () => {
     it.effect(
         'keeps compatible defaults and explicit policy metadata without handlers or Effect schemas',
@@ -243,77 +313,145 @@ describe('portable action inventory', /** Cover schema-free published metadata, 
 
     it.effect(
         'checks exact surface parity and required surfaces',
-        /**
-         * Exercise complete surface parity plus isolated membership and metadata mismatches.
-         *
-         * @returns The Effect that runs these assertions.
-         */
-        () =>
-            Effect.gen(
-                /** Verify required surfaces expose exactly the inventory action names, versions and permissions. */ function* () {
-                    const inventory = yield* validateInventory(specs);
-                    const actions = inventory.map(
-                        /**
-                         * Build the minimal consumer declaration needed for exact inventory parity.
-                         *
-                         * @param entry - One validated inventory entry.
-                         * @returns The surface declaration for that entry.
-                         */
-                        (entry) => ({ id: entry.id, version: entry.version, permission: entry.permission })
-                    );
-                    yield* validateParity(inventory, { ui: actions, agent: actions }, ['ui', 'agent']);
-                    yield* validateParity([], {}, []);
-                    const first = actions[0] as SurfaceAction;
-                    // Each mutation isolates a parity failure so missing authority metadata cannot pass as surface compatibility.
-                    const cases = [
-                        { inventory, surfaces: { ui: actions }, required: ['ui', 'agent'], reason: 'Missing surface' },
-                        { inventory, surfaces: { ui: actions.slice(1) }, required: ['ui'], reason: 'Missing action' },
-                        {
-                            inventory,
-                            surfaces: { ui: [...actions, first] },
-                            required: ['ui'],
-                            reason: 'Duplicate action',
-                        },
-                        {
-                            inventory,
-                            surfaces: { ui: [{ ...first, id: 'unknown.action' }] },
-                            required: ['ui'],
-                            reason: 'Unknown action',
-                        },
-                        {
-                            inventory,
-                            surfaces: { ui: [{ ...first, permission: undefined } as unknown as SurfaceAction] },
-                            required: ['ui'],
-                            reason: 'Missing or mismatched permission',
-                        },
-                        {
-                            inventory,
-                            surfaces: { ui: [{ ...first, permission: 'wrong.permission' }] },
-                            required: ['ui'],
-                            reason: 'Missing or mismatched permission',
-                        },
-                        {
-                            inventory,
-                            surfaces: { ui: [{ ...first, version: 99 }] },
-                            required: ['ui'],
-                            reason: 'Mismatched version',
-                        },
-                        {
-                            inventory: [...inventory, ...inventory],
-                            surfaces: {},
-                            required: [],
-                            reason: 'Duplicate action',
-                        },
-                    ];
-                    for (const item of cases) {
-                        const error = yield* Effect.flip(validateParity(item.inventory, item.surfaces, item.required));
-                        expect(error).toBeInstanceOf(InventoryParityError);
-                        expect(error.reason).toBe(item.reason);
-                    }
-                }
-            )
+        verifySurfaceParity
     );
 });
+
+/**
+ * Exercise constraint preservation alongside malformed, conflicting and provider-incompatible refinements.
+ *
+ * @returns The Effect that runs these assertions.
+ */
+const verifyConstraintConversion = () =>
+    Effect.gen(
+        /** Verify supported bounds survive conversion and unsupported annotations fail explicitly rather than weakening validation. */ function* () {
+            // Positive controls establish supported constraints before checking profile limits and malformed annotations.
+            const bounded = Schema.String.pipe(Schema.minLength(2), Schema.maxLength(9), Schema.pattern(/abc/));
+            expect(yield* make(bounded, 'openai')).toMatchObject({
+                minLength: 2,
+                maxLength: 9,
+                pattern: 'abc',
+            });
+            expect(yield* make(Schema.Number.pipe(Schema.greaterThan(0)), 'anthropic')).toMatchObject({
+                exclusiveMinimum: 0,
+            });
+            expect(
+                yield* make(Schema.Array(Schema.Boolean).pipe(Schema.minItems(2)), 'anthropic')
+            ).toMatchObject({
+                minItems: 2,
+            });
+            expect(
+                yield* make(Schema.Number.pipe(Schema.between(0, 20), Schema.int()), 'openai')
+            ).toMatchObject({
+                type: 'integer',
+                minimum: 0,
+                maximum: 20,
+            });
+            expect(yield* make(Schema.Int, 'google')).toMatchObject({
+                minimum: Number.MIN_SAFE_INTEGER,
+                maximum: Number.MAX_SAFE_INTEGER,
+            });
+            expect(yield* Effect.flip(make(bounded, 'google'))).toMatchObject({
+                reason: 'Unsupported string keyword: minLength',
+            });
+            expect(
+                yield* Effect.flip(make(Schema.String.pipe(Schema.minLength(2), Schema.minLength(4)), 'openai'))
+            ).toMatchObject({ reason: 'Conflicting composed constraint: minLength' });
+            const date = Schema.String.pipe(
+                Schema.filter(
+                    /**
+                     * Accept runtime values so this fixture isolates the supported format annotation.
+                     *
+                     * @returns Always true, so every value passes.
+                     */
+                    () => true,
+                    { jsonSchema: { format: 'date-time' } }
+                )
+            );
+            expect(yield* make(date, 'google')).toMatchObject({ format: 'date-time' });
+            const customFormat = Schema.String.pipe(
+                Schema.filter(
+                    /**
+                     * Isolate an unsupported format annotation without adding a runtime predicate restriction.
+                     *
+                     * @returns Always true, so every value passes.
+                     */
+                    () => true,
+                    { jsonSchema: { format: 'custom' } }
+                )
+            );
+            expect(yield* Effect.flip(make(customFormat, 'openai'))).toMatchObject({
+                reason: 'Unsupported format: custom',
+            });
+            const illegal = Schema.Boolean.pipe(
+                Schema.filter(
+                    /**
+                     * Isolate a string-only keyword attached illegally to a boolean schema.
+                     *
+                     * @returns Always true, so every value passes.
+                     */
+                    () => true,
+                    { jsonSchema: { pattern: 'yes' } }
+                )
+            );
+            expect(yield* Effect.flip(make(illegal, 'openai'))).toMatchObject({
+                reason: 'Unsupported boolean keyword: pattern',
+            });
+            expect(
+                yield* Effect.flip(make(Schema.String.pipe(Schema.pattern(/abc/i)), 'openai'))
+            ).toMatchObject({
+                reason: 'Regular expression flags are unsupported',
+            });
+            const empty = Schema.String.pipe(
+                Schema.filter(
+                    /**
+                     * Supply no runtime restriction so rejection depends on the empty refinement annotation.
+                     *
+                     * @returns Always true, so every value passes.
+                     */
+                    () => true,
+                    { jsonSchema: {} }
+                )
+            );
+            expect(yield* Effect.flip(make(empty, 'openai'))).toMatchObject({
+                reason: 'Empty refinement annotation',
+            });
+            for (const jsonSchema of [
+                { minLength: -1 },
+                { minLength: 1.5 },
+                { minLength: Infinity },
+                { minLength: 'short' },
+                { pattern: 1 },
+            ]) {
+                const malformed = Schema.String.pipe(
+                    Schema.filter(
+                        /**
+                         * Isolate the current malformed annotation from runtime predicate behavior.
+                         *
+                         * @returns Always true, so every value passes.
+                         */
+                        () => true,
+                        { jsonSchema }
+                    )
+                );
+                expect(yield* Effect.flip(make(malformed, 'openai'))).toBeInstanceOf(UnsupportedSchema);
+            }
+            const zeroMultiple = Schema.Number.pipe(
+                Schema.filter(
+                    /**
+                     * Isolate the invalid zero divisor in the portable numeric constraint annotation.
+                     *
+                     * @returns Always true, so every value passes.
+                     */
+                    () => true,
+                    { jsonSchema: { multipleOf: 0 } }
+                )
+            );
+            expect(yield* Effect.flip(make(zeroMultiple, 'openai'))).toMatchObject({
+                reason: 'Invalid constraint: multipleOf',
+            });
+        }
+    );
 
 describe('conservative provider JSON Schema', /** Cover the intentionally bounded cross-provider schema vocabulary and typed refusals. */ () => {
     it.effect(
@@ -411,140 +549,6 @@ describe('conservative provider JSON Schema', /** Cover the intentionally bounde
 
     it.effect(
         'preserves supported constraints and rejects profile-incompatible or conflicting constraints',
-        /**
-         * Exercise constraint preservation alongside malformed, conflicting and provider-incompatible refinements.
-         *
-         * @returns The Effect that runs these assertions.
-         */
-        () =>
-            Effect.gen(
-                /** Verify supported bounds survive conversion and unsupported annotations fail explicitly rather than weakening validation. */ function* () {
-                    // Positive controls establish supported constraints before checking profile limits and malformed annotations.
-                    const bounded = Schema.String.pipe(Schema.minLength(2), Schema.maxLength(9), Schema.pattern(/abc/));
-                    expect(yield* make(bounded, 'openai')).toMatchObject({
-                        minLength: 2,
-                        maxLength: 9,
-                        pattern: 'abc',
-                    });
-                    expect(yield* make(Schema.Number.pipe(Schema.greaterThan(0)), 'anthropic')).toMatchObject({
-                        exclusiveMinimum: 0,
-                    });
-                    expect(
-                        yield* make(Schema.Array(Schema.Boolean).pipe(Schema.minItems(2)), 'anthropic')
-                    ).toMatchObject({
-                        minItems: 2,
-                    });
-                    expect(
-                        yield* make(Schema.Number.pipe(Schema.between(0, 20), Schema.int()), 'openai')
-                    ).toMatchObject({
-                        type: 'integer',
-                        minimum: 0,
-                        maximum: 20,
-                    });
-                    expect(yield* make(Schema.Int, 'google')).toMatchObject({
-                        minimum: Number.MIN_SAFE_INTEGER,
-                        maximum: Number.MAX_SAFE_INTEGER,
-                    });
-                    expect(yield* Effect.flip(make(bounded, 'google'))).toMatchObject({
-                        reason: 'Unsupported string keyword: minLength',
-                    });
-                    expect(
-                        yield* Effect.flip(make(Schema.String.pipe(Schema.minLength(2), Schema.minLength(4)), 'openai'))
-                    ).toMatchObject({ reason: 'Conflicting composed constraint: minLength' });
-                    const date = Schema.String.pipe(
-                        Schema.filter(
-                            /**
-                             * Accept runtime values so this fixture isolates the supported format annotation.
-                             *
-                             * @returns Always true, so every value passes.
-                             */
-                            () => true,
-                            { jsonSchema: { format: 'date-time' } }
-                        )
-                    );
-                    expect(yield* make(date, 'google')).toMatchObject({ format: 'date-time' });
-                    const customFormat = Schema.String.pipe(
-                        Schema.filter(
-                            /**
-                             * Isolate an unsupported format annotation without adding a runtime predicate restriction.
-                             *
-                             * @returns Always true, so every value passes.
-                             */
-                            () => true,
-                            { jsonSchema: { format: 'custom' } }
-                        )
-                    );
-                    expect(yield* Effect.flip(make(customFormat, 'openai'))).toMatchObject({
-                        reason: 'Unsupported format: custom',
-                    });
-                    const illegal = Schema.Boolean.pipe(
-                        Schema.filter(
-                            /**
-                             * Isolate a string-only keyword attached illegally to a boolean schema.
-                             *
-                             * @returns Always true, so every value passes.
-                             */
-                            () => true,
-                            { jsonSchema: { pattern: 'yes' } }
-                        )
-                    );
-                    expect(yield* Effect.flip(make(illegal, 'openai'))).toMatchObject({
-                        reason: 'Unsupported boolean keyword: pattern',
-                    });
-                    expect(
-                        yield* Effect.flip(make(Schema.String.pipe(Schema.pattern(/abc/i)), 'openai'))
-                    ).toMatchObject({
-                        reason: 'Regular expression flags are unsupported',
-                    });
-                    const empty = Schema.String.pipe(
-                        Schema.filter(
-                            /**
-                             * Supply no runtime restriction so rejection depends on the empty refinement annotation.
-                             *
-                             * @returns Always true, so every value passes.
-                             */
-                            () => true,
-                            { jsonSchema: {} }
-                        )
-                    );
-                    expect(yield* Effect.flip(make(empty, 'openai'))).toMatchObject({
-                        reason: 'Empty refinement annotation',
-                    });
-                    for (const jsonSchema of [
-                        { minLength: -1 },
-                        { minLength: 1.5 },
-                        { minLength: Infinity },
-                        { minLength: 'short' },
-                        { pattern: 1 },
-                    ]) {
-                        const malformed = Schema.String.pipe(
-                            Schema.filter(
-                                /**
-                                 * Isolate the current malformed annotation from runtime predicate behavior.
-                                 *
-                                 * @returns Always true, so every value passes.
-                                 */
-                                () => true,
-                                { jsonSchema }
-                            )
-                        );
-                        expect(yield* Effect.flip(make(malformed, 'openai'))).toBeInstanceOf(UnsupportedSchema);
-                    }
-                    const zeroMultiple = Schema.Number.pipe(
-                        Schema.filter(
-                            /**
-                             * Isolate the invalid zero divisor in the portable numeric constraint annotation.
-                             *
-                             * @returns Always true, so every value passes.
-                             */
-                            () => true,
-                            { jsonSchema: { multipleOf: 0 } }
-                        )
-                    );
-                    expect(yield* Effect.flip(make(zeroMultiple, 'openai'))).toMatchObject({
-                        reason: 'Invalid constraint: multipleOf',
-                    });
-                }
-            )
+        verifyConstraintConversion
     );
 });

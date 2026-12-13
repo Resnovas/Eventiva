@@ -172,6 +172,103 @@ describe('bounded bootstrap journal validation', /** Reject diagnostic data inde
     });
 });
 
+/**
+ * Exercise the configured file sink through the executable with a scoped disposable directory.
+ *
+ * @returns The scenario that runs the server with a file sink and reads the persisted records.
+ */
+const flushFileLayerBeforeExit = () =>
+    Effect.gen(
+        /** Read persisted diagnostics after process exit to verify draining and lock-file cleanup. */ function* () {
+            const fs = yield* FileSystem.FileSystem;
+            const directory = yield* fs.makeTempDirectoryScoped();
+            const result = yield* launch({ telemetryFile_directory: directory });
+            expect(result.error, launchFailureContext(result)).toBeUndefined();
+            expect(result.status).toBe(0);
+            expect(result.stderr).toBe('');
+            const files = yield* fs.readDirectory(directory);
+            expect(files).toHaveLength(1);
+            expect(files[0]).toMatch(/^\d{4}-\d{2}-\d{2}\.000000\.jsonl$/);
+            const text = yield* fs.readFileString(`${directory}/${files[0]}`);
+            // Validate persisted records independently of the console projection before comparing their rendered forms.
+            const records = yield* Effect.forEach(
+                text.trimEnd().split('\n'),
+                /**
+                 * Decode each persisted JSON line through the public telemetry schema.
+                 *
+                 * @param line - One persisted JSON line.
+                 * @returns An effect yielding the decoded record, or failing when the line does not match the schema.
+                 */
+                (line) => Schema.decode(Schema.parseJson(TelemetryRecord))(line)
+            );
+            expect(
+                records.map(
+                    /**
+                     * Preserve emission order when checking which diagnostics reached disk.
+                     *
+                     * @param root0 - One decoded telemetry record.
+                     * @param root0.code - Diagnostic code of the record.
+                     * @returns The diagnostic code.
+                     */
+                    ({ code }) => code
+                )
+            ).toEqual(['diagnostic.unavailable', 'diagnostic.registered', 'diagnostic.startup']);
+            expect(
+                records.map(
+                    /**
+                     * Distinguish log diagnostics from the completed startup span.
+                     *
+                     * @param root0 - One decoded telemetry record.
+                     * @param root0.signal - Whether the record is a log or a span.
+                     * @returns The record kind.
+                     */
+                    ({ signal }) => signal
+                )
+            ).toEqual(['log', 'log', 'span']);
+            expect(
+                records.map(
+                    /**
+                     * Compare completion states independently from record codes and signal kinds.
+                     *
+                     * @param root0 - One decoded telemetry record.
+                     * @param root0.outcome - Completion state of the record.
+                     * @returns The completion state.
+                     */
+                    ({ outcome }) => outcome
+                )
+            ).toEqual(['none', 'none', 'succeeded']);
+            expect(
+                new Set(
+                    records.map(
+                        /**
+                         * Require all persisted records to share one startup trace.
+                         *
+                         * @param root0 - One decoded telemetry record.
+                         * @param root0.traceId - Trace the record belongs to.
+                         * @returns The trace identifier.
+                         */
+                        ({ traceId }) => traceId
+                    )
+                ).size
+            ).toBe(1);
+            expect(records[0]?.traceId).toMatch(/^[a-f0-9]{32}$/);
+            expect(records[0]?.spanId).toBe(records[2]?.spanId);
+            expect(
+                records.every(
+                    /**
+                     * Reject unexpected diagnostic attributes rather than snapshotting arbitrary payloads.
+                     *
+                     * @param root0 - One decoded telemetry record.
+                     * @param root0.attributes - Attributes carried by the record.
+                     * @returns Whether the record carries no attributes.
+                     */
+                    ({ attributes }) => Object.keys(attributes).length === 0
+                )
+            ).toBe(true);
+            expect(result.stdout).toBe(`${records.map(formatConsoleRecord).join('\n')}\n`);
+        }
+    ).pipe(Effect.scoped, Effect.provide(NodeFileSystem.layer));
+
 describe('real diagnostic server telemetry composition', /** Cover real process exit and scoped sinks independently of in-process service checks. @agent-optimization reviewed=2026-11-20; result=best-found; evidence=docs/core-qualification/telemetry-timeouts.md#function-optimization-review */ () => {
     // Child launches use isolated configuration so these checks exercise bootstrap and finalization, not host credentials.
     it.effect(
@@ -267,102 +364,7 @@ describe('real diagnostic server telemetry composition', /** Cover real process 
     childTest(
         'flushes the real file layer before process exit and releases its scoped lock',
         [2300],
-        /**
-         * Exercise the configured file sink through the executable with a scoped disposable directory.
-         *
-         * @returns The scenario that runs the server with a file sink and reads the persisted records.
-         */
-        () =>
-            Effect.gen(
-                /** Read persisted diagnostics after process exit to verify draining and lock-file cleanup. */ function* () {
-                    const fs = yield* FileSystem.FileSystem;
-                    const directory = yield* fs.makeTempDirectoryScoped();
-                    const result = yield* launch({ telemetryFile_directory: directory });
-                    expect(result.error, launchFailureContext(result)).toBeUndefined();
-                    expect(result.status).toBe(0);
-                    expect(result.stderr).toBe('');
-                    const files = yield* fs.readDirectory(directory);
-                    expect(files).toHaveLength(1);
-                    expect(files[0]).toMatch(/^\d{4}-\d{2}-\d{2}\.000000\.jsonl$/);
-                    const text = yield* fs.readFileString(`${directory}/${files[0]}`);
-                    // Validate persisted records independently of the console projection before comparing their rendered forms.
-                    const records = yield* Effect.forEach(
-                        text.trimEnd().split('\n'),
-                        /**
-                         * Decode each persisted JSON line through the public telemetry schema.
-                         *
-                         * @param line - One persisted JSON line.
-                         * @returns An effect yielding the decoded record, or failing when the line does not match the schema.
-                         */
-                        (line) => Schema.decode(Schema.parseJson(TelemetryRecord))(line)
-                    );
-                    expect(
-                        records.map(
-                            /**
-                             * Preserve emission order when checking which diagnostics reached disk.
-                             *
-                             * @param root0 - One decoded telemetry record.
-                             * @param root0.code - Diagnostic code of the record.
-                             * @returns The diagnostic code.
-                             */
-                            ({ code }) => code
-                        )
-                    ).toEqual(['diagnostic.unavailable', 'diagnostic.registered', 'diagnostic.startup']);
-                    expect(
-                        records.map(
-                            /**
-                             * Distinguish log diagnostics from the completed startup span.
-                             *
-                             * @param root0 - One decoded telemetry record.
-                             * @param root0.signal - Whether the record is a log or a span.
-                             * @returns The record kind.
-                             */
-                            ({ signal }) => signal
-                        )
-                    ).toEqual(['log', 'log', 'span']);
-                    expect(
-                        records.map(
-                            /**
-                             * Compare completion states independently from record codes and signal kinds.
-                             *
-                             * @param root0 - One decoded telemetry record.
-                             * @param root0.outcome - Completion state of the record.
-                             * @returns The completion state.
-                             */
-                            ({ outcome }) => outcome
-                        )
-                    ).toEqual(['none', 'none', 'succeeded']);
-                    expect(
-                        new Set(
-                            records.map(
-                                /**
-                                 * Require all persisted records to share one startup trace.
-                                 *
-                                 * @param root0 - One decoded telemetry record.
-                                 * @param root0.traceId - Trace the record belongs to.
-                                 * @returns The trace identifier.
-                                 */
-                                ({ traceId }) => traceId
-                            )
-                        ).size
-                    ).toBe(1);
-                    expect(records[0]?.traceId).toMatch(/^[a-f0-9]{32}$/);
-                    expect(records[0]?.spanId).toBe(records[2]?.spanId);
-                    expect(
-                        records.every(
-                            /**
-                             * Reject unexpected diagnostic attributes rather than snapshotting arbitrary payloads.
-                             *
-                             * @param root0 - One decoded telemetry record.
-                             * @param root0.attributes - Attributes carried by the record.
-                             * @returns Whether the record carries no attributes.
-                             */
-                            ({ attributes }) => Object.keys(attributes).length === 0
-                        )
-                    ).toBe(true);
-                    expect(result.stdout).toBe(`${records.map(formatConsoleRecord).join('\n')}\n`);
-                }
-            ).pipe(Effect.scoped, Effect.provide(NodeFileSystem.layer))
+        flushFileLayerBeforeExit
     );
 
     childTest(

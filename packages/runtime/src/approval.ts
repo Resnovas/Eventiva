@@ -88,15 +88,132 @@ export const prepareApproval = (action: ActionBinding, input: JsonValue, caller:
         )
     );
 
+/** The routed approval provider every lifecycle operation runs against. */
+type ApprovalStoreService = Context.Tag.Service<typeof ApprovalStore>;
+
+/** The trailing positional consent arguments of `issueApproval`: write key, tenant settings and the reviewed deadline. */
+type IssueConsent = readonly [
+    writeKey: string,
+    settings: typeof ApprovalSettings.Encoded,
+    /** Preserve the exact deadline reviewed by the human; trusted completions may shorten, never extend, the live cap. */
+    reviewedExpiresAt?: number,
+];
+
+/** One human decision to persist: the live binding, its input, the executing principal and the consent arguments. */
+interface IssueRequest {
+    readonly action: ActionBinding;
+    readonly input: JsonValue;
+    readonly principal: CallerIdentity;
+    readonly writeKey: string;
+    readonly settings: typeof ApprovalSettings.Encoded;
+    readonly reviewedExpiresAt: number | undefined;
+}
+
+/**
+ * Decide whether a resolved human may consent for a resolved executing principal in the routed tenant.
+ *
+ * @param human - The live interactive caller.
+ * @param actor - The live executing principal.
+ * @param storeTenant - The routed approval provider's tenant.
+ * @param identityTenant - The routed identity store's tenant.
+ * @returns True only for a direct human in the same tenant acting for itself or for its own delegated agent.
+ */
+const mayConsent = (human: CallerIdentity, actor: CallerIdentity, storeTenant: string, identityTenant: string) =>
+    human.kind === 'human' &&
+    human.onBehalfOf === undefined &&
+    human.tenant === storeTenant &&
+    actor.tenant === storeTenant &&
+    identityTenant === storeTenant &&
+    (actor.subject === human.subject ||
+        (['first-party-agent', 'external-agent'].includes(actor.kind) && actor.onBehalfOf === human.subject));
+
+/**
+ * Compute the approval deadline from tenant policy, the live session and the human-reviewed deadline.
+ *
+ * @param lifetimeMs - The configured approval lifetime.
+ * @param sessionExpiresAt - When the consenting session ends.
+ * @param now - The current time.
+ * @param reviewedExpiresAt - The deadline the human reviewed, if any.
+ * @returns The deadline, failing invalid for an unrepresentable policy deadline and expired for an unusable one.
+ */
+const approvalExpiry = (
+    lifetimeMs: number,
+    sessionExpiresAt: number,
+    now: number,
+    reviewedExpiresAt: number | undefined
+): Effect.Effect<number, ApprovalFailure> => {
+    const policyDeadline = now + lifetimeMs;
+    if (!Number.isSafeInteger(policyDeadline)) return Effect.fail(new ApprovalFailure({ reason: 'invalid' }));
+    const cap = Math.min(policyDeadline, sessionExpiresAt);
+    const expiresAt = reviewedExpiresAt ?? cap;
+    if (!Number.isSafeInteger(expiresAt) || expiresAt <= now || expiresAt > cap)
+        return Effect.fail(new ApprovalFailure({ reason: 'expired' }));
+    return Effect.succeed(expiresAt);
+};
+
+/**
+ * Resolve both the interactive human and executing principal before deriving server-owned evidence.
+ *
+ * @param store - The routed approval provider whose transaction this runs in.
+ * @param request - The decision to persist.
+ * @returns The persisted approval record.
+ */
+const issueInTransaction = (store: ApprovalStoreService, request: IssueRequest) =>
+    Effect.gen(
+        /** Resolve both the interactive human and executing principal before deriving server-owned evidence. */
+        function* () {
+            const { action, input, writeKey } = request;
+            const identity = yield* IdentityResolver;
+            const identities = yield* IdentityStore;
+            const human = yield* identity.resolve(yield* Caller);
+            const actor = yield* identity.resolve(request.principal);
+            if (!mayConsent(human, actor, store.tenant, identities.tenant)) return yield* denied();
+            const configured = yield* decode(ApprovalSettings, request.settings);
+            // Both parties need live target authority; consent does not grant the agent otherwise missing permissions.
+            yield* prepareApproval(action, input, human, writeKey);
+            const target = yield* prepareApproval(action, input, actor, writeKey);
+            const session = (yield* identities.get('session', human.session))?.value;
+            const now = yield* Clock.currentTimeMillis;
+            if (
+                !session?.active ||
+                session.subject !== human.subject ||
+                session.delegation !== null ||
+                session.expiresAt <= now
+            )
+                return yield* denied();
+            const expiresAt = yield* approvalExpiry(
+                configured.lifetimeMs,
+                session.expiresAt,
+                now,
+                request.reviewedExpiresAt
+            );
+            const record = yield* decode(ApprovalRecord, {
+                schemaVersion: 1,
+                id: yield* store.nextId,
+                revision: 0,
+                binding: target.binding,
+                ...(target.eventScope === undefined ? {} : { eventScope: target.eventScope }),
+                approver: human,
+                issuedAt: now,
+                expiresAt,
+                limits: target.limits,
+                stepUp: false,
+                retention: configured.retention,
+                retainUntil: approvalRetentionEnd(expiresAt, configured.retention),
+                usedAt: null,
+                revokedAt: null,
+            });
+            yield* store.save(record, human, 'issued');
+            return record;
+        }
+    );
+
 /** Issue only at trusted explicit human-consent completion using the authoritative registered binding, never a public mint API. */
 export const issueApproval = (
     action: ActionBinding,
     input: JsonValue,
     principal: CallerIdentity,
-    writeKey: string,
-    settings: typeof ApprovalSettings.Encoded,
-    /** Preserve the exact deadline reviewed by the human; trusted completions may shorten, never extend, the live cap. */
-    reviewedExpiresAt?: number
+    ...[writeKey, settings, reviewedExpiresAt]: IssueConsent
 ) =>
     Effect.gen(
         /** Compute and persist one exact human decision under the shared identity/proof transaction guard. */
@@ -104,64 +221,7 @@ export const issueApproval = (
             // Select the routed provider before acquiring its authority guard, never from an untrusted tenant field.
             const store = yield* ApprovalStore;
             return yield* store.transaction(
-                Effect.gen(
-                    /** Resolve both the interactive human and executing principal before deriving server-owned evidence. */
-                    function* () {
-                        const identity = yield* IdentityResolver;
-                        const identities = yield* IdentityStore;
-                        const human = yield* identity.resolve(yield* Caller);
-                        const actor = yield* identity.resolve(principal);
-                        if (
-                            human.kind !== 'human' ||
-                            human.onBehalfOf !== undefined ||
-                            human.tenant !== store.tenant ||
-                            actor.tenant !== store.tenant ||
-                            identities.tenant !== store.tenant ||
-                            (actor.subject !== human.subject &&
-                                (!['first-party-agent', 'external-agent'].includes(actor.kind) ||
-                                    actor.onBehalfOf !== human.subject))
-                        )
-                            return yield* denied();
-                        const configured = yield* decode(ApprovalSettings, settings);
-                        // Both parties need live target authority; consent does not grant the agent otherwise missing permissions.
-                        yield* prepareApproval(action, input, human, writeKey);
-                        const target = yield* prepareApproval(action, input, actor, writeKey);
-                        const session = (yield* identities.get('session', human.session))?.value;
-                        const now = yield* Clock.currentTimeMillis;
-                        if (
-                            !session?.active ||
-                            session.subject !== human.subject ||
-                            session.delegation !== null ||
-                            session.expiresAt <= now
-                        )
-                            return yield* denied();
-                        const policyDeadline = now + configured.lifetimeMs;
-                        if (!Number.isSafeInteger(policyDeadline))
-                            return yield* new ApprovalFailure({ reason: 'invalid' });
-                        const cap = Math.min(policyDeadline, session.expiresAt);
-                        const expiresAt = reviewedExpiresAt ?? cap;
-                        if (!Number.isSafeInteger(expiresAt) || expiresAt <= now || expiresAt > cap)
-                            return yield* new ApprovalFailure({ reason: 'expired' });
-                        const record = yield* decode(ApprovalRecord, {
-                            schemaVersion: 1,
-                            id: yield* store.nextId,
-                            revision: 0,
-                            binding: target.binding,
-                            ...(target.eventScope === undefined ? {} : { eventScope: target.eventScope }),
-                            approver: human,
-                            issuedAt: now,
-                            expiresAt,
-                            limits: target.limits,
-                            stepUp: false,
-                            retention: configured.retention,
-                            retainUntil: approvalRetentionEnd(expiresAt, configured.retention),
-                            usedAt: null,
-                            revokedAt: null,
-                        });
-                        yield* store.save(record, human, 'issued');
-                        return record;
-                    }
-                )
+                issueInTransaction(store, { action, input, principal, writeKey, settings, reviewedExpiresAt })
             );
         }
     ).pipe(
@@ -171,6 +231,89 @@ export const issueApproval = (
         )
     );
 
+/**
+ * Check that a stored record still exists, is not revoked and is inside its validity window.
+ *
+ * @param record - The stored record, if any.
+ * @returns The live record, or a missing, revoked or expired failure.
+ */
+const liveRecord = (record: ApprovalRecord | undefined) =>
+    Effect.gen(
+        /** Refuse absent, revoked or out-of-window proof before resolving any identity. */
+        function* () {
+            if (!record) return yield* new ApprovalFailure({ reason: 'missing' });
+            if (record.revokedAt !== null) return yield* new ApprovalFailure({ reason: 'revoked' });
+            const now = yield* Clock.currentTimeMillis;
+            if (record.issuedAt > now || record.expiresAt <= now)
+                return yield* new ApprovalFailure({ reason: 'expired' });
+            return record;
+        }
+    );
+
+/**
+ * Decide whether a live caller may use proof consented by a live human in the routed tenant.
+ *
+ * @param caller - The live executing caller.
+ * @param human - The live consenting human.
+ * @param tenant - The routed approval provider's tenant.
+ * @returns True when both are in the tenant and an agent caller acts for the consenting human.
+ */
+const mayUse = (caller: CallerIdentity, human: CallerIdentity, tenant: string) =>
+    caller.tenant === tenant &&
+    human.kind === 'human' &&
+    human.tenant === tenant &&
+    (!['first-party-agent', 'external-agent'].includes(caller.kind) || caller.onBehalfOf === human.subject);
+
+/**
+ * Check that every live policy bound fits within the consented limit for the same key.
+ *
+ * @param limits - The live bounds derived from the current target.
+ * @param consented - The limits recorded with the consent.
+ * @returns True when every live amount is finite, non-negative and covered.
+ */
+const withinLimits = (limits: Readonly<Record<string, number>>, consented: Readonly<Record<string, number>>) =>
+    Object.entries(limits).every(
+        /** Each live amount needs a recorded limit at least as large. */
+        ([key, amount]) => {
+            const limit = consented[key];
+            return Number.isFinite(amount) && amount >= 0 && limit !== undefined && limit >= amount;
+        }
+    );
+
+/**
+ * Refresh both actor and consenting human, then compare canonical input and write identity.
+ *
+ * @param store - The routed approval provider whose transaction this runs in.
+ * @param id - The opaque approval id.
+ * @param target - The live action, input and write key to check against.
+ * @returns The matching live record.
+ */
+const lookupInTransaction = (
+    store: ApprovalStoreService,
+    id: string,
+    target: { readonly action: ActionBinding; readonly input: JsonValue; readonly writeKey: string }
+) =>
+    Effect.gen(
+        /** Refresh both actor and consenting human, then compare canonical input and write identity. */
+        function* () {
+            // Repeating live resolution matters on replay: each replay records a fresh invocation receipt while the committed action_commit receipt stays immutable.
+            const identity = yield* IdentityResolver;
+            const record = yield* liveRecord(yield* store.get(id));
+            const caller = yield* identity.resolve(yield* Caller);
+            const human = yield* identity.resolve(record.approver);
+            if (!mayUse(caller, human, store.tenant)) return yield* denied();
+            yield* prepareApproval(target.action, target.input, human, target.writeKey);
+            const prepared = yield* prepareApproval(target.action, target.input, caller, target.writeKey);
+            if (
+                JSON.stringify(record.binding) !== JSON.stringify(prepared.binding) ||
+                JSON.stringify(record.eventScope) !== JSON.stringify(prepared.eventScope) ||
+                !withinLimits(prepared.limits, record.limits)
+            )
+                return yield* new ApprovalFailure({ reason: 'binding' });
+            return record;
+        }
+    );
+
 /** Look up exact proof with live identity/delegation/permissions; callers must use the currently registered binding each time. */
 export const lookupApproval = (id: string, action: ActionBinding, input: JsonValue, writeKey: string) =>
     Effect.gen(
@@ -178,44 +321,7 @@ export const lookupApproval = (id: string, action: ActionBinding, input: JsonVal
         function* () {
             // Nested provider transactions retain the same fiber's tenant SQL connection and authority lock.
             const store = yield* ApprovalStore;
-            return yield* store.transaction(
-                Effect.gen(
-                    /** Refresh both actor and consenting human, then compare canonical input and write identity. */
-                    function* () {
-                        // Repeating live resolution matters on replay: each replay records a fresh invocation receipt while the committed action_commit receipt stays immutable.
-                        const identity = yield* IdentityResolver;
-                        const record = yield* store.get(id);
-                        if (!record) return yield* new ApprovalFailure({ reason: 'missing' });
-                        if (record.revokedAt !== null) return yield* new ApprovalFailure({ reason: 'revoked' });
-                        const now = yield* Clock.currentTimeMillis;
-                        if (record.issuedAt > now || record.expiresAt <= now)
-                            return yield* new ApprovalFailure({ reason: 'expired' });
-                        const caller = yield* identity.resolve(yield* Caller);
-                        const human = yield* identity.resolve(record.approver);
-                        if (
-                            caller.tenant !== store.tenant ||
-                            human.kind !== 'human' ||
-                            human.tenant !== store.tenant ||
-                            (['first-party-agent', 'external-agent'].includes(caller.kind) &&
-                                caller.onBehalfOf !== human.subject)
-                        )
-                            return yield* denied();
-                        yield* prepareApproval(action, input, human, writeKey);
-                        const target = yield* prepareApproval(action, input, caller, writeKey);
-                        if (
-                            JSON.stringify(record.binding) !== JSON.stringify(target.binding) ||
-                            JSON.stringify(record.eventScope) !== JSON.stringify(target.eventScope)
-                        )
-                            return yield* new ApprovalFailure({ reason: 'binding' });
-                        for (const [key, amount] of Object.entries(target.limits)) {
-                            const limit = record.limits[key];
-                            if (!Number.isFinite(amount) || amount < 0 || limit === undefined || limit < amount)
-                                return yield* new ApprovalFailure({ reason: 'binding' });
-                        }
-                        return record;
-                    }
-                )
-            );
+            return yield* store.transaction(lookupInTransaction(store, id, { action, input, writeKey }));
         }
     ).pipe(
         Effect.mapError(
@@ -253,6 +359,97 @@ export const useApproval = (id: string, action: ActionBinding, input: JsonValue,
         }
     );
 
+/**
+ * Check a non-approver's live cancellation authority from current membership, team and role grants.
+ *
+ * @param caller - The live human requesting cancellation.
+ * @param record - The approval to cancel.
+ * @param tenant - The routed approval provider's tenant.
+ * @returns Success when a tenant-wide grant, or a resource grant confirmed by the event adapter, allows cancellation.
+ */
+const authorizeDelegatedCancel = (caller: CallerIdentity, record: ApprovalRecord, tenant: string) =>
+    Effect.gen(
+        /** Refresh current role/team grants; role names and untrusted event IDs confer nothing. */
+        function* () {
+            const identities = yield* IdentityStore;
+            const membership = (yield* identities.get('membership', caller.subject))?.value;
+            const teams = yield* identities.teams(caller.subject);
+            const roles = [
+                ...new Set([
+                    ...(membership?.roles ?? []),
+                    ...teams.flatMap(
+                        /** Read inherited roles live; a team name is not a security-admin assertion. */
+                        (team) => team.roles
+                    ),
+                ]),
+            ];
+            const records = yield* Effect.forEach(
+                roles,
+                /** Revoked role definitions must immediately remove cancellation authority. */
+                (role) => identities.get('role', role)
+            );
+            const grants = records.flatMap(
+                /** Current team/role records are the only source of independent cancellation grants. */
+                (role) => role?.value.grants ?? []
+            );
+            const allowed = grants.some(
+                /** Exact framed tenant scope prevents a grant for another tenant/event becoming global authority. */
+                (grant) =>
+                    grant.permission === cancelApprovalsPermission && grant.resources.includes(`tenant:${tenant}`)
+            );
+            if (allowed) return;
+            const events = yield* Effect.serviceOption(ApprovalEvents);
+            const scope = record.eventScope;
+            // A shared event never broadens one resource grant; the adapter independently verifies continued association.
+            if (
+                scope === undefined ||
+                Option.isNone(events) ||
+                !grants.some(
+                    /** Match the trusted preparation-captured resource exactly, never a role name or event-wide shortcut. */
+                    (grant) =>
+                        grant.permission === cancelApprovalsPermission && grant.resources.includes(scope.resource)
+                )
+            )
+                return yield* denied();
+            yield* events.value.canCancel(caller, record.binding, scope);
+        }
+    );
+
+/**
+ * Resolve cancellation authority without requiring the target action's now-possibly-revoked permission.
+ *
+ * @param store - The routed approval provider whose transaction this runs in.
+ * @param id - The opaque approval id.
+ * @returns The cancelled, or already revoked, record.
+ */
+const cancelInTransaction = (store: ApprovalStoreService, id: string) =>
+    Effect.gen(
+        /** Resolve cancellation authority without requiring the target action's now-possibly-revoked permission. */
+        function* () {
+            const identity = yield* IdentityResolver;
+            const identities = yield* IdentityStore;
+            const caller = yield* identity.resolve(yield* Caller);
+            if (caller.kind !== 'human' || caller.tenant !== store.tenant || identities.tenant !== store.tenant)
+                return yield* denied();
+            const record = yield* store.get(id);
+            if (!record) return yield* new ApprovalFailure({ reason: 'missing' });
+            if (caller.subject !== record.approver.subject)
+                yield* authorizeDelegatedCancel(caller, record, store.tenant);
+            if (record.revokedAt !== null) return record;
+            const now = yield* Clock.currentTimeMillis;
+            if (record.usedAt !== null) return yield* new ApprovalFailure({ reason: 'conflict' });
+            if (record.expiresAt <= now) return yield* new ApprovalFailure({ reason: 'expired' });
+            const cancelled = {
+                ...record,
+                revision: record.revision + 1,
+                revokedAt: now,
+                retainUntil: approvalRetentionEnd(now, record.retention),
+            };
+            yield* store.save(cancelled, caller, 'cancelled');
+            return cancelled;
+        }
+    );
+
 /** Cancel pending evidence as its consenting human, or with a live exact tenant/resource cancellation grant. */
 export const cancelApproval = (id: string) =>
     Effect.gen(
@@ -260,81 +457,7 @@ export const cancelApproval = (id: string) =>
         function* () {
             // Cancellation shares proof-use ordering instead of racing a second connection's unguarded update.
             const store = yield* ApprovalStore;
-            return yield* store.transaction(
-                Effect.gen(
-                    /** Resolve cancellation authority without requiring the target action's now-possibly-revoked permission. */
-                    function* () {
-                        const identity = yield* IdentityResolver;
-                        const identities = yield* IdentityStore;
-                        const caller = yield* identity.resolve(yield* Caller);
-                        if (
-                            caller.kind !== 'human' ||
-                            caller.tenant !== store.tenant ||
-                            identities.tenant !== store.tenant
-                        )
-                            return yield* denied();
-                        const record = yield* store.get(id);
-                        if (!record) return yield* new ApprovalFailure({ reason: 'missing' });
-                        if (caller.subject !== record.approver.subject) {
-                            const membership = (yield* identities.get('membership', caller.subject))?.value;
-                            const teams = yield* identities.teams(caller.subject);
-                            const roles = [
-                                ...new Set([
-                                    ...(membership?.roles ?? []),
-                                    ...teams.flatMap(
-                                        /** Read inherited roles live; a team name is not a security-admin assertion. */
-                                        (team) => team.roles
-                                    ),
-                                ]),
-                            ];
-                            const records = yield* Effect.forEach(
-                                roles,
-                                /** Revoked role definitions must immediately remove cancellation authority. */
-                                (role) => identities.get('role', role)
-                            );
-                            const grants = records.flatMap(
-                                /** Current team/role records are the only source of independent cancellation grants. */
-                                (role) => role?.value.grants ?? []
-                            );
-                            const allowed = grants.some(
-                                /** Exact framed tenant scope prevents a grant for another tenant/event becoming global authority. */
-                                (grant) =>
-                                    grant.permission === cancelApprovalsPermission &&
-                                    grant.resources.includes(`tenant:${store.tenant}`)
-                            );
-                            if (!allowed) {
-                                const events = yield* Effect.serviceOption(ApprovalEvents);
-                                const scope = record.eventScope;
-                                // A shared event never broadens one resource grant; the adapter independently verifies continued association.
-                                if (
-                                    scope === undefined ||
-                                    Option.isNone(events) ||
-                                    !grants.some(
-                                        /** Match the trusted preparation-captured resource exactly, never a role name or event-wide shortcut. */
-                                        (grant) =>
-                                            grant.permission === cancelApprovalsPermission &&
-                                            grant.resources.includes(scope.resource)
-                                    )
-                                )
-                                    return yield* denied();
-                                yield* events.value.canCancel(caller, record.binding, scope);
-                            }
-                        }
-                        if (record.revokedAt !== null) return record;
-                        const now = yield* Clock.currentTimeMillis;
-                        if (record.usedAt !== null) return yield* new ApprovalFailure({ reason: 'conflict' });
-                        if (record.expiresAt <= now) return yield* new ApprovalFailure({ reason: 'expired' });
-                        const cancelled = {
-                            ...record,
-                            revision: record.revision + 1,
-                            revokedAt: now,
-                            retainUntil: approvalRetentionEnd(now, record.retention),
-                        };
-                        yield* store.save(cancelled, caller, 'cancelled');
-                        return cancelled;
-                    }
-                )
-            );
+            return yield* store.transaction(cancelInTransaction(store, id));
         }
     ).pipe(
         Effect.mapError(

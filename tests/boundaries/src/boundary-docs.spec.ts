@@ -177,27 +177,31 @@ const drift = (documented: Rows, enforced: Rows): ReadonlyArray<string> =>
         }
     );
 
+const maxManifestDepth = 16;
+
 /**
- * Walk the workspace for project manifests outside dependency, archive and violation-fixture trees.
+ * Walk the workspace for project manifests outside dependency, archive and violation-fixture trees. The walk keeps an
+ * explicit stack and refuses a tree deeper than `maxManifestDepth`, so its work is bounded (Power of Ten R1).
  *
  * @param directory - The directory to scan, relative to the root.
  * @returns The relative paths of the `project.json` files below it.
  */
-const manifestsUnder = (directory: string): ReadonlyArray<string> =>
-    readdirSync(join(root, directory), { withFileTypes: true }).flatMap(
-        /**
-         * Recurse into ordinary directories and keep project manifests.
-         *
-         * @param entry - One directory entry.
-         * @returns The manifests found through it.
-         */
-        (entry) => {
-            const path = join(directory, entry.name);
+const manifestsUnder = (directory: string): ReadonlyArray<string> => {
+    const manifests: string[] = [];
+    const pending = [{ path: directory, depth: 0 }];
+    for (let next = pending.pop(); next !== undefined; next = pending.pop()) {
+        if (next.depth > maxManifestDepth)
+            throw new Error(`${next.path} is deeper than ${maxManifestDepth} directories`);
+        for (const entry of readdirSync(join(root, next.path), { withFileTypes: true })) {
+            const path = join(next.path, entry.name);
             const skipped = ['node_modules', 'examples', 'externals', 'fixtures', 'dist'].includes(entry.name);
-            if (entry.isDirectory()) return skipped || entry.name.startsWith('.') ? [] : manifestsUnder(path);
-            return entry.name === 'project.json' ? [path] : [];
+            if (entry.isDirectory() && !skipped && !entry.name.startsWith('.'))
+                pending.push({ path, depth: next.depth + 1 });
+            else if (entry.isFile() && entry.name === 'project.json') manifests.push(path);
         }
-    );
+    }
+    return manifests.sort();
+};
 
 /**
  * Read one project's tags from its manifest.

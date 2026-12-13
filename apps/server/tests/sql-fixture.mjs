@@ -179,242 +179,282 @@ export const commands = {
         ),
 };
 
+/** Opens one SQL client per synthetic tenant cell, keyed by that tenant's id. */
+const tenantClients = Effect.gen(function* () {
+    const outputClients = new Map();
+    for (const [n, cell] of [
+        [1, 'A'],
+        [2, 'B'],
+    ]) {
+        const context = yield* connect(checked(process.env[`CLUSTER_TEST_${cell}_URL`]).toString());
+        outputClients.set(id(n), sqlOf(context));
+    }
+    return outputClients;
+});
+
+// Effect SQL shares a transaction context tag across clients. Control-plane
+// reads must not accidentally run on the current tenant transaction.
+const controlFlag = (sql) => (key) =>
+    sql`SELECT enabled FROM fixture_control WHERE key = ${key}`.pipe(
+        Effect.mapInputContext(Context.omit(SqlClient.TransactionConnection)),
+        Effect.map((rows) => rows[0]?.enabled === true)
+    );
+
+const deny = (action, reason) => new InvocationDenied({ action, reason });
+
+/** Resolves a tenant to its synthetic cell client, or fails with a freshly built error from `failure`. */
+const tenantClient = (outputClients, tenant, failure) =>
+    outputClients.has(tenant) ? Effect.succeed(outputClients.get(tenant)) : Effect.fail(failure());
+
+/** Parks a run at its fixture gate when the gated step is reached, then applies the permission and approval gates. */
+const fixtureRunAccess = (sql, enabled) => ({
+    check: (reference, operation, step) =>
+        Effect.gen(function* () {
+            const gates = yield* sql`SELECT step, enabled FROM fixture_run_gate WHERE run_id = ${reference.runId}`;
+            if (operation === 'step' && gates[0]?.enabled && gates[0].step === step) {
+                process.send?.({
+                    barrier: 'agent-between',
+                    pid: process.pid,
+                    runId: reference.runId,
+                    step,
+                });
+                yield* sql`SELECT enabled FROM fixture_run_gate WHERE run_id = ${reference.runId}`.pipe(
+                    Effect.repeat({
+                        schedule: Schedule.spaced('50 millis'),
+                        until: (rows) => rows[0]?.enabled === false,
+                    })
+                );
+            }
+            if (!(yield* enabled('permission')) || (yield* enabled('approval')))
+                return yield* new AgentRunDenied({ reason: 'denied' });
+        }).pipe(Effect.mapError(() => new AgentRunDenied({ reason: 'denied' }))),
+});
+
+/** Accepts only the two synthetic human sessions while the identity gate is open. */
+const fixtureIdentity = (enabled) => ({
+    resolve: (presented) =>
+        Effect.gen(function* () {
+            const n = [1, 2].find(
+                (candidate) => presented.subject === id(10 + candidate) && presented.session === id(20 + candidate)
+            );
+            if (
+                !(yield* enabled('identity')) ||
+                n === undefined ||
+                presented.kind !== 'human' ||
+                presented.onBehalfOf !== undefined
+            )
+                return yield* deny('<identity>', 'unknown-session');
+            return caller(n);
+        }).pipe(Effect.mapError(() => deny('<identity>', 'unknown-session'))),
+});
+
+/** Allows invocation only while the permission gate is open. */
+const fixtureAuthorizer = (enabled) => ({
+    canInvoke: (_caller, spec) =>
+        Effect.gen(function* () {
+            if (!(yield* enabled('permission'))) return yield* new Forbidden({ action: spec.name, reason: 'revoked' });
+        }).pipe(Effect.mapError(() => new Forbidden({ action: '<fixture>', reason: 'revoked' }))),
+    check: () => Effect.void,
+});
+
+/** Requires confirmation while the approval gate is open; every other policy input is ready. */
+const fixturePolicy = (enabled) => ({
+    inspect: (_caller, spec) =>
+        Effect.gen(function* () {
+            const approval = yield* enabled('approval');
+            return {
+                approval: approval ? 'confirm' : 'none',
+                routinePreauthorized: true,
+                stepUp: false,
+                bounds: {},
+                dependenciesReady: true,
+                capacityAvailable: true,
+            };
+        }).pipe(Effect.mapError(() => deny(spec.name, 'policy-unavailable'))),
+});
+
+/** Every security, identity, policy and routing service the fixture backend needs, driven by fixture_control. */
+const fixtureSecurity = (sql, outputClients) => {
+    const enabled = controlFlag(sql);
+    return Layer.mergeAll(
+        FlagsSafeDefaults,
+        agentOutputLog((tenant) =>
+            tenantClient(outputClients, tenant, () => new AgentOutputFailure({ reason: 'unavailable' }))
+        ),
+        Layer.succeed(AgentRunAccess, fixtureRunAccess(sql, enabled)),
+        Layer.succeed(InputDigest, {
+            digest: (value) => Effect.sync(() => createHash('sha256').update(value).digest('hex')),
+        }),
+        Layer.succeed(IdentityResolver, fixtureIdentity(enabled)),
+        Layer.succeed(Authorizer, fixtureAuthorizer(enabled)),
+        Layer.succeed(ExecutionPolicy, fixturePolicy(enabled)),
+        Layer.succeed(Approvals, { get: () => Effect.fail(deny('<approval>', 'approval-unavailable')) }),
+        sqlRouter(
+            'postgres',
+            (tenant) => tenantClient(outputClients, tenant, () => new RoutingDenied({ reason: 'unknown tenant' })),
+            () => Effect.void
+        )
+    );
+};
+
+/** The synthetic write action whose executions the recovery probes count. */
+const fixtureChange = () =>
+    define('fixture.change', {
+        version: 1,
+        description: 'Synthetic transaction and process recovery probe.',
+        input: Schema.Struct({ id: Schema.UUID, value: Schema.Number }),
+        output: Schema.Struct({ value: Schema.Number, tenant: Schema.String }),
+        permission: 'fixture.change',
+        sideEffect: 'write',
+        offline: 'queued',
+    });
+
+/** Records the raw execution, commits the business write and outbox entry, then parks at the `before` gate when open. */
+const changeHandler =
+    (sql, enabled, store, tenant) =>
+    ({ id: recordId, value }) =>
+        Effect.gen(function* () {
+            /** Count raw executions on the coordination database, never on the tenant transaction. */
+            yield* sql`INSERT INTO fixture_action_entry (record_id, pid) VALUES (${recordId}, ${process.pid})`.pipe(
+                Effect.mapInputContext(Context.omit(SqlClient.TransactionConnection))
+            );
+            yield* store.create({
+                id: recordId,
+                state: 'pending',
+                version: 0,
+                payload: { value },
+                leaseUntil: null,
+            });
+            yield* store.compareAndSet(
+                {
+                    id: recordId,
+                    expectedState: 'pending',
+                    expectedVersion: 0,
+                    clientMutationId: recordId,
+                    idempotencyKey: recordId,
+                    deadline: Date.now() + 120000,
+                },
+                { next: 'confirmed', payload: { value }, machine: { pending: ['confirmed'] } }
+            );
+            yield* store.enqueue(recordId, { value });
+            if (yield* enabled('before')) {
+                process.send?.({ barrier: 'before', pid: process.pid, recordId });
+                yield* waitOpen(sql, 'before').pipe(
+                    Effect.mapInputContext(Context.omit(SqlClient.TransactionConnection))
+                );
+            }
+            return { value, tenant: tenant.id };
+        }).pipe(Effect.orDie);
+
+/** Registers the synthetic fixture module and its single write action on the host. */
+const fixtureInitialize = (sql, enabled) => (host) =>
+    Effect.gen(function* () {
+        const store = yield* Storage;
+        const tenant = yield* CurrentTenant;
+        const spec = fixtureChange();
+        yield* host.register({
+            manifest: {
+                format: 1,
+                id: 'fixture',
+                version: '1.0.0',
+                description: 'Synthetic only.',
+                actions: [spec.name],
+                flags: [],
+            },
+            actions: [implement(spec, changeHandler(sql, enabled, store, tenant))],
+        });
+    });
+
+/** Appends one agent executor entry on the coordination database. */
+const agentEntry = (sql) => (tenant, runId, step, key) =>
+    sql`INSERT INTO fixture_agent_entry (tenant, run_id, step, pid, business_key) VALUES (${tenant}, ${runId}, ${step}, ${process.pid}, ${key})`.pipe(
+        Effect.orDie
+    );
+
+/** Scripted agent model: records each entry, emits two chunks, may park at the output gate, then answers by step. */
+const scriptedModel = (sql, entered) => ({
+    call: ({ caller: runCaller, runId, stepIndex, idempotencyKey, input, emit }) =>
+        Effect.gen(function* () {
+            yield* entered(runCaller.tenant, runId, stepIndex, idempotencyKey);
+            for (const index of [0, 1]) yield* emit(index, `scripted:${stepIndex}:${index}`);
+            // Emit has committed, but this model Activity has not returned or journaled its reply.
+            const [gate] = yield* sql`SELECT enabled FROM fixture_output_gate WHERE run_id = ${runId}`;
+            if (stepIndex === 1 && gate?.enabled) {
+                process.send?.({ barrier: 'agent-output-persisted', pid: process.pid, runId });
+                yield* sql`SELECT enabled FROM fixture_output_gate WHERE run_id = ${runId}`.pipe(
+                    Effect.repeat({
+                        schedule: Schedule.spaced('50 millis'),
+                        until: (rows) => rows[0]?.enabled === false,
+                    })
+                );
+            }
+            if (stepIndex === 1) return { id: input.id, value: input.seed * 3 + 1 };
+            if (stepIndex === 3 && input.tenant === runCaller.tenant)
+                return { answer: input.value * 5 + 2, tenant: input.tenant };
+            return yield* new AgentRunDenied({ reason: 'invalid' });
+        }),
+});
+
+/** Records an agent executor entry for each action step before delegating to the real cluster actions. */
+const recordingActions = (actions, entered) => ({
+    execute: (request) =>
+        Effect.gen(function* () {
+            const [runId, index] = request.intent.idempotencyKey.split(':');
+            yield* entered(request.caller.tenant, runId, Number(index), request.intent.idempotencyKey);
+            return yield* actions.execute(request);
+        }),
+});
+
+/** Builds the recovery workflow, whose Activity commits the action and may park at the `after` gate. */
+const recoveryWorkflow = (actions, sql, enabled) =>
+    Layer.build(
+        Recovery.toLayer(({ request }) =>
+            Activity.make({
+                name: 'commit-business-action',
+                success: Schema.Unknown,
+                execute: Effect.gen(function* () {
+                    const result = yield* actions.execute(request).pipe(Effect.orDie);
+                    if (yield* enabled('after').pipe(Effect.orDie)) {
+                        process.send?.({
+                            barrier: 'after',
+                            pid: process.pid,
+                            recordId: request.input.id,
+                        });
+                        yield* waitOpen(sql, 'after').pipe(Effect.orDie);
+                    }
+                    return result.output;
+                }),
+            })
+        )
+    );
+
+/** Registers agent runs and, unless disabled, the recovery workflow, then parks at the registration gate. */
+const fixtureWorkflows = (sql, Security) =>
+    Effect.gen(function* () {
+        const actions = yield* ClusterActions;
+        const entered = agentEntry(sql);
+        yield* registerAgentRuns.pipe(
+            Effect.provide(Security),
+            Effect.provideService(AgentRunModel, scriptedModel(sql, entered)),
+            Effect.provideService(ClusterActions, recordingActions(actions, entered))
+        );
+        if (process.env.CLUSTER_TEST_REGISTRATION !== 'without-recovery')
+            yield* recoveryWorkflow(actions, sql, controlFlag(sql));
+        process.send?.({ barrier: 'registration', pid: process.pid });
+        yield* waitOpen(sql, 'registration');
+    });
+
 export const makeBackend = (profile, preboundSocket) =>
     Layer.unwrapScoped(
         Effect.gen(function* () {
             const compute = yield* connect(checked(process.env.CLUSTER_TEST_C_URL).toString());
             const sql = sqlOf(compute);
-            const outputClients = new Map();
-            for (const [n, cell] of [
-                [1, 'A'],
-                [2, 'B'],
-            ]) {
-                const context = yield* connect(checked(process.env[`CLUSTER_TEST_${cell}_URL`]).toString());
-                outputClients.set(id(n), sqlOf(context));
-            }
-            // Effect SQL shares a transaction context tag across clients. Control-plane
-            // reads must not accidentally run on the current tenant transaction.
-            const enabled = (key) =>
-                sql`SELECT enabled FROM fixture_control WHERE key = ${key}`.pipe(
-                    Effect.mapInputContext(Context.omit(SqlClient.TransactionConnection)),
-                    Effect.map((rows) => rows[0]?.enabled === true)
-                );
-            const deny = (action, reason) => new InvocationDenied({ action, reason });
-            const Security = Layer.mergeAll(
-                FlagsSafeDefaults,
-                agentOutputLog((tenant) =>
-                    outputClients.has(tenant)
-                        ? Effect.succeed(outputClients.get(tenant))
-                        : Effect.fail(new AgentOutputFailure({ reason: 'unavailable' }))
-                ),
-                Layer.succeed(AgentRunAccess, {
-                    check: (reference, operation, step) =>
-                        Effect.gen(function* () {
-                            const gates =
-                                yield* sql`SELECT step, enabled FROM fixture_run_gate WHERE run_id = ${reference.runId}`;
-                            if (operation === 'step' && gates[0]?.enabled && gates[0].step === step) {
-                                process.send?.({
-                                    barrier: 'agent-between',
-                                    pid: process.pid,
-                                    runId: reference.runId,
-                                    step,
-                                });
-                                yield* sql`SELECT enabled FROM fixture_run_gate WHERE run_id = ${reference.runId}`.pipe(
-                                    Effect.repeat({
-                                        schedule: Schedule.spaced('50 millis'),
-                                        until: (rows) => rows[0]?.enabled === false,
-                                    })
-                                );
-                            }
-                            if (!(yield* enabled('permission')) || (yield* enabled('approval')))
-                                return yield* new AgentRunDenied({ reason: 'denied' });
-                        }).pipe(Effect.mapError(() => new AgentRunDenied({ reason: 'denied' }))),
-                }),
-                Layer.succeed(InputDigest, {
-                    digest: (value) => Effect.sync(() => createHash('sha256').update(value).digest('hex')),
-                }),
-                Layer.succeed(IdentityResolver, {
-                    resolve: (presented) =>
-                        Effect.gen(function* () {
-                            const n = [1, 2].find(
-                                (n) => presented.subject === id(10 + n) && presented.session === id(20 + n)
-                            );
-                            if (
-                                !(yield* enabled('identity')) ||
-                                n === undefined ||
-                                presented.kind !== 'human' ||
-                                presented.onBehalfOf !== undefined
-                            )
-                                return yield* deny('<identity>', 'unknown-session');
-                            return caller(n);
-                        }).pipe(Effect.mapError(() => deny('<identity>', 'unknown-session'))),
-                }),
-                Layer.succeed(Authorizer, {
-                    canInvoke: (_caller, spec) =>
-                        Effect.gen(function* () {
-                            if (!(yield* enabled('permission')))
-                                return yield* new Forbidden({ action: spec.name, reason: 'revoked' });
-                        }).pipe(Effect.mapError(() => new Forbidden({ action: '<fixture>', reason: 'revoked' }))),
-                    check: () => Effect.void,
-                }),
-                Layer.succeed(ExecutionPolicy, {
-                    inspect: (_caller, spec) =>
-                        Effect.gen(function* () {
-                            const approval = yield* enabled('approval');
-                            return {
-                                approval: approval ? 'confirm' : 'none',
-                                routinePreauthorized: true,
-                                stepUp: false,
-                                bounds: {},
-                                dependenciesReady: true,
-                                capacityAvailable: true,
-                            };
-                        }).pipe(Effect.mapError(() => deny(spec.name, 'policy-unavailable'))),
-                }),
-                Layer.succeed(Approvals, { get: () => Effect.fail(deny('<approval>', 'approval-unavailable')) }),
-                sqlRouter(
-                    'postgres',
-                    (tenant) =>
-                        outputClients.has(tenant)
-                            ? Effect.succeed(outputClients.get(tenant))
-                            : Effect.fail(new RoutingDenied({ reason: 'unknown tenant' })),
-                    () => Effect.void
-                )
-            );
-            const initialize = (host) =>
-                Effect.gen(function* () {
-                    const store = yield* Storage;
-                    const tenant = yield* CurrentTenant;
-                    const spec = define('fixture.change', {
-                        version: 1,
-                        description: 'Synthetic transaction and process recovery probe.',
-                        input: Schema.Struct({ id: Schema.UUID, value: Schema.Number }),
-                        output: Schema.Struct({ value: Schema.Number, tenant: Schema.String }),
-                        permission: 'fixture.change',
-                        sideEffect: 'write',
-                        offline: 'queued',
-                    });
-                    yield* host.register({
-                        manifest: {
-                            format: 1,
-                            id: 'fixture',
-                            version: '1.0.0',
-                            description: 'Synthetic only.',
-                            actions: [spec.name],
-                            flags: [],
-                        },
-                        actions: [
-                            implement(spec, ({ id: recordId, value }) =>
-                                Effect.gen(function* () {
-                                    /** Count raw executions on the coordination database, never on the tenant transaction. */
-                                    yield* sql`INSERT INTO fixture_action_entry (record_id, pid) VALUES (${recordId}, ${process.pid})`.pipe(
-                                        Effect.mapInputContext(Context.omit(SqlClient.TransactionConnection))
-                                    );
-                                    yield* store.create({
-                                        id: recordId,
-                                        state: 'pending',
-                                        version: 0,
-                                        payload: { value },
-                                        leaseUntil: null,
-                                    });
-                                    yield* store.compareAndSet(
-                                        {
-                                            id: recordId,
-                                            expectedState: 'pending',
-                                            expectedVersion: 0,
-                                            clientMutationId: recordId,
-                                            idempotencyKey: recordId,
-                                            deadline: Date.now() + 120000,
-                                        },
-                                        'confirmed',
-                                        { value },
-                                        { pending: ['confirmed'] }
-                                    );
-                                    yield* store.enqueue(recordId, { value });
-                                    if (yield* enabled('before')) {
-                                        process.send?.({ barrier: 'before', pid: process.pid, recordId });
-                                        yield* waitOpen(sql, 'before').pipe(
-                                            Effect.mapInputContext(Context.omit(SqlClient.TransactionConnection))
-                                        );
-                                    }
-                                    return { value, tenant: tenant.id };
-                                }).pipe(Effect.orDie)
-                            ),
-                        ],
-                    });
-                });
-            const registerWorkflows = Effect.gen(function* () {
-                const actions = yield* ClusterActions;
-                const entered = (tenant, runId, step, key) =>
-                    sql`INSERT INTO fixture_agent_entry (tenant, run_id, step, pid, business_key) VALUES (${tenant}, ${runId}, ${step}, ${process.pid}, ${key})`.pipe(
-                        Effect.orDie
-                    );
-                yield* registerAgentRuns.pipe(
-                    Effect.provide(Security),
-                    Effect.provideService(AgentRunModel, {
-                        call: ({ caller, runId, stepIndex, idempotencyKey, input, emit }) =>
-                            Effect.gen(function* () {
-                                yield* entered(caller.tenant, runId, stepIndex, idempotencyKey);
-                                for (const index of [0, 1]) yield* emit(index, `scripted:${stepIndex}:${index}`);
-                                // Emit has committed, but this model Activity has not returned or journaled its reply.
-                                const [gate] =
-                                    yield* sql`SELECT enabled FROM fixture_output_gate WHERE run_id = ${runId}`;
-                                if (stepIndex === 1 && gate?.enabled) {
-                                    process.send?.({ barrier: 'agent-output-persisted', pid: process.pid, runId });
-                                    yield* sql`SELECT enabled FROM fixture_output_gate WHERE run_id = ${runId}`.pipe(
-                                        Effect.repeat({
-                                            schedule: Schedule.spaced('50 millis'),
-                                            until: (rows) => rows[0]?.enabled === false,
-                                        })
-                                    );
-                                }
-                                if (stepIndex === 1) return { id: input.id, value: input.seed * 3 + 1 };
-                                if (stepIndex === 3 && input.tenant === caller.tenant)
-                                    return { answer: input.value * 5 + 2, tenant: input.tenant };
-                                return yield* new AgentRunDenied({ reason: 'invalid' });
-                            }),
-                    }),
-                    Effect.provideService(ClusterActions, {
-                        execute: (request) =>
-                            Effect.gen(function* () {
-                                const [runId, index] = request.intent.idempotencyKey.split(':');
-                                yield* entered(
-                                    request.caller.tenant,
-                                    runId,
-                                    Number(index),
-                                    request.intent.idempotencyKey
-                                );
-                                return yield* actions.execute(request);
-                            }),
-                    })
-                );
-                if (process.env.CLUSTER_TEST_REGISTRATION !== 'without-recovery')
-                    yield* Layer.build(
-                        Recovery.toLayer(({ request }) =>
-                            Activity.make({
-                                name: 'commit-business-action',
-                                success: Schema.Unknown,
-                                execute: Effect.gen(function* () {
-                                    const result = yield* actions.execute(request).pipe(Effect.orDie);
-                                    if (yield* enabled('after').pipe(Effect.orDie)) {
-                                        process.send?.({
-                                            barrier: 'after',
-                                            pid: process.pid,
-                                            recordId: request.input.id,
-                                        });
-                                        yield* waitOpen(sql, 'after').pipe(Effect.orDie);
-                                    }
-                                    return result.output;
-                                }),
-                            })
-                        )
-                    );
-                process.send?.({ barrier: 'registration', pid: process.pid });
-                yield* waitOpen(sql, 'registration');
-            });
-            return backend(profile, initialize, registerWorkflows, Security, undefined, preboundSocket).pipe(
-                Layer.provideMerge(Security),
-                Layer.provide(Layer.succeedContext(compute))
-            );
+            const outputClients = yield* tenantClients;
+            const Security = fixtureSecurity(sql, outputClients);
+            const initialize = fixtureInitialize(sql, controlFlag(sql));
+            return backend(profile, initialize, fixtureWorkflows(sql, Security), {
+                security: Security,
+                preboundSocket,
+            }).pipe(Layer.provideMerge(Security), Layer.provide(Layer.succeedContext(compute)));
         })
     );

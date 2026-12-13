@@ -96,6 +96,11 @@ Deliver by the [AI-21](AI_POLICY.md#ai-21) exception above, recording that autho
 - Amp commits as the configured `Jonathan Stevens <jonathan@resnovas.com>`; agents on other platforms commit and sign with their own agent identity, never Jonathan's (EVE-299). Commits use one AI-02 `Co-authored-by` per AI tool and ASCII only.
 - Throwaway spikes live on `spike/*` branches and never merge. Production changes, provisioning and anything outside this repository need the owner's explicit go-ahead.
 
+## Oracle-first changes
+
+- Order every change as code, then oracle, then CI, then human review ([ADR-0010](docs/adr/0010-oracle-first-and-adapted-power-of-ten.md)). Code whose correctness is a law over many inputs gets an `@tanstack/oracles` property in `tests/<suite>/src/*.oracle.spec.ts`; its `oracle-gaps` run reports 0 gaps before review, and the PR evidence carries the summary.
+- The adapted Power of Ten rules R1-R10 are an adaptation, not a NASA compliance claim. Enable a rule only at zero, at error, with a rejecting and an accepting fixture in `tests/boundaries`; never add a baseline, suppression or exemption.
+
 ## Planning and source documentation
 
 - Before changing platform plans, contracts or implementation order, read `docs/planning/README.md`, `decisions.md` and `timeline.md`. A binding Linear owner decision governs until its mirror is updated. Record source/date; label proposals, approvals, source presence, executed evidence and release authorization separately.

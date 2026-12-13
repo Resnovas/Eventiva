@@ -84,6 +84,151 @@ type Row = {
     due: number;
 };
 
+/** Model the outbox protocol over a volatile row set, optionally corrupting leases or losing acknowledgement. */
+const volatileOutbox = (
+    rows: Ref.Ref<ReadonlyArray<Row>>,
+    options: {
+        /** Mutate the adapter-returned lease only, to exercise dispatcher validation of untrusted claims. */
+        readonly corruptClaim?: (claim: HookClaim) => void;
+        readonly settleFailure?: boolean;
+    }
+) => {
+    return HookOutbox.of({
+        /** Stage per-observer rows atomically in the volatile model, enforcing capacity and content identity. */
+        stage: (source, observers) =>
+            Ref.modify(
+                rows,
+                /** Retain the original row set on conflict or capacity rejection. */ (
+                    all
+                ): readonly [Effect.Effect<void, HookOutboxFailure>, ReadonlyArray<Row>] => {
+                    // Accumulate candidates separately so a later observer failure cannot publish a partial batch.
+                    const added: Array<Row> = [];
+                    for (const d of observers) {
+                        const prior = all.find(
+                            /** Identify an existing exact-pin/event pair before accepting duplicate staging. */ (r) =>
+                                samePin(r.claim.pin, d.pin) && r.claim.event.id === source.id
+                        );
+                        if (prior !== undefined) {
+                            if (JSON.stringify(prior.claim.event) !== JSON.stringify(source))
+                                return [Effect.fail(new HookOutboxFailure({ reason: 'conflict' })), all];
+                            continue;
+                        }
+                        if (
+                            all.filter(
+                                /** Count only unsettled work against this observer's pending capacity. */ (r) =>
+                                    samePin(r.claim.pin, d.pin) && !['delivered', 'dead-letter'].includes(r.state)
+                            ).length >= d.capacity
+                        )
+                            return [Effect.fail(new HookOutboxFailure({ reason: 'capacity' })), all];
+                        added.push({
+                            declaration: d,
+                            state: 'pending',
+                            due: 0,
+                            claim: {
+                                pin: d.pin,
+                                event: source,
+                                attempt: 0,
+                                lease: uuid(100 + all.length + added.length),
+                                idempotencyKey: uuid(200 + all.length + added.length),
+                            },
+                        });
+                    }
+                    return [Effect.void, [...all, ...added]];
+                }
+            ).pipe(Effect.flatten),
+        /** Lease the earliest eligible stream head for the exact observer pin. */
+        claim: (d, now) =>
+            Ref.modify(
+                rows,
+                /** Mark the chosen row running while preserving its stable idempotency key. */ (all) => {
+                    const candidate = all.find(
+                        /** Require a due pending/retry row with no unfinished earlier event in its resource stream. */ (
+                            r
+                        ) =>
+                            samePin(r.claim.pin, d.pin) &&
+                            (r.state === 'pending' || r.state === 'retry') &&
+                            r.due <= now &&
+                            !all.some(
+                                /** Block this stream head behind earlier unfinished work for the same exact pin. */ (
+                                    earlier
+                                ) =>
+                                    samePin(earlier.claim.pin, d.pin) &&
+                                    earlier.claim.event.resource === r.claim.event.resource &&
+                                    earlier.claim.event.sequence < r.claim.event.sequence &&
+                                    !['delivered', 'dead-letter'].includes(earlier.state)
+                            )
+                    );
+                    if (candidate === undefined) return [undefined, all];
+                    const claim = {
+                        ...candidate.claim,
+                        attempt: candidate.claim.attempt + 1,
+                    };
+                    // Deliberately corrupt only the specified fields at the adapter boundary.
+                    options.corruptClaim?.(claim);
+                    return [
+                        claim,
+                        all.map(
+                            /** Replace only the leased row; other observers retain independent progress. */ (r) =>
+                                r === candidate ? { ...r, claim, state: 'running' as const } : r
+                        ),
+                    ];
+                }
+            ),
+        /** Settle only the currently owned lease attempt, optionally simulating durable acknowledgement loss. */
+        settle: (claim, settlement) =>
+            Ref.modify(
+                rows,
+                /** Preserve running state when acknowledgement fails or lease ownership is lost. */ (
+                    all
+                ): readonly [Effect.Effect<void, HookOutboxFailure>, ReadonlyArray<Row>] => {
+                    // Match both lease and attempt so a stale worker cannot settle a newer delivery attempt.
+                    if (options.settleFailure)
+                        return [Effect.fail(new HookOutboxFailure({ reason: 'unavailable' })), all];
+                    const row = all.find(
+                        /** Locate the exact leased attempt rather than merely matching event identity. */ (r) =>
+                            r.claim.lease === claim.lease && r.claim.attempt === claim.attempt
+                    );
+                    if (row === undefined) return [Effect.fail(new HookOutboxFailure({ reason: 'lease-lost' })), all];
+                    return [
+                        Effect.void,
+                        all.map(
+                            /** Update only the owned row, retaining retry availability for future claims. */ (r) =>
+                                r !== row
+                                    ? r
+                                    : {
+                                          ...r,
+                                          state: settlement.state,
+                                          due: settlement.state === 'retry' ? settlement.availableAt : 0,
+                                      }
+                        ),
+                    ];
+                }
+            ).pipe(Effect.flatten),
+    });
+};
+
+/**
+ * Build an updater that appends one entry after the existing entries, preserving their order.
+ *
+ * @param entry - The entry to append.
+ * @returns A function from the current entries to the extended entries.
+ */
+const appendEntry =
+    <A>(entry: A) =>
+    /**
+     * Return a new array with the captured entry last; the input array is not mutated.
+     *
+     * @param all - The current entries.
+     * @returns The current entries followed by the captured entry.
+     */
+    (all: ReadonlyArray<A>): ReadonlyArray<A> => [...all, entry];
+/**
+ * Count one more real domain operation; observer retry attempts never call this.
+ *
+ * @param n - The operations counted so far.
+ * @returns The incremented count.
+ */
+const increment = (n: number) => n + 1;
 /** VOLATILE TEST MODEL ONLY. Exercises dispatch protocol; NOT proof of a durable production binding. */
 const setup = (
     options: {
@@ -101,127 +246,7 @@ const setup = (
             const rows = yield* Ref.make<ReadonlyArray<Row>>([]);
             const calls = yield* Ref.make<ReadonlyArray<{ event: HookEvent; key: string }>>([]);
             const policyCalls = yield* Ref.make(0);
-            const outbox = HookOutbox.of({
-                /** Stage per-observer rows atomically in the volatile model, enforcing capacity and content identity. */
-                stage: (source, observers) =>
-                    Ref.modify(
-                        rows,
-                        /** Retain the original row set on conflict or capacity rejection. */ (
-                            all
-                        ): readonly [Effect.Effect<void, HookOutboxFailure>, ReadonlyArray<Row>] => {
-                            // Accumulate candidates separately so a later observer failure cannot publish a partial batch.
-                            const added: Array<Row> = [];
-                            for (const d of observers) {
-                                const prior = all.find(
-                                    /** Identify an existing exact-pin/event pair before accepting duplicate staging. */ (
-                                        r
-                                    ) => samePin(r.claim.pin, d.pin) && r.claim.event.id === source.id
-                                );
-                                if (prior !== undefined) {
-                                    if (JSON.stringify(prior.claim.event) !== JSON.stringify(source))
-                                        return [Effect.fail(new HookOutboxFailure({ reason: 'conflict' })), all];
-                                    continue;
-                                }
-                                if (
-                                    all.filter(
-                                        /** Count only unsettled work against this observer's pending capacity. */ (
-                                            r
-                                        ) =>
-                                            samePin(r.claim.pin, d.pin) &&
-                                            !['delivered', 'dead-letter'].includes(r.state)
-                                    ).length >= d.capacity
-                                )
-                                    return [Effect.fail(new HookOutboxFailure({ reason: 'capacity' })), all];
-                                added.push({
-                                    declaration: d,
-                                    state: 'pending',
-                                    due: 0,
-                                    claim: {
-                                        pin: d.pin,
-                                        event: source,
-                                        attempt: 0,
-                                        lease: uuid(100 + all.length + added.length),
-                                        idempotencyKey: uuid(200 + all.length + added.length),
-                                    },
-                                });
-                            }
-                            return [Effect.void, [...all, ...added]];
-                        }
-                    ).pipe(Effect.flatten),
-                /** Lease the earliest eligible stream head for the exact observer pin. */
-                claim: (d, now) =>
-                    Ref.modify(
-                        rows,
-                        /** Mark the chosen row running while preserving its stable idempotency key. */ (all) => {
-                            const candidate = all.find(
-                                /** Require a due pending/retry row with no unfinished earlier event in its resource stream. */ (
-                                    r
-                                ) =>
-                                    samePin(r.claim.pin, d.pin) &&
-                                    (r.state === 'pending' || r.state === 'retry') &&
-                                    r.due <= now &&
-                                    !all.some(
-                                        /** Block this stream head behind earlier unfinished work for the same exact pin. */ (
-                                            earlier
-                                        ) =>
-                                            samePin(earlier.claim.pin, d.pin) &&
-                                            earlier.claim.event.resource === r.claim.event.resource &&
-                                            earlier.claim.event.sequence < r.claim.event.sequence &&
-                                            !['delivered', 'dead-letter'].includes(earlier.state)
-                                    )
-                            );
-                            if (candidate === undefined) return [undefined, all];
-                            const claim = {
-                                ...candidate.claim,
-                                attempt: candidate.claim.attempt + 1,
-                            };
-                            // Deliberately corrupt only the specified fields at the adapter boundary.
-                            options.corruptClaim?.(claim);
-                            return [
-                                claim,
-                                all.map(
-                                    /** Replace only the leased row; other observers retain independent progress. */ (
-                                        r
-                                    ) => (r === candidate ? { ...r, claim, state: 'running' as const } : r)
-                                )
-                            ];
-                        }
-                    ),
-                /** Settle only the currently owned lease attempt, optionally simulating durable acknowledgement loss. */
-                settle: (claim, settlement) =>
-                    Ref.modify(
-                        rows,
-                        /** Preserve running state when acknowledgement fails or lease ownership is lost. */ (
-                            all
-                        ): readonly [Effect.Effect<void, HookOutboxFailure>, ReadonlyArray<Row>] => {
-                            // Match both lease and attempt so a stale worker cannot settle a newer delivery attempt.
-                            if (options.settleFailure)
-                                return [Effect.fail(new HookOutboxFailure({ reason: 'unavailable' })), all];
-                            const row = all.find(
-                                /** Locate the exact leased attempt rather than merely matching event identity. */ (
-                                    r
-                                ) => r.claim.lease === claim.lease && r.claim.attempt === claim.attempt
-                            );
-                            if (row === undefined)
-                                return [Effect.fail(new HookOutboxFailure({ reason: 'lease-lost' })), all];
-                            return [
-                                Effect.void,
-                                all.map(
-                                    /** Update only the owned row, retaining retry availability for future claims. */ (
-                                        r
-                                    ) =>
-                                        r !== row
-                                            ? r
-                                            : {
-                                                  ...r,
-                                                  state: settlement.state,
-                                                  due: settlement.state === 'retry' ? settlement.availableAt : 0,
-                                              }
-                                ),
-                            ];
-                        }
-                    ).pipe(Effect.flatten),
-            });
+            const outbox = volatileOutbox(rows, options);
             const layer = HookDispatcherLive.pipe(
                 Layer.provide(
                     Layer.mergeAll(
@@ -233,7 +258,7 @@ const setup = (
                                     calls,
                                     /** Preserve released event/key pairs in delivery order. */ (all) => [
                                         ...all,
-                                        { event: e, key }
+                                        { event: e, key },
                                     ]
                                 ).pipe(Effect.zipRight(options.deliver?.(d, e, key) ?? Effect.void)),
                         }),
@@ -273,7 +298,7 @@ it.scoped(
                 const t = yield* setup({
                     /** Fail only the designated observer so isolation is visible in the shared event stream. */
                     deliver: (d) =>
-                        (d.pin.hook === 'fixture.bad' ? Effect.fail(new HookObserverFailure()) : Effect.void),
+                        d.pin.hook === 'fixture.bad' ? Effect.fail(new HookObserverFailure()) : Effect.void,
                 });
                 const bad = declaration('fixture.bad');
                 const good = declaration('fixture.good');
@@ -300,12 +325,7 @@ it.scoped(
                     (yield* Ref.get(t.rows)).map(
                         /** Compare each observer row's independent terminal or retry state. */ (r) => r.state
                     )
-                ).toEqual([
-                    'dead-letter',
-                    'delivered',
-                    'retry',
-                    'delivered',
-                ]);
+                ).toEqual(['dead-letter', 'delivered', 'retry', 'delivered']);
             }
         )
 );
@@ -359,12 +379,8 @@ it.scoped(
                                 expect(Reflect.set(e.projection, 'secret', 'FORBIDDEN')).toBe(false);
                                 if ('identity' in e.projection)
                                     expect(Reflect.set(e.projection.identity, 'generation', 99)).toBe(false);
-                                yield* Ref.update(
-                                    code,
-                                    /** Retain callback event/key pairs only after immutability assertions pass. */ (
-                                        all
-                                    ) => [...all, `${e.id}:${key}`]
-                                );
+                                /** Retain callback event/key pairs only after immutability assertions pass. */
+                                yield* Ref.update(code, appendEntry(`${e.id}:${key}`));
                             }
                         )
                 );
@@ -429,7 +445,7 @@ for (const [name, claimPatch] of [
                     // Some malformed claims cannot be safely settled; their running row must not imply successful quarantine.
                     const t = yield* setup({
                         /** Inject only this case's untrusted adapter fields. */ corruptClaim: (claim) =>
-                            Object.assign(claim, claimPatch)
+                            Object.assign(claim, claimPatch),
                     });
                     const d = declaration('fixture.observe', { profiles: ['baseline'] });
                     yield* t.outbox.stage(event(), [d]);
@@ -789,11 +805,7 @@ it.scoped(
                             implement(
                                 spec,
                                 /** Count execution and stage a domain marker inside the host transaction. */ () =>
-                                    Ref.update(
-                                        operations,
-                                        /** Count real domain operations rather than observer retry attempts. */ (n) =>
-                                            n + 1
-                                    ).pipe(
+                                    Ref.update(operations, increment).pipe(
                                         Effect.zipRight(ledger.ledger.stage('domain', { committed: true })),
                                         Effect.as(null)
                                     )
@@ -817,7 +829,7 @@ it.scoped(
                 expect(Exit.isSuccess(committed.result)).toBe(true);
                 const t = yield* setup({
                     /** Fail every observation without touching the committed action's ledger. */ deliver: () =>
-                        Effect.fail(new HookObserverFailure())
+                        Effect.fail(new HookObserverFailure()),
                 });
                 const d = declaration();
                 // Explicit post-commit handoff only: the production SAME-transaction stage binding is integration work.

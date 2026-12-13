@@ -174,9 +174,11 @@ export class ActionHost extends Context.Tag('@eventiva/runtime/ActionHost')<
             action: string,
             input: JsonValue,
             principal: CallerIdentity,
-            review: ApprovalPreparation,
-            expiresAt: number,
-            settings: typeof ApprovalSettings.Encoded
+            ...completion: readonly [
+                review: ApprovalPreparation,
+                expiresAt: number,
+                settings: typeof ApprovalSettings.Encoded,
+            ]
         ) => Effect.Effect<ApprovalRecord, ApprovalFailure | InvocationError, Caller>;
     }
 >() {}
@@ -295,6 +297,102 @@ const composeState = (state: State, extra: ReadonlyArray<Registered> = []) => {
 };
 
 /**
+ * Resolve the module-level gate, which must be one of the module's own declared flags.
+ *
+ * @param manifest - The decoded module manifest.
+ * @param declaredFlags - The module's declared flags by key.
+ * @returns The module gates every action inherits.
+ */
+const moduleGatesOf = (
+    manifest: ModuleManifest,
+    declaredFlags: ReadonlyMap<string, Flag>
+): Either.Either<Array<Flag>, RegistrationError> => {
+    const moduleGates: Array<Flag> = [];
+    if (manifest.flag !== undefined) {
+        const flag = declaredFlags.get(manifest.flag);
+        if (flag === undefined) return invalid(manifest.id, `module flag ${manifest.flag} is not declared in flags`);
+        moduleGates.push(flag);
+    }
+    return Either.right(moduleGates);
+};
+
+/** The registry snapshot and module facts every action of one registration plan is checked against. */
+interface ActionPlanScope {
+    readonly state: State;
+    readonly module: string;
+    readonly declaredFlags: ReadonlyMap<string, Flag>;
+    readonly moduleGates: ReadonlyArray<Flag>;
+    /** Names already planned in this module, so a module cannot implement one action twice. */
+    readonly seen: Set<string>;
+}
+
+/**
+ * Check one implementation's canonical name, description, uniqueness and flag, and plan its registry entry.
+ *
+ * @param scope - The registry snapshot and module facts.
+ * @param implementation - One supplied action binding.
+ * @returns The planned entry, or the first registration error.
+ */
+const planAction = <R>(
+    scope: ActionPlanScope,
+    implementation: ActionBinding<R>
+): Either.Either<Planned<R>[number], RegistrationError> => {
+    const { spec } = implementation;
+    const { name, description, flag } = spec;
+    const { module } = scope;
+    if (Either.isLeft(Schema.decodeUnknownEither(ActionName)(name)))
+        return invalid(module, `${name} is not a canonical action name`);
+    if (description.trim() === '') return invalid(module, `${name} has no description`);
+    if (scope.seen.has(name)) return Either.left(new DuplicateAction({ action: name, module, registeredBy: module }));
+    const existing = HashMap.get(scope.state.actions, name);
+    if (Option.isSome(existing)) {
+        return Either.left(new DuplicateAction({ action: name, module, registeredBy: existing.value.module }));
+    }
+    scope.seen.add(name);
+    const gates = [...scope.moduleGates];
+    if (Option.isSome(flag)) {
+        const declared = scope.declaredFlags.get(flag.value);
+        if (declared === undefined) return invalid(module, `${name} uses flag ${flag.value}, which is not declared`);
+        gates.push(declared);
+    }
+    return Either.right([name, { module, spec, gates }, implementation]);
+};
+
+/**
+ * Check schema parts are owned by this module, match its manifest and compose with every registered module.
+ *
+ * @param state - The registry snapshot.
+ * @param manifest - The decoded module manifest.
+ * @param parts - The module's supplied parts.
+ * @returns The first schema registration error, if any.
+ */
+const planSchema = <R>(state: State, manifest: ModuleManifest, parts: Parts<R>): Option.Option<RegistrationError> => {
+    const module = manifest.id;
+    const foreign = [...parts.resources, ...parts.contributions].find(
+        /** Reject schema parts whose claimed owner differs from the registering manifest. */ (part) =>
+            part.module !== module
+    );
+    if (foreign !== undefined)
+        return Option.some(
+            new InvalidModule({ module, reason: `${foreign._tag.toLowerCase()} belongs to module ${foreign.module}` })
+        );
+    const resources = mismatch(
+        module,
+        'provided',
+        manifest.resources ?? [],
+        parts.resources.map(
+            /** Compare resource names with manifest claims independently of field composition. */ (resource) =>
+                resource.name
+        )
+    );
+    if (Option.isSome(resources)) return resources;
+    const composed = composeState(state, [
+        { actions: [], resources: parts.resources, contributions: parts.contributions },
+    ]);
+    return Either.isLeft(composed) ? Option.some(composed.left) : Option.none();
+};
+
+/**
  * Checks a decoded module against the current registrations. Pure, so the
  * host runs it once before building the module's layer and again inside
  * `Ref.modify` to commit atomically.
@@ -312,57 +410,19 @@ const plan = <R>(
             /** Resolve gates only from the module's declared flag definitions. */ (flag) => [flag.key, flag]
         )
     );
-    const moduleGates: Array<Flag> = [];
-    if (manifest.flag !== undefined) {
-        const flag = declaredFlags.get(manifest.flag);
-        if (flag === undefined) return invalid(module, `module flag ${manifest.flag} is not declared in flags`);
-        moduleGates.push(flag);
-    }
+    const moduleGates = moduleGatesOf(manifest, declaredFlags);
+    if (Either.isLeft(moduleGates)) return Either.left(moduleGates.left);
+    const scope: ActionPlanScope = { state, module, declaredFlags, moduleGates: moduleGates.right, seen: new Set() };
     const entries: Array<Planned<R>[number]> = [];
-    const seen = new Set<string>();
     for (const implementation of parts.actions) {
-        const { spec } = implementation;
-        const { name, description, flag } = spec;
-        if (Either.isLeft(Schema.decodeUnknownEither(ActionName)(name)))
-            return invalid(module, `${name} is not a canonical action name`);
-        if (description.trim() === '') return invalid(module, `${name} has no description`);
-        if (seen.has(name)) return Either.left(new DuplicateAction({ action: name, module, registeredBy: module }));
-        const existing = HashMap.get(state.actions, name);
-        if (Option.isSome(existing)) {
-            return Either.left(new DuplicateAction({ action: name, module, registeredBy: existing.value.module }));
-        }
-        seen.add(name);
-        const gates = [...moduleGates];
-        if (Option.isSome(flag)) {
-            const declared = declaredFlags.get(flag.value);
-            if (declared === undefined)
-                return invalid(module, `${name} uses flag ${flag.value}, which is not declared`);
-            gates.push(declared);
-        }
-        entries.push([name, { module, spec, gates }, implementation]);
+        const entry = planAction(scope, implementation);
+        if (Either.isLeft(entry)) return Either.left(entry.left);
+        entries.push(entry.right);
     }
-    const actions = mismatch(module, 'implemented', manifest.actions, [...seen]);
+    const actions = mismatch(module, 'implemented', manifest.actions, [...scope.seen]);
     if (Option.isSome(actions)) return Either.left(actions.value);
-    const foreign = [...parts.resources, ...parts.contributions].find(
-        /** Reject schema parts whose claimed owner differs from the registering manifest. */ (part) =>
-            part.module !== module
-    );
-    if (foreign !== undefined)
-        return invalid(module, `${foreign._tag.toLowerCase()} belongs to module ${foreign.module}`);
-    const resources = mismatch(
-        module,
-        'provided',
-        manifest.resources ?? [],
-        parts.resources.map(
-            /** Compare resource names with manifest claims independently of field composition. */ (resource) =>
-                resource.name
-        )
-    );
-    if (Option.isSome(resources)) return Either.left(resources.value);
-    const composed = composeState(state, [
-        { actions: [], resources: parts.resources, contributions: parts.contributions },
-    ]);
-    if (Either.isLeft(composed)) return Either.left(composed.left);
+    const schema = planSchema(state, manifest, parts);
+    if (Option.isSome(schema)) return Either.left(schema.value);
     return Either.right(entries);
 };
 
@@ -404,6 +464,533 @@ const outcomeOf = <A>(exit: Exit.Exit<A, { readonly _tag: string }>): Outcome =>
             }),
     });
 
+/** Trusted host services and the isolated registry one ActionHostLive instance binds every operation to. */
+interface HostServices {
+    readonly flags: Context.Tag.Service<typeof Flags>;
+    readonly authorizer: Context.Tag.Service<typeof Authorizer>;
+    readonly identity: Context.Tag.Service<typeof IdentityResolver>;
+    readonly policy: Context.Tag.Service<typeof ExecutionPolicy>;
+    readonly digest: Context.Tag.Service<typeof InputDigest>;
+    readonly executor: Effect.Effect.Success<typeof makeExecutor>;
+    readonly state: Ref.Ref<State>;
+}
+
+/**
+ * Bind the built module environment only to execution, leaving preparation and host policy outside it.
+ *
+ * @param implementation - One supplied action binding needing module services.
+ * @param context - The built module environment.
+ * @returns A closed binding whose deferred run receives the module services and the ambient Caller.
+ */
+const bindModuleServices = <R>(implementation: ActionBinding<R>, context: Context.Context<R>): ActionBinding => ({
+    spec: implementation.spec,
+    /** Prepare wire input without services, then provide captured module services to the deferred run effect. */
+    prepare: (input) =>
+        implementation.prepare(input).pipe(
+            Effect.map(
+                /** Preserve captured policy operations and supply the handler's environment without rerunning the layer. */ (
+                    prepared
+                ) => ({
+                    ...prepared,
+                    // Resolve only Caller at invocation time; every other captured module service keeps its precedence.
+                    run: Effect.contextWithEffect(
+                        /** Pick optional ambient Caller supplied by the executor without adding requirements to the closed module binding. */ (
+                            environment: Context.Context<never>
+                        ) => Effect.provide(prepared.run, Context.merge(context, Context.pick(Caller)(environment)))
+                    ),
+                })
+            )
+        ),
+});
+
+/**
+ * Build a module's layer in its own scope and bind its actions to the built services.
+ *
+ * @param module - The module being registered.
+ * @param moduleScope - The module's child scope.
+ * @param manifestId - The decoded module id, for failure attribution.
+ * @returns The closed action bindings; a failed activation closes the module scope with its cause.
+ */
+const moduleBindings = <R, E>(module: ServerModule<R, E>, moduleScope: Scope.CloseableScope, manifestId: string) =>
+    Effect.gen(
+        /** The no-layer union member can contain only service-free actions. */ function* () {
+            /** Close the partially built module scope with the failure cause when activation or publication fails. */
+            const release = <Failure>(cause: Cause.Cause<Failure>) => Scope.close(moduleScope, Exit.failCause(cause));
+            // The no-layer union member can contain only service-free actions.
+            const bindings: ReadonlyArray<ActionBinding> =
+                module.layer === undefined
+                    ? module.actions
+                    : yield* Layer.buildWithScope(module.layer, moduleScope).pipe(
+                          Effect.catchAllDefect(
+                              /** Sanitize arbitrary layer defects before they escape module activation. */ () =>
+                                  Effect.dieMessage('Module activation defect.')
+                          ),
+                          Effect.mapError(
+                              /** Convert typed provider failures to the fixed public activation-failure reason. */
+                              () => new ActivationFailed({ module: manifestId, reason: 'layer-failed' })
+                          ),
+                          Effect.onError(release),
+                          Effect.map(
+                              /** Retain the portable specification while capturing services required by its handler. */ (
+                                  context
+                              ) =>
+                                  module.actions.map(
+                                      /** Bind one action to the built module environment. */ (implementation) =>
+                                          bindModuleServices(implementation, context)
+                                  )
+                          )
+                      );
+            return { bindings, release };
+        }
+    );
+
+/**
+ * Replan against the latest registry and publish modules/actions together, leaving the snapshot untouched on failure.
+ *
+ * @param manifest - The decoded module manifest.
+ * @param boundParts - The module's parts with closed action bindings.
+ * @returns The atomic Ref.modify step.
+ */
+const commitRegistration =
+    (manifest: ModuleManifest, boundParts: Parts<never>) =>
+    /**
+     * Plan against the snapshot `Ref.modify` supplies and, only when the plan succeeds, add the module record and its
+     * bound actions to a new snapshot. The input snapshot is never mutated.
+     *
+     * @param current - The registry snapshot at the atomic publication point.
+     * @returns The plan result paired with the next snapshot, which is `current` itself when the plan is rejected.
+     */
+    (current: State): readonly [Either.Either<Planned<never>, RegistrationError>, State] => {
+        // Another registration may have won during layer startup, so the preflight plan is not sufficient authority to publish.
+        const result = plan(current, manifest, boundParts);
+        if (Either.isLeft(result)) return [result, current];
+        const next: State = {
+            modules: HashMap.set(current.modules, manifest.id, {
+                actions: result.right.map(/** Record exact owned names for later scoped removal. */ ([name]) => name),
+                resources: boundParts.resources,
+                contributions: boundParts.contributions,
+            }),
+            actions: result.right.reduce(
+                /** Install bound handlers with their captured owner and flag metadata into the next immutable snapshot. */
+                (actions, [name, entry, implementation]) =>
+                    HashMap.set(actions, name, {
+                        ...entry,
+                        prepare: implementation.prepare,
+                    }),
+                current.actions
+            ),
+        };
+        return [result, next];
+    };
+
+/**
+ * Decode and preflight a module before layer startup, returning the decoded manifest and its admitted parts.
+ *
+ * @param state - The host registry.
+ * @param module - The module being registered.
+ * @returns The decoded manifest and one admitted declaration snapshot.
+ */
+const preflightModule = <R, E>(state: Ref.Ref<State>, module: ServerModule<R, E>) =>
+    Effect.gen(
+        /** Check first, so an invalid module never starts its layer. */ function* () {
+            const manifest = yield* Schema.decodeUnknown(ModuleManifest)(module.manifest).pipe(
+                Effect.mapError(
+                    /** Expose only a bounded manifest-shape diagnostic rather than raw decoding details. */
+                    () =>
+                        new InvalidModule({
+                            module: idOf(module.manifest),
+                            reason: 'Manifest does not match its schema.',
+                        })
+                )
+            );
+            const parts: Parts<R> = {
+                actions: module.actions,
+                // One admitted declaration snapshot governs preflight, activation waits and atomic publication.
+                resources: (module.resources ?? []).map(snapshotResource),
+                contributions: (module.contributions ?? []).map(snapshotContribution),
+            };
+            // Check first, so an invalid module never starts its layer.
+            yield* plan(yield* Ref.get(state), manifest, parts);
+            yield* validateDefinitions(
+                parts.actions.map(
+                    /** Validate portable action definitions before any module services start. */ ({ spec }) => spec
+                )
+            ).pipe(
+                Effect.mapError(
+                    /** Attribute action-definition validation failure to this module's registration. */ (error) =>
+                        new InvalidModule({ module: manifest.id, reason: error.message })
+                )
+            );
+            return { manifest, parts };
+        }
+    );
+
+/**
+ * Validate and atomically register a module for the caller's scope, releasing its layer after unregistering its surface.
+ *
+ * @param state - The host registry.
+ * @param module - The module being registered.
+ * @returns The decoded manifest once the module's surface is published.
+ */
+const registerModule = <R = never, E = never>(
+    state: Ref.Ref<State>,
+    module: ServerModule<R, E>
+): Effect.Effect<ModuleManifest, RegistrationError, Scope.Scope> =>
+    Effect.gen(
+        /** Decode and preflight before layer startup, then revalidate against current state at the atomic publication point. */ function* () {
+            const { manifest, parts } = yield* preflightModule(state, module);
+            // The module scope is a child of the caller's scope. Its finalizer is added
+            // before the registration's, so removal runs first and release second.
+            const moduleScope = yield* Scope.fork(yield* Effect.scope, ExecutionStrategy.sequential);
+            const { bindings, release } = yield* moduleBindings(module, moduleScope, manifest.id);
+            const boundParts: Parts<never> = { ...parts, actions: bindings };
+            yield* Effect.acquireRelease(
+                Ref.modify(state, commitRegistration(manifest, boundParts)).pipe(
+                    Effect.flatMap(
+                        /** Lift the atomic plan result so a rejected registration triggers scope cleanup. */ (
+                            result
+                        ): Effect.Effect<Planned<never>, RegistrationError> => result
+                    )
+                ),
+                /** Unpublish the registered surface before the earlier module-layer finalizer releases services. */ () =>
+                    Ref.update(
+                        state,
+                        /** Remove from the latest snapshot without losing later unrelated registrations. */ (
+                            current
+                        ) => remove(current, manifest.id)
+                    )
+            ).pipe(Effect.onError(release));
+            return manifest;
+        }
+    );
+
+/**
+ * Reject removed/replaced bindings and reevaluate every captured gate for this execution checkpoint.
+ *
+ * @param host - The host services and registry.
+ * @param action - The canonical action name.
+ * @param entry - The captured registry entry.
+ * @returns Success while the same binding is registered and every gate is on.
+ */
+const entryAvailable = (host: HostServices, action: string, entry: Entry) =>
+    Effect.gen(
+        /** Reject removed/replaced bindings and reevaluate every captured gate for this execution checkpoint. */ function* () {
+            // A same-name replacement is not the captured implementation; never authorize it using the earlier snapshot.
+            const current = HashMap.get((yield* Ref.get(host.state)).actions, action);
+            if (Option.isNone(current) || current.value !== entry) return yield* new UnknownAction({ action });
+            for (const gate of entry.gates) {
+                const evaluation = yield* host.flags.evaluate(gate);
+                if (!evaluation.value) return yield* new Unavailable({ action, reason: 'flag-off' });
+            }
+        }
+    );
+
+/**
+ * Resolve one live execution-registry binding, shared by invocation and consent preparation without inventory dispatch.
+ *
+ * @param host - The host services and registry.
+ * @param action - The canonical action name.
+ * @param options - The caller's expected action version, if any.
+ * @returns The captured specification, preparation and live availability check.
+ */
+const lookupAction = (host: HostServices, action: string, options?: Pick<InvokeOptions, 'expectedActionVersion'>) =>
+    Effect.gen(
+        /** Reject version drift before decoding and retain the exact registration for later availability checks. */ function* () {
+            const entry = HashMap.get((yield* Ref.get(host.state)).actions, action);
+            if (Option.isNone(entry)) return yield* new UnknownAction({ action });
+            const { spec, prepare, module } = entry.value;
+            // Compare the intent with this captured entry, never a separate inventory lookup.
+            // Resource-state expectedVersion is an unrelated policy gate.
+            const expectedActionVersion = options?.expectedActionVersion;
+            if (expectedActionVersion !== undefined && expectedActionVersion !== spec.version)
+                return yield* new Forbidden({ action, reason: 'action-version-conflict' });
+            yield* Effect.annotateCurrentSpan(Attributes.moduleId, module);
+            yield* Effect.annotateCurrentSpan(Attributes.actionVersion, spec.version);
+            return { spec, prepare, available: entryAvailable(host, action, entry.value) };
+        }
+    );
+
+/** One review request: the action, its wire input, the write key and the expected action version. */
+interface ReviewRequest {
+    readonly action: string;
+    readonly input: JsonValue;
+    readonly writeKey: string;
+    readonly expectedActionVersion?: number | undefined;
+}
+
+/**
+ * Prepare only a bounded review projection; registered handlers and raw encoded input never escape this operation.
+ *
+ * @param host - The host services and registry.
+ * @param request - The review request.
+ * @returns The bounded review projection.
+ */
+const prepareReview = (host: HostServices, request: ReviewRequest) =>
+    Effect.gen(
+        /** Refresh authority and bracket codec/policy waits with the same availability gates as execution. */
+        function* () {
+            const caller = yield* host.identity.resolve(yield* Caller);
+            const entry = yield* lookupAction(host, request.action, {
+                expectedActionVersion: request.expectedActionVersion,
+            });
+            yield* entry.available;
+            const review = yield* prepareApprovalIntent(entry, request.input, caller, request.writeKey).pipe(
+                Effect.provideService(Authorizer, host.authorizer),
+                Effect.provideService(ExecutionPolicy, host.policy),
+                Effect.provideService(InputDigest, host.digest)
+            );
+            // Preparation is not consent: a later completion must independently resolve and compare this tuple again.
+            yield* entry.available;
+            return review;
+        }
+    );
+
+/** One completion request: the reviewed target, the acting principal and the human's reviewed consent. */
+interface CompletionRequest {
+    readonly action: string;
+    readonly input: JsonValue;
+    readonly principal: CallerIdentity;
+    readonly review: ApprovalPreparation;
+    readonly expiresAt: number;
+    readonly settings: typeof ApprovalSettings.Encoded;
+}
+
+/** The routed SQL stores an approval completion must use. */
+interface CompletionStores {
+    readonly approvals: Context.Tag.Service<typeof ApprovalStore>;
+    readonly identities: Context.Tag.Service<typeof IdentityStore>;
+}
+
+/**
+ * Decide whether a fresh review projection differs from the reviewed one in canonical form.
+ *
+ * @param current - The freshly prepared review.
+ * @param reviewed - The decoded reviewed tuple.
+ * @returns True when the reviewed binding no longer matches.
+ */
+const reviewChanged = (current: ApprovalPreparation, reviewed: ApprovalPreparation) => {
+    const currentJson = canonicalJson(current);
+    const reviewedJson = canonicalJson(reviewed);
+    return Either.isLeft(currentJson) || Either.isLeft(reviewedJson) || currentJson.right !== reviewedJson.right;
+};
+
+/**
+ * Match fresh review data after transaction waits, then bracket issuance with current availability checks.
+ *
+ * @param host - The host services and registry.
+ * @param request - The completion request.
+ * @param stores - The routed approval and identity stores.
+ * @returns The issued approval record.
+ */
+const completeInTransaction = (host: HostServices, request: CompletionRequest, stores: CompletionStores) =>
+    Effect.gen(
+        /** Match fresh review data after transaction waits, then bracket issuance with current availability checks. */
+        function* () {
+            const checked = yield* Schema.decode(ApprovalPreparation)(request.review, {
+                onExcessProperty: 'error',
+            }).pipe(
+                Effect.mapError(
+                    /** A typed completion still crosses a trust boundary; parser diagnostics must not escape. */
+                    () => new ApprovalFailure({ reason: 'invalid' })
+                )
+            );
+            const human = yield* host.identity.resolve(yield* Caller);
+            if (human.kind !== 'human' || human.onBehalfOf !== undefined)
+                return yield* new ApprovalFailure({ reason: 'denied' });
+            const actor = yield* host.identity.resolve(request.principal);
+            const entry = yield* lookupAction(host, request.action, { expectedActionVersion: checked.binding.version });
+            const current = yield* prepareReview(host, {
+                action: request.action,
+                input: request.input,
+                writeKey: checked.binding.writeKey,
+                expectedActionVersion: checked.binding.version,
+            }).pipe(Effect.provideService(Caller, actor));
+            if (reviewChanged(current, checked)) return yield* new ApprovalFailure({ reason: 'binding' });
+            yield* entry.available;
+            const record = yield* issueApproval(
+                entry,
+                request.input,
+                actor,
+                checked.binding.writeKey,
+                request.settings,
+                request.expiresAt
+            ).pipe(
+                Effect.provideService(Authorizer, host.authorizer),
+                Effect.provideService(IdentityResolver, host.identity),
+                Effect.provideService(ExecutionPolicy, host.policy),
+                Effect.provideService(InputDigest, host.digest),
+                Effect.provideService(IdentityStore, stores.identities),
+                Effect.provideService(ApprovalStore, stores.approvals),
+                Effect.provideService(Caller, human)
+            );
+            // A removed/disabled registration cannot leave an issued proof behind on completion.
+            yield* entry.available;
+            return record;
+        }
+    );
+
+/**
+ * Complete only against current registration and current SQL identity; no caller-carried handler or policy is accepted.
+ *
+ * @param host - The host services and registry.
+ * @param request - The completion request.
+ * @returns The issued approval record.
+ */
+const completeReview = (host: HostServices, request: CompletionRequest) =>
+    Effect.gen(
+        /** Serialize proof issue with live identity while keeping the target handler entirely outside consent completion. */
+        function* () {
+            // Optional construction does not grant a fallback: a host without routed SQL stores cannot issue any approval.
+            const stores = yield* Effect.serviceOption(ApprovalStore);
+            const identities = yield* Effect.serviceOption(IdentityStore);
+            if (Option.isNone(stores) || Option.isNone(identities))
+                return yield* new ApprovalFailure({ reason: 'unavailable' });
+            return yield* stores.value.transaction(
+                completeInTransaction(host, request, { approvals: stores.value, identities: identities.value })
+            );
+        }
+    );
+
+/**
+ * Execute against one captured registration, retaining durable invocation evidence and payload-free span outcomes.
+ *
+ * @param host - The host services and registry.
+ * @param action - The canonical action name.
+ * @param input - The wire input.
+ * @param options - The caller's execution intent.
+ * @returns The audited execution result.
+ */
+const executeAction = (host: HostServices, action: string, input: JsonValue, options?: InvokeOptions) =>
+    host.executor(action, input, lookupAction(host, action, options), options).pipe(
+        Effect.onExit(
+            /** Annotate both outer audit failure and captured execution failure through the same bounded outcome vocabulary. */ (
+                exit
+            ) =>
+                Effect.annotateCurrentSpan(
+                    Attributes.actionOutcome,
+                    Exit.isFailure(exit) ? outcomeOf(exit) : outcomeOf(exit.value.result)
+                )
+        ),
+        Effect.withSpan(actionSpan(action), { attributes: { [Attributes.actionName]: action } })
+    );
+
+/**
+ * Decide whether one registered action is visible to a refreshed caller: discovery permission and every gate.
+ *
+ * @param host - The host services and registry.
+ * @param caller - The refreshed caller.
+ * @param entry - One registry entry.
+ * @returns Whether discovery may reveal its specification.
+ */
+const discoverable = (host: HostServices, caller: CallerIdentity, entry: Entry) =>
+    Effect.gen(
+        /** Omit denied or disabled actions rather than expose their definitions. */ function* () {
+            const permitted = yield* host.authorizer.canInvoke(caller, entry.spec).pipe(
+                Effect.as(true),
+                Effect.catchTag(
+                    'Forbidden',
+                    /** Omit denied actions from discovery rather than expose their definitions. */ () =>
+                        Effect.succeed(false)
+                )
+            );
+            if (!permitted) return false;
+            const enabled = yield* Effect.forEach(
+                entry.gates,
+                /** Evaluate module and action gates with the same trusted flag service used by invocation. */ (gate) =>
+                    host.flags.evaluate(gate)
+            );
+            return enabled.every(
+                /** Require every gate, not merely one enabled flag, before revealing this specification. */ (
+                    evaluation
+                ) => evaluation.value
+            );
+        }
+    );
+
+/**
+ * Discover a validated sorted inventory for refreshed caller authority; decoded-target permission remains invocation-only.
+ *
+ * @param host - The host services and registry.
+ * @param presented - The presented caller.
+ * @returns The validated visible inventory.
+ */
+const listInventory = (host: HostServices, presented: CallerIdentity) =>
+    Effect.gen(
+        /** Filter one registry snapshot by current discovery permission and every flag before validating the visible inventory. */ function* () {
+            // Discovery uses trusted refreshed identity, not caller-supplied grants, but does not authorize a yet-unknown decoded target.
+            const caller = yield* host.identity
+                .resolve(presented)
+                .pipe(
+                    Effect.mapError(
+                        /** Hide resolver failure details behind a fixed inventory denial. */ () =>
+                            new Forbidden({ action: '<inventory>', reason: 'identity-unavailable' })
+                    )
+                );
+            const entries = [...HashMap.values((yield* Ref.get(host.state)).actions)].sort(
+                /** Keep inventory order stable by canonical action name, independently of registration order. */ (
+                    a,
+                    b
+                ) => a.spec.name.localeCompare(b.spec.name)
+            );
+            const visible: Array<ActionSpec> = [];
+            for (const entry of entries) {
+                if (yield* discoverable(host, caller, entry)) visible.push(entry.spec);
+            }
+            return yield* validateInventory(visible);
+        }
+    );
+
+/**
+ * Assemble the ActionHost service over one isolated registry.
+ *
+ * @param host - The host services and registry.
+ * @returns The ActionHost service.
+ */
+const actionHostOf = (host: HostServices) => {
+    /** Execute against one captured registration, retaining durable invocation evidence and payload-free span outcomes. */
+    const execute = (action: string, input: JsonValue, options?: InvokeOptions) =>
+        executeAction(host, action, input, options);
+    return ActionHost.of({
+        /**
+         * Register a module in this host's isolated registry for the caller's scope.
+         *
+         * @param module - The module being registered.
+         * @returns The decoded manifest once the module's surface is published; closing the scope unregisters it.
+         */
+        register: (module) => registerModule(host.state, module),
+        actions: Ref.get(host.state).pipe(
+            Effect.map(
+                /** Expose sorted registered names without claiming caller-specific discovery visibility. */ (
+                    current
+                ) => [...HashMap.keys(current.actions)].sort()
+            )
+        ),
+        schema: Ref.get(host.state).pipe(
+            Effect.flatMap(
+                /** Compose the current complete registry schema, including all registered contributions. */ (
+                    current
+                ) => composeState(current)
+            )
+        ),
+        /** Return the action's encoded result through the same audited engine, omitting receipt metadata only from the projection. */
+        invoke: (action, input, options) =>
+            execute(action, input, options).pipe(
+                Effect.flatMap(
+                    /** Restore the captured execution Exit to the result channel after receipt persistence. */ ({
+                        result,
+                    }) => result
+                )
+            ),
+        execute,
+        /** Prepare only a bounded review projection; registered handlers and raw encoded input never escape this operation. */
+        prepareApproval: (action, input, writeKey, expectedActionVersion) =>
+            prepareReview(host, { action, input, writeKey, expectedActionVersion }),
+        /** Complete only against current registration and current SQL identity; no caller-carried handler or policy is accepted. */
+        completeApproval: (action, input, principal, ...[review, expiresAt, settings]) =>
+            completeReview(host, { action, input, principal, review, expiresAt, settings }),
+    });
+};
+
 /** The in-process action host. It evaluates flag gates with `Flags` and asks `Authorizer` on every call. */
 export const ActionHostLive: Layer.Layer<
     ActionHost | ActionInventory,
@@ -420,382 +1007,10 @@ export const ActionHostLive: Layer.Layer<
             const digest = yield* InputDigest;
             const executor = yield* makeExecutor;
             const state = yield* Ref.make(emptyState);
-
-            /** Validate and atomically register a module for the caller's scope, releasing its layer after unregistering its surface. */
-            const register = <R = never, E = never>(
-                module: ServerModule<R, E>
-            ): Effect.Effect<ModuleManifest, RegistrationError, Scope.Scope> =>
-                Effect.gen(
-                    /** Decode and preflight before layer startup, then revalidate against current state at the atomic publication point. */ function* () {
-                        const manifest = yield* Schema.decodeUnknown(ModuleManifest)(module.manifest).pipe(
-                            Effect.mapError(
-                                /** Expose only a bounded manifest-shape diagnostic rather than raw decoding details. */
-                                () =>
-                                    new InvalidModule({
-                                        module: idOf(module.manifest),
-                                        reason: 'Manifest does not match its schema.',
-                                    })
-                            )
-                        );
-                        const parts: Parts<R> = {
-                            actions: module.actions,
-                            // One admitted declaration snapshot governs preflight, activation waits and atomic publication.
-                            resources: (module.resources ?? []).map(snapshotResource),
-                            contributions: (module.contributions ?? []).map(snapshotContribution),
-                        };
-                        // Check first, so an invalid module never starts its layer.
-                        yield* plan(yield* Ref.get(state), manifest, parts);
-                        yield* validateDefinitions(
-                            parts.actions.map(
-                                /** Validate portable action definitions before any module services start. */ ({
-                                    spec,
-                                }) => spec
-                            )
-                        ).pipe(
-                            Effect.mapError(
-                                /** Attribute action-definition validation failure to this module's registration. */ (
-                                    error
-                                ) => new InvalidModule({ module: manifest.id, reason: error.message })
-                            )
-                        );
-
-                        // The module scope is a child of the caller's scope. Its finalizer is added
-                        // before the registration's, so removal runs first and release second.
-                        const moduleScope = yield* Scope.fork(yield* Effect.scope, ExecutionStrategy.sequential);
-                        /** Close the partially built module scope with the failure cause when activation or publication fails. */
-                        const release = <E>(cause: Cause.Cause<E>) => Scope.close(moduleScope, Exit.failCause(cause));
-                        // The no-layer union member can contain only service-free actions.
-                        const bindings: ReadonlyArray<ActionBinding> =
-                            module.layer === undefined
-                                ? module.actions
-                                : yield* Layer.buildWithScope(module.layer, moduleScope).pipe(
-                                      Effect.catchAllDefect(
-                                          /** Sanitize arbitrary layer defects before they escape module activation. */ () =>
-                                              Effect.dieMessage('Module activation defect.')
-                                      ),
-                                      Effect.mapError(
-                                          /** Convert typed provider failures to the fixed public activation-failure reason. */
-                                          () => new ActivationFailed({ module: manifest.id, reason: 'layer-failed' })
-                                      ),
-                                      Effect.onError(release),
-                                      Effect.map(
-                                          /** Bind the built module environment only to execution, leaving preparation and host policy outside it. */ (
-                                              context
-                                          ) =>
-                                              module.actions.map(
-                                                  /** Retain the portable specification while capturing services required by its handler. */ (
-                                                      implementation
-                                                  ): ActionBinding => ({
-                                                      spec: implementation.spec,
-                                                      /** Prepare wire input without services, then provide captured module services to the deferred run effect. */
-                                                      prepare: (input) =>
-                                                          implementation.prepare(input).pipe(
-                                                              Effect.map(
-                                                                  /** Preserve captured policy operations and supply the handler's environment without rerunning the layer. */ (
-                                                                      prepared
-                                                                  ) => ({
-                                                                      ...prepared,
-                                                                      // Resolve only Caller at invocation time; every other captured module service keeps its precedence.
-                                                                      run: Effect.contextWithEffect(
-                                                                          /** Pick optional ambient Caller supplied by the executor without adding requirements to the closed module binding. */ (
-                                                                              environment: Context.Context<never>
-                                                                          ) =>
-                                                                              Effect.provide(
-                                                                                  prepared.run,
-                                                                                  Context.merge(
-                                                                                      context,
-                                                                                      Context.pick(Caller)(environment)
-                                                                                  )
-                                                                              )
-                                                                      ),
-                                                                  })
-                                                              )
-                                                          ),
-                                                  })
-                                              )
-                                      )
-                                  );
-                        const boundParts: Parts<never> = { ...parts, actions: bindings };
-
-                        /** Replan against the latest registry and publish modules/actions together, leaving the snapshot untouched on failure. */
-                        const commit = (
-                            current: State
-                        ): readonly [Either.Either<Planned<never>, RegistrationError>, State] => {
-                            // Another registration may have won during layer startup, so the preflight plan is not sufficient authority to publish.
-                            const result = plan(current, manifest, boundParts);
-                            if (Either.isLeft(result)) return [result, current];
-                            const next: State = {
-                                modules: HashMap.set(current.modules, manifest.id, {
-                                    actions: result.right.map(
-                                        /** Record exact owned names for later scoped removal. */ ([name]) => name
-                                    ),
-                                    resources: parts.resources,
-                                    contributions: parts.contributions,
-                                }),
-                                actions: result.right.reduce(
-                                    /** Install bound handlers with their captured owner and flag metadata into the next immutable snapshot. */
-                                    (actions, [name, entry, implementation]) =>
-                                        HashMap.set(actions, name, {
-                                            ...entry,
-                                            prepare: implementation.prepare,
-                                        }),
-                                    current.actions
-                                ),
-                            };
-                            return [result, next];
-                        };
-                        yield* Effect.acquireRelease(
-                            Ref.modify(state, commit).pipe(
-                                Effect.flatMap(
-                                    /** Lift the atomic plan result so a rejected registration triggers scope cleanup. */ (
-                                        result
-                                    ): Effect.Effect<Planned<never>, RegistrationError> => result
-                                )
-                            ),
-                            /** Unpublish the registered surface before the earlier module-layer finalizer releases services. */ () =>
-                                Ref.update(
-                                    state,
-                                    /** Remove from the latest snapshot without losing later unrelated registrations. */ (
-                                        current
-                                    ) => remove(current, manifest.id)
-                                )
-                        ).pipe(Effect.onError(release));
-                        return manifest;
-                    }
-                );
-
-            /** Resolve one live execution-registry binding, shared by invocation and consent preparation without inventory dispatch. */
-            const lookup = (action: string, options?: Pick<InvokeOptions, 'expectedActionVersion'>) =>
-                Effect.gen(
-                    /** Reject version drift before decoding and retain the exact registration for later availability checks. */ function* () {
-                        const entry = HashMap.get((yield* Ref.get(state)).actions, action);
-                        if (Option.isNone(entry)) return yield* new UnknownAction({ action });
-                        const { spec, prepare, gates, module } = entry.value;
-                        // Compare the intent with this captured entry, never a separate inventory lookup.
-                        // Resource-state expectedVersion is an unrelated policy gate.
-                        const expectedActionVersion = options?.expectedActionVersion;
-                        if (expectedActionVersion !== undefined && expectedActionVersion !== spec.version)
-                            return yield* new Forbidden({ action, reason: 'action-version-conflict' });
-                        yield* Effect.annotateCurrentSpan(Attributes.moduleId, module);
-                        yield* Effect.annotateCurrentSpan(Attributes.actionVersion, spec.version);
-                        return {
-                            spec,
-                            prepare,
-                            available: Effect.gen(
-                                /** Reject removed/replaced bindings and reevaluate every captured gate for this execution checkpoint. */ function* () {
-                                    // A same-name replacement is not the captured implementation; never authorize it using the earlier snapshot.
-                                    const current = HashMap.get((yield* Ref.get(state)).actions, action);
-                                    if (Option.isNone(current) || current.value !== entry.value)
-                                        return yield* new UnknownAction({ action });
-                                    for (const gate of gates) {
-                                        const evaluation = yield* flags.evaluate(gate);
-                                        if (!evaluation.value)
-                                            return yield* new Unavailable({ action, reason: 'flag-off' });
-                                    }
-                                }
-                            ),
-                        };
-                    }
-                );
-
-            /** Prepare only a bounded review projection; registered handlers and raw encoded input never escape this operation. */
-            const prepareApproval: ActionHost['Type']['prepareApproval'] = (
-                action,
-                input,
-                writeKey,
-                expectedActionVersion
-            ) =>
-                Effect.gen(
-                    /** Refresh authority and bracket codec/policy waits with the same availability gates as execution. */
-                    function* () {
-                        const caller = yield* identity.resolve(yield* Caller);
-                        const entry = yield* lookup(action, { expectedActionVersion });
-                        yield* entry.available;
-                        const review = yield* prepareApprovalIntent(entry, input, caller, writeKey).pipe(
-                            Effect.provideService(Authorizer, authorizer),
-                            Effect.provideService(ExecutionPolicy, policy),
-                            Effect.provideService(InputDigest, digest)
-                        );
-                        // Preparation is not consent: a later completion must independently resolve and compare this tuple again.
-                        yield* entry.available;
-                        return review;
-                    }
-                );
-
-            /** Complete only against current registration and current SQL identity; no caller-carried handler or policy is accepted. */
-            const completeApproval: ActionHost['Type']['completeApproval'] = (
-                action,
-                input,
-                principal,
-                review,
-                expiresAt,
-                settings
-            ) =>
-                Effect.gen(
-                    /** Serialize proof issue with live identity while keeping the target handler entirely outside consent completion. */
-                    function* () {
-                        // Optional construction does not grant a fallback: a host without routed SQL stores cannot issue any approval.
-                        const stores = yield* Effect.serviceOption(ApprovalStore);
-                        const identities = yield* Effect.serviceOption(IdentityStore);
-                        if (Option.isNone(stores) || Option.isNone(identities))
-                            return yield* new ApprovalFailure({ reason: 'unavailable' });
-                        return yield* stores.value.transaction(
-                            Effect.gen(
-                                /** Match fresh review data after transaction waits, then bracket issuance with current availability checks. */
-                                function* () {
-                                    const checked = yield* Schema.decode(ApprovalPreparation)(review, {
-                                        onExcessProperty: 'error',
-                                    }).pipe(
-                                        Effect.mapError(
-                                            /** A typed completion still crosses a trust boundary; parser diagnostics must not escape. */
-                                            () => new ApprovalFailure({ reason: 'invalid' })
-                                        )
-                                    );
-                                    const human = yield* identity.resolve(yield* Caller);
-                                    if (human.kind !== 'human' || human.onBehalfOf !== undefined)
-                                        return yield* new ApprovalFailure({ reason: 'denied' });
-                                    const actor = yield* identity.resolve(principal);
-                                    const entry = yield* lookup(action, {
-                                        expectedActionVersion: checked.binding.version,
-                                    });
-                                    const current = yield* prepareApproval(
-                                        action,
-                                        input,
-                                        checked.binding.writeKey,
-                                        checked.binding.version
-                                    ).pipe(Effect.provideService(Caller, actor));
-                                    const currentJson = canonicalJson(current);
-                                    const reviewedJson = canonicalJson(checked);
-                                    if (
-                                        Either.isLeft(currentJson) ||
-                                        Either.isLeft(reviewedJson) ||
-                                        currentJson.right !== reviewedJson.right
-                                    )
-                                        return yield* new ApprovalFailure({ reason: 'binding' });
-                                    yield* entry.available;
-                                    const record = yield* issueApproval(
-                                        entry,
-                                        input,
-                                        actor,
-                                        checked.binding.writeKey,
-                                        settings,
-                                        expiresAt
-                                    ).pipe(
-                                        Effect.provideService(Authorizer, authorizer),
-                                        Effect.provideService(IdentityResolver, identity),
-                                        Effect.provideService(ExecutionPolicy, policy),
-                                        Effect.provideService(InputDigest, digest),
-                                        Effect.provideService(IdentityStore, identities.value),
-                                        Effect.provideService(ApprovalStore, stores.value),
-                                        Effect.provideService(Caller, human)
-                                    );
-                                    // A removed/disabled registration cannot leave an issued proof behind on completion.
-                                    yield* entry.available;
-                                    return record;
-                                }
-                            )
-                        );
-                    }
-                );
-
-            /** Execute against one captured registration, retaining durable invocation evidence and payload-free span outcomes. */
-            const execute = (action: string, input: JsonValue, options?: InvokeOptions) =>
-                executor(action, input, lookup(action, options), options).pipe(
-                    Effect.onExit(
-                        /** Annotate both outer audit failure and captured execution failure through the same bounded outcome vocabulary. */ (
-                            exit
-                        ) =>
-                            Effect.annotateCurrentSpan(
-                                Attributes.actionOutcome,
-                                Exit.isFailure(exit) ? outcomeOf(exit) : outcomeOf(exit.value.result)
-                            )
-                    ),
-                    Effect.withSpan(actionSpan(action), { attributes: { [Attributes.actionName]: action } })
-                );
-
-            /** Return the action's encoded result through the same audited engine, omitting receipt metadata only from the projection. */
-            const invoke = (action: string, input: JsonValue, options?: InvokeOptions) =>
-                execute(action, input, options).pipe(
-                    Effect.flatMap(
-                        /** Restore the captured execution Exit to the result channel after receipt persistence. */ ({
-                            result,
-                        }) => result
-                    )
-                );
-
+            const host: HostServices = { flags, authorizer, identity, policy, digest, executor, state };
             /** Discover a validated sorted inventory for refreshed caller authority; decoded-target permission remains invocation-only. */
-            const list = (presented: CallerIdentity) =>
-                Effect.gen(
-                    /** Filter one registry snapshot by current discovery permission and every flag before validating the visible inventory. */ function* () {
-                        // Discovery uses trusted refreshed identity, not caller-supplied grants, but does not authorize a yet-unknown decoded target.
-                        const caller = yield* identity
-                            .resolve(presented)
-                            .pipe(
-                                Effect.mapError(
-                                    /** Hide resolver failure details behind a fixed inventory denial. */ () =>
-                                        new Forbidden({ action: '<inventory>', reason: 'identity-unavailable' })
-                                )
-                            );
-                        const entries = [...HashMap.values((yield* Ref.get(state)).actions)].sort(
-                            /** Keep inventory order stable by canonical action name, independently of registration order. */ (
-                                a,
-                                b
-                            ) => a.spec.name.localeCompare(b.spec.name)
-                        );
-                        const visible: Array<ActionSpec> = [];
-                        for (const entry of entries) {
-                            const permitted = yield* authorizer.canInvoke(caller, entry.spec).pipe(
-                                Effect.as(true),
-                                Effect.catchTag(
-                                    'Forbidden',
-                                    /** Omit denied actions from discovery rather than expose their definitions. */ () =>
-                                        Effect.succeed(false)
-                                )
-                            );
-                            if (!permitted) continue;
-                            const enabled = yield* Effect.forEach(
-                                entry.gates,
-                                /** Evaluate module and action gates with the same trusted flag service used by invocation. */ (
-                                    gate
-                                ) => flags.evaluate(gate)
-                            );
-                            if (
-                                enabled.every(
-                                    /** Require every gate, not merely one enabled flag, before revealing this specification. */ (
-                                        evaluation
-                                    ) => evaluation.value
-                                )
-                            )
-                                visible.push(entry.spec);
-                        }
-                        return yield* validateInventory(visible);
-                    }
-                );
-
-            return Context.make(
-                ActionHost,
-                ActionHost.of({
-                    register,
-                    actions: Ref.get(state).pipe(
-                        Effect.map(
-                            /** Expose sorted registered names without claiming caller-specific discovery visibility. */ (
-                                current
-                            ) => [...HashMap.keys(current.actions)].sort()
-                        )
-                    ),
-                    schema: Ref.get(state).pipe(
-                        Effect.flatMap(
-                            /** Compose the current complete registry schema, including all registered contributions. */ (
-                                current
-                            ) => composeState(current)
-                        )
-                    ),
-                    invoke,
-                    execute,
-                    prepareApproval,
-                    completeApproval,
-                })
-            ).pipe(
+            const list = (presented: CallerIdentity) => listInventory(host, presented);
+            return Context.make(ActionHost, actionHostOf(host)).pipe(
                 Context.add(ActionInventory, {
                     list,
                     /** Find only within the caller's refreshed, filtered inventory; hidden actions remain indistinguishable from absent ones. */

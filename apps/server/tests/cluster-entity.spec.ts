@@ -27,21 +27,47 @@ import { actionEntity, rpcDelivery, volatileRpc } from '../src/cluster-entity.ts
 const sourceRoot = fileURLToPath(new URL('../src/', import.meta.url));
 const helper = 'cluster-entity.ts';
 
+/** One directory entry still to visit in the source walk. */
+interface SourceEntry {
+    readonly path: string;
+    readonly directory: boolean;
+}
+
+/** Upper bound on entries the source walk visits; the server source tree is far smaller, so reaching it fails loudly. */
+const maxSourceEntries = 10_000;
+
 /**
- * List every TypeScript source file under the server source root, recursively.
+ * List the entries of one directory in the order the file system returns them.
  *
- * @param dir - The directory to walk.
- * @returns Absolute paths of the `.ts` files found.
+ * @param dir - The directory to read.
+ * @returns Each child's absolute path and whether it is a directory.
  */
-const sources = (dir: string): ReadonlyArray<string> =>
-    readdirSync(dir, { withFileTypes: true }).flatMap(
-        /** Descend into directories and keep TypeScript files. */ (entry) =>
-            entry.isDirectory()
-                ? sources(join(dir, entry.name))
-                : entry.name.endsWith('.ts')
-                  ? [join(dir, entry.name)]
-                  : []
+const childrenOf = (dir: string): ReadonlyArray<SourceEntry> =>
+    readdirSync(dir, { withFileTypes: true }).map(
+        /** Keep the path and kind the walk needs. */ (entry) => ({
+            path: join(dir, entry.name),
+            directory: entry.isDirectory(),
+        })
     );
+
+/**
+ * List every TypeScript source file under a directory, depth first, using an explicit stack.
+ *
+ * @param root - The directory to walk.
+ * @returns Absolute paths of the `.ts` files found, in depth-first directory order.
+ * @throws Error when the walk would visit more than {@link maxSourceEntries} entries.
+ */
+const sources = (root: string): ReadonlyArray<string> => {
+    const found: Array<string> = [];
+    const stack: Array<SourceEntry> = [{ path: root, directory: true }];
+    for (let visited = 0; visited < maxSourceEntries && stack.length > 0; visited += 1) {
+        const entry = stack.pop();
+        if (entry?.directory === true) stack.push(...[...childrenOf(entry.path)].reverse());
+        else if (entry?.path.endsWith('.ts') === true) found.push(entry.path);
+    }
+    if (stack.length > 0) throw new Error(`Source walk under ${root} exceeded ${maxSourceEntries} entries`);
+    return found;
+};
 
 /** Each pattern is a way to define an entity or choose RPC delivery without the core helper. */
 const bypasses: ReadonlyArray<readonly [string, RegExp]> = [

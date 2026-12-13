@@ -69,6 +69,124 @@ const scope = {
     epoch: 0,
 };
 
+/**
+ * The production store is covered by both-dialect storage tests; this controlled port makes the suspension boundary deterministic.
+ *
+ * @returns The scenario that changes one policy input at a time and checks every release path.
+ */
+const requireLiveConsentOnEveryUse = () =>
+    Effect.gen(
+        /** Change one authoritative input at a time and preserve the same already-issued request token. */ function* () {
+            // Retain issued handles while changing policy to catch cached grants and expiry crossed during an awaited store read.
+            const state = yield* Ref.make({
+                grant: true,
+                expiresAt: identity.expiresAt,
+                subject: identity.subject,
+                session: identity.session,
+                namespace: identity.namespace,
+                failed: false,
+                suspend: false,
+            });
+            const current = Ref.get(state).pipe(
+                Effect.flatMap(
+                    /**
+                     * Model fresh authenticateTokenSession results, not a caller-carried identifier assertion.
+                     *
+                     * @param value - Current controlled session state from the test Ref.
+                     * @returns An effect yielding the live identity, or failing with an unavailable sink when the state is marked failed.
+                     */
+                    (value) =>
+                        value.failed
+                            ? Effect.fail(new TelemetrySinkFailure({ reason: 'unavailable' }))
+                            : Effect.succeed({
+                                  namespace: value.namespace,
+                                  subject: value.subject,
+                                  session: value.session,
+                                  expiresAt: value.expiresAt,
+                              })
+                )
+            );
+            const store = TelemetryConsent.of({
+                /**
+                 * Simulate a policy read crossing a clock boundary while retaining its prior deadline.
+                 *
+                 * @returns An effect yielding the current grant, or nothing when consent is withdrawn.
+                 */
+                get: () =>
+                    Effect.gen(
+                        /** A grant read is fresh, explicit and never synthesized for an absent consent row. */ function* () {
+                            // Advance time after capturing state to model a valid read that returns only after session expiry.
+                            const value = yield* Ref.get(state);
+                            if (value.suspend) yield* TestClock.adjust(identity.expiresAt);
+                            return value.grant ? { version: 0, expiresAt: 3 * correlationEpochMs } : undefined;
+                        }
+                    ),
+                /**
+                 * Test policy mutation uses Ref above, not an accepting persistence implementation.
+                 *
+                 * @returns An effect that always fails as unavailable.
+                 */
+                put: () => Effect.fail(new TelemetrySinkFailure({ reason: 'unavailable' })),
+            });
+            const lifetime = yield* Scope.make();
+            const authority = yield* Layer.buildWithScope(
+                storedCorrelationLayer(binding, identity, yield* rootCorrelationKeys, current),
+                lifetime
+            ).pipe(Effect.provideService(TelemetryConsent, store));
+            const issuer = Context.get(authority, CorrelationIssuer);
+            const general = Context.get(authority, TelemetryExportAuthority);
+            const correlated = Context.get(authority, CorrelationAuthority);
+            const token = yield* issuer.issue(true);
+            yield* general.authorize(binding, 'log');
+            yield* correlated.authorize(binding, token);
+            expect(Exit.isFailure(yield* Effect.exit(issuer.issue(false)))).toBe(true);
+            expect(
+                Exit.isFailure(yield* Effect.exit(general.authorize({ ...binding, generation: 2 }, 'flush')))
+            ).toBe(true);
+            for (const changed of [
+                { grant: false },
+                { subject: Redacted.make('another') },
+                { session: Redacted.make('another') },
+                { namespace: Redacted.make('https://another.test') },
+                { expiresAt: 0 },
+                { failed: true },
+            ]) {
+                const before = yield* Ref.get(state);
+                yield* Ref.set(state, { ...before, ...changed });
+                expect(Exit.isFailure(yield* Effect.exit(issuer.issue(true)))).toBe(true);
+                expect(Exit.isFailure(yield* Effect.exit(general.authorize(binding, 'log')))).toBe(true);
+                expect(Exit.isFailure(yield* Effect.exit(correlated.authorize(binding, token)))).toBe(true);
+                yield* Ref.set(state, before);
+            }
+            yield* Ref.update(
+                state,
+                /**
+                 * Only the store suspends; the initial session check still sees a live deadline.
+                 *
+                 * @param value - Session state before the update.
+                 * @returns A copy of the state with store suspension switched on.
+                 */
+                (value) => ({ ...value, suspend: true })
+            );
+            expect(Exit.isFailure(yield* Effect.exit(general.authorize(binding, 'log')))).toBe(true);
+            yield* TestClock.setTime(0);
+            yield* Ref.update(
+                state,
+                /**
+                 * Restore a genuine grant so closure, not missing policy, explains the final denial.
+                 *
+                 * @param value - Session state before the update.
+                 * @returns A copy of the state with store suspension switched off.
+                 */
+                (value) => ({ ...value, suspend: false })
+            );
+            yield* Scope.close(lifetime, Exit.void);
+            expect(Exit.isFailure(yield* Effect.exit(issuer.issue(true)))).toBe(true);
+            expect(Exit.isFailure(yield* Effect.exit(general.authorize(binding, 'flush')))).toBe(true);
+        }
+    ).pipe(Effect.withConfigProvider(config()));
+
+
 describe('root-derived persistent-policy correlation', /** Test custody and release contracts independently of network or PostHog availability. */ () => {
     it.effect(
         'matches independent HKDF vector and separates every custody dimension at the UTC boundary',
@@ -139,122 +257,7 @@ describe('root-derived persistent-policy correlation', /** Test custody and rele
 
     it.scoped(
         'requires live consent and identity on every issue and release, including expiry during SQL suspension',
-        /**
-         * The production store is covered by both-dialect storage tests; this controlled port makes the suspension boundary deterministic.
-         *
-         * @returns The scenario that changes one policy input at a time and checks every release path.
-         */
-        () =>
-            Effect.gen(
-                /** Change one authoritative input at a time and preserve the same already-issued request token. */ function* () {
-                    // Retain issued handles while changing policy to catch cached grants and expiry crossed during an awaited store read.
-                    const state = yield* Ref.make({
-                        grant: true,
-                        expiresAt: identity.expiresAt,
-                        subject: identity.subject,
-                        session: identity.session,
-                        namespace: identity.namespace,
-                        failed: false,
-                        suspend: false,
-                    });
-                    const current = Ref.get(state).pipe(
-                        Effect.flatMap(
-                            /**
-                             * Model fresh authenticateTokenSession results, not a caller-carried identifier assertion.
-                             *
-                             * @param value - Current controlled session state from the test Ref.
-                             * @returns An effect yielding the live identity, or failing with an unavailable sink when the state is marked failed.
-                             */
-                            (value) =>
-                                value.failed
-                                    ? Effect.fail(new TelemetrySinkFailure({ reason: 'unavailable' }))
-                                    : Effect.succeed({
-                                          namespace: value.namespace,
-                                          subject: value.subject,
-                                          session: value.session,
-                                          expiresAt: value.expiresAt,
-                                      })
-                        )
-                    );
-                    const store = TelemetryConsent.of({
-                        /**
-                         * Simulate a policy read crossing a clock boundary while retaining its prior deadline.
-                         *
-                         * @returns An effect yielding the current grant, or nothing when consent is withdrawn.
-                         */
-                        get: () =>
-                            Effect.gen(
-                                /** A grant read is fresh, explicit and never synthesized for an absent consent row. */ function* () {
-                                    // Advance time after capturing state to model a valid read that returns only after session expiry.
-                                    const value = yield* Ref.get(state);
-                                    if (value.suspend) yield* TestClock.adjust(identity.expiresAt);
-                                    return value.grant ? { version: 0, expiresAt: 3 * correlationEpochMs } : undefined;
-                                }
-                            ),
-                        /**
-                         * Test policy mutation uses Ref above, not an accepting persistence implementation.
-                         *
-                         * @returns An effect that always fails as unavailable.
-                         */
-                        put: () => Effect.fail(new TelemetrySinkFailure({ reason: 'unavailable' })),
-                    });
-                    const lifetime = yield* Scope.make();
-                    const authority = yield* Layer.buildWithScope(
-                        storedCorrelationLayer(binding, identity, yield* rootCorrelationKeys, current),
-                        lifetime
-                    ).pipe(Effect.provideService(TelemetryConsent, store));
-                    const issuer = Context.get(authority, CorrelationIssuer);
-                    const general = Context.get(authority, TelemetryExportAuthority);
-                    const correlated = Context.get(authority, CorrelationAuthority);
-                    const token = yield* issuer.issue(true);
-                    yield* general.authorize(binding, 'log');
-                    yield* correlated.authorize(binding, token);
-                    expect(Exit.isFailure(yield* Effect.exit(issuer.issue(false)))).toBe(true);
-                    expect(
-                        Exit.isFailure(yield* Effect.exit(general.authorize({ ...binding, generation: 2 }, 'flush')))
-                    ).toBe(true);
-                    for (const changed of [
-                        { grant: false },
-                        { subject: Redacted.make('another') },
-                        { session: Redacted.make('another') },
-                        { namespace: Redacted.make('https://another.test') },
-                        { expiresAt: 0 },
-                        { failed: true },
-                    ]) {
-                        const before = yield* Ref.get(state);
-                        yield* Ref.set(state, { ...before, ...changed });
-                        expect(Exit.isFailure(yield* Effect.exit(issuer.issue(true)))).toBe(true);
-                        expect(Exit.isFailure(yield* Effect.exit(general.authorize(binding, 'log')))).toBe(true);
-                        expect(Exit.isFailure(yield* Effect.exit(correlated.authorize(binding, token)))).toBe(true);
-                        yield* Ref.set(state, before);
-                    }
-                    yield* Ref.update(
-                        state,
-                        /**
-                         * Only the store suspends; the initial session check still sees a live deadline.
-                         *
-                         * @param value - Session state before the update.
-                         * @returns A copy of the state with store suspension switched on.
-                         */
-                        (value) => ({ ...value, suspend: true })
-                    );
-                    expect(Exit.isFailure(yield* Effect.exit(general.authorize(binding, 'log')))).toBe(true);
-                    yield* TestClock.setTime(0);
-                    yield* Ref.update(
-                        state,
-                        /**
-                         * Restore a genuine grant so closure, not missing policy, explains the final denial.
-                         *
-                         * @param value - Session state before the update.
-                         * @returns A copy of the state with store suspension switched off.
-                         */
-                        (value) => ({ ...value, suspend: false })
-                    );
-                    yield* Scope.close(lifetime, Exit.void);
-                    expect(Exit.isFailure(yield* Effect.exit(issuer.issue(true)))).toBe(true);
-                    expect(Exit.isFailure(yield* Effect.exit(general.authorize(binding, 'flush')))).toBe(true);
-                }
-            ).pipe(Effect.withConfigProvider(config()))
+        requireLiveConsentOnEveryUse
     );
 
     it.effect(

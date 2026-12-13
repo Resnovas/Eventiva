@@ -134,15 +134,20 @@ const layer = (keys: ReadonlyArray<FixtureKey>, keks = new Map([[`${uuid(50)}:1`
     Layer.mergeAll(
         Layer.succeed(KeyManagement, fixtureKms(keks)),
         Layer.succeed(SigningKeys, {
-            /** Sign with the fixture private key named by keyId. */ sign: (keyId, _version, message) =>
-                Effect.sync(
-                    /** Fixture keys are fixed, so a missing key is a test defect. */ () => {
-                        // An unknown fixture signer must fail loudly rather than accidentally sign with another service's key.
-                        const key = keys.find(/** Select the fixture key by id. */ (k) => k.id === keyId);
-                        if (key === undefined) throw new Error('missing fixture key');
-                        return new Uint8Array(edSign(null, message, key.privateKey));
-                    }
-                ),
+            /** Sign with the fixture private key named by keyId; fixture keys are fixed, so a missing key is a test defect. */ sign: (
+                keyId,
+                _version,
+                message
+            ) => {
+                // An unknown fixture signer must fail loudly rather than accidentally sign with another service's key.
+                const key = keys.find(/** Select the fixture key by id. */ (k) => k.id === keyId);
+                return key === undefined
+                    ? Effect.dieMessage('missing fixture key')
+                    : Effect.sync(
+                          /** Sign with the selected fixture key. */ () =>
+                              new Uint8Array(edSign(null, message, key.privateKey))
+                      );
+            },
         }),
         Layer.succeed(TrustDirectory, {
             /** Return the directory entry for an exact key version or fail unavailable. */ key: (keyId, version) => {
@@ -455,9 +460,15 @@ describe('signed evidence gates with trustPreflight', /** Register independent g
                 );
             }
         );
+    /** Find the verifier key of `signer`; every gate has one, so a missing key is a test defect. */
+    const verifierFor = (signer: TrustEvidence['gate']) => {
+        const key = verifiers[gates.indexOf(signer)];
+        if (key === undefined) throw new Error(`Missing verifier key for ${signer}`);
+        return key;
+    };
     /** Sign evidence for `gate` with the key of `signer`. */
     const signed = (gate: TrustEvidence['gate'], signer = gate, age?: number) =>
-        signEvidence(evidence(gate, age), verifiers[gates.indexOf(signer)]!.id, 1).pipe(Effect.orDie);
+        signEvidence(evidence(gate, age), verifierFor(signer).id, 1).pipe(Effect.orDie);
     const keys = layer(verifiers);
 
     it.effect(
@@ -488,18 +499,17 @@ describe('signed evidence gates with trustPreflight', /** Register independent g
                     expect(yield* Effect.flip(trustPreflight(request, policy).pipe(Effect.provide(crossGate)))).toEqual(
                         new TrustFailure({ gate: 'identity', reason: 'binding' })
                     );
+                    const raiseAssurance = Effect.map(
+                        /** Raise the assurance claim without re-signing. */ (
+                            s: Effect.Effect.Success<ReturnType<typeof signed>>
+                        ) => ({
+                            ...s,
+                            evidence: { ...s.evidence, assurance: 'A5' },
+                        })
+                    );
                     const tampered = yield* compose(
                         /** Workload evidence is edited after signing. */ (gate) =>
-                            gate === 'workload'
-                                ? signed('workload').pipe(
-                                      Effect.map(
-                                          /** Raise the assurance claim without re-signing. */ (s) => ({
-                                              ...s,
-                                              evidence: { ...s.evidence, assurance: 'A5' },
-                                          })
-                                      )
-                                  )
-                                : signed(gate)
+                            gate === 'workload' ? signed('workload').pipe(raiseAssurance) : signed(gate)
                     );
                     expect(yield* Effect.flip(trustPreflight(request, policy).pipe(Effect.provide(tampered)))).toEqual(
                         new TrustFailure({ gate: 'workload', reason: 'invalid' })

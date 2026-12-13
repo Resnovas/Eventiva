@@ -22,6 +22,7 @@ import { CurrentTenant, Storage } from '@eventiva/contracts/storage';
 import { migrateResources, resourceHookProvider } from '@eventiva/integrations.sql/resource';
 import { Integrity } from '@eventiva/runtime/invocation';
 import { durable } from '@eventiva/runtime/storage';
+import type { Dialect } from '@eventiva/integrations.sql/migrations';
 import {
     auth,
     base,
@@ -125,6 +126,87 @@ const set = (n: number, resource: string) => {
     };
 };
 
+/**
+ * Record one more real execution of the commit body.
+ *
+ * @param count - The executions so far.
+ * @returns The incremented count.
+ */
+const increment = (count: number) => count + 1;
+
+/**
+ * Install a trigger that rejects every insert into one participant table.
+ *
+ * @param sql - The fixture database client.
+ * @param dialect - The fixture database dialect.
+ * @param table - The participant table whose inserts fail.
+ * @returns The Effect that installs the trigger.
+ */
+const rejectInserts = (sql: SqlClient.SqlClient, dialect: Dialect, table: (typeof participants)[number]) =>
+    dialect === 'postgres'
+        ? Effect.zipRight(
+              sql.unsafe(
+                  `CREATE OR REPLACE FUNCTION fixture_reject_insert() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'fixture rejects participant insert'; END $$`
+              ),
+              sql`CREATE TRIGGER fixture_reject_insert BEFORE INSERT ON ${sql(table)} FOR EACH ROW EXECUTE FUNCTION fixture_reject_insert()`
+          )
+        : sql`CREATE TRIGGER fixture_reject_insert BEFORE INSERT ON ${sql(table)} BEGIN SELECT RAISE(ABORT, 'fixture rejects participant insert'); END`;
+
+/**
+ * Drop the insert-rejecting trigger from one participant table.
+ *
+ * @param sql - The fixture database client.
+ * @param dialect - The fixture database dialect.
+ * @param table - The participant table whose inserts succeed again.
+ * @returns The Effect that drops the trigger.
+ */
+const allowInserts = (sql: SqlClient.SqlClient, dialect: Dialect, table: (typeof participants)[number]) =>
+    dialect === 'postgres'
+        ? sql`DROP TRIGGER fixture_reject_insert ON ${sql(table)}`
+        : sql`DROP TRIGGER fixture_reject_insert`;
+
+/**
+ * Expect each identity-bearing participant table to hold exactly one row naming this set.
+ *
+ * @param after - Serialized rows of every participant table, keyed by table.
+ * @param entry - The committed set.
+ */
+const expectOneRowPerParticipant = (
+    after: Readonly<Record<string, ReadonlyArray<string>>>,
+    entry: ReturnType<typeof set>
+) => {
+    for (const [table, token] of [
+        ['resource_record', entry.record],
+        ['resource_revision', entry.record],
+        ['command_outbox', entry.outbox],
+        ['action_commit', entry.key],
+        ['action_receipt', entry.key],
+        ['hook_event', entry.event.id],
+        ['hook_delivery', entry.event.id],
+    ] as const)
+        expect(
+            after[table]?.filter(
+                /**
+                 * Keep the rows written for this set.
+                 *
+                 * @param row - One serialized table row.
+                 * @returns Whether the row names this set's participant identity.
+                 */
+                (row) => row.includes(token)
+            ),
+            `${table} ${entry.key}`
+        ).toHaveLength(1);
+};
+
+/**
+ * Count the rows a participant table holds after two committed sets: shared per-resource tables hold one.
+ *
+ * @param table - One participant table.
+ * @returns One for the feed head and subscription tables, otherwise two.
+ */
+const committedRows = (table: (typeof participants)[number]) =>
+    table === 'hook_feed_head' || table === 'hook_subscription' ? 1 : 2;
+
 for (const dialect of dialects)
     describe(
         `${dialect} same-owner resource, outbox, receipt and hook atomicity`,
@@ -169,16 +251,7 @@ for (const dialect of dialects)
                                             auth(
                                                 Effect.gen(
                                                     /** Count this execution, then write every participant inside the single owner transaction. */ function* () {
-                                                        yield* Ref.update(
-                                                            runs,
-                                                            /**
-                                                             * Record one more real execution of the commit body.
-                                                             *
-                                                             * @param count - The executions so far.
-                                                             * @returns The incremented count.
-                                                             */
-                                                            (count) => count + 1
-                                                        );
+                                                        yield* Ref.update(runs, increment);
                                                         const created = yield* api.create(resource, entry.record, data);
                                                         yield* provider.storage.enqueue(entry.outbox, {
                                                             record: entry.record,
@@ -203,13 +276,7 @@ for (const dialect of dialects)
                                     expect(yield* rows(sql, participants)).toEqual(empty);
                                     const first = set(1, resource.id);
                                     for (const table of participants) {
-                                        if (dialect === 'postgres') {
-                                            yield* sql.unsafe(
-                                                `CREATE OR REPLACE FUNCTION fixture_reject_insert() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'fixture rejects participant insert'; END $$`
-                                            );
-                                            yield* sql`CREATE TRIGGER fixture_reject_insert BEFORE INSERT ON ${sql(table)} FOR EACH ROW EXECUTE FUNCTION fixture_reject_insert()`;
-                                        } else
-                                            yield* sql`CREATE TRIGGER fixture_reject_insert BEFORE INSERT ON ${sql(table)} BEGIN SELECT RAISE(ABORT, 'fixture rejects participant insert'); END`;
+                                        yield* rejectInserts(sql, dialect, table);
                                         const before = yield* Ref.get(runs);
                                         const failed = yield* Effect.either(commit(first));
                                         expect(failed, table).toMatchObject({ _tag: 'Left', left: failures[table] });
@@ -221,9 +288,7 @@ for (const dialect of dialects)
                                             cursor: 0,
                                             events: [],
                                         });
-                                        yield* dialect === 'postgres'
-                                            ? sql`DROP TRIGGER fixture_reject_insert ON ${sql(table)}`
-                                            : sql`DROP TRIGGER fixture_reject_insert`;
+                                        yield* allowInserts(sql, dialect, table);
                                     }
                                     const committed = yield* commit(first);
                                     expect(committed).toMatchObject({ replayed: false, output: { id: first.record } });
@@ -251,32 +316,9 @@ for (const dialect of dialects)
                                     expect(raced[0]?.output).toEqual(raced[1]?.output);
                                     expect(yield* Ref.get(runs)).toBe(executions + 1);
                                     const after = yield* rows(sql, participants);
-                                    for (const entry of [first, second])
-                                        for (const [table, token] of [
-                                            ['resource_record', entry.record],
-                                            ['resource_revision', entry.record],
-                                            ['command_outbox', entry.outbox],
-                                            ['action_commit', entry.key],
-                                            ['action_receipt', entry.key],
-                                            ['hook_event', entry.event.id],
-                                            ['hook_delivery', entry.event.id],
-                                        ] as const)
-                                            expect(
-                                                after[table]?.filter(
-                                                    /**
-                                                     * Keep the rows written for this set.
-                                                     *
-                                                     * @param row - One serialized table row.
-                                                     * @returns Whether the row names this set's participant identity.
-                                                     */
-                                                    (row) => row.includes(token)
-                                                ),
-                                                `${table} ${entry.key}`
-                                            ).toHaveLength(1);
+                                    for (const entry of [first, second]) expectOneRowPerParticipant(after, entry);
                                     for (const table of participants)
-                                        expect(after[table], table).toHaveLength(
-                                            table === 'hook_feed_head' || table === 'hook_subscription' ? 1 : 2
-                                        );
+                                        expect(after[table], table).toHaveLength(committedRows(table));
                                     expect(yield* provider.feed.read(0, 100)).toEqual({
                                         cursor: 2,
                                         events: [

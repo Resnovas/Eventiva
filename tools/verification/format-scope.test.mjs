@@ -18,7 +18,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { mustStayFormatted } from './format-scope.mjs';
 
-test('formatting debt never grows: new and already-clean files stay clean, legacy debt may remain', /** Pin the ratchet's rule. */ () => {
+await test('formatting debt never grows: new and already-clean files stay clean, legacy debt may remain', /** Pin the ratchet's rule. */ () => {
     assert.equal(mustStayFormatted({ existedAtBase: false, formattedAtBase: false }), true, 'A new file is formatted.');
     assert.equal(mustStayFormatted({ existedAtBase: true, formattedAtBase: true }), true, 'A clean file stays clean.');
     assert.equal(

@@ -428,13 +428,13 @@ for (const action of ['read', 'stage'] as const) {
                     const f = yield* fixture;
                     const authority = MarketplaceAuthority.of({
                         /** Attempt nested purpose and principal replacement after ordinary grant checks. */
-                        authorize: (identity, reference, action) =>
+                        authorize: (identity, reference, requestedAction) =>
                             Effect.sync(
                                 /** Rewrite only the values supplied to this adapter. */ () => {
                                     // Mutating both principal and nested scope exposes shallow copies at the authority boundary.
                                     Object.assign(identity, { subject: SubjectId.make(id(92)) });
                                     Object.assign(reference.scope, { purpose: 'authority-rewrite' });
-                                    if (action === 'read') Object.assign(reference, { sourceVersion: 2 });
+                                    if (requestedAction === 'read') Object.assign(reference, { sourceVersion: 2 });
                                 }
                             ),
                     });

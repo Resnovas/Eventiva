@@ -45,88 +45,90 @@ const handle = Schema.decodeUnknownSync(CredentialHandle)({
     label: 'partner',
 });
 
+/** Verify default Bearer scheme, custom raw header, invalid header/URL rejection and revocation before send. */
+const injectResolvedSecretHeaders = () =>
+    Effect.gen(
+        /** Exercise stubbed HttpClient send counts against live resolver state. */ function* () {
+            const sent = yield* Ref.make<ReadonlyArray<{ readonly header: string | undefined; readonly url: string }>>(
+                []
+            );
+            const revoked = yield* Ref.make(false);
+            const stub = HttpClient.make(
+                /** Record outbound headers without touching the network. */ (request) =>
+                    Ref.update(
+                        sent,
+                        /** Append observed authorization header and URL. */ (rows) => [
+                            ...rows,
+                            {
+                                header: request.headers['authorization'] ?? request.headers['x-api-key'],
+                                url: request.url,
+                            },
+                        ]
+                    ).pipe(
+                        Effect.as(
+                            HttpClientResponse.fromWeb(
+                                request,
+                                new Response(JSON.stringify({ ok: true }), { status: 200 })
+                            )
+                        )
+                    )
+            );
+            const resolver = Layer.succeed(CredentialResolver, {
+                /** Resolve live secret or fail with CredentialRevoked/CredentialDenied. */
+                resolve: (requested, origin) =>
+                    Effect.gen(
+                        /** Check live revocation flag and origin before returning Redacted secret. */ function* () {
+                            if (origin !== requested.endpoint)
+                                return yield* new CredentialDenied({ reason: 'origin-mismatch' });
+                            if (yield* Ref.get(revoked)) return yield* new CredentialRevoked({ id: requested.id });
+                            return Redacted.make('HTTP_CLIENT_SECRET_CANARY');
+                        }
+                    ),
+            });
+            const env = Layer.mergeAll(
+                resolver,
+                Layer.succeed(Caller, caller),
+                Layer.succeed(CurrentTenant, { id: tenant })
+            );
+            const authed = withCredential(stub, { handle });
+            const ok = yield* authed.get('https://api.example.test/v1/orders').pipe(Effect.provide(env));
+            expect(ok.status).toBe(200);
+            const custom = withCredential(stub, { handle, header: 'x-api-key', scheme: '' });
+            const customOk = yield* custom.get('https://api.example.test/v1/raw').pipe(Effect.provide(env));
+            expect(customOk.status).toBe(200);
+            expect(yield* Ref.get(sent)).toEqual([
+                { header: 'Bearer HTTP_CLIENT_SECRET_CANARY', url: 'https://api.example.test/v1/orders' },
+                { header: 'HTTP_CLIENT_SECRET_CANARY', url: 'https://api.example.test/v1/raw' },
+            ]);
+
+            const badHeader = yield* withCredential(stub, { handle, header: 'bad header!' })
+                .get('https://api.example.test/v1/orders')
+                .pipe(Effect.provide(env), Effect.flip);
+            expect(badHeader).toMatchObject({ _tag: 'CredentialDenied', reason: 'invalid-request' });
+
+            const badUrl = yield* authed.get('not-a-valid-url').pipe(Effect.provide(env), Effect.flip);
+            expect(badUrl).toMatchObject({ _tag: 'CredentialDenied', reason: 'invalid-endpoint' });
+
+            const wrongOrigin = yield* authed
+                .get('https://evil.example.test/v1/orders')
+                .pipe(Effect.provide(env), Effect.flip);
+            expect(wrongOrigin).toMatchObject({ _tag: 'CredentialDenied', reason: 'origin-mismatch' });
+
+            yield* Ref.set(revoked, true);
+            const afterRevoke = yield* authed
+                .get('https://api.example.test/v1/orders')
+                .pipe(Effect.provide(env), Effect.flip);
+            expect(afterRevoke).toMatchObject({ _tag: 'CredentialRevoked', id: handle.id });
+            expect(yield* Ref.get(sent)).toHaveLength(2);
+        }
+    );
+
 describe(
     'withCredential HttpClient transformer',
     /** Verify per-call handle resolution and pre-send failure gating. */ () => {
         it.effect(
             'injects resolved secret headers per call and stops before sending when revoked or malformed',
-            /** Verify default Bearer scheme, custom raw header, invalid header/URL rejection and revocation before send. */ () =>
-                Effect.gen(
-                    /** Exercise stubbed HttpClient send counts against live resolver state. */ function* () {
-                        const sent = yield* Ref.make<
-                            ReadonlyArray<{ readonly header: string | undefined; readonly url: string }>
-                        >([]);
-                        const revoked = yield* Ref.make(false);
-                        const stub = HttpClient.make(
-                            /** Record outbound headers without touching the network. */ (request) =>
-                                Ref.update(
-                                    sent,
-                                    /** Append observed authorization header and URL. */ (rows) => [
-                                        ...rows,
-                                        {
-                                            header: request.headers['authorization'] ?? request.headers['x-api-key'],
-                                            url: request.url,
-                                        },
-                                    ]
-                                ).pipe(
-                                    Effect.as(
-                                        HttpClientResponse.fromWeb(
-                                            request,
-                                            new Response(JSON.stringify({ ok: true }), { status: 200 })
-                                        )
-                                    )
-                                )
-                        );
-                        const resolver = Layer.succeed(CredentialResolver, {
-                            /** Resolve live secret or fail with CredentialRevoked/CredentialDenied. */
-                            resolve: (requested, origin) =>
-                                Effect.gen(
-                                    /** Check live revocation flag and origin before returning Redacted secret. */ function* () {
-                                        if (origin !== requested.endpoint)
-                                            return yield* new CredentialDenied({ reason: 'origin-mismatch' });
-                                        if (yield* Ref.get(revoked))
-                                            return yield* new CredentialRevoked({ id: requested.id });
-                                        return Redacted.make('HTTP_CLIENT_SECRET_CANARY');
-                                    }
-                                ),
-                        });
-                        const env = Layer.mergeAll(
-                            resolver,
-                            Layer.succeed(Caller, caller),
-                            Layer.succeed(CurrentTenant, { id: tenant })
-                        );
-                        const authed = withCredential(stub, { handle });
-                        const ok = yield* authed.get('https://api.example.test/v1/orders').pipe(Effect.provide(env));
-                        expect(ok.status).toBe(200);
-                        const custom = withCredential(stub, { handle, header: 'x-api-key', scheme: '' });
-                        const customOk = yield* custom.get('https://api.example.test/v1/raw').pipe(Effect.provide(env));
-                        expect(customOk.status).toBe(200);
-                        expect(yield* Ref.get(sent)).toEqual([
-                            { header: 'Bearer HTTP_CLIENT_SECRET_CANARY', url: 'https://api.example.test/v1/orders' },
-                            { header: 'HTTP_CLIENT_SECRET_CANARY', url: 'https://api.example.test/v1/raw' },
-                        ]);
-
-                        const badHeader = yield* withCredential(stub, { handle, header: 'bad header!' })
-                            .get('https://api.example.test/v1/orders')
-                            .pipe(Effect.provide(env), Effect.flip);
-                        expect(badHeader).toMatchObject({ _tag: 'CredentialDenied', reason: 'invalid-request' });
-
-                        const badUrl = yield* authed.get('not-a-valid-url').pipe(Effect.provide(env), Effect.flip);
-                        expect(badUrl).toMatchObject({ _tag: 'CredentialDenied', reason: 'invalid-endpoint' });
-
-                        const wrongOrigin = yield* authed
-                            .get('https://evil.example.test/v1/orders')
-                            .pipe(Effect.provide(env), Effect.flip);
-                        expect(wrongOrigin).toMatchObject({ _tag: 'CredentialDenied', reason: 'origin-mismatch' });
-
-                        yield* Ref.set(revoked, true);
-                        const afterRevoke = yield* authed
-                            .get('https://api.example.test/v1/orders')
-                            .pipe(Effect.provide(env), Effect.flip);
-                        expect(afterRevoke).toMatchObject({ _tag: 'CredentialRevoked', id: handle.id });
-                        expect(yield* Ref.get(sent)).toHaveLength(2);
-                    }
-                )
+            injectResolvedSecretHeaders
         );
     }
 );

@@ -137,6 +137,109 @@ export const recordEntityTypes = (sharding: Sharding['Type'], entityTypes: Set<s
             ),
     });
 
+/** The service handles each status snapshot samples afresh; membership results are never retained. */
+interface StatusServices {
+    readonly storage: RunnerStorage['Type'];
+    readonly health: RunnerHealth.RunnerHealth['Type'];
+    readonly sharding: Sharding['Type'];
+    readonly registrations: ClusterRegistrations['Type'];
+}
+
+/** The locally sampled part of a snapshot, kept even when shared membership storage cannot be queried. */
+interface LocalSample {
+    readonly expectedRunners: number;
+    readonly ownedShards: ReadonlyArray<number>;
+    readonly activeEntities: number;
+    readonly mailboxCapacity: number;
+    readonly shardWeight: number;
+}
+
+/**
+ * Probe only action-group members marked healthy in storage, with bounded concurrency, and count members without
+ * this runner's registration, which may own shards for types it does not serve.
+ */
+const probeMembers = (profile: DeploymentProfile, services: StatusServices, base: LocalSample, draining: boolean) =>
+    Effect.gen(
+        /** Membership alone is not liveness; storage health and a live transport probe must both succeed. */ function* () {
+            const { storage, health, registrations } = services;
+            // Membership alone is not liveness; storage health and a live transport probe must both succeed.
+            const registered = (yield* storage.getRunners).filter(
+                /** Other shard groups do not contribute to action capacity. */ ([runner]) =>
+                    runner.groups.includes('eventiva-actions')
+            );
+            const alive = yield* Effect.forEach(
+                registered,
+                /** Avoid probing runners already declared unhealthy by shared membership storage. */ ([
+                    runner,
+                    healthy,
+                ]) => (healthy ? health.isAlive(runner.address) : Effect.succeed(false)),
+                { concurrency: 8 }
+            );
+            const healthyRunners = alive.filter(Boolean).length;
+            const fingerprint = yield* registrations.fingerprint;
+            const claims = new Map(
+                (yield* registrations.claims).map(
+                    /** Index recorded fingerprints by runner address. */ (claim) =>
+                        [claim.address, claim.fingerprint] as const
+                )
+            );
+            const mismatchedRunners = registered.filter(
+                /** Missing and different claims both count; upstream keys rows by host:port. */ ([runner]) =>
+                    claims.get(PrimaryKey.value(runner.address)) !== fingerprint
+            ).length;
+            return {
+                ...base,
+                registeredRunners: registered.length,
+                healthyRunners,
+                mismatchedRunners,
+                status: draining
+                    ? ('draining' as const)
+                    : healthyRunners >= profile.expectedRunners &&
+                        base.ownedShards.length > 0 &&
+                        mismatchedRunners === 0
+                      ? ('healthy' as const)
+                      : ('degraded' as const),
+            };
+        }
+    );
+
+/** Sample local state, then bound peer health checks; convert storage failures to unavailable status. */
+const statusSnapshot = (profile: DeploymentProfile, services: StatusServices) =>
+    Effect.gen(
+        /** Sample local state, then bound peer health checks; convert storage failures to unavailable status. */ function* () {
+            const { sharding } = services;
+            // Preserve local ownership data even if shared membership storage cannot be queried.
+            const draining = yield* sharding.isShutdown;
+            const ownedShards = Array.from(
+                { length: profile.shards },
+                /** Cluster shard identifiers start at one. */ (_, i) => i + 1
+            ).filter(
+                /** Restrict ownership to the configured action group on this runner. */ (id) =>
+                    sharding.hasShardId(ShardId.make('eventiva-actions', id))
+            );
+            const activeEntities = yield* sharding.activeEntityCount;
+            const base = {
+                expectedRunners: profile.expectedRunners,
+                ownedShards,
+                activeEntities,
+                mailboxCapacity: profile.mailboxCapacity,
+                shardWeight: profile.weight,
+            };
+            return yield* probeMembers(profile, services, base, draining).pipe(
+                Effect.catchAll(
+                    /** Fail status closed while retaining the separately sampled local metrics. */ () =>
+                        Effect.succeed({
+                            ...base,
+                            status: 'unavailable' as const,
+                            registeredRunners: 0,
+                            healthyRunners: 0,
+                            mismatchedRunners: 0,
+                        })
+                )
+            );
+        }
+    );
+
 /** Storage failure is unavailable, not an empty-but-healthy cluster; registration mismatch is degraded. */
 export const clusterStatus = (profile: DeploymentProfile) =>
     Layer.effect(
@@ -149,85 +252,9 @@ export const clusterStatus = (profile: DeploymentProfile) =>
                 const sharding = yield* Sharding;
                 const registrations = yield* ClusterRegistrations;
                 return {
-                    snapshot: Effect.gen(
-                        /** Sample local state, then bound peer health checks; convert storage failures to unavailable status. */ function* () {
-                            // Preserve local ownership data even if shared membership storage cannot be queried.
-                            const draining = yield* sharding.isShutdown;
-                            const ownedShards = Array.from(
-                                { length: profile.shards },
-                                /** Cluster shard identifiers start at one. */ (_, i) => i + 1
-                            ).filter(
-                                /** Restrict ownership to the configured action group on this runner. */ (id) =>
-                                    sharding.hasShardId(ShardId.make('eventiva-actions', id))
-                            );
-                            const activeEntities = yield* sharding.activeEntityCount;
-                            const base = {
-                                expectedRunners: profile.expectedRunners,
-                                ownedShards,
-                                activeEntities,
-                                mailboxCapacity: profile.mailboxCapacity,
-                                shardWeight: profile.weight,
-                            };
-                            return yield* Effect.gen(
-                                /**
-                                 * Probe only action-group members marked healthy in storage, with bounded concurrency, and
-                                 * count members without this runner's registration, which may own shards for types it
-                                 * does not serve.
-                                 */ function* () {
-                                    // Membership alone is not liveness; storage health and a live transport probe must both succeed.
-                                    const registered = (yield* storage.getRunners).filter(
-                                        /** Other shard groups do not contribute to action capacity. */ ([runner]) =>
-                                            runner.groups.includes('eventiva-actions')
-                                    );
-                                    const alive = yield* Effect.forEach(
-                                        registered,
-                                        /** Avoid probing runners already declared unhealthy by shared membership storage. */ ([
-                                            runner,
-                                            healthy,
-                                        ]) => (healthy ? health.isAlive(runner.address) : Effect.succeed(false)),
-                                        { concurrency: 8 }
-                                    );
-                                    const healthyRunners = alive.filter(Boolean).length;
-                                    const fingerprint = yield* registrations.fingerprint;
-                                    const claims = new Map(
-                                        (yield* registrations.claims).map(
-                                            /** Index recorded fingerprints by runner address. */ (claim) =>
-                                                [claim.address, claim.fingerprint] as const
-                                        )
-                                    );
-                                    const mismatchedRunners = registered.filter(
-                                        /** Missing and different claims both count; upstream keys rows by host:port. */ ([
-                                            runner,
-                                        ]) => claims.get(PrimaryKey.value(runner.address)) !== fingerprint
-                                    ).length;
-                                    return {
-                                        ...base,
-                                        registeredRunners: registered.length,
-                                        healthyRunners,
-                                        mismatchedRunners,
-                                        status: draining
-                                            ? ('draining' as const)
-                                            : healthyRunners >= profile.expectedRunners &&
-                                                ownedShards.length > 0 &&
-                                                mismatchedRunners === 0
-                                              ? ('healthy' as const)
-                                              : ('degraded' as const),
-                                    };
-                                }
-                            ).pipe(
-                                Effect.catchAll(
-                                    /** Fail status closed while retaining the separately sampled local metrics. */ () =>
-                                        Effect.succeed({
-                                            ...base,
-                                            status: 'unavailable' as const,
-                                            registeredRunners: 0,
-                                            healthyRunners: 0,
-                                            mismatchedRunners: 0,
-                                        })
-                                )
-                            );
-                        }
-                    ).pipe(Effect.withSpan('cluster.status')),
+                    snapshot: statusSnapshot(profile, { storage, health, sharding, registrations }).pipe(
+                        Effect.withSpan('cluster.status')
+                    ),
                 };
             }
         )
@@ -249,6 +276,112 @@ const recordedClaims = (sql: SqlClient.SqlClient) =>
         Effect.mapInputContext<never, never>(Context.omit(SqlClient.TransactionConnection))
     );
 
+/** What a registration claim compares and records. */
+interface ClaimOptions {
+    /** Real membership storage, not the readiness-gated view this claim decides. */
+    readonly membership: RunnerStorage['Type'];
+    readonly self: RunnerAddress;
+    readonly entityTypes: Iterable<string>;
+    readonly shards: number;
+    readonly lockExpiryMs: number;
+}
+
+/** This runner's fixed registration: sorted unique entity types, their fingerprint and its membership row key. */
+interface LocalRegistration {
+    readonly entityTypes: ReadonlyArray<string>;
+    readonly fingerprint: string;
+    readonly self: string;
+}
+
+/** One recorded claim row, with whether the database clock still considers it recent. */
+interface ClaimRow {
+    readonly address: string;
+    readonly fingerprint: string;
+    readonly entity_types: string;
+    readonly recent: boolean;
+}
+
+/** Read the action-group members other than this runner, keyed by the upstream membership row key. */
+const otherMembers = (membership: RunnerStorage['Type'], self: string) =>
+    Effect.map(
+        membership.getRunners,
+        /** Keep only other action-group members' row keys. */ (runners) =>
+            new Set(
+                runners
+                    .filter(
+                        /** Only action-group members can own action or workflow shards. */ ([runner]) =>
+                            runner.groups.includes('eventiva-actions')
+                    )
+                    .map(/** Use the upstream membership row key. */ ([runner]) => PrimaryKey.value(runner.address))
+                    .filter(/** A restart on the same address replaces its own claim. */ (address) => address !== self)
+            )
+    );
+
+/** Build the public-safe refusal, naming type differences from recorded type lists only. */
+const registrationMismatch = (
+    entityTypes: ReadonlyArray<string>,
+    differing: ReadonlyArray<ClaimRow>,
+    unrecorded: ReadonlyArray<string>
+) => {
+    const peerTypes = new Set(
+        differing.flatMap(
+            /** Name differences from recorded type lists only; an unreadable row still differs. */ (row) =>
+                Option.getOrElse(
+                    Schema.decodeUnknownOption(EntityTypeList)(row.entity_types),
+                    /** An unreadable list names no types but keeps the peer counted. */ () => []
+                )
+        )
+    );
+    return new ClusterRegistrationMismatch({
+        reason: 'registration-differs',
+        differentRunners: differing.length,
+        unrecordedRunners: unrecorded.length,
+        entityTypes,
+        missingEntityTypes: [...peerTypes]
+            .filter(/** Peer types this runner would not serve. */ (type) => !entityTypes.includes(type))
+            .sort(),
+        extraEntityTypes:
+            differing.length === 0
+                ? []
+                : entityTypes.filter(/** Local types no differing peer serves. */ (type) => !peerTypes.has(type)),
+    });
+};
+
+/** Serialize, observe live peers, and either refuse or record this runner's claim. */
+const recordClaim = (sql: SqlClient.SqlClient, options: ClaimOptions, local: LocalRegistration) =>
+    Effect.gen(
+        /** Serialize, observe live peers, and either refuse or record this runner's claim. */ function* () {
+            const { entityTypes, fingerprint, self } = local;
+            const table = sql(registrationTable);
+            yield* sql`SELECT pg_advisory_xact_lock(${registrationLock}::bigint)`;
+            yield* sql`CREATE TABLE IF NOT EXISTS ${table} (address TEXT PRIMARY KEY, fingerprint TEXT NOT NULL, entity_types TEXT NOT NULL, claimed_at BIGINT NOT NULL)`;
+            const members = yield* otherMembers(options.membership, self);
+            const rows =
+                yield* sql<ClaimRow>`SELECT address, fingerprint, entity_types, claimed_at > (EXTRACT(EPOCH FROM now()) * 1000)::bigint - ${options.lockExpiryMs} AS recent FROM ${table}`;
+            const live = rows.filter(
+                /** Keep peers that are members or claimed recently; ignore this runner's previous claim. */ (row) =>
+                    row.address !== self && (members.has(row.address) || row.recent)
+            );
+            const differing = live.filter(
+                /** Any fingerprint difference can route a shard to a runner missing its entity type. */ (row) =>
+                    row.fingerprint !== fingerprint
+            );
+            const unrecorded = [...members].filter(
+                /** A member without a claim may serve anything, so it cannot be shown compatible. */ (address) =>
+                    !rows.some(/** Match the member's claim by address. */ (row) => row.address === address)
+            );
+            if (differing.length > 0 || unrecorded.length > 0)
+                return yield* registrationMismatch(entityTypes, differing, unrecorded);
+            yield* sql`INSERT INTO ${table} (address, fingerprint, entity_types, claimed_at)
+                        VALUES (${self}, ${fingerprint}, ${JSON.stringify(entityTypes)}, (EXTRACT(EPOCH FROM now()) * 1000)::bigint)
+                        ON CONFLICT (address) DO UPDATE SET fingerprint = EXCLUDED.fingerprint, entity_types = EXCLUDED.entity_types, claimed_at = EXCLUDED.claimed_at`;
+            yield* sql`DELETE FROM ${table} WHERE address NOT IN ${sql.in([
+                self,
+                ...live.map(/** Retain every live peer's claim. */ (row) => row.address),
+            ])}`;
+        }
+    );
+
 /**
  * Record this runner's registration in the coordination database, or refuse startup with ClusterRegistrationMismatch
  * while a live peer records a different one. A peer is live while it is a registered action-group member (upstream
@@ -260,17 +393,7 @@ const recordedClaims = (sql: SqlClient.SqlClient) =>
  * cannot both miss the other's claim, reads membership, compares, upserts this runner's claim and deletes claims that
  * are no longer live so departed runners do not block a later, different deployment.
  */
-const claimRegistration = (
-    sql: SqlClient.SqlClient,
-    options: {
-        /** Real membership storage, not the readiness-gated view this claim decides. */
-        readonly membership: RunnerStorage['Type'];
-        readonly self: RunnerAddress;
-        readonly entityTypes: Iterable<string>;
-        readonly shards: number;
-        readonly lockExpiryMs: number;
-    }
-) =>
+const claimRegistration = (sql: SqlClient.SqlClient, options: ClaimOptions) =>
     Effect.gen(
         /**
          * Fix the registration once, so the claim, comparison and diagnostics describe the same set, then compare
@@ -279,86 +402,7 @@ const claimRegistration = (
             const entityTypes = [...new Set(options.entityTypes)].sort();
             const fingerprint = registrationFingerprint(options.shards, entityTypes);
             const self = PrimaryKey.value(options.self);
-            const table = sql(registrationTable);
-            const claim = Effect.gen(
-                /** Serialize, observe live peers, and either refuse or record this runner's claim. */ function* () {
-                    yield* sql`SELECT pg_advisory_xact_lock(${registrationLock}::bigint)`;
-                    yield* sql`CREATE TABLE IF NOT EXISTS ${table} (address TEXT PRIMARY KEY, fingerprint TEXT NOT NULL, entity_types TEXT NOT NULL, claimed_at BIGINT NOT NULL)`;
-                    const members = new Set(
-                        (yield* options.membership.getRunners)
-                            .filter(
-                                /** Only action-group members can own action or workflow shards. */ ([runner]) =>
-                                    runner.groups.includes('eventiva-actions')
-                            )
-                            .map(
-                                /** Use the upstream membership row key. */ ([runner]) =>
-                                    PrimaryKey.value(runner.address)
-                            )
-                            .filter(
-                                /** A restart on the same address replaces its own claim. */ (address) =>
-                                    address !== self
-                            )
-                    );
-                    const rows = yield* sql<{
-                        readonly address: string;
-                        readonly fingerprint: string;
-                        readonly entity_types: string;
-                        readonly recent: boolean;
-                    }>`SELECT address, fingerprint, entity_types, claimed_at > (EXTRACT(EPOCH FROM now()) * 1000)::bigint - ${options.lockExpiryMs} AS recent FROM ${table}`;
-                    const live = rows.filter(
-                        /** Keep peers that are members or claimed recently; ignore this runner's previous claim. */ (
-                            row
-                        ) => row.address !== self && (members.has(row.address) || row.recent)
-                    );
-                    const differing = live.filter(
-                        /** Any fingerprint difference can route a shard to a runner missing its entity type. */ (
-                            row
-                        ) => row.fingerprint !== fingerprint
-                    );
-                    const unrecorded = [...members].filter(
-                        /** A member without a claim may serve anything, so it cannot be shown compatible. */ (
-                            address
-                        ) => !rows.some(/** Match the member's claim by address. */ (row) => row.address === address)
-                    );
-                    if (differing.length > 0 || unrecorded.length > 0) {
-                        const peerTypes = new Set(
-                            differing.flatMap(
-                                /** Name differences from recorded type lists only; an unreadable row still differs. */ (
-                                    row
-                                ) =>
-                                    Option.getOrElse(
-                                        Schema.decodeUnknownOption(EntityTypeList)(row.entity_types),
-                                        /** An unreadable list names no types but keeps the peer counted. */ () => []
-                                    )
-                            )
-                        );
-                        return yield* new ClusterRegistrationMismatch({
-                            reason: 'registration-differs',
-                            differentRunners: differing.length,
-                            unrecordedRunners: unrecorded.length,
-                            entityTypes,
-                            missingEntityTypes: [...peerTypes]
-                                .filter(
-                                    /** Peer types this runner would not serve. */ (type) => !entityTypes.includes(type)
-                                )
-                                .sort(),
-                            extraEntityTypes:
-                                differing.length === 0
-                                    ? []
-                                    : entityTypes.filter(
-                                          /** Local types no differing peer serves. */ (type) => !peerTypes.has(type)
-                                      ),
-                        });
-                    }
-                    yield* sql`INSERT INTO ${table} (address, fingerprint, entity_types, claimed_at)
-                        VALUES (${self}, ${fingerprint}, ${JSON.stringify(entityTypes)}, (EXTRACT(EPOCH FROM now()) * 1000)::bigint)
-                        ON CONFLICT (address) DO UPDATE SET fingerprint = EXCLUDED.fingerprint, entity_types = EXCLUDED.entity_types, claimed_at = EXCLUDED.claimed_at`;
-                    yield* sql`DELETE FROM ${table} WHERE address NOT IN ${sql.in([
-                        self,
-                        ...live.map(/** Retain every live peer's claim. */ (row) => row.address),
-                    ])}`;
-                }
-            );
+            const claim = recordClaim(sql, options, { entityTypes, fingerprint, self });
             return yield* sql.onDialectOrElse({
                 /** Transaction-scoped advisory locks are PostgreSQL-specific; no SQLite-only Cluster is claimed. */
                 pg: () => sql.withTransaction(claim),
@@ -379,6 +423,106 @@ const claimRegistration = (
     ).pipe(
         Effect.mapInputContext<never, never>(Context.omit(SqlClient.TransactionConnection)),
         Effect.withSpan('cluster.registration')
+    );
+
+/** The sharding configuration layer every transport piece shares by reference. */
+type ShardingConfigLayer = ReturnType<typeof ShardingConfig.layer>;
+
+/** Build the socket transport over one SQL membership store, gating its membership operations on readiness. */
+const gatedTransport = (
+    config: ShardingConfigLayer,
+    preboundSocket: SocketServer['Type'] | undefined,
+    ready: Deferred.Deferred<void>,
+    membership: RunnerStorage['Type']
+) => {
+    const protocol = NodeClusterSocket.layerClientProtocol.pipe(Layer.provide(config));
+    const health = RunnerHealth.layerPing.pipe(Layer.provide(Runners.layerRpc), Layer.provide(protocol));
+    return SocketRunner.layer.pipe(
+        Layer.provide(
+            preboundSocket ? Layer.succeed(SocketServer, preboundSocket) : NodeClusterSocket.layerSocketServer
+        ),
+        Layer.provideMerge(health),
+        Layer.provide(protocol),
+        // Sharding starts its background loops during acquisition. Do not advertise or
+        // acquire work until registrations exist and the registration guard has passed.
+        Layer.provideMerge(
+            Layer.mergeAll(
+                Layer.succeed(RunnerStorage, {
+                    ...membership,
+                    /** Prevent this runner from advertising capacity before its handlers exist. */
+                    register: (runner, healthy) =>
+                        Effect.zipRight(Deferred.await(ready), membership.register(runner, healthy)),
+                    getRunners: Effect.zipRight(Deferred.await(ready), membership.getRunners),
+                }),
+                SqlMessageStorage.layer
+            ).pipe(Layer.provide(config))
+        ),
+        Layer.provide(config),
+        Layer.provide(RpcSerialization.layerNdjson)
+    );
+};
+
+/** The validated transport wiring one runner start shares. */
+interface RunnerWiring {
+    readonly config: ShardingConfigLayer;
+    readonly ready: Deferred.Deferred<void>;
+    readonly advertised: RunnerAddress;
+    readonly preboundSocket: SocketServer['Type'] | undefined;
+}
+
+/**
+ * Acquire handlers, workflows and the registration claim before releasing the runner readiness barrier. Real SQL
+ * membership is built once: Sharding sees only the gated view, while the guard reads actual membership before
+ * readiness can open. Every registering consumer receives the recording Sharding; the transport keeps the original.
+ */
+const startRunner = <E, R>(
+    profile: DeploymentProfile,
+    registerWorkflows: Effect.Effect<void, E, R | WorkflowEngine | Scope.Scope>,
+    wiring: RunnerWiring
+) =>
+    Effect.gen(
+        /** Build membership, transport and registrations, then open readiness only after the guard passes. */ function* () {
+            const membership = Context.get(
+                yield* Layer.build(SqlRunnerStorage.layer.pipe(Layer.provide(wiring.config))),
+                RunnerStorage
+            );
+            const built = yield* Layer.build(
+                gatedTransport(wiring.config, wiring.preboundSocket, wiring.ready, membership)
+            );
+            const sql = (yield* SqlClient.SqlClient).withoutTransforms();
+            const entityTypes = new Set<string>();
+            const registrations = ClusterRegistrations.of({
+                fingerprint: Effect.sync(
+                    /** Reflect every registration so far, including any made after readiness. */ () =>
+                        registrationFingerprint(profile.shards, entityTypes)
+                ),
+                claims: recordedClaims(sql),
+            });
+            const shared = Context.add(built, Sharding, recordEntityTypes(Context.get(built, Sharding), entityTypes));
+            const context = yield* Layer.build(
+                ClusterActionsLive.pipe(
+                    Layer.provideMerge(
+                        Layer.mergeAll(
+                            clusterStatus(profile).pipe(
+                                Layer.provide(Layer.succeed(ClusterRegistrations, registrations))
+                            ),
+                            ClusterWorkflowEngine.layer
+                        ).pipe(Layer.provideMerge(Layer.succeedContext(shared)))
+                    )
+                )
+            );
+            // A registration or guard failure must leave readiness closed, so background sharding cannot acquire work.
+            yield* registerWorkflows.pipe(Effect.provide(context));
+            yield* claimRegistration(sql, {
+                membership,
+                self: wiring.advertised,
+                entityTypes,
+                shards: profile.shards,
+                lockExpiryMs: profile.lockExpiryMs,
+            });
+            yield* Deferred.succeed(wiring.ready, undefined);
+            return context;
+        }
     );
 
 /**
@@ -408,87 +552,8 @@ export const clusterRunner = <E = never, R = never>(
                     shardingConfig(address ? { ...profile, port: address.port } : profile)
                 );
                 const advertised = RunnerAddress.make({ host: profile.host, port: address?.port ?? profile.port });
-                const protocol = NodeClusterSocket.layerClientProtocol.pipe(Layer.provide(config));
-                const health = RunnerHealth.layerPing.pipe(Layer.provide(Runners.layerRpc), Layer.provide(protocol));
-                /** Build the socket transport over one SQL membership store, gating its membership operations on readiness. */
-                const transport = (membership: RunnerStorage['Type']) =>
-                    SocketRunner.layer.pipe(
-                        Layer.provide(
-                            preboundSocket
-                                ? Layer.succeed(SocketServer, preboundSocket)
-                                : NodeClusterSocket.layerSocketServer
-                        ),
-                        Layer.provideMerge(health),
-                        Layer.provide(protocol),
-                        // Sharding starts its background loops during acquisition. Do not advertise or
-                        // acquire work until registrations exist and the registration guard has passed.
-                        Layer.provideMerge(
-                            Layer.mergeAll(
-                                Layer.succeed(RunnerStorage, {
-                                    ...membership,
-                                    /** Prevent this runner from advertising capacity before its handlers exist. */
-                                    register: (runner, healthy) =>
-                                        Effect.zipRight(Deferred.await(ready), membership.register(runner, healthy)),
-                                    getRunners: Effect.zipRight(Deferred.await(ready), membership.getRunners),
-                                }),
-                                SqlMessageStorage.layer
-                            ).pipe(Layer.provide(config))
-                        ),
-                        Layer.provide(config),
-                        Layer.provide(RpcSerialization.layerNdjson)
-                    );
                 return Layer.scopedContext(
-                    Effect.gen(
-                        /**
-                         * Acquire handlers, workflows and the registration claim before releasing the runner readiness
-                         * barrier. Real SQL membership is built once: Sharding sees only the gated view, while the guard
-                         * reads actual membership before readiness can open. Every registering consumer receives the
-                         * recording Sharding; the transport keeps the original.
-                         */ function* () {
-                            const membership = Context.get(
-                                yield* Layer.build(SqlRunnerStorage.layer.pipe(Layer.provide(config))),
-                                RunnerStorage
-                            );
-                            const built = yield* Layer.build(transport(membership));
-                            const sql = (yield* SqlClient.SqlClient).withoutTransforms();
-                            const entityTypes = new Set<string>();
-                            const registrations = ClusterRegistrations.of({
-                                fingerprint: Effect.sync(
-                                    /** Reflect every registration so far, including any made after readiness. */ () =>
-                                        registrationFingerprint(profile.shards, entityTypes)
-                                ),
-                                claims: recordedClaims(sql),
-                            });
-                            const shared = Context.add(
-                                built,
-                                Sharding,
-                                recordEntityTypes(Context.get(built, Sharding), entityTypes)
-                            );
-                            const context = yield* Layer.build(
-                                ClusterActionsLive.pipe(
-                                    Layer.provideMerge(
-                                        Layer.mergeAll(
-                                            clusterStatus(profile).pipe(
-                                                Layer.provide(Layer.succeed(ClusterRegistrations, registrations))
-                                            ),
-                                            ClusterWorkflowEngine.layer
-                                        ).pipe(Layer.provideMerge(Layer.succeedContext(shared)))
-                                    )
-                                )
-                            );
-                            // A registration or guard failure must leave readiness closed, so background sharding cannot acquire work.
-                            yield* registerWorkflows.pipe(Effect.provide(context));
-                            yield* claimRegistration(sql, {
-                                membership,
-                                self: advertised,
-                                entityTypes,
-                                shards: profile.shards,
-                                lockExpiryMs: profile.lockExpiryMs,
-                            });
-                            yield* Deferred.succeed(ready, undefined);
-                            return context;
-                        }
-                    )
+                    startRunner(profile, registerWorkflows, { config, ready, advertised, preboundSocket })
                 );
             }
         )

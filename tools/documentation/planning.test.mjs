@@ -120,7 +120,7 @@ const decision = () => ({
     supersessionNote: 'No supersession established.',
 });
 
-test('asymmetric prerequisite graph derives true layers, blockers and unlocks without confusing completion with dependencies', /** Layers, blockers and unlocks follow prerequisites, and a one-sided relation warns. */ () => {
+await test('asymmetric prerequisite graph derives true layers, blockers and unlocks without confusing completion with dependencies', /** Layers, blockers and unlocks follow prerequisites, and a one-sided relation warns. */ () => {
     const { snapshot } = fixture();
     const graph = buildGraph(snapshot);
     assert.deepEqual(
@@ -146,7 +146,7 @@ test('asymmetric prerequisite graph derives true layers, blockers and unlocks wi
     assert.deepEqual(buildGraph(snapshot).warnings, ['Asymmetric recorded relation: EVE-1 -> EVE-2']);
 });
 
-test('rejects dangling and cyclic prerequisites rather than fabricating order', /** Dangling and cyclic prerequisites raise errors. */ () => {
+await test('rejects dangling and cyclic prerequisites rather than fabricating order', /** Dangling and cyclic prerequisites raise errors. */ () => {
     const { snapshot } = fixture();
     snapshot.issues[0].relations.blocks.push('EVE-99');
     assert.throws(
@@ -165,7 +165,7 @@ test('rejects dangling and cyclic prerequisites rather than fabricating order', 
     );
 });
 
-test('duplicate closure is not completed implementation and parents do not create prerequisite edges', /** A duplicate closure still blocks dependents, and parents add no edges. */ () => {
+await test('duplicate closure is not completed implementation and parents do not create prerequisite edges', /** A duplicate closure still blocks dependents, and parents add no edges. */ () => {
     const { snapshot } = fixture();
     snapshot.issues[1].statusType = 'duplicate';
     snapshot.issues[1].relations.duplicateOf = 'EVE-1';
@@ -177,7 +177,7 @@ test('duplicate closure is not completed implementation and parents do not creat
     assert.equal(graph.edges.length, 2);
 });
 
-test('Blocked labels coexist with current status and are not discarded when prerequisites are complete', /** A Blocked label marks a current issue blocked even with no open prerequisites. */ () => {
+await test('Blocked labels coexist with current status and are not discarded when prerequisites are complete', /** A Blocked label marks a current issue blocked even with no open prerequisites. */ () => {
     const { snapshot } = fixture();
     snapshot.issues[1].labels = ['Handoff: Blocked'];
     const node = buildGraph(snapshot).nodes[1];
@@ -186,7 +186,7 @@ test('Blocked labels coexist with current status and are not discarded when prer
     assert.deepEqual(node.blockers, []);
 });
 
-test('curated blockers remove candidates and later status evidence changes planning without rewriting the capture', /** Curated annotations change planning state while the snapshot stays untouched, and invalid ones fail. */ () => {
+await test('curated blockers remove candidates and later status evidence changes planning without rewriting the capture', /** Curated annotations change planning state while the snapshot stays untouched, and invalid ones fail. */ () => {
     const { snapshot, data, artifacts } = fixture();
     const before = JSON.stringify(snapshot);
     data.annotations = [
@@ -254,7 +254,7 @@ test('curated blockers remove candidates and later status evidence changes plann
     );
 });
 
-test('SVG legend matches hatch, dash and double semantics; unbroken wide titles are bounded without losing accessible titles', /** The legend encodes each state, long titles wrap to two lines, and decorative punctuation is normalized. */ () => {
+await test('SVG legend matches hatch, dash and double semantics; unbroken wide titles are bounded without losing accessible titles', /** The legend encodes each state, long titles wrap to two lines, and decorative punctuation is normalized. */ () => {
     const { snapshot, data, artifacts } = fixture();
     const title = 'W'.repeat(90);
     snapshot.issues[0].title = title;
@@ -293,7 +293,7 @@ test('SVG legend matches hatch, dash and double semantics; unbroken wide titles 
     assert.equal(snapshot.issues[1].title, '\u{1f680} Current \u2014 display');
 });
 
-test('all-issue views retain full metadata links, stable accessible SVG nodes and safe escaping without source prose', /** Generated views link and escape every issue, omit private prose, and render deterministically. */ () => {
+await test('all-issue views retain full metadata links, stable accessible SVG nodes and safe escaping without source prose', /** Generated views link and escape every issue, omit private prose, and render deterministically. */ () => {
     const { snapshot, artifacts, data } = fixture();
     const { files } = renderPlanning(snapshot, data, artifacts);
     const svg = files.get('docs/planning/roadmap.svg');
@@ -314,7 +314,7 @@ test('all-issue views retain full metadata links, stable accessible SVG nodes an
     assert.deepEqual([...renderPlanning(snapshot, data, artifacts).files], [...files]);
 });
 
-test('rejects incomplete issue enumeration, snapshot status drift and relation drift', /** Snapshot drift and incomplete enumeration raise errors. */ () => {
+await test('rejects incomplete issue enumeration, snapshot status drift and relation drift', /** Snapshot drift and incomplete enumeration raise errors. */ () => {
     const { snapshot, data, artifacts } = fixture();
     snapshot.issues[1].status = 'Done';
     assert.throws(
@@ -334,7 +334,7 @@ test('rejects incomplete issue enumeration, snapshot status drift and relation d
     );
 });
 
-test('every source needs exact review coverage, including new comments and changed governed artifacts', /** A missing review or a changed artifact raises an error. */ () => {
+await test('every source needs exact review coverage, including new comments and changed governed artifacts', /** A missing review or a changed artifact raises an error. */ () => {
     const { snapshot, data, artifacts } = fixture();
     data.sources.pop();
     assert.throws(
@@ -366,7 +366,7 @@ test('every source needs exact review coverage, including new comments and chang
     );
 });
 
-test('source record labeled a decision cannot omit its curated record; invalid authority and invented times fail', /** Decision sources need a record, and invented timestamps or authority fail. */ () => {
+await test('source record labeled a decision cannot omit its curated record; invalid authority and invented times fail', /** Decision sources need a record, and invented timestamps or authority fail. */ () => {
     const { snapshot, data, artifacts } = fixture();
     data.sources.find(
         /**
@@ -402,7 +402,7 @@ test('source record labeled a decision cannot omit its curated record; invalid a
     );
 });
 
-test('unreviewed work differs from genuinely ambiguous evidence and remains visible in the strict queue', /** Ambiguous and pending sources both count as unresolved and stay visible. */ () => {
+await test('unreviewed work differs from genuinely ambiguous evidence and remains visible in the strict queue', /** Ambiguous and pending sources both count as unresolved and stay visible. */ () => {
     const { snapshot, data, artifacts } = fixture();
     data.sources[0].disposition = 'ambiguous';
     data.sources[0].reason = 'Conflicting instructions need an owner resolution.';
@@ -413,7 +413,7 @@ test('unreviewed work differs from genuinely ambiguous evidence and remains visi
     assert.match(result.files.get('docs/planning/decisions.md'), /NOT a claim/);
 });
 
-test('authored evidence excludes generated content but never ignores changed authored context', /** Fingerprinting ignores the generated region but not authored text, and bad markers fail. */ () => {
+await test('authored evidence excludes generated content but never ignores changed authored context', /** Fingerprinting ignores the generated region but not authored text, and bad markers fail. */ () => {
     const a = 'Owner record\n<!-- planning:generated:start -->\nold\n<!-- planning:generated:end -->\nContext';
     assert.equal(authoredArtifact(a), authoredArtifact(a.replace('old', 'new')));
     assert.notEqual(authoredArtifact(a), authoredArtifact(a.replace('Context', 'New context')));
@@ -425,7 +425,7 @@ test('authored evidence excludes generated content but never ignores changed aut
     );
 });
 
-test('generated updates preserve delivered human checkpoint and later repository context exactly', /** Merging keeps authored text around the region exactly, and bad markers fail. */ () => {
+await test('generated updates preserve delivered human checkpoint and later repository context exactly', /** Merging keeps authored text around the region exactly, and bad markers fail. */ () => {
     const before = '# Delivered human checkpoint\n\nExact command evidence.  \n\n\n';
     const first = mergePlanning(before, 'Generated v1');
     const withContext = `${first}\n## Human context\nKeep verbatim.\n`;
@@ -441,7 +441,7 @@ test('generated updates preserve delivered human checkpoint and later repository
     );
 });
 
-test('filesystem check is read-only, detects SVG drift and strict review blocks incomplete decision acceptance', /** Check mode reports drift without writing, and strict review fails while sources are unresolved. */ () => {
+await test('filesystem check is read-only, detects SVG drift and strict review blocks incomplete decision acceptance', /** Check mode reports drift without writing, and strict review fails while sources are unresolved. */ () => {
     const { snapshot, data, artifacts } = fixture();
     const scratch = resolve('.amp/in/orb-backup');
     mkdirSync(scratch, { recursive: true });

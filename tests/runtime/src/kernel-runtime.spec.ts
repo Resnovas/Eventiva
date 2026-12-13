@@ -151,7 +151,102 @@ const reason = <A, R>(effect: Effect.Effect<A, KernelError, R>) =>
         Effect.map(/** Distinguish typed rejection from a mistakenly successful operation. */ (result) => (Either.isLeft(result) ? result.left.reason : 'unexpected-success'))
     );
 
-describe('isolated modular kernel', /** Register lifecycle, composition and resource-ownership conformance tests. */ () => {
+/**
+ * Build one provider module exposing two same-capability callable instances with tracked release.
+ *
+ * @param id - The provider module identity.
+ * @param released - Evidence of every released instance, appended on finalization.
+ * @returns The provider manifest and its module definition.
+ */
+const namedRecordsProvider = (id: string, released: Array<string>) => {
+    // Give each instance distinct output so resolving the right capability with the wrong binding still fails parity.
+    const spec = manifest(id, {
+        provides: ['Tenant A', 'Tenant B'].map(/** Declare two same-capability instances under distinct names. */ (name) => ({
+            name,
+            capability: 'records',
+            version: '2.0.0',
+        })),
+    });
+    const module: ModuleDefinition = {
+        manifest: spec,
+        validate: Effect.void,
+        layer: Layer.scoped(
+            KernelModule,
+            Effect.gen(/** Acquire a separate callable service for each declared instance. */ function* () {
+                // Instance-level finalizers prove all provided services close with their module, including unused bindings.
+                const values = yield* Effect.forEach(spec.provides, /** Couple callable provider ownership to module scope. */ ({ name }) =>
+                    Effect.acquireRelease(
+                        kernelProvider(RecordsSchema, new Records(`${id}/${name}`)),
+                        /** Finalize this instance when its provider module closes. */ () =>
+                            Effect.sync(/** Retain instance-specific evidence of resource release. */ () => {
+                                released.push(`${id}/${name}`);
+                            })
+                    ).pipe(Effect.map(/** Index the validated service by its declared instance name. */ (provider) => [name, provider] as const))
+                );
+                return KernelModule.of({
+                    providers: new Map(values),
+                    install: Effect.void,
+                    activate: Effect.void,
+                    ready: Effect.void,
+                    deactivate: Effect.void,
+                });
+            })
+        ),
+    };
+    return { spec, module };
+};
+
+/**
+ * Build the unchanged consumer that resolves both bound services only through its injected environment.
+ *
+ * @param feature - The consumer manifest declaring the two aliases.
+ * @param observed - Receives the values the bound services returned.
+ * @returns The consumer module definition.
+ */
+const bindingFeatureModule = (feature: KernelManifest, observed: Ref.Ref<ReadonlyArray<string>>): ModuleDefinition => ({
+    manifest: feature,
+    validate: Effect.void,
+    layer: Layer.effect(
+        KernelModule,
+        Effect.gen(/** Resolve services only through the consumer's injected environment. */ function* () {
+            // Capture the scoped environment, not a concrete provider, so named bindings remain observable.
+            const environment = yield* KernelEnvironment;
+            return KernelModule.of({
+                providers: new Map<string, KernelProvider>(),
+                install: Effect.void,
+                activate: Effect.gen(/** Exercise both bound services and reject an undeclared dependency name. */ function* () {
+                    // Resolve consumer-local aliases only; selected provider and instance names belong exclusively to composition.
+                    const primary = yield* environment.resolve('primary', RecordsSchema);
+                    const reporting = yield* environment.resolve('reporting', RecordsSchema);
+                    expectTypeOf(primary.read).toEqualTypeOf<Records['read']>();
+                    expect(yield* reason(environment.resolve('unbound', RecordsSchema))).toBe(
+                        'undeclared-dependency'
+                    );
+                    const values = yield* Effect.all([primary.read(7), reporting.read(31)]).pipe(
+                        Effect.provideService(Caller, caller),
+                        Effect.mapError(/** Normalize fixture service failure to the consumer lifecycle error. */ () => failure('feature'))
+                    );
+                    yield* Ref.set(observed, values);
+                }),
+                ready: Effect.void,
+                deactivate: Effect.void,
+            });
+        })
+    ),
+});
+
+/**
+ * Bound invalid configuration to the module currently being validated.
+ *
+ * @param module - The module whose configuration failed.
+ * @returns A mapper producing the bounded invalid-config error.
+ */
+const configFailure = (module: string) =>
+    /** Replace the private configuration failure with a bounded kernel error. */ () =>
+        new KernelError({ module, reason: 'invalid-config' });
+
+/** Register Schema validation, static typing and named callable binding cases. */
+const registerSchemaAndBindingCases = (): void => {
     // Repeat provider choices against identical consumers; composition metadata must be the only selection mechanism.
     it('keeps decoded public results and authority requirements statically concrete', /** Assert decoded public types retain exact error and authority requirements. */ () => {
         expectTypeOf<typeof Kernel.Service.ready>().toEqualTypeOf<
@@ -212,43 +307,9 @@ describe('isolated modular kernel', /** Register lifecycle, composition and reso
                     // Both providers exist simultaneously; only explicit composition bindings select what the unchanged feature observes.
                     const kernel = yield* Kernel;
                     const observed = yield* Ref.make<ReadonlyArray<string>>([]);
-                    const providers = ['local', 'regional'].map(/** Build equivalent providers with distinguishable outputs and tracked release. */ (id) => {
-                        // Give each instance distinct output so resolving the right capability with the wrong binding still fails parity.
-                        const spec = manifest(id, {
-                            provides: ['Tenant A', 'Tenant B'].map(/** Declare two same-capability instances under distinct names. */ (name) => ({
-                                name,
-                                capability: 'records',
-                                version: '2.0.0',
-                            })),
-                        });
-                        const module: ModuleDefinition = {
-                            manifest: spec,
-                            validate: Effect.void,
-                            layer: Layer.scoped(
-                                KernelModule,
-                                Effect.gen(/** Acquire a separate callable service for each declared instance. */ function* () {
-                                    // Instance-level finalizers prove all provided services close with their module, including unused bindings.
-                                    const values = yield* Effect.forEach(spec.provides, /** Couple callable provider ownership to module scope. */ ({ name }) =>
-                                        Effect.acquireRelease(
-                                            kernelProvider(RecordsSchema, new Records(`${id}/${name}`)),
-                                            /** Finalize this instance when its provider module closes. */ () =>
-                                                Effect.sync(/** Retain instance-specific evidence of resource release. */ () => {
-                                                    released.push(`${id}/${name}`);
-                                                })
-                                        ).pipe(Effect.map(/** Index the validated service by its declared instance name. */ (provider) => [name, provider] as const))
-                                    );
-                                    return KernelModule.of({
-                                        providers: new Map(values),
-                                        install: Effect.void,
-                                        activate: Effect.void,
-                                        ready: Effect.void,
-                                        deactivate: Effect.void,
-                                    });
-                                })
-                            ),
-                        };
-                        return { spec, module };
-                    });
+                    const providers = ['local', 'regional'].map(/** Build equivalent providers with distinguishable outputs and tracked release. */ (id) =>
+                        namedRecordsProvider(id, released)
+                    );
                     const feature = manifest('feature', {
                         requires: ['primary', 'reporting'].map(/** Declare consumer-local aliases without provider identities. */ (name) => ({
                             name,
@@ -257,37 +318,7 @@ describe('isolated modular kernel', /** Register lifecycle, composition and reso
                         })),
                     });
                     // This feature is unchanged across provider swaps and cannot see unbound instances.
-                    const module: ModuleDefinition = {
-                        manifest: feature,
-                        validate: Effect.void,
-                        layer: Layer.effect(
-                            KernelModule,
-                            Effect.gen(/** Resolve services only through the consumer's injected environment. */ function* () {
-                                // Capture the scoped environment, not a concrete provider, so named bindings remain observable.
-                                const environment = yield* KernelEnvironment;
-                                return KernelModule.of({
-                                    providers: new Map<string, KernelProvider>(),
-                                    install: Effect.void,
-                                    activate: Effect.gen(/** Exercise both bound services and reject an undeclared dependency name. */ function* () {
-                                        // Resolve consumer-local aliases only; selected provider and instance names belong exclusively to composition.
-                                        const primary = yield* environment.resolve('primary', RecordsSchema);
-                                        const reporting = yield* environment.resolve('reporting', RecordsSchema);
-                                        expectTypeOf(primary.read).toEqualTypeOf<Records['read']>();
-                                        expect(yield* reason(environment.resolve('unbound', RecordsSchema))).toBe(
-                                            'undeclared-dependency'
-                                        );
-                                        const values = yield* Effect.all([primary.read(7), reporting.read(31)]).pipe(
-                                            Effect.provideService(Caller, caller),
-                                            Effect.mapError(/** Normalize fixture service failure to the consumer lifecycle error. */ () => failure('feature'))
-                                        );
-                                        yield* Ref.set(observed, values);
-                                    }),
-                                    ready: Effect.void,
-                                    deactivate: Effect.void,
-                                });
-                            })
-                        ),
-                    };
+                    const featureModule = bindingFeatureModule(feature, observed);
                     yield* kernel.compose(
                         composition(
                             [feature, ...providers.map(/** Select provider manifests without coupling the feature to their implementation. */ ({ spec }) => spec)],
@@ -306,7 +337,7 @@ describe('isolated modular kernel', /** Register lifecycle, composition and reso
                                 },
                             ]
                         ),
-                        [module, ...providers.map(/** Supply the implementation paired with each selected provider manifest. */ ({ module }) => module)]
+                        [featureModule, ...providers.map(/** Supply the implementation paired with each selected provider manifest. */ ({ module }) => module)]
                     );
                     expect(yield* Ref.get(observed)).toEqual([
                         `${selected}/Tenant A:7:human`,
@@ -328,7 +359,10 @@ describe('isolated modular kernel', /** Register lifecycle, composition and reso
             );
         });
     }
+};
 
+/** Register provider selection, lifecycle transition and hot-swap cases. */
+const registerProviderLifecycleCases = (): void => {
     for (const database of ['local', 'regional']) {
         it.effect(`composes ${database} providers without changing the feature`, /** Select the reporting instance solely through composition metadata. */ () =>
             run(
@@ -463,7 +497,10 @@ describe('isolated modular kernel', /** Register lifecycle, composition and reso
             })
         )
     );
+};
 
+/** Register lease pinning, activation recovery, install rollback and staged update cases. */
+const registerLeaseAndRollbackCases = (): void => {
     it.effect('pins long-running work and rejects updates until safe release', /** Hold a workflow lease across replacement and deactivation attempts. */ () =>
         run(
             Effect.gen(/** Verify active leases block mutation until their owning work completes. */ function* () {
@@ -597,7 +634,10 @@ describe('isolated modular kernel', /** Register lifecycle, composition and reso
             })
         )
     );
+};
 
+/** Register admission refusal and secret-safe configuration cases. */
+const registerAdmissionAndConfigCases = (): void => {
     it.effect('rejects denied, untrusted, isolated and duplicate registrations atomically', /** Probe authorization and admission failures before lifecycle acquisition. */ () =>
         run(
             Effect.gen(/** Verify rejected registrations leave no published modules or acquired resources. */ function* () {
@@ -686,7 +726,10 @@ describe('isolated modular kernel', /** Register lifecycle, composition and reso
             })
         )
     );
+};
 
+/** Register whole-composition preflight, interruption and defect cases. */
+const registerCompositionPreflightCases = (): void => {
     it.effect('preflights every module before publishing or starting a composition', /** Observe validation order and resource state during whole-composition preflight. */ () =>
         run(
             Effect.gen(/** Verify all validation succeeds before any composition module acquires or publishes. */ function* () {
@@ -704,7 +747,7 @@ describe('isolated modular kernel', /** Register lifecycle, composition and reso
                         expect(events).toEqual([]);
                         expect(yield* kernel.snapshot).toEqual([]);
                         yield* Config.integer(spec.id).pipe(
-                            Effect.mapError(/** Bound invalid configuration to the module currently being validated. */ () => new KernelError({ module: spec.id, reason: 'invalid-config' }))
+                            Effect.mapError(configFailure(spec.id))
                         );
                     }),
                 }));
@@ -822,7 +865,10 @@ describe('isolated modular kernel', /** Register lifecycle, composition and reso
             })
         )
     );
+};
 
+/** Register registration scope, dependency graph admission and incremental cycle cases. */
+const registerDependencyGraphCases = (): void => {
     it.effect('registration scope closes and removes its module', /** Start a module under a deliberately short registration scope. */ () =>
         run(
             Effect.gen(/** Verify scope exit releases resources and removes future lifecycle addressability. */ function* () {
@@ -961,7 +1007,10 @@ describe('isolated modular kernel', /** Register lifecycle, composition and reso
                 )
             )
     );
+};
 
+/** Register hot-update cycle, shared dependency and binding cycle cases. */
+const registerSharedAndCyclicBindingCases = (): void => {
     it.effect(
         'refuses a hot update that would introduce a dependency cycle and keeps the serving generation',
         /** Update a serving base module to depend on its existing consumer. */ () =>
@@ -1085,7 +1134,10 @@ describe('isolated modular kernel', /** Register lifecycle, composition and reso
             })
         )
     );
+};
 
+/** Register binding, declaration, state-request and non-serving update cases. */
+const registerDeclarationAndStateCases = (): void => {
     it.effect('rejects ambiguous, missing, mismatched and undeclared provider bindings', /** Vary provider bindings while preserving consumer capability requirements. */ () =>
         run(
             Effect.gen(/** Verify binding validation fails before acquisition and undeclared runtime resolution is denied. */ function* () {
@@ -1209,7 +1261,10 @@ describe('isolated modular kernel', /** Register lifecycle, composition and reso
             })
         )
     );
+};
 
+/** Register resource preflight, pinned dependency, interruption, drain and fail-closed cases. */
+const registerUpdateSafetyCases = (): void => {
     it.effect('runs resource preflight before candidate installation and after lease rejection', /** Combine a held workflow lease with a migration-denying candidate validator. */ () =>
         run(
             Effect.gen(/** Verify lease rejection precedes preflight and migration preflight precedes acquisition. */ function* () {
@@ -1355,7 +1410,10 @@ describe('isolated modular kernel', /** Register lifecycle, composition and reso
             })
         )
     );
+};
 
+/** Register dependent cleanup, readiness failure and transactional composition cases. */
+const registerDependentCleanupCases = (): void => {
     it.effect('cleans live dependents when a provider registration scope closes', /** Dispose provider registration while its dependent remains independently registered. */ () =>
         run(
             Effect.gen(/** Verify provider scope disposal cascades dependent cleanup in reverse dependency order. */ function* () {
@@ -1480,7 +1538,10 @@ describe('isolated modular kernel', /** Register lifecycle, composition and reso
             })
         )
     );
+};
 
+/** Register attestation, identity snapshot and returned-manifest isolation cases. */
+const registerIdentitySnapshotCases = (): void => {
     it.effect('attests provenance and assurance independently of self-declared trust', /** Deny attestation despite a first-party manifest and otherwise allowed operations. */ () =>
         Effect.gen(/** Verify independent authority admission overrides self-declared manifest trust. */ function* () {
             // Allow operation checks so only the independent provenance decision can reject this first-party fixture.
@@ -1589,7 +1650,10 @@ describe('isolated modular kernel', /** Register lifecycle, composition and reso
                 )
         );
     }
+};
 
+/** Register authority manifest isolation cases across composition boundaries. */
+const registerAdmissionBoundaryCases = (): void => {
     for (const boundary of ['untouched', 'admit', 'authorize'] as const) {
         it.effect(
             `isolates authority manifest views during composition: ${boundary}`,
@@ -1698,7 +1762,10 @@ describe('isolated modular kernel', /** Register lifecycle, composition and reso
             }
         );
     }
+};
 
+/** Register staged-update manifest isolation and defective-config deactivation cases. */
+const registerCallerBoundaryCases = (): void => {
     for (const boundary of ['caller', 'admit', 'authorize'] as const) {
         it.effect(
             `isolates a staged update from retained ${boundary} manifests`,
@@ -1840,7 +1907,10 @@ describe('isolated modular kernel', /** Register lifecycle, composition and reso
             })
         )
     );
+};
 
+/** Register unverified installation recovery and cycle-path witness cases. */
+const registerInstallRecoveryCases = (): void => {
     it.effect('retries an unverified installation on recovery', /** Fail the first install while allowing its recovery attempt. */ () =>
         run(
             Effect.gen(/** Verify recovery repeats failed installation before reporting readiness. */ function* () {
@@ -1936,4 +2006,21 @@ describe('isolated modular kernel', /** Register lifecycle, composition and reso
                 )
             )
     );
+};
+
+describe('isolated modular kernel', /** Register lifecycle, composition and resource-ownership conformance tests. */ () => {
+    registerSchemaAndBindingCases();
+    registerProviderLifecycleCases();
+    registerLeaseAndRollbackCases();
+    registerAdmissionAndConfigCases();
+    registerCompositionPreflightCases();
+    registerDependencyGraphCases();
+    registerSharedAndCyclicBindingCases();
+    registerDeclarationAndStateCases();
+    registerUpdateSafetyCases();
+    registerDependentCleanupCases();
+    registerIdentitySnapshotCases();
+    registerAdmissionBoundaryCases();
+    registerCallerBoundaryCases();
+    registerInstallRecoveryCases();
 });

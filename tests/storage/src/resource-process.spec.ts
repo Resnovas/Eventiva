@@ -32,12 +32,12 @@ for (const dialect of ['sqlite', 'postgres'] as const)
                         { timeout: 60000, maxBuffer: 1024 * 1024 },
                         /** Preserve child failure diagnostics or resolve the completed proof report. */ (
                             error,
-                            stdout,
+                            output,
                             stderr
                         ) => {
                             // Printed migration observations are accepted only after the orchestrating child exits successfully.
-                            if (error) reject(new Error(`${error.message}\n${stdout}\n${stderr}`));
-                            else resolve(stdout);
+                            if (error) reject(new Error(`${error.message}\n${output}\n${stderr}`));
+                            else resolve(output);
                         }
                     );
                 }

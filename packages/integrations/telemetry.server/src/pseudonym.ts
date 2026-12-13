@@ -214,6 +214,73 @@ export const rootCorrelationKeys: Effect.Effect<CorrelationKeys, TelemetrySinkFa
     )
 );
 
+/** What an issuer derives pseudonyms for: the trusted binding, the principal and the exact-scope key provider. */
+interface CorrelationSubject {
+    /** The trusted host export binding. */
+    readonly binding: TelemetryExportBinding;
+    /** The redacted principal whose pseudonyms are derived. */
+    readonly identity: FixtureCorrelationIdentity;
+    /** The exact-scope key provider. */
+    readonly keys: CorrelationKeys;
+}
+
+/** How a calling wrapper admits environments and reads authoritative consent. */
+interface CorrelationAdmission {
+    /** The authoritative consent read returning an expiry in epoch milliseconds. */
+    readonly consent: Effect.Effect<number, TelemetrySinkFailure>;
+    /** The configuration naming the running environment; an omitted value must deny. */
+    readonly environmentConfig: Config.Config<string>;
+    /** The environments the calling wrapper admits. */
+    readonly allowed: ReadonlyArray<CorrelationKeyScope['environment']>;
+}
+
+/** Scope revocation flag shared by every retained handle of one scope. */
+interface Lifecycle {
+    /** Whether the owning scope has closed. */
+    closed: boolean;
+}
+
+/** Everything one admitted issuer scope retains. */
+interface Issuer {
+    /** The admitted environment named in every key scope. */
+    readonly environment: CorrelationKeyScope['environment'];
+    /** The decoded trusted binding. */
+    readonly trusted: TelemetryExportBinding;
+    /** The decoded principal whose pseudonyms are derived. */
+    readonly principal: FixtureCorrelationIdentity;
+    /** The exact-scope key provider. */
+    readonly keys: CorrelationKeys;
+    /** The authoritative consent read. */
+    readonly consent: Effect.Effect<number, TelemetrySinkFailure>;
+    /** The scope revocation flag. */
+    readonly lifecycle: Lifecycle;
+}
+
+/** A derived key together with the scope the provider returned it for. */
+type ScopedKey = Effect.Effect.Success<ReturnType<CorrelationKeys['get']>>;
+
+/** The epoch a token is issued for and its expiry. */
+interface CorrelationWindow {
+    /** Current UTC correlation epoch. */
+    readonly epoch: number;
+    /** Token expiry in epoch milliseconds. */
+    readonly expiresAt: number;
+}
+
+/** Values a stored session's live consent read closes over. */
+interface StoredSession {
+    /** Persistent consent store. */
+    readonly store: TelemetryConsent['Type'];
+    /** Live verified identity resolver with its services provided. */
+    readonly resolve: Effect.Effect<CorrelationIdentity, TelemetrySinkFailure>;
+    /** The session scope revocation flag. */
+    readonly lifecycle: Lifecycle;
+    /** The decoded trusted binding. */
+    readonly trusted: TelemetryExportBinding;
+    /** The decoded principal the session was opened for. */
+    readonly principal: CorrelationIdentity;
+}
+
 /**
  * Local proof only. Deny by default unless NODE_ENV explicitly selects test/development.
  * Consent is a fresh fixture policy read returning its expiry, not a client-carried assertion.
@@ -236,13 +303,109 @@ export const fixtureCorrelationLayer = (
     consent: Effect.Effect<number, TelemetrySinkFailure>
 ): Layer.Layer<CorrelationIssuer | CorrelationAuthority, TelemetrySinkFailure> =>
     scopedCorrelationLayer(
-        binding,
-        identity,
-        keys,
-        consent,
-        Config.string('NODE_ENV').pipe(Config.withDefault('production')),
-        ['test', 'development']
+        { binding, identity, keys },
+        {
+            consent,
+            environmentConfig: Config.string('NODE_ENV').pipe(Config.withDefault('production')),
+            allowed: ['test', 'development'],
+        }
     );
+
+/**
+ * Refuse protected profiles and non-ordinary operations whatever a consent policy says.
+ *
+ * @param trusted - The decoded trusted binding.
+ * @returns Whether the binding is outside the immutable host release floor.
+ */
+const isProtectedBinding = (trusted: TelemetryExportBinding) =>
+    trusted.operation !== 'ordinary' || trusted.profile === 'restricted' || trusted.profile === 'vault';
+
+/**
+ * Decide whether the live identity no longer matches the session principal or has expired.
+ *
+ * @param live - The freshly resolved verified identity.
+ * @param principal - The principal the session was opened for.
+ * @param now - Current Unix timestamp in milliseconds.
+ * @returns Whether namespace, subject or session changed, or the live identity expired.
+ */
+const isIdentityChanged = (live: CorrelationIdentity, principal: CorrelationIdentity, now: number) =>
+    Redacted.value(live.namespace) !== Redacted.value(principal.namespace) ||
+    Redacted.value(live.subject) !== Redacted.value(principal.subject) ||
+    Redacted.value(live.session) !== Redacted.value(principal.session) ||
+    live.expiresAt <= now;
+
+/**
+ * Read live persistent consent for the exact authenticated principal.
+ *
+ * @param session - The stored session's store, resolver, lifecycle, binding and principal.
+ * @returns An Effect yielding the earlier of the grant and identity expiries.
+ * @fails {TelemetrySinkFailure} With `unavailable` when identity, scope or grant is not live.
+ */
+const liveConsent = (session: StoredSession) =>
+    Effect.gen(
+        /** Recheck the exact authenticated principal after every suspension at issuance and dispatch. */ function* () {
+            const live = yield* session.resolve.pipe(
+                Effect.flatMap(Schema.decode(Schema.typeSchema(CorrelationIdentity))),
+                Effect.mapError(
+                    /**
+                     * A live identity failure is optional telemetry denial, never raw issuer diagnostics.
+                     *
+                     * @returns The bounded `unavailable` failure.
+                     */
+                    () => new TelemetrySinkFailure({ reason: 'unavailable' })
+                )
+            );
+            const now = yield* Clock.currentTimeMillis;
+            if (session.lifecycle.closed || isIdentityChanged(live, session.principal, now))
+                return yield* new TelemetrySinkFailure({ reason: 'unavailable' });
+            const grant = yield* session.store.get({ ...session.trusted }, { ...session.principal });
+            // A database read can suspend past expiry; authorize only a current committed grant.
+            const after = yield* Clock.currentTimeMillis;
+            if (session.lifecycle.closed || !grant || grant.expiresAt <= after || live.expiresAt <= after)
+                return yield* new TelemetrySinkFailure({ reason: 'unavailable' });
+            return Math.min(grant.expiresAt, live.expiresAt);
+        }
+    );
+
+/**
+ * Build the release authority that requires exact live consent for the trusted binding.
+ *
+ * @param trusted - The decoded trusted binding.
+ * @param consent - The live consent read.
+ * @returns The export authority's authorize operation.
+ */
+const exportAuthorizer = (
+    trusted: TelemetryExportBinding,
+    consent: Effect.Effect<number, TelemetrySinkFailure>
+): TelemetryExportAuthority['Type']['authorize'] => {
+    /**
+     * Ordinary diagnostic release still requires exact live persistent consent, even without pseudonyms.
+     *
+     * @param candidate - The binding a transport proposes to release under; it must equal the trusted one.
+     * @returns An effect that succeeds only when release is authorized now.
+     * @fails {TelemetrySinkFailure} When the binding differs, the profile is protected, or consent is not live.
+     */
+    const authorize = (candidate: TelemetryExportBinding) =>
+        Effect.gen(
+            /** Enforce host profile and binding independently of a transport's own validation. */ function* () {
+                // Consent for one host binding cannot authorize a substituted destination or protected profile.
+                const decoded = yield* Schema.decode(TelemetryExportBinding)(candidate).pipe(
+                    Effect.mapError(
+                        /**
+                         * Hide rejected caller metadata from the release failure.
+                         *
+                         * @returns The bounded `unavailable` failure.
+                         */
+                        () => new TelemetrySinkFailure({ reason: 'unavailable' })
+                    )
+                );
+                if (JSON.stringify(decoded) !== JSON.stringify(trusted) || isProtectedBinding(trusted))
+                    return yield* new TelemetrySinkFailure({ reason: 'unavailable' });
+                yield* consent;
+            }
+        );
+    return authorize;
+};
 
 /**
  * Real non-production composition. Each issuance/release rereads verified identity and persistent consent.
@@ -276,7 +439,7 @@ export const storedCorrelationLayer = <R>(
                 // Retained handles share this scope's revocation state, not a cached authorization decision.
                 const store = yield* TelemetryConsent;
                 const context = yield* Effect.context<R>();
-                let closed = false;
+                const lifecycle: Lifecycle = { closed: false };
                 yield* Effect.addFinalizer(
                     /**
                      * Revoke retained release handles on session-scope disposal.
@@ -286,7 +449,7 @@ export const storedCorrelationLayer = <R>(
                     () =>
                         Effect.sync(
                             /** Scope closure cannot be reversed by a still-present database grant. */ () => {
-                                closed = true;
+                                lifecycle.closed = true;
                             }
                         )
                 );
@@ -310,109 +473,290 @@ export const storedCorrelationLayer = <R>(
                         () => new TelemetrySinkFailure({ reason: 'configuration' })
                     )
                 );
-                const consent = Effect.gen(
-                    /** Recheck the exact authenticated principal after every suspension at issuance and dispatch. */ function* () {
-                        const live = yield* currentIdentity.pipe(
-                            Effect.provide(context),
-                            Effect.flatMap(Schema.decode(Schema.typeSchema(CorrelationIdentity))),
-                            Effect.mapError(
-                                /**
-                                 * A live identity failure is optional telemetry denial, never raw issuer diagnostics.
-                                 *
-                                 * @returns The bounded `unavailable` failure.
-                                 */
-                                () => new TelemetrySinkFailure({ reason: 'unavailable' })
-                            )
-                        );
-                        const now = yield* Clock.currentTimeMillis;
-                        if (
-                            closed ||
-                            Redacted.value(live.namespace) !== Redacted.value(principal.namespace) ||
-                            Redacted.value(live.subject) !== Redacted.value(principal.subject) ||
-                            Redacted.value(live.session) !== Redacted.value(principal.session) ||
-                            live.expiresAt <= now
-                        )
-                            return yield* new TelemetrySinkFailure({ reason: 'unavailable' });
-                        const grant = yield* store.get({ ...trusted }, { ...principal });
-                        // A database read can suspend past expiry; authorize only a current committed grant.
-                        const after = yield* Clock.currentTimeMillis;
-                        if (closed || !grant || grant.expiresAt <= after || live.expiresAt <= after)
-                            return yield* new TelemetrySinkFailure({ reason: 'unavailable' });
-                        return Math.min(grant.expiresAt, live.expiresAt);
-                    }
-                );
+                const resolve = currentIdentity.pipe(Effect.provide(context));
+                const consent = liveConsent({ store, resolve, lifecycle, trusted, principal });
                 return Layer.merge(
                     scopedCorrelationLayer(
-                        trusted,
-                        principal,
-                        keys,
-                        consent,
-                        Config.string('EVENTIVA_ENVIRONMENT').pipe(Config.withDefault('production')),
-                        ['development', 'staging']
-                    ),
-                    Layer.succeed(TelemetryExportAuthority, {
-                        /**
-                         * Ordinary diagnostic release still requires exact live persistent consent, even without pseudonyms.
-                         *
-                         * @param candidate - The binding a transport proposes to release under; it must equal the trusted one.
-                         * @returns An effect that succeeds only when release is authorized now.
-                         * @fails {TelemetrySinkFailure} When the binding differs, the profile is protected, or consent is not live.
-                         */
-                        authorize: (candidate) =>
-                            Effect.gen(
-                                /** Enforce host profile and binding independently of a transport's own validation. */ function* () {
-                                    // Consent for one host binding cannot authorize a substituted destination or protected profile.
-                                    const decoded = yield* Schema.decode(TelemetryExportBinding)(candidate).pipe(
-                                        Effect.mapError(
-                                            /**
-                                             * Hide rejected caller metadata from the release failure.
-                                             *
-                                             * @returns The bounded `unavailable` failure.
-                                             */
-                                            () => new TelemetrySinkFailure({ reason: 'unavailable' })
-                                        )
-                                    );
-                                    if (
-                                        JSON.stringify(decoded) !== JSON.stringify(trusted) ||
-                                        trusted.operation !== 'ordinary' ||
-                                        trusted.profile === 'restricted' ||
-                                        trusted.profile === 'vault'
-                                    )
-                                        return yield* new TelemetrySinkFailure({ reason: 'unavailable' });
-                                    yield* consent;
-                                }
+                        { binding: trusted, identity: principal, keys },
+                        {
+                            consent,
+                            environmentConfig: Config.string('EVENTIVA_ENVIRONMENT').pipe(
+                                Config.withDefault('production')
                             ),
-                    })
+                            allowed: ['development', 'staging'],
+                        }
+                    ),
+                    Layer.succeed(TelemetryExportAuthority, { authorize: exportAuthorizer(trusted, consent) })
                 );
             }
         )
     );
 
 /**
+ * Admit only a known non-production environment that the calling wrapper allows.
+ *
+ * @param environment - The configured environment name.
+ * @param allowed - The environments the calling wrapper admits.
+ * @returns Whether the environment is test, development or staging and allowed.
+ */
+const isAdmittedEnvironment = (
+    environment: string,
+    allowed: ReadonlyArray<CorrelationKeyScope['environment']>
+): environment is CorrelationKeyScope['environment'] =>
+    (environment === 'test' || environment === 'development' || environment === 'staging') &&
+    allowed.includes(environment);
+
+/**
+ * Obtain a fresh consent deadline; policy must include exact destination/purpose release and live protection.
+ *
+ * @param issuer - The admitted issuer scope.
+ * @returns An Effect yielding the earlier of the consent and principal expiries.
+ * @fails {TelemetrySinkFailure} With `unavailable` when the scope closed, the binding is protected or consent is not live.
+ */
+const consentDeadline = (issuer: Issuer) =>
+    Effect.gen(
+        /** The immutable host floor cannot be waived by a permissive fixture policy. */ function* () {
+            if (issuer.lifecycle.closed || isProtectedBinding(issuer.trusted))
+                return yield* new TelemetrySinkFailure({ reason: 'unavailable' });
+            const expiry = yield* issuer.consent;
+            // Consent can suspend across expiry or scope disposal; both checks need post-consent state.
+            const now = yield* Clock.currentTimeMillis;
+            if (
+                issuer.lifecycle.closed ||
+                !Number.isSafeInteger(expiry) ||
+                expiry <= now ||
+                issuer.principal.expiresAt <= now
+            )
+                return yield* new TelemetrySinkFailure({ reason: 'unavailable' });
+            return Math.min(expiry, issuer.principal.expiresAt);
+        }
+    );
+
+/**
+ * Decide whether a provider returned a key for a different scope or of the wrong length.
+ *
+ * @param issuer - The admitted issuer scope.
+ * @param key - The derived key and its reported scope.
+ * @param epoch - The epoch the key was requested for.
+ * @returns Whether the key cannot be used for this issuance.
+ */
+const isForeignKey = (issuer: Issuer, key: ScopedKey, epoch: number) =>
+    key.scope.epoch !== epoch ||
+    key.scope.environment !== issuer.environment ||
+    key.scope.tenantId !== issuer.trusted.tenantId ||
+    key.scope.destinationId !== issuer.trusted.destinationId ||
+    key.scope.purpose !== issuer.trusted.purpose ||
+    Redacted.value(key.material).byteLength !== 32;
+
+/**
+ * Compute the person and session HMAC pseudonyms for one epoch.
+ *
+ * @param issuer - The admitted issuer scope.
+ * @param key - The derived exact-scope key.
+ * @param window - The epoch and expiry of the token.
+ * @returns An Effect yielding the correlation token.
+ * @fails {TelemetrySinkFailure} With `unavailable` when HMAC fails.
+ */
+const derivePseudonyms = (issuer: Issuer, key: ScopedKey, window: CorrelationWindow) =>
+    Effect.try({
+        /**
+         * Canonical JSON arrays frame opaque UTF-8 strings without delimiter collisions or normalization.
+         *
+         * @returns The correlation token; the owned key copy is zeroed before returning.
+         */
+        // effect-boundary: Node HMAC can throw; raw preimages and owned key copies never leave this integration.
+        try: () => {
+            const ownedKey = Uint8Array.from(Redacted.value(key.material));
+            const scope = [
+                'eventiva.correlation.v1',
+                issuer.environment,
+                issuer.trusted.tenantId,
+                issuer.trusted.destinationId,
+                issuer.trusted.purpose,
+                window.epoch,
+            ];
+            /**
+             * Separate session/person domains; raw identifiers are neither returned nor logged.
+             *
+             * @param kind - The pseudonym domain; only `session` includes the session identifier.
+             * @returns The hexadecimal HMAC-SHA256 digest for that domain.
+             */
+            const hash = (kind: 'person' | 'session') =>
+                createHmac('sha256', ownedKey)
+                    .update(
+                        JSON.stringify([
+                            ...scope,
+                            kind,
+                            Redacted.value(issuer.principal.namespace),
+                            Redacted.value(issuer.principal.subject),
+                            ...(kind === 'session' ? [Redacted.value(issuer.principal.session)] : []),
+                        ]),
+                        'utf8'
+                    )
+                    .digest('hex');
+            // effect-boundary: Release our HMAC key copy even when the Node crypto primitive throws.
+            try {
+                return {
+                    version: 1,
+                    person: hash('person'),
+                    session: hash('session'),
+                    epoch: window.epoch,
+                    expiresAt: window.expiresAt,
+                } satisfies TelemetryCorrelation;
+            } finally {
+                // Clear only our copy, never the injected owner's buffer; JS strings/crypto copies cannot be proven zeroized.
+                ownedKey.fill(0);
+            }
+        },
+        /**
+         * Discard crypto/key details instead of retaining a vendor cause.
+         *
+         * @returns The bounded `unavailable` failure.
+         */
+        catch: () => new TelemetrySinkFailure({ reason: 'unavailable' }),
+    });
+
+/**
+ * Build the issuance operation for one admitted scope.
+ *
+ * @param issuer - The admitted issuer scope.
+ * @returns The correlation issuer's issue operation.
+ */
+const issuerOf = (issuer: Issuer): CorrelationIssuer['Type']['issue'] => {
+    /**
+     * Derive with current exact-scope keys and recheck policy after asynchronous key preparation.
+     *
+     * @param optIn - The caller's explicit opt-in; anything other than `true` denies.
+     * @returns Version 1 person and session pseudonyms for the current epoch, with their expiry.
+     * @fails {TelemetrySinkFailure} When opt-in, consent, scope, epoch or key checks fail, or HMAC fails.
+     */
+    const issue = (optIn: boolean) =>
+        Effect.gen(
+            /** A token is not authority; every issuance and presentation reruns live fixture consent. */ function* () {
+                if (optIn !== true) return yield* new TelemetrySinkFailure({ reason: 'unavailable' });
+                yield* consentDeadline(issuer);
+                const epoch = Math.floor((yield* Clock.currentTimeMillis) / correlationEpochMs);
+                const key = yield* issuer.keys.get({
+                    environment: issuer.environment,
+                    tenantId: issuer.trusted.tenantId,
+                    destinationId: issuer.trusted.destinationId,
+                    purpose: issuer.trusted.purpose,
+                    epoch,
+                });
+                // Key access may suspend across revocation or rotation; an earlier consent result is insufficient.
+                const expiresAt = Math.min(yield* consentDeadline(issuer), (epoch + 1) * correlationEpochMs);
+                const currentEpoch = Math.floor((yield* Clock.currentTimeMillis) / correlationEpochMs);
+                if (currentEpoch !== epoch || isForeignKey(issuer, key, epoch))
+                    return yield* new TelemetrySinkFailure({ reason: 'unavailable' });
+                return yield* derivePseudonyms(issuer, key, { epoch, expiresAt });
+            }
+        );
+    return issue;
+};
+
+/**
+ * Compare every binding field a correlation release depends on.
+ *
+ * @param decoded - The binding proposed for release, already decoded.
+ * @param trusted - The decoded trusted binding.
+ * @returns Whether any field differs.
+ */
+const differsFromTrusted = (decoded: TelemetryExportBinding, trusted: TelemetryExportBinding) =>
+    decoded.tenantId !== trusted.tenantId ||
+    decoded.destinationId !== trusted.destinationId ||
+    decoded.purpose !== trusted.purpose ||
+    decoded.moduleId !== trusted.moduleId ||
+    decoded.moduleVersion !== trusted.moduleVersion ||
+    decoded.generation !== trusted.generation ||
+    decoded.profile !== trusted.profile ||
+    decoded.operation !== trusted.operation;
+
+/**
+ * Decide whether a presented token differs from a fresh derivation or is outside its validity.
+ *
+ * @param token - The presented, decoded token.
+ * @param current - The freshly derived token.
+ * @param now - Current Unix timestamp in milliseconds.
+ * @returns Whether the token must be refused.
+ */
+const isRejectedToken = (token: TelemetryCorrelation, current: TelemetryCorrelation, now: number) =>
+    token.person !== current.person ||
+    token.session !== current.session ||
+    token.epoch !== current.epoch ||
+    token.expiresAt <= now ||
+    token.expiresAt > current.expiresAt;
+
+/**
+ * Build the correlation release authority that re-derives every presented token.
+ *
+ * @param issuer - The admitted issuer scope.
+ * @param issue - The issuance operation of the same scope.
+ * @returns The correlation authority's authorize operation.
+ */
+const correlationAuthorizer = (
+    issuer: Issuer,
+    issue: CorrelationIssuer['Type']['issue']
+): CorrelationAuthority['Type']['authorize'] => {
+    /**
+     * Recompute from this scope's trusted fixture identity; possession never authorizes another caller.
+     *
+     * @param candidate - The binding proposed for release; every field must equal the trusted one.
+     * @param input - The presented correlation token, re-derived and compared before release.
+     * @returns An effect that succeeds only when the token matches a fresh derivation.
+     * @fails {TelemetrySinkFailure} When the binding or token differs, has expired, or issuance is denied.
+     */
+    const authorize = (candidate: TelemetryExportBinding, input: TelemetryCorrelation) =>
+        Effect.gen(
+            /** Validate every binding field and token before any provider can serialize correlation. */ function* () {
+                const decoded = yield* Schema.decode(TelemetryExportBinding)(candidate).pipe(
+                    Effect.mapError(
+                        /**
+                         * Caller-selected provenance cannot enter public errors.
+                         *
+                         * @returns The bounded `unavailable` failure.
+                         */
+                        () => new TelemetrySinkFailure({ reason: 'unavailable' })
+                    )
+                );
+                if (differsFromTrusted(decoded, issuer.trusted))
+                    return yield* new TelemetrySinkFailure({ reason: 'unavailable' });
+                const token = yield* Schema.decode(TelemetryCorrelation)(input).pipe(
+                    Effect.mapError(
+                        /**
+                         * No input or schema cause crosses the failure boundary.
+                         *
+                         * @returns The bounded `unavailable` failure.
+                         */
+                        () => new TelemetrySinkFailure({ reason: 'unavailable' })
+                    )
+                );
+                // Re-derivation binds possession to this trusted principal without a stored reverse-ID map.
+                const current = yield* issue(true);
+                const now = yield* Clock.currentTimeMillis;
+                if (isRejectedToken(token, current, now))
+                    return yield* new TelemetrySinkFailure({ reason: 'unavailable' });
+            }
+        );
+    return authorize;
+};
+
+/**
  * Shared HMAC implementation; wrappers select environment admission and authoritative consent, never crypto variants.
  *
- * @param binding - The trusted host export binding.
- * @param identity - The redacted principal whose pseudonyms are derived.
- * @param keys - The exact-scope key provider.
- * @param consent - The authoritative consent read returning an expiry in epoch milliseconds.
- * @param environmentConfig - The configuration naming the running environment; an omitted value must deny.
- * @param allowed - The environments the calling wrapper admits.
+ * @param subject - The trusted binding, the redacted principal and the exact-scope key provider.
+ * @param admission - The authoritative consent read, the environment configuration and the admitted environments.
  * @returns A layer providing the correlation issuer and authority, revoked when its scope closes.
  * @fails {TelemetrySinkFailure} When the environment is not admitted, or the binding or identity is invalid.
  */
 const scopedCorrelationLayer = (
-    binding: TelemetryExportBinding,
-    identity: FixtureCorrelationIdentity,
-    keys: CorrelationKeys,
-    consent: Effect.Effect<number, TelemetrySinkFailure>,
-    environmentConfig: Config.Config<string>,
-    allowed: ReadonlyArray<CorrelationKeyScope['environment']>
+    subject: CorrelationSubject,
+    admission: CorrelationAdmission
 ): Layer.Layer<CorrelationIssuer | CorrelationAuthority, TelemetrySinkFailure> =>
     Layer.unwrapScoped(
         Effect.gen(
             /** Keep raw identities and key access within this scoped server integration. */ function* () {
                 // An omitted environment must never turn fixture cryptography into an accepting production issuer.
-                const environment = yield* environmentConfig.pipe(
+                const environment = yield* admission.environmentConfig.pipe(
                     Effect.mapError(
                         /**
                          * Configuration diagnostics are not safe identity diagnostics.
@@ -422,12 +766,9 @@ const scopedCorrelationLayer = (
                         () => new TelemetrySinkFailure({ reason: 'configuration' })
                     )
                 );
-                if (
-                    (environment !== 'test' && environment !== 'development' && environment !== 'staging') ||
-                    !allowed.includes(environment)
-                )
+                if (!isAdmittedEnvironment(environment, admission.allowed))
                     return yield* new TelemetrySinkFailure({ reason: 'unavailable' });
-                const trusted = yield* Schema.decode(TelemetryExportBinding)(binding).pipe(
+                const trusted = yield* Schema.decode(TelemetryExportBinding)(subject.binding).pipe(
                     Effect.mapError(
                         /**
                          * Never expose rejected binding fields through schema diagnostics.
@@ -437,7 +778,9 @@ const scopedCorrelationLayer = (
                         () => new TelemetrySinkFailure({ reason: 'configuration' })
                     )
                 );
-                const principal = yield* Schema.decode(Schema.typeSchema(FixtureCorrelationIdentity))(identity).pipe(
+                const principal = yield* Schema.decode(Schema.typeSchema(FixtureCorrelationIdentity))(
+                    subject.identity
+                ).pipe(
                     Effect.mapError(
                         /**
                          * Raw fixture identity never appears in the public failure channel.
@@ -447,7 +790,7 @@ const scopedCorrelationLayer = (
                         () => new TelemetrySinkFailure({ reason: 'configuration' })
                     )
                 );
-                let closed = false;
+                const lifecycle: Lifecycle = { closed: false };
                 yield* Effect.addFinalizer(
                     /**
                      * Invalidate retained issuer/authority handles after trusted session disposal.
@@ -457,178 +800,22 @@ const scopedCorrelationLayer = (
                     () =>
                         Effect.sync(
                             /** Scope closure cannot mint, replay or prolong linkage. */ () => {
-                                closed = true;
+                                lifecycle.closed = true;
                             }
                         )
                 );
-                /** Obtain a fresh consent deadline; policy must include exact destination/purpose release and live protection. */
-                const authorize = Effect.gen(
-                    /** The immutable host floor cannot be waived by a permissive fixture policy. */ function* () {
-                        if (
-                            closed ||
-                            trusted.operation !== 'ordinary' ||
-                            trusted.profile === 'restricted' ||
-                            trusted.profile === 'vault'
-                        )
-                            return yield* new TelemetrySinkFailure({ reason: 'unavailable' });
-                        const expiry = yield* consent;
-                        // Consent can suspend across expiry or scope disposal; both checks need post-consent state.
-                        const now = yield* Clock.currentTimeMillis;
-                        if (closed || !Number.isSafeInteger(expiry) || expiry <= now || principal.expiresAt <= now)
-                            return yield* new TelemetrySinkFailure({ reason: 'unavailable' });
-                        return Math.min(expiry, principal.expiresAt);
-                    }
-                );
-                /**
-                 * Derive with current exact-scope keys and recheck policy after asynchronous key preparation.
-                 *
-                 * @param optIn - The caller's explicit opt-in; anything other than `true` denies.
-                 * @returns Version 1 person and session pseudonyms for the current epoch, with their expiry.
-                 * @fails {TelemetrySinkFailure} When opt-in, consent, scope, epoch or key checks fail, or HMAC fails.
-                 */
-                const issue = (optIn: boolean) =>
-                    Effect.gen(
-                        /** A token is not authority; every issuance and presentation reruns live fixture consent. */ function* () {
-                            if (optIn !== true) return yield* new TelemetrySinkFailure({ reason: 'unavailable' });
-                            yield* authorize;
-                            const epoch = Math.floor((yield* Clock.currentTimeMillis) / correlationEpochMs);
-                            const key = yield* keys.get({
-                                environment,
-                                tenantId: trusted.tenantId,
-                                destinationId: trusted.destinationId,
-                                purpose: trusted.purpose,
-                                epoch,
-                            });
-                            // Key access may suspend across revocation or rotation; an earlier consent result is insufficient.
-                            const expiresAt = Math.min(yield* authorize, (epoch + 1) * correlationEpochMs);
-                            if (
-                                Math.floor((yield* Clock.currentTimeMillis) / correlationEpochMs) !== epoch ||
-                                key.scope.epoch !== epoch ||
-                                key.scope.environment !== environment ||
-                                key.scope.tenantId !== trusted.tenantId ||
-                                key.scope.destinationId !== trusted.destinationId ||
-                                key.scope.purpose !== trusted.purpose ||
-                                Redacted.value(key.material).byteLength !== 32
-                            )
-                                return yield* new TelemetrySinkFailure({ reason: 'unavailable' });
-                            return yield* Effect.try({
-                                /**
-                                 * Canonical JSON arrays frame opaque UTF-8 strings without delimiter collisions or normalization.
-                                 *
-                                 * @returns The correlation token; the owned key copy is zeroed before returning.
-                                 */
-                                // effect-boundary: Node HMAC can throw; raw preimages and owned key copies never leave this integration.
-                                try: () => {
-                                    const ownedKey = Uint8Array.from(Redacted.value(key.material));
-                                    const scope = [
-                                        'eventiva.correlation.v1',
-                                        environment,
-                                        trusted.tenantId,
-                                        trusted.destinationId,
-                                        trusted.purpose,
-                                        epoch,
-                                    ];
-                                    /**
-                                     * Separate session/person domains; raw identifiers are neither returned nor logged.
-                                     *
-                                     * @param kind - The pseudonym domain; only `session` includes the session identifier.
-                                     * @returns The hexadecimal HMAC-SHA256 digest for that domain.
-                                     */
-                                    const hash = (kind: 'person' | 'session') =>
-                                        createHmac('sha256', ownedKey)
-                                            .update(
-                                                JSON.stringify([
-                                                    ...scope,
-                                                    kind,
-                                                    Redacted.value(principal.namespace),
-                                                    Redacted.value(principal.subject),
-                                                    ...(kind === 'session' ? [Redacted.value(principal.session)] : []),
-                                                ]),
-                                                'utf8'
-                                            )
-                                            .digest('hex');
-                                    // effect-boundary: Release our HMAC key copy even when the Node crypto primitive throws.
-                                    try {
-                                        return {
-                                            version: 1,
-                                            person: hash('person'),
-                                            session: hash('session'),
-                                            epoch,
-                                            expiresAt,
-                                        } satisfies TelemetryCorrelation;
-                                    } finally {
-                                        // Clear only our copy, never the injected owner's buffer; JS strings/crypto copies cannot be proven zeroized.
-                                        ownedKey.fill(0);
-                                    }
-                                },
-                                /**
-                                 * Discard crypto/key details instead of retaining a vendor cause.
-                                 *
-                                 * @returns The bounded `unavailable` failure.
-                                 */
-                                catch: () => new TelemetrySinkFailure({ reason: 'unavailable' }),
-                            });
-                        }
-                    );
+                const issuer: Issuer = {
+                    environment,
+                    trusted,
+                    principal,
+                    keys: subject.keys,
+                    consent: admission.consent,
+                    lifecycle,
+                };
+                const issue = issuerOf(issuer);
                 return Layer.merge(
                     Layer.succeed(CorrelationIssuer, { issue }),
-                    Layer.succeed(CorrelationAuthority, {
-                        /**
-                         * Recompute from this scope's trusted fixture identity; possession never authorizes another caller.
-                         *
-                         * @param candidate - The binding proposed for release; every field must equal the trusted one.
-                         * @param input - The presented correlation token, re-derived and compared before release.
-                         * @returns An effect that succeeds only when the token matches a fresh derivation.
-                         * @fails {TelemetrySinkFailure} When the binding or token differs, has expired, or issuance is denied.
-                         */
-                        authorize: (candidate, input) =>
-                            Effect.gen(
-                                /** Validate every binding field and token before any provider can serialize correlation. */ function* () {
-                                    const decoded = yield* Schema.decode(TelemetryExportBinding)(candidate).pipe(
-                                        Effect.mapError(
-                                            /**
-                                             * Caller-selected provenance cannot enter public errors.
-                                             *
-                                             * @returns The bounded `unavailable` failure.
-                                             */
-                                            () => new TelemetrySinkFailure({ reason: 'unavailable' })
-                                        )
-                                    );
-                                    if (
-                                        decoded.tenantId !== trusted.tenantId ||
-                                        decoded.destinationId !== trusted.destinationId ||
-                                        decoded.purpose !== trusted.purpose ||
-                                        decoded.moduleId !== trusted.moduleId ||
-                                        decoded.moduleVersion !== trusted.moduleVersion ||
-                                        decoded.generation !== trusted.generation ||
-                                        decoded.profile !== trusted.profile ||
-                                        decoded.operation !== trusted.operation
-                                    )
-                                        return yield* new TelemetrySinkFailure({ reason: 'unavailable' });
-                                    const token = yield* Schema.decode(TelemetryCorrelation)(input).pipe(
-                                        Effect.mapError(
-                                            /**
-                                             * No input or schema cause crosses the failure boundary.
-                                             *
-                                             * @returns The bounded `unavailable` failure.
-                                             */
-                                            () => new TelemetrySinkFailure({ reason: 'unavailable' })
-                                        )
-                                    );
-                                    // Re-derivation binds possession to this trusted principal without a stored reverse-ID map.
-                                    const current = yield* issue(true);
-                                    const now = yield* Clock.currentTimeMillis;
-                                    if (
-                                        token.person !== current.person ||
-                                        token.session !== current.session ||
-                                        token.epoch !== current.epoch ||
-                                        token.expiresAt <= now ||
-                                        token.expiresAt > current.expiresAt
-                                    )
-                                        return yield* new TelemetrySinkFailure({ reason: 'unavailable' });
-                                }
-                            ),
-                    })
+                    Layer.succeed(CorrelationAuthority, { authorize: correlationAuthorizer(issuer, issue) })
                 );
             }
         )

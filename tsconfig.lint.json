@@ -1,0 +1,26 @@
+{
+    "extends": "./tsconfig.base.json",
+    "compilerOptions": {
+        "composite": false,
+        "noEmit": true,
+        "declaration": false,
+        "declarationMap": false,
+        "emitDeclarationOnly": false,
+        "incremental": false,
+        "allowJs": true,
+        "checkJs": false,
+        "maxNodeModuleJsDepth": 0,
+        "typeRoots": ["node_modules/@types"],
+        "types": ["node"],
+        "plugins": []
+    },
+    "include": [
+        "*.mjs",
+        "tools/**/*.mjs",
+        "tools/**/*.js",
+        "tools/**/*.d.mts",
+        "tests/**/*.mjs",
+        "apps/server/tests/**/*.mjs"
+    ],
+    "exclude": ["**/node_modules/**", "tests/boundaries/fixtures/**"]
+}

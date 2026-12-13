@@ -74,7 +74,7 @@ const fixture = () => ({
     issues: [issue(3), issue(2)],
 });
 
-test('renders every issue, exact metadata and directed relations in stable numeric order', /** Render the fixture in both issue orders and inspect the pages. */ () => {
+await test('renders every issue, exact metadata and directed relations in stable numeric order', /** Render the fixture in both issue orders and inspect the pages. */ () => {
     const first = renderSnapshot(fixture());
     const reordered = fixture();
     reordered.issues.reverse();
@@ -89,7 +89,7 @@ test('renders every issue, exact metadata and directed relations in stable numer
     assert.match(first.get('EVE-3.md'), /Exact acceptance criteria and recorded decisions remain here/);
 });
 
-test('fails incomplete enumeration, duplicate IDs, mismatched details and unsafe public source data', /** Apply each corruption to a fresh fixture and expect validation to reject it. */ () => {
+await test('fails incomplete enumeration, duplicate IDs, mismatched details and unsafe public source data', /** Apply each corruption to a fresh fixture and expect validation to reject it. */ () => {
     for (const mutate of [
         /**
          * Mark the first enumeration as not having reached its last page.
@@ -174,7 +174,7 @@ test('fails incomplete enumeration, duplicate IDs, mismatched details and unsafe
     }
 });
 
-test('publication normalization retains authorized prose but drops unrelated identities and raw fields', /** Normalize acquisition records that carry private canaries and check none survive. */ () => {
+await test('publication normalization retains authorized prose but drops unrelated identities and raw fields', /** Normalize acquisition records that carry private canaries and check none survive. */ () => {
     const details = [issue(2), issue(3)].map(
         /**
          * Decorate an issue with an assignee and titled relation objects that publication must drop.
@@ -221,22 +221,22 @@ test('publication normalization retains authorized prose but drops unrelated ide
                     /**
                      * Pair a detail with a private comment that publication must drop.
                      *
-                     * @param {object} issue - One raw issue detail.
+                     * @param {object} detail - One raw issue detail.
                      * @returns {object} A detail batch item for that issue.
                      */
-                    (issue) => ({ issue, comments: [{ body: 'private canary' }] })
+                    (detail) => ({ issue: detail, comments: [{ body: 'private canary' }] })
                 ),
             },
             ...details.map(
                 /**
                  * Report an empty, terminal comment page for one issue.
                  *
-                 * @param {object} issue - One raw issue detail.
+                 * @param {object} detail - One raw issue detail.
                  * @returns {object} A comment-page acquisition record for that issue.
                  */
-                (issue) => ({
+                (detail) => ({
                     kind: 'comment-page',
-                    issueId: issue.id,
+                    issueId: detail.id,
                     page: { comments: [], hasNextPage: false },
                 })
             ),
@@ -249,7 +249,7 @@ test('publication normalization retains authorized prose but drops unrelated ide
     assert.deepEqual(snapshot.issues[1].relations.blockedBy, ['EVE-2']);
 });
 
-test('preserves comment source prose, authorship, time, threading and quoted decisions without approval inference', /** Render a decision-bearing comment, then a description that looks like a credential. */ () => {
+await test('preserves comment source prose, authorship, time, threading and quoted decisions without approval inference', /** Render a decision-bearing comment, then a description that looks like a credential. */ () => {
     const snapshot = fixture();
     snapshot.issues[0].comments.push({
         id: 'comment-1',
@@ -283,7 +283,7 @@ test('preserves comment source prose, authorship, time, threading and quoted dec
     );
 });
 
-test('escapes markdown/HTML injection without converting metadata into owner approvals', /** Render a title full of markup and approval brackets. */ () => {
+await test('escapes markdown/HTML injection without converting metadata into owner approvals', /** Render a title full of markup and approval brackets. */ () => {
     const snapshot = fixture();
     snapshot.issues[0].title = '<script>[APPROVED]|bad\nheading';
     const page = renderSnapshot(snapshot).get('EVE-3.md');
@@ -291,7 +291,7 @@ test('escapes markdown/HTML injection without converting metadata into owner app
     assert.doesNotMatch(page, /<script>/);
 });
 
-test('accounts for the explicit wrong-repository EVE-10 exclusion without hiding other issues', /** Enumerate the excluded EVE-10, then an unmirrored EVE-11. */ () => {
+await test('accounts for the explicit wrong-repository EVE-10 exclusion without hiding other issues', /** Enumerate the excluded EVE-10, then an unmirrored EVE-11. */ () => {
     const snapshot = fixture();
     snapshot.enumeration.firstIds.push('EVE-10');
     snapshot.enumeration.independentIds.push('EVE-10');
@@ -309,7 +309,7 @@ test('accounts for the explicit wrong-repository EVE-10 exclusion without hiding
     );
 });
 
-test('refresh preserves exact human context before and after the generated region', /** Refresh a page with human text around its region, then try malformed markers. */ () => {
+await test('refresh preserves exact human context before and after the generated region', /** Refresh a page with human text around its region, then try malformed markers. */ () => {
     const original = `Human preface\n${mergeGenerated(null, 'old generated text')}\nDecision notes: do not overwrite.\n`;
     const next = mergeGenerated(original, 'new generated text');
     assert.equal(next, original.replace('old generated text', 'new generated text'));
@@ -326,7 +326,7 @@ test('refresh preserves exact human context before and after the generated regio
         );
 });
 
-test('offline check catches drift without writing and writer preserves context; stale removals fail closed', /** Write, check, drift and refresh a mirror in a scratch directory. */ () => {
+await test('offline check catches drift without writing and writer preserves context; stale removals fail closed', /** Write, check, drift and refresh a mirror in a scratch directory. */ () => {
     mkdirSync('.amp/in/orb-backup', { recursive: true });
     const root = mkdtempSync('.amp/in/orb-backup/mirror-test-');
     try {

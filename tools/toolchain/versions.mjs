@@ -50,12 +50,20 @@ for (const [file, value] of Object.entries(pins)) {
     if (value !== node) problems.push(`${file} pins Node ${value ?? '(none)'}, package.json engines.node pins ${node}`)
 }
 
-let activePnpm = '(not on PATH)'
-try {
-    activePnpm = execFileSync('pnpm', ['--version'], { encoding: 'utf8', shell: process.platform === 'win32' }).trim()
-} catch (error) {
-    if (!error || typeof error !== 'object' || error.code !== 'ENOENT') throw error
+/**
+ * Read the version of the pnpm on PATH.
+ *
+ * @returns {string} The active pnpm version, or `(not on PATH)` when no pnpm is installed.
+ */
+const activePnpmVersion = () => {
+    try {
+        return execFileSync('pnpm', ['--version'], { encoding: 'utf8', shell: process.platform === 'win32' }).trim()
+    } catch (error) {
+        if (!error || typeof error !== 'object' || error.code !== 'ENOENT') throw error
+        return '(not on PATH)'
+    }
 }
+const activePnpm = activePnpmVersion()
 
 console.log(`Node ${node} pinned, ${process.versions.node} active`)
 console.log(`pnpm ${pnpm} pinned, ${activePnpm} active`)

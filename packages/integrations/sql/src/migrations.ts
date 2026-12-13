@@ -98,6 +98,58 @@ export const load = (directory: string) =>
     });
 
 /**
+ * Whether every recorded migration still matches the supplied history at the same position, by name and checksum.
+ *
+ * @param applied - The recorded migrations, ordered by name.
+ * @param migrations - The complete supplied history.
+ * @returns True when the recorded entries are an unchanged prefix of the supplied history.
+ */
+const appliedPrefixMatches = (
+    applied: ReadonlyArray<{ readonly name: string; readonly checksum: string }>,
+    migrations: ReadonlyArray<Migration>
+) => {
+    for (const [index, entry] of applied.entries()) {
+        const candidate = migrations[index];
+        if (candidate?.name !== entry.name || candidate.checksum !== entry.checksum) return false;
+    }
+    return true;
+};
+
+/**
+ * Whether the supplied history has unique four-digit SQL names in strictly increasing order.
+ *
+ * @param migrations - The complete supplied history.
+ * @returns True when no name is duplicated, malformed or not after its predecessor.
+ */
+const isOrderedHistory = (migrations: ReadonlyArray<Migration>) => {
+    const names = migrations.map(
+        /**
+         * Use declared names to check the complete ordered migration sequence.
+         *
+         * @param m - A supplied migration entry.
+         * @returns The entry's declared file name.
+         */
+        (m) => m.name
+    );
+    return (
+        new Set(names).size === names.length &&
+        !names.some(
+            /**
+             * Require four-digit SQL names in strictly increasing order, with no duplicate or backward entry.
+             *
+             * @param name - The migration file name being checked.
+             * @param i - Its position in the supplied sequence.
+             * @returns Whether the name is malformed or not after its predecessor.
+             */
+            (name, i) => {
+                const previous = names[i - 1];
+                return !/^\d{4}\.sql$/.test(name) || (previous !== undefined && name <= previous);
+            }
+        )
+    );
+};
+
+/**
  * Serializes migrations and verifies the entire applied prefix. No down, reset or schema-push API.
  *
  * Runs in one transaction; on PostgreSQL an advisory transaction lock serializes concurrent runners.
@@ -126,37 +178,10 @@ export const migrate = (dialect: Dialect, migrations: ReadonlyArray<Migration>) 
                             checksum: string;
                         }>`SELECT name, checksum FROM storage_migration ORDER BY name`;
                         // Compare every applied entry before executing new SQL; omission and reordering also change history.
-                        for (const [index, entry] of applied.entries()) {
-                            const candidate = migrations[index];
-                            if (candidate?.name !== entry.name || candidate.checksum !== entry.checksum) {
-                                return yield* new StorageFailure({ operation: 'applied-migration-changed' });
-                            }
+                        if (!appliedPrefixMatches(applied, migrations)) {
+                            return yield* new StorageFailure({ operation: 'applied-migration-changed' });
                         }
-                        const names = migrations.map(
-                            /**
-                             * Use declared names to check the complete ordered migration sequence.
-                             *
-                             * @param m - A supplied migration entry.
-                             * @returns The entry's declared file name.
-                             */
-                            (m) => m.name
-                        );
-                        if (
-                            new Set(names).size !== names.length ||
-                            names.some(
-                                /**
-                                 * Require four-digit SQL names in strictly increasing order, with no duplicate or backward entry.
-                                 *
-                                 * @param name - The migration file name being checked.
-                                 * @param i - Its position in the supplied sequence.
-                                 * @returns Whether the name is malformed or not after its predecessor.
-                                 */
-                                (name, i) => {
-                                    const previous = names[i - 1];
-                                    return !/^\d{4}\.sql$/.test(name) || (previous !== undefined && name <= previous);
-                                }
-                            )
-                        ) {
+                        if (!isOrderedHistory(migrations)) {
                             return yield* new StorageFailure({ operation: 'migration-order' });
                         }
                         for (const entry of migrations.slice(applied.length)) {

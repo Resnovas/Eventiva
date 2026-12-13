@@ -20,7 +20,22 @@ import test from 'node:test';
 import { ESLint } from 'eslint';
 
 const root = fileURLToPath(new URL('../../', import.meta.url));
-const eslint = new ESLint({ cwd: root, ignore: false });
+/**
+ * Only the two rules these tests assert run. The Nx module-boundary rule needs a cached project graph, which does
+ * not exist yet when `node --run check` runs first in CI, and it then prints a skip warning on every lint (R10).
+ */
+const eslint = new ESLint({
+    cwd: root,
+    ignore: false,
+    ruleFilter:
+        /**
+         * Run a rule only when these tests assert its findings.
+         *
+         * @param {{ ruleId: string }} rule - The rule ESLint is about to run.
+         * @returns {boolean} Whether it is one of the two asserted rules.
+         */
+        ({ ruleId }) => ruleId === 'no-restricted-imports' || ruleId === 'no-restricted-syntax',
+});
 
 /**
  * Exercise the actual required rule configuration, not a copied rule or a test-only selector.
@@ -44,20 +59,29 @@ const restrictions = async (source, file = 'tests/telemetry/src/bootstrap-diagno
     );
 };
 
-test('bootstrap probes reject original and alternate direct subprocess imports with the replacement named', /** Retain all original rejection controls. @agent-optimization reviewed=2026-11-20; result=best-found; evidence=docs/core-qualification/telemetry-timeouts.md#function-optimization-review */ async () => {
-    for (const source of [
-        'import { spawnSync } from "node:child_process"; void spawnSync;',
-        'import * as child from "child_process"; void child;',
-        'void import("node:child_process");',
-        'void require("child_process");',
-    ]) {
-        const messages = await restrictions(source);
-        assert.equal(messages.length, 1, source);
-        assert.match(messages[0].message, /childTests\/runChild.*timing.*budget|childTests\/runChild.*budget.*timing/);
+await test(
+    'bootstrap probes reject original and alternate direct subprocess imports with the replacement named',
+    /** Retain all original rejection controls. @agent-optimization reviewed=2026-11-20; result=best-found; evidence=docs/core-qualification/telemetry-timeouts.md#function-optimization-review */ async () => {
+        for (const source of [
+            'import { spawnSync } from "node:child_process"; void spawnSync;',
+            'import * as child from "child_process"; void child;',
+            'void import("node:child_process");',
+            'void require("child_process");',
+        ]) {
+            const messages = await restrictions(source);
+            assert.equal(messages.length, 1, source);
+            assert.match(
+                messages[0].message,
+                /childTests\/runChild.*timing.*budget|childTests\/runChild.*budget.*timing/
+            );
+        }
     }
-});
+);
 
-test('the measured harness and unrelated built-ins remain usable without a baseline', /** Distinguish the correction from a globally unusable import policy. @agent-optimization reviewed=2026-11-20; result=best-found; evidence=docs/core-qualification/telemetry-timeouts.md#function-optimization-review */ async () => {
-    assert.deepEqual(await restrictions('import { runChild } from "./child-process.ts"; void runChild;'), []);
-    assert.deepEqual(await restrictions('import { fileURLToPath } from "node:url"; void fileURLToPath;'), []);
-});
+await test(
+    'the measured harness and unrelated built-ins remain usable without a baseline',
+    /** Distinguish the correction from a globally unusable import policy. @agent-optimization reviewed=2026-11-20; result=best-found; evidence=docs/core-qualification/telemetry-timeouts.md#function-optimization-review */ async () => {
+        assert.deepEqual(await restrictions('import { runChild } from "./child-process.ts"; void runChild;'), []);
+        assert.deepEqual(await restrictions('import { fileURLToPath } from "node:url"; void fileURLToPath;'), []);
+    }
+);

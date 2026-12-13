@@ -244,6 +244,185 @@ const byName =
  */
 const sortedModules = (...modules: ReadonlyArray<string>) => [...modules].sort();
 
+/** One declaration of fields for a target resource: the owner's own fields or another module's contribution. */
+interface DeclarationSource {
+    /** The resource name receiving the fields. */
+    readonly target: string;
+    /** The declaring module. */
+    readonly module: ModuleId;
+    /** The declared fields, by field name. */
+    readonly fields: Fields;
+}
+
+/**
+ * Register sorted resources by name, refusing a non-canonical name or a second owner.
+ *
+ * @param ordered - Resources in deterministic order.
+ * @returns The resources by name on the right, or the first naming or duplicate failure on the left.
+ */
+const declareResources = (ordered: ReadonlyArray<Resource>): Either.Either<Map<string, Resource>, ComposeError> => {
+    const declared = new Map<string, Resource>();
+    for (const resource of ordered) {
+        if (!Schema.is(ResourceName)(resource.name)) {
+            return Either.left(new InvalidName({ module: resource.module, name: resource.name }));
+        }
+        const existing = declared.get(resource.name);
+        if (existing !== undefined) {
+            return Either.left(
+                new DuplicateResource({
+                    resource: resource.name,
+                    modules: sortedModules(existing.module, resource.module),
+                })
+            );
+        }
+        declared.set(resource.name, resource);
+    }
+    return Either.right(declared);
+};
+
+/**
+ * Break target/module ties using only canonical metadata that can affect validation diagnostics.
+ *
+ * @param contribution - The contribution to order.
+ * @returns Its target, module and serialised field metadata, joined by NUL separators.
+ */
+const contributionKey = (contribution: Contribution) =>
+    `${contribution.target}\u0000${contribution.module}\u0000${JSON.stringify(
+        Object.entries(contribution.fields)
+            .sort(
+                byName(
+                    /**
+                     * Ignore field-object insertion order when ordering tied sources.
+                     *
+                     * @param entry - The field name and its declaration.
+                     * @returns The field name.
+                     */
+                    (entry) => entry[0]
+                )
+            )
+            .map(
+                /**
+                 * Keep schemas opaque; only names, protection and reference targets affect first-error selection.
+                 *
+                 * @param entry - The field name and its declaration.
+                 * @returns The name, security profile and reference target, or `null` when there is none.
+                 */
+                (entry) => [entry[0], entry[1].security, entry[1].target._tag === 'Some' ? entry[1].target.value : null]
+            )
+    )}`;
+
+/**
+ * List owner fields first, then contributions in deterministic order.
+ *
+ * @param ordered - Resources in deterministic order.
+ * @param contributions - Every field contribution, in arrival order.
+ * @returns The declaration sources in validation order.
+ */
+const declarationSources = (
+    ordered: ReadonlyArray<Resource>,
+    contributions: ReadonlyArray<Contribution>
+): ReadonlyArray<DeclarationSource> => [
+    ...ordered.map(
+        /**
+         * Treat owner fields as the first declaration source while retaining their original module provenance.
+         *
+         * @param resource - The declared resource.
+         * @returns A declaration source targeting the resource with its own fields and owner.
+         */
+        (resource) => ({ target: resource.name, module: resource.module, fields: resource.fields })
+    ),
+    ...[...contributions].sort(byName(contributionKey)),
+];
+
+/**
+ * Check one declared field against the names already composed, the resource floor and the declared resources.
+ *
+ * @param source - The declaration source of the field.
+ * @param resource - The resource receiving the field.
+ * @param composed - Fields already composed for that resource, by name.
+ * @param declared - Every declared resource, by name.
+ * @returns The first failure for this field, or undefined when it is admissible.
+ */
+const fieldFailure =
+    (
+        source: DeclarationSource,
+        resource: Resource,
+        composed: ReadonlyMap<string, ComposedField>,
+        declared: ReadonlyMap<string, Resource>
+    ) =>
+    /**
+     * Check one field name and declaration in the fixed failure order.
+     *
+     * @param name - The field name.
+     * @param field - The field declaration.
+     * @returns The first failure for this field, or undefined when it is admissible.
+     */
+    (name: string, field: Field): ComposeError | undefined => {
+        if (!Schema.is(FieldName)(name)) return new InvalidName({ module: source.module, name });
+        const existing = composed.get(name);
+        if (existing !== undefined) {
+            return new DuplicateField({
+                resource: source.target,
+                field: name,
+                modules: sortedModules(existing.module, source.module),
+            });
+        }
+        if (isWeaker(field.security, resource.security)) {
+            return new WeakerClassification({
+                resource: source.target,
+                field: name,
+                module: source.module,
+                profile: field.security,
+                floor: resource.security,
+            });
+        }
+        if (field.target._tag === 'Some' && !declared.has(field.target.value)) {
+            return new UnknownTarget({ resource: source.target, module: source.module, target: field.target.value });
+        }
+        return undefined;
+    };
+
+/**
+ * Compose every source's fields onto its target, stopping at the first failure.
+ *
+ * @param sources - Declaration sources in validation order.
+ * @param declared - Every declared resource, by name.
+ * @returns The composed fields per resource on the right, or the first failure on the left.
+ */
+const composeFields = (
+    sources: ReadonlyArray<DeclarationSource>,
+    declared: ReadonlyMap<string, Resource>
+): Either.Either<Map<string, Map<string, ComposedField>>, ComposeError> => {
+    const fields = new Map<string, Map<string, ComposedField>>();
+    for (const source of sources) {
+        const resource = declared.get(source.target);
+        if (resource === undefined) {
+            return Either.left(
+                new UnknownTarget({ resource: source.target, module: source.module, target: source.target })
+            );
+        }
+        const composed = fields.get(source.target) ?? new Map<string, ComposedField>();
+        fields.set(source.target, composed);
+        const check = fieldFailure(source, resource, composed, declared);
+        for (const [name, field] of Object.entries(source.fields).sort(
+            byName(
+                /**
+                 * Use field identity, not object insertion order, to select validation order.
+                 *
+                 * @param entry - The field name and its declaration.
+                 * @returns The field name.
+                 */
+                (entry: [string, Field]) => entry[0]
+            )
+        )) {
+            const failure = check(name, field);
+            if (failure !== undefined) return Either.left(failure);
+            composed.set(name, { name, module: source.module, field });
+        }
+    }
+    return Either.right(fields);
+};
+
 /**
  * Composes resources and contributions into one checked schema, independent of the order either arrives in.
  *
@@ -275,123 +454,12 @@ export const compose = (
             (resource) => `${resource.name}\u0000${resource.module}`
         )
     );
-    const declared = new Map<string, Resource>();
-    for (const resource of ordered) {
-        if (!Schema.is(ResourceName)(resource.name)) {
-            return Either.left(new InvalidName({ module: resource.module, name: resource.name }));
-        }
-        const existing = declared.get(resource.name);
-        if (existing !== undefined) {
-            return Either.left(
-                new DuplicateResource({
-                    resource: resource.name,
-                    modules: sortedModules(existing.module, resource.module),
-                })
-            );
-        }
-        declared.set(resource.name, resource);
-    }
-
-    const sources = [
-        ...ordered.map(
-            /**
-             * Treat owner fields as the first declaration source while retaining their original module provenance.
-             *
-             * @param resource - The declared resource.
-             * @returns A declaration source targeting the resource with its own fields and owner.
-             */
-            (resource) => ({ target: resource.name, module: resource.module, fields: resource.fields })
-        ),
-        ...[...contributions].sort(
-            byName(
-                /**
-                 * Break target/module ties using only canonical metadata that can affect validation diagnostics.
-                 *
-                 * @param contribution - The contribution to order.
-                 * @returns Its target, module and serialised field metadata, joined by NUL separators.
-                 */
-                (contribution) =>
-                    `${contribution.target}\u0000${contribution.module}\u0000${JSON.stringify(
-                        Object.entries(contribution.fields)
-                            .sort(
-                                byName(
-                                    /**
-                                     * Ignore field-object insertion order when ordering tied sources.
-                                     *
-                                     * @param entry - The field name and its declaration.
-                                     * @returns The field name.
-                                     */
-                                    (entry) => entry[0]
-                                )
-                            )
-                            .map(
-                                /**
-                                 * Keep schemas opaque; only names, protection and reference targets affect first-error selection.
-                                 *
-                                 * @param entry - The field name and its declaration.
-                                 * @returns The name, security profile and reference target, or `null` when there is none.
-                                 */
-                                (entry) => [
-                                    entry[0],
-                                    entry[1].security,
-                                    entry[1].target._tag === 'Some' ? entry[1].target.value : null,
-                                ]
-                            )
-                    )}`
-            )
-        ),
-    ];
-    const fields = new Map<string, Map<string, ComposedField>>();
-    for (const source of sources) {
-        const resource = declared.get(source.target);
-        if (resource === undefined) {
-            return Either.left(
-                new UnknownTarget({ resource: source.target, module: source.module, target: source.target })
-            );
-        }
-        const composed = fields.get(source.target) ?? new Map<string, ComposedField>();
-        fields.set(source.target, composed);
-        for (const [name, field] of Object.entries(source.fields).sort(
-            byName(
-                /**
-                 * Use field identity, not object insertion order, to select validation order.
-                 *
-                 * @param entry - The field name and its declaration.
-                 * @returns The field name.
-                 */
-                (entry: [string, Field]) => entry[0]
-            )
-        )) {
-            if (!Schema.is(FieldName)(name)) return Either.left(new InvalidName({ module: source.module, name }));
-            const existing = composed.get(name);
-            if (existing !== undefined) {
-                return Either.left(
-                    new DuplicateField({
-                        resource: source.target,
-                        field: name,
-                        modules: sortedModules(existing.module, source.module),
-                    })
-                );
-            }
-            if (isWeaker(field.security, resource.security)) {
-                return Either.left(
-                    new WeakerClassification({
-                        resource: source.target,
-                        field: name,
-                        module: source.module,
-                        profile: field.security,
-                        floor: resource.security,
-                    })
-                );
-            }
-            if (field.target._tag === 'Some' && !declared.has(field.target.value)) {
-                return Either.left(
-                    new UnknownTarget({ resource: source.target, module: source.module, target: field.target.value })
-                );
-            }
-            composed.set(name, { name, module: source.module, field });
-        }
-    }
+    const declaredOrFailure = declareResources(ordered);
+    if (Either.isLeft(declaredOrFailure)) return Either.left(declaredOrFailure.left);
+    const declared = declaredOrFailure.right;
+    const composedOrFailure = composeFields(declarationSources(ordered, contributions), declared);
+    if (Either.isLeft(composedOrFailure)) return Either.left(composedOrFailure.left);
+    const fields = composedOrFailure.right;
 
     return Either.right({
         resources: [...declared.values()].map(

@@ -30,6 +30,68 @@ class Origin extends Context.Tag('@eventiva/integrations.sql/transaction/Origin'
 >() {}
 
 /**
+ * Permit no ambient transaction, or only one bearing this root's binding and connection.
+ *
+ * @param binding - This root's private ownership marker.
+ * @param operation - The operation name recorded on a failure when a foreign ambient transaction is detected.
+ * @returns An Effect that succeeds when no foreign transaction is ambient.
+ * @fails {StorageFailure} When an ambient transaction lacks this root's binding or connection.
+ */
+const ownershipCheck = (binding: symbol, operation: 'hook-foreign-transaction' | 'resource-provider-boundary') =>
+    Effect.gen(
+        /** Compare the ambient connection with the marker this root attached to it. */ function* () {
+            // A tag from another root, or a stale tag on another connection, cannot confer ownership.
+            const transaction = yield* Effect.serviceOption(SqlClient.TransactionConnection);
+            const origin = yield* Effect.serviceOption(Origin);
+            if (
+                Option.isSome(transaction) &&
+                (Option.isNone(origin) ||
+                    origin.value.binding !== binding ||
+                    origin.value.connection !== transaction.value[0])
+            )
+                return yield* new StorageFailure({ operation });
+        }
+    );
+
+/**
+ * Require an owned live transaction before transaction-only adapters perform SQL.
+ *
+ * @param check - This root's ownership check.
+ * @returns An Effect that succeeds only inside a transaction this root owns.
+ * @fails {StorageFailure} When the ambient transaction is foreign, or none is present.
+ */
+const requireOwnedTransaction = (check: Effect.Effect<void, StorageFailure>) =>
+    Effect.gen(
+        /** Ownership alone also permits no transaction, so presence is checked as well. */ function* () {
+            // Ownership validation alone also permits no transaction; transaction-only methods need the stronger presence check.
+            yield* check;
+            if (Option.isNone(yield* Effect.serviceOption(SqlClient.TransactionConnection)))
+                return yield* new StorageFailure({ operation: 'hook-transaction-required' });
+        }
+    );
+
+/**
+ * Attach private ownership to work only while a transaction connection is present in the current context.
+ *
+ * @template A - The work's success value.
+ * @template E - The work's typed failure.
+ * @template R - The work's required services.
+ * @param binding - This root's private ownership marker.
+ * @param effect - The body to run with the marker.
+ * @returns The body's result, or a StorageFailure when no transaction connection is present.
+ */
+const insideTransaction = <A, E, R>(binding: symbol, effect: Effect.Effect<A, E, R>) =>
+    Effect.gen(
+        /** Bind the marker to the exact connection the surrounding transaction supplies. */ function* () {
+            // The surrounding paired transaction/commit supplies the connection; absence is never authority.
+            const transaction = yield* Effect.serviceOption(SqlClient.TransactionConnection);
+            if (Option.isNone(transaction))
+                return yield* new StorageFailure({ operation: 'hook-transaction-required' });
+            return yield* effect.pipe(Effect.provideService(Origin, { binding, connection: transaction.value[0] }));
+        }
+    );
+
+/**
  * One trusted composition root; independently constructed roots never share authority.
  *
  * @param dialect - The SQL dialect the paired storage adapter is built for.
@@ -49,28 +111,8 @@ export const transactionScope = (
             const client = yield* SqlClient.SqlClient;
             const base = Context.get(yield* Layer.build(storage(dialect)), Storage);
             const binding = Symbol();
-            const check = Effect.gen(
-                /** Permit no ambient transaction, or only one bearing this root's binding and connection. */ function* () {
-                    // A tag from another root, or a stale tag on another connection, cannot confer ownership.
-                    const transaction = yield* Effect.serviceOption(SqlClient.TransactionConnection);
-                    const origin = yield* Effect.serviceOption(Origin);
-                    if (
-                        Option.isSome(transaction) &&
-                        (Option.isNone(origin) ||
-                            origin.value.binding !== binding ||
-                            origin.value.connection !== transaction.value[0])
-                    )
-                        return yield* new StorageFailure({ operation });
-                }
-            );
-            const required = Effect.gen(
-                /** Require an owned live transaction before transaction-only adapters perform SQL. */ function* () {
-                    // Ownership validation alone also permits no transaction; transaction-only methods need the stronger presence check.
-                    yield* check;
-                    if (Option.isNone(yield* Effect.serviceOption(SqlClient.TransactionConnection)))
-                        return yield* new StorageFailure({ operation: 'hook-transaction-required' });
-                }
-            );
+            const check = ownershipCheck(binding, operation);
+            const required = requireOwnedTransaction(check);
             /**
              * Check ambient ownership before evaluating work, preserving its result and typed failures.
              *
@@ -90,18 +132,7 @@ export const transactionScope = (
              * @param effect - The body to run with this root's private ownership marker.
              * @returns The body's result, or a StorageFailure when no transaction connection is present.
              */
-            const inside = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
-                Effect.gen(
-                    /** Attach private ownership only while a transaction connection is present in the current context. */ function* () {
-                        // The surrounding paired transaction/commit supplies the connection; absence is never authority.
-                        const transaction = yield* Effect.serviceOption(SqlClient.TransactionConnection);
-                        if (Option.isNone(transaction))
-                            return yield* new StorageFailure({ operation: 'hook-transaction-required' });
-                        return yield* effect.pipe(
-                            Effect.provideService(Origin, { binding, connection: transaction.value[0] })
-                        );
-                    }
-                );
+            const inside = <A, E, R>(effect: Effect.Effect<A, E, R>) => insideTransaction(binding, effect);
             const paired = Storage.of({
                 capabilities: base.capabilities,
                 ready: owned(base.ready),

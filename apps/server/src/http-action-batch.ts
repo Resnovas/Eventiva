@@ -49,6 +49,88 @@ const Call = Schema.Struct({
 });
 const Envelope = Schema.Struct({ calls: Schema.Array(Call).pipe(Schema.minItems(1), Schema.maxItems(10)) });
 
+/** Document the request alternatives from the current non-sensitive inventory, including exact domain schemas. */
+const batchRequestBody = (visible: ReadonlyArray<ActionMetadata>) => ({
+    required: true,
+    content: {
+        'application/json': {
+            schema: {
+                type: 'object',
+                additionalProperties: false,
+                required: ['calls'],
+                properties: {
+                    calls: {
+                        type: 'array',
+                        minItems: 1,
+                        maxItems: 10,
+                        items:
+                            visible.length === 0
+                                ? { not: {} }
+                                : {
+                                      oneOf: visible.map(
+                                          /** Discriminated alternatives contain no unauthorized action name or schema. */ (
+                                              action
+                                          ) => ({
+                                              type: 'object',
+                                              additionalProperties: false,
+                                              required: ['action', 'input', 'idempotencyKey'],
+                                              properties: {
+                                                  action: { type: 'string', enum: [action.id] },
+                                                  input: action.providerSchemas.anthropic.input,
+                                                  idempotencyKey: {
+                                                      type: 'string',
+                                                      pattern: '^[A-Za-z0-9._:-]{1,128}$',
+                                                  },
+                                              },
+                                          })
+                                      ),
+                                  },
+                    },
+                },
+            },
+        },
+    },
+});
+
+/** Document the ordered results, advertising outputs only from the same admitted projection as requests. */
+const batchSuccessResponse = (visible: ReadonlyArray<ActionMetadata>) => ({
+    description: 'Ordered results; receipts identify individual attempts, not stable replay identities.',
+    content: {
+        'application/json': {
+            schema: {
+                type: 'object',
+                additionalProperties: false,
+                required: ['results'],
+                properties: {
+                    results: {
+                        type: 'array',
+                        minItems: 1,
+                        maxItems: 10,
+                        items: {
+                            type: 'object',
+                            additionalProperties: false,
+                            required: ['output', 'receiptId'],
+                            properties: {
+                                output:
+                                    visible.length === 0
+                                        ? { not: {} }
+                                        : {
+                                              anyOf: visible.map(
+                                                  /** Advertise outputs only from the same admitted projection as requests. */ (
+                                                      action
+                                                  ) => action.providerSchemas.anthropic.output
+                                              ),
+                                          },
+                                receiptId: { type: 'string' },
+                            },
+                        },
+                    },
+                },
+            },
+        },
+    },
+});
+
 /** Project only the current non-sensitive inventory into the optional batch operation, including exact domain schemas. */
 const batchEndpoint = (visible: ReadonlyArray<ActionMetadata>, path: `/${string}`) =>
     HttpApiEndpoint.post('actionBatch', path)
@@ -69,86 +151,9 @@ const batchEndpoint = (visible: ReadonlyArray<ActionMetadata>, path: `/${string}
         )
         .annotate(OpenApi.Override, {
             security: [{ bearerAuth: [] }],
-            requestBody: {
-                required: true,
-                content: {
-                    'application/json': {
-                        schema: {
-                            type: 'object',
-                            additionalProperties: false,
-                            required: ['calls'],
-                            properties: {
-                                calls: {
-                                    type: 'array',
-                                    minItems: 1,
-                                    maxItems: 10,
-                                    items:
-                                        visible.length === 0
-                                            ? { not: {} }
-                                            : {
-                                                  oneOf: visible.map(
-                                                      /** Discriminated alternatives contain no unauthorized action name or schema. */ (
-                                                          action
-                                                      ) => ({
-                                                          type: 'object',
-                                                          additionalProperties: false,
-                                                          required: ['action', 'input', 'idempotencyKey'],
-                                                          properties: {
-                                                              action: { type: 'string', enum: [action.id] },
-                                                              input: action.providerSchemas.anthropic.input,
-                                                              idempotencyKey: {
-                                                                  type: 'string',
-                                                                  pattern: '^[A-Za-z0-9._:-]{1,128}$',
-                                                              },
-                                                          },
-                                                      })
-                                                  ),
-                                              },
-                                },
-                            },
-                        },
-                    },
-                },
-            },
+            requestBody: batchRequestBody(visible),
             responses: {
-                200: {
-                    description:
-                        'Ordered results; receipts identify individual attempts, not stable replay identities.',
-                    content: {
-                        'application/json': {
-                            schema: {
-                                type: 'object',
-                                additionalProperties: false,
-                                required: ['results'],
-                                properties: {
-                                    results: {
-                                        type: 'array',
-                                        minItems: 1,
-                                        maxItems: 10,
-                                        items: {
-                                            type: 'object',
-                                            additionalProperties: false,
-                                            required: ['output', 'receiptId'],
-                                            properties: {
-                                                output:
-                                                    visible.length === 0
-                                                        ? { not: {} }
-                                                        : {
-                                                              anyOf: visible.map(
-                                                                  /** Advertise outputs only from the same admitted projection as requests. */ (
-                                                                      action
-                                                                  ) => action.providerSchemas.anthropic.output
-                                                              ),
-                                                          },
-                                                receiptId: { type: 'string' },
-                                            },
-                                        },
-                                    },
-                                },
-                            },
-                        },
-                    },
-                },
+                200: batchSuccessResponse(visible),
                 400: { description: 'Invalid envelope; nothing dispatched.' },
                 401: { description: 'Authentication required.' },
                 404: { description: 'Unavailable action or transport; nothing dispatched during preflight.' },
@@ -156,42 +161,41 @@ const batchEndpoint = (visible: ReadonlyArray<ActionMetadata>, path: `/${string}
             },
         });
 
-/** Preflight the entire bounded envelope and visibility, then dispatch sequentially through the unchanged durable backend. */
-const invokeBatch = (
-    visible: ReadonlyArray<ActionMetadata>,
-    caller: CallerIdentity,
-    cluster: ClusterActions['Type'],
-    flags: Flags['Type'],
-    transportFlag: Flag
-) =>
-    Effect.gen(
-        /** No caller authority, tenant routing or local executor is admitted through batch input. */ function* () {
-            const request = yield* HttpServerRequest.HttpServerRequest;
-            if (!/^application\/json(?:\s*;\s*charset=utf-8)?$/i.test(request.headers['content-type'] ?? ''))
-                return yield* new HttpActionFailure({ status: 400, code: 'invalid-request' });
-            const body = yield* request.text.pipe(
-                HttpServerRequest.withMaxBodySize(Option.some(65536)),
-                Effect.flatMap(Schema.decode(Schema.parseJson(Envelope), { onExcessProperty: 'error' })),
-                Effect.mapError(
-                    /** Decoder errors can retain submitted input; expose a fixed error only. */ () =>
-                        new HttpActionFailure({ status: 400, code: 'invalid-request' })
-                )
-            );
-            // Reject a later invisible entry before committing a valid prefix. Domain/resource validation stays with the host.
-            const names = new Set(
-                visible.map(
-                    /** Metadata is already caller-filtered and sensitive entries removed. */ (action) => action.id
-                )
-            );
-            if (
-                body.calls.some(
-                    /** Visibility is checked for every item before the first invocation. */ (call) =>
-                        !names.has(call.action)
-                )
+/** The authenticated request context a batch dispatches under; batch input never supplies any of it. */
+export interface BatchSession {
+    /** The caller's current visible inventory; the batch admits only its non-sensitive entries. */
+    readonly visible: ReadonlyArray<ActionMetadata>;
+    readonly caller: CallerIdentity;
+    readonly cluster: ClusterActions['Type'];
+    readonly flags: Flags['Type'];
+    /** The parent transport capability, rechecked before every item. */
+    readonly transportFlag: Flag;
+}
+
+/** Decode one bounded JSON envelope; decoder errors can retain submitted input, so only a fixed error is exposed. */
+const decodeEnvelope = Effect.gen(
+    /** Require the exact JSON media type, then decode a size-bounded body without excess properties. */ function* () {
+        const request = yield* HttpServerRequest.HttpServerRequest;
+        if (!/^application\/json(?:\s*;\s*charset=utf-8)?$/i.test(request.headers['content-type'] ?? ''))
+            return yield* new HttpActionFailure({ status: 400, code: 'invalid-request' });
+        return yield* request.text.pipe(
+            HttpServerRequest.withMaxBodySize(Option.some(65536)),
+            Effect.flatMap(Schema.decode(Schema.parseJson(Envelope), { onExcessProperty: 'error' })),
+            Effect.mapError(
+                /** Decoder errors can retain submitted input; expose a fixed error only. */ () =>
+                    new HttpActionFailure({ status: 400, code: 'invalid-request' })
             )
-                return yield* new HttpActionFailure({ status: 404, code: 'unavailable' });
+        );
+    }
+);
+
+/** Dispatch admitted calls in order, stopping at the first refusal or revoked capability. */
+const dispatchCalls = (session: BatchSession, calls: ReadonlyArray<typeof Call.Type>) =>
+    Effect.gen(
+        /** Each item is dispatched only after both capabilities are rechecked. */ function* () {
+            const { caller, cluster, flags, transportFlag } = session;
             const results: Array<{ output: JsonValue; receiptId: string }> = [];
-            for (const call of body.calls) {
+            for (const call of calls) {
                 // Revoking the batch capability also stops a previously admitted suffix. Backend gates refresh action authority independently.
                 if (
                     !(yield* flags.evaluate(httpActionBatchFlag)).value ||
@@ -214,6 +218,29 @@ const invokeBatch = (
                     );
                 results.push({ output: result.output, receiptId: result.receipt.id });
             }
+            return results;
+        }
+    );
+
+/** Preflight the entire bounded envelope and visibility, then dispatch sequentially through the unchanged durable backend. */
+const invokeBatch = (session: BatchSession) =>
+    Effect.gen(
+        /** No caller authority, tenant routing or local executor is admitted through batch input. */ function* () {
+            const body = yield* decodeEnvelope;
+            // Reject a later invisible entry before committing a valid prefix. Domain/resource validation stays with the host.
+            const names = new Set(
+                session.visible.map(
+                    /** Metadata is already caller-filtered and sensitive entries removed. */ (action) => action.id
+                )
+            );
+            if (
+                body.calls.some(
+                    /** Visibility is checked for every item before the first invocation. */ (call) =>
+                        !names.has(call.action)
+                )
+            )
+                return yield* new HttpActionFailure({ status: 404, code: 'unavailable' });
+            const results = yield* dispatchCalls(session, body.calls);
             return yield* HttpServerResponse.json(
                 { results },
                 {
@@ -225,20 +252,19 @@ const invokeBatch = (
 
 /** Add the optional route and matching metadata together, leaving the original projection unchanged when the flag is off. */
 export const projectBatch = <Endpoint extends HttpApiEndpoint.HttpApiEndpoint.Any>(
-    group: HttpApiGroup.HttpApiGroup<'actions', Endpoint, never>,
-    routes: HttpRouter.HttpRouter<HttpActionFailure>,
+    projection: {
+        readonly group: HttpApiGroup.HttpApiGroup<'actions', Endpoint, never>;
+        readonly routes: HttpRouter.HttpRouter<HttpActionFailure>;
+    },
     prefix: `/${string}`,
-    visible: ReadonlyArray<ActionMetadata>,
-    caller: CallerIdentity,
-    cluster: ClusterActions['Type'],
-    flags: Flags['Type'],
-    transportFlag: Flag
+    session: BatchSession
 ) =>
     Effect.gen(
         /** Batch admission reuses the request's authenticated context without introducing another required service. */ function* () {
-            if (!(yield* flags.evaluate(httpActionBatchFlag)).value) return { group, routes };
+            const { group, routes } = projection;
+            if (!(yield* session.flags.evaluate(httpActionBatchFlag)).value) return { group, routes };
             // Keep private schemas out of both the dispatch name set and the generated alternatives.
-            const publicActions = visible.filter(
+            const publicActions = session.visible.filter(
                 /** Apply the same sensitive exclusion as the single-action projection. */ (action) => !action.sensitive
             );
             return {
@@ -247,7 +273,7 @@ export const projectBatch = <Endpoint extends HttpApiEndpoint.HttpApiEndpoint.An
                 routes: HttpRouter.post(
                     routes,
                     `${prefix}/actions::batch`,
-                    invokeBatch(publicActions, caller, cluster, flags, transportFlag)
+                    invokeBatch({ ...session, visible: publicActions })
                 ),
             };
         }

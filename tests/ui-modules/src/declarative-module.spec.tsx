@@ -63,7 +63,7 @@ const binding: UiActionBinding = { action: 'sample.open', version: 1, input: { t
  * @param children - Ids of child nodes, empty for a leaf.
  * @returns A schema-valid node.
  */
-const node = (id: string, kind: UiNode['kind'], children: ReadonlyArray<string> = []): UiNode => ({
+const sampleNode = (id: string, kind: UiNode['kind'], children: ReadonlyArray<string> = []): UiNode => ({
     id,
     kind,
     component: { id: 'approved.content', version: '1.0.0' },
@@ -76,6 +76,23 @@ const node = (id: string, kind: UiNode['kind'], children: ReadonlyArray<string> 
     ...(kind === 'field' ? { field: 'sample.total' } : {}),
 });
 /**
+ * Build an identity predicate that keeps every value except the released one, so a scope's finalizer clears only the
+ * capability it mounted and leaves a replacement untouched.
+ *
+ * @param released - The capability this scope is releasing.
+ * @returns A predicate matching by capability identity, not projection contents.
+ */
+const differentFrom =
+    <A,>(released: A) =>
+    /**
+     * Match by capability identity, not projection contents.
+     *
+     * @param value - Active screen capability.
+     * @returns Whether it differs from the released capability.
+     */
+    (value: A): boolean =>
+        value !== released;
+/**
  * Fresh admitted tree with one masked canary, one field and one canonical control for projection comparisons.
  *
  * @returns A new admitted definition that callers may modify freely.
@@ -87,10 +104,10 @@ const fixture = (): UiModuleDefinition => ({
     flag: 'sample.enabled',
     root: 'screen',
     nodes: [
-        node('screen', 'view', ['summary', 'open', 'private']),
-        node('summary', 'field'),
-        node('open', 'action'),
-        node('private', 'text'),
+        sampleNode('screen', 'view', ['summary', 'open', 'private']),
+        sampleNode('summary', 'field'),
+        sampleNode('open', 'action'),
+        sampleNode('private', 'text'),
     ],
     messages: {
         'sample.screen': 'Module summary',
@@ -696,17 +713,7 @@ it.effect(
                                          * @param current - Screen currently held in the active slot.
                                          * @returns The current screen, or none when it is the one being released.
                                          */
-                                        (current) =>
-                                            Option.filter(
-                                                current,
-                                                /**
-                                                 * Match by capability identity, not projection contents.
-                                                 *
-                                                 * @param value - Active screen capability.
-                                                 * @returns Whether it differs from the released capability.
-                                                 */
-                                                (value) => value !== screen
-                                            )
+                                        (current) => Option.filter(current, differentFrom(screen))
                                     )
                             ),
                     });
@@ -1032,7 +1039,7 @@ const invalid: ReadonlyArray<{
          * @param d - Valid baseline definition to copy.
          * @returns A wire candidate that differs from the baseline only in the tested invariant.
          */
-        edit: (d) => ({ ...d, nodes: [...d.nodes, node('screen', 'view')] }),
+        edit: (d) => ({ ...d, nodes: [...d.nodes, sampleNode('screen', 'view')] }),
         reason: 'invalid-definition',
     },
     {
@@ -1043,7 +1050,7 @@ const invalid: ReadonlyArray<{
          * @param d - Valid baseline definition to copy.
          * @returns A wire candidate that differs from the baseline only in the tested invariant.
          */
-        edit: (d) => ({ ...d, nodes: [...d.nodes, node('orphan', 'text')] }),
+        edit: (d) => ({ ...d, nodes: [...d.nodes, sampleNode('orphan', 'text')] }),
         reason: 'invalid-definition',
     },
     {
@@ -1425,7 +1432,7 @@ it.effect(
         // The custom tree uses only reachable nodes so container/menu validation is the behavior under test.
         const { layer } = testServices();
         const definition = fixture();
-        const slot = node('tools', 'slot', ['open']);
+        const slot = sampleNode('tools', 'slot', ['open']);
         return Effect.scoped(
             Effect.gen(
                 /** Publish the slot/menu tree and compare projected order, localized label and action metadata. */ function* () {
@@ -1436,9 +1443,9 @@ it.effect(
                             ...definition,
                             messages: { ...definition.messages, 'sample.tools': 'Tools' },
                             nodes: [
-                                node('screen', 'view', ['tools']),
+                                sampleNode('screen', 'view', ['tools']),
                                 slot,
-                                { ...node('open', 'menu'), terminology: 'sample.summary' },
+                                { ...sampleNode('open', 'menu'), terminology: 'sample.summary' },
                             ],
                         })
                     );
@@ -1913,8 +1920,83 @@ it('interprets exact installed components and uses injected unavailable renderin
     expect(DeclarativeModule({ ...props, projection: { ...projection, nodes: [] } })).toBeNull();
 });
 
+/** Upper bound on source files one audit may enter; a larger closure fails loudly instead of being truncated. */
+const MAX_AUDIT_FILES = 10_000;
+/** Upper bound on AST nodes scanned in one source file; a larger file fails loudly instead of being truncated. */
+const MAX_AUDIT_NODES_PER_FILE = 1_000_000;
+
 /**
- * Audit resolved local source edges for DFS back-edges, including type-only and dynamic literal imports.
+ * Return the module specifier of an import or export declaration, or of an import type with a literal argument.
+ *
+ * @param node - AST node to inspect.
+ * @returns The specifier node, or undefined when the node is not such a declaration or type.
+ */
+const declarationSpecifier = (node: ts.Node): ts.Node | undefined => {
+    // Type-only edges still constrain architecture even though emit removes them.
+    if (ts.isImportDeclaration(node) || ts.isExportDeclaration(node)) return node.moduleSpecifier;
+    if (ts.isImportTypeNode(node) && ts.isLiteralTypeNode(node.argument)) return node.argument.literal;
+    return undefined;
+};
+
+/**
+ * Return the first argument of a dynamic `import(...)` or `require(...)` call.
+ *
+ * @param node - AST node to inspect.
+ * @returns The specifier argument, or undefined when the node is not such a call or has no argument.
+ */
+const callSpecifier = (node: ts.Node): ts.Node | undefined => {
+    if (!ts.isCallExpression(node)) return undefined;
+    const callee = node.expression;
+    const loads = callee.kind === ts.SyntaxKind.ImportKeyword || (ts.isIdentifier(callee) && callee.text === 'require');
+    return loads ? node.arguments[0] : undefined;
+};
+
+/**
+ * Recognize import/export declarations, import types and literal dynamic import/require calls in one file, in the
+ * same pre-order a depth-first walk of the tree visits them. The walk keeps an explicit stack and fails with an Error
+ * when the file holds more than {@link MAX_AUDIT_NODES_PER_FILE} nodes.
+ *
+ * @param source - Parsed source file to scan.
+ * @returns The module specifier nodes, in source order.
+ */
+const moduleSpecifiers = (source: ts.SourceFile): Array<ts.Node> => {
+    const specifiers: Array<ts.Node> = [];
+    const pending: Array<ts.Node> = [source];
+    for (let current = pending.pop(), scanned = 0; current !== undefined; current = pending.pop(), scanned += 1) {
+        if (scanned >= MAX_AUDIT_NODES_PER_FILE) {
+            throw new Error(`${source.fileName} has more than ${MAX_AUDIT_NODES_PER_FILE} AST nodes`);
+        }
+        const specifier = declarationSpecifier(current) ?? callSpecifier(current);
+        if (specifier !== undefined) specifiers.push(specifier);
+        const children: Array<ts.Node> = [];
+        ts.forEachChild(
+            current,
+            /**
+             * Collect one child without stopping the iteration.
+             *
+             * @param child - A direct child of the current node.
+             */
+            (child) => {
+                children.push(child);
+            }
+        );
+        pending.push(...children.reverse());
+    }
+    return specifiers;
+};
+
+/** One file on the active DFS path: its parsed source, its module specifiers and the next specifier to follow. */
+interface AuditFrame {
+    readonly file: string;
+    readonly source: ts.SourceFile;
+    readonly specifiers: ReadonlyArray<ts.Node>;
+    next: number;
+}
+
+/**
+ * Audit resolved local source edges for DFS back-edges, including type-only and dynamic literal imports. The walk
+ * keeps the active path on an explicit stack and fails with an Error when it would enter more than
+ * {@link MAX_AUDIT_FILES} files.
  *
  * @param entry - Absolute path of the first source file to visit.
  * @param read - Returns the source text of a file, so cycle fixtures can use an in-memory graph instead of disk.
@@ -1934,57 +2016,48 @@ const auditSources = (
     const done = new Set<string>();
     const visited: Array<string> = [];
     const failures: Array<string> = [];
+    const frames: Array<AuditFrame> = [];
     /**
-     * Traverse each resolved file once while keeping the active DFS path distinct from completed files.
+     * Enter each resolved file once while keeping the active DFS path distinct from completed files.
      *
      * @param file - Resolved source file to visit.
      */
-    const visit = (file: string): void => {
+    const enter = (file: string): void => {
         // Completed shared dependencies are legal; only an edge into the active path proves a cycle.
         if (done.has(file)) return;
+        if (visited.length >= MAX_AUDIT_FILES) throw new Error(`source audit entered more than ${MAX_AUDIT_FILES} files`);
         active.add(file);
         visited.push(file);
         const source = ts.createSourceFile(file, read(file), ts.ScriptTarget.Latest, true);
-        /**
-         * Follow literal module edges and record the importing source line for active-path cycles.
-         *
-         * @param specifier - Module specifier node of an import, export, import type or call.
-         */
-        const edge = (specifier: ts.Node): void => {
-            // Dynamic computed specifiers cannot be resolved statically and are outside this literal-edge audit.
-            if (!ts.isStringLiteral(specifier)) return;
-            const target = resolveImport(specifier.text, file);
-            if (target === undefined) return;
-            const line = source.getLineAndCharacterOfPosition(specifier.getStart(source)).line + 1;
-            if (active.has(target)) failures.push(`${file}:${line} -> ${target}`);
-            else visit(target);
-        };
-        /**
-         * Recognize import/export declarations, import types and literal dynamic import/require calls.
-         *
-         * @param node - AST node to inspect before visiting its children.
-         */
-        const walk = (node: ts.Node): void => {
-            // Type-only edges still constrain architecture even though emit removes them.
-            if (ts.isImportDeclaration(node) || ts.isExportDeclaration(node)) {
-                if (node.moduleSpecifier !== undefined) edge(node.moduleSpecifier);
-            } else if (ts.isImportTypeNode(node) && ts.isLiteralTypeNode(node.argument)) {
-                edge(node.argument.literal);
-            } else if (
-                ts.isCallExpression(node) &&
-                (node.expression.kind === ts.SyntaxKind.ImportKeyword ||
-                    (ts.isIdentifier(node.expression) && node.expression.text === 'require')) &&
-                node.arguments[0] !== undefined
-            ) {
-                edge(node.arguments[0]);
-            }
-            ts.forEachChild(node, walk);
-        };
-        walk(source);
-        active.delete(file);
-        done.add(file);
+        frames.push({ file, source, specifiers: moduleSpecifiers(source), next: 0 });
     };
-    visit(entry);
+    /**
+     * Follow one literal module edge and record the importing source line for active-path cycles.
+     *
+     * @param frame - The file whose specifier is followed.
+     * @param specifier - Module specifier node of an import, export, import type or call.
+     */
+    const edge = (frame: AuditFrame, specifier: ts.Node): void => {
+        // Dynamic computed specifiers cannot be resolved statically and are outside this literal-edge audit.
+        if (!ts.isStringLiteral(specifier)) return;
+        const target = resolveImport(specifier.text, frame.file);
+        if (target === undefined) return;
+        const line = frame.source.getLineAndCharacterOfPosition(specifier.getStart(frame.source)).line + 1;
+        if (active.has(target)) failures.push(`${frame.file}:${line} -> ${target}`);
+        else enter(target);
+    };
+    enter(entry);
+    for (let top = frames.at(-1); top !== undefined; top = frames.at(-1)) {
+        const specifier = top.specifiers[top.next];
+        if (specifier === undefined) {
+            frames.pop();
+            active.delete(top.file);
+            done.add(top.file);
+        } else {
+            top.next += 1;
+            edge(top, specifier);
+        }
+    }
     return { failures, visited };
 };
 

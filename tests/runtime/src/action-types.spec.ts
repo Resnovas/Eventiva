@@ -18,11 +18,8 @@ import { fileURLToPath } from 'node:url';
 import { expect, it } from '@effect/vitest';
 import ts from 'typescript';
 
-it('preserves schema and service inference and rejects incompatible action implementations without suppressions', /** Compile positive and negative action bindings together so each rejected contract has a real diagnostic. */ () => {
-    // Keep fixture text unchanged: line offsets below attribute one diagnostic to each negative case.
-    const root = fileURLToPath(new URL('../../../', import.meta.url));
-    const filename = `${root}tests/runtime/src/action-type-fixture.ts`;
-    const positive = `
+/** Compile-checked positive contract examples; negative expressions are appended after its final line. */
+const positive = `
 import { define, type Input, type Output, type Failure } from '@eventiva/contracts/action';
 import { Authorizer, Caller, type CallerIdentity } from '@eventiva/contracts/caller';
 import { implement } from '@eventiva/runtime/action';
@@ -124,6 +121,11 @@ expectTypeOf<Layer.Layer.Context<typeof ActionHostLive>>().toEqualTypeOf<
 void [provided, swapped, empty, needsStore, output, failure, Other, noError, checked, inspected,
     invoked, executed, prepared, retainedSchema, retainedBrand, retainedConstructor];
 `;
+
+it('preserves schema and service inference and rejects incompatible action implementations without suppressions', /** Compile positive and negative action bindings together so each rejected contract has a real diagnostic. */ () => {
+    // Keep fixture text unchanged: line offsets below attribute one diagnostic to each negative case.
+    const root = fileURLToPath(new URL('../../../', import.meta.url));
+    const filename = `${root}tests/runtime/src/action-type-fixture.ts`;
     const negatives = [
         `implement(spec, (input: { readonly value: string }) => Effect.succeed({ doubled: input.value }));`,
         `implement(spec, () => Effect.succeed({ doubled: 'wrong decoded output' }));`,

@@ -59,138 +59,245 @@ afterEach(
     }
 );
 
+/** Exercise the actual SDK's serialized export projection. */
+const sendMinimalEvents = () =>
+    Effect.gen(
+        /** Inspect outbound request bodies rather than only the SDK capture arguments. */ function* () {
+            // Capture serialized bytes so privacy assertions cover SDK-added fields as well as our projection.
+            const bodies: Array<string> = [];
+            vi.stubGlobal(
+                'fetch',
+                vi.fn<typeof fetch>(
+                    /** Decode SDK compression locally while preventing external network access. */ async (
+                        _url,
+                        options
+                    ) => {
+                        // The SDK may gzip batches; decode either wire form before inspecting private-field leakage.
+                        const bytes = Buffer.from(await new Response(options?.body).arrayBuffer());
+                        bodies.push(
+                            (bytes[0] === 31 && bytes[1] === 139 ? gunzipSync(bytes) : bytes).toString('utf8')
+                        );
+                        return new Response('{}', { status: 200 });
+                    }
+                )
+            );
+            yield* Effect.gen(
+                /** Deliver both supported signals through one scoped provider. */ function* () {
+                    // Reuse one binding so signal handling, rather than independent client setup, explains the requests.
+                    const remote = yield* TelemetryExportProvider;
+                    yield* remote.write(binding, record);
+                    yield* remote.write(binding, { ...record, signal: 'log' });
+                    yield* remote.flush(binding);
+                }
+            ).pipe(Effect.provide(postHogTelemetryLayer(settings, binding)));
+            expect(bodies).toHaveLength(2);
+            const wire = Schema.parseJson(
+                Schema.Struct({
+                    batch: Schema.Array(
+                        Schema.Struct({
+                            event: Schema.String,
+                            distinct_id: Schema.String,
+                            properties: Schema.Record({
+                                key: Schema.String,
+                                value: Schema.Union(Schema.String, Schema.Number, Schema.Boolean),
+                            }),
+                        })
+                    ),
+                })
+            );
+            expect(
+                bodies.map(
+                    /** Validate the wire envelope before comparing projected event properties. */ (body) =>
+                        Schema.decodeUnknownSync(wire)(body).batch
+                )
+            ).toEqual([
+                [
+                    expect.objectContaining({
+                        event: 'eventiva.telemetry.span',
+                        distinct_id: binding.destinationId,
+                        properties: expect.objectContaining({
+                            code: 'sample.completed',
+                            trace_id: 'a'.repeat(32),
+                            span_id: 'b'.repeat(16),
+                            parent_span_id: 'c'.repeat(16),
+                            duration_ms: 47,
+                            outcome: 'succeeded',
+                            $process_person_profile: false,
+                            $geoip_disable: true,
+                        }),
+                    }),
+                ],
+                [
+                    expect.objectContaining({
+                        event: 'eventiva.telemetry.log',
+                        distinct_id: binding.destinationId,
+                    }),
+                ],
+            ]);
+            expect(bodies.join('')).not.toContain('private-canary');
+            expect(bodies.join('')).not.toContain(binding.tenantId);
+            expect(bodies.join('')).not.toContain(binding.moduleId);
+        }
+    );
+
+/** Exercise transport cancellation and single-flight admission. */
+const interruptNetworkIo = () =>
+    Effect.gen(
+        /** Keep one network request pending so contention and interruption are deterministic. */ function* () {
+            // Synchronize on actual transport entry rather than elapsed time to keep the contention window deterministic.
+            const started = yield* Deferred.make<void>();
+            let aborted = false;
+            const transport = vi.fn<typeof fetch>(
+                /** Model a pending request that settles only when its abort signal fires. */ (_url, options) =>
+                    new Promise(
+                        /** Notify the test of network entry and attach cancellation handling. */ (
+                            _resolve,
+                            reject
+                        ) => {
+                            // Signal admission before waiting for abort so the competing write overlaps this request.
+                            Effect.runSync(Deferred.succeed(started, undefined));
+                            options?.signal?.addEventListener(
+                                'abort',
+                                /** Record cancellation and reject with a private transport cause. */ () => {
+                                    // Retain local abort evidence while the private cause probes public error sanitization.
+                                    aborted = true;
+                                    reject(new Error('private-network-canary'));
+                                }
+                            );
+                        }
+                    )
+            );
+            vi.stubGlobal('fetch', transport);
+            yield* Effect.gen(
+                /** Reject a contending write, then interrupt the sole admitted request. */ function* () {
+                    const remote = yield* TelemetryExportProvider;
+                    const fiber = yield* remote.write(binding, record).pipe(Effect.fork);
+                    // The second payload must be refused while the first is in flight, never queued for later authorization.
+                    yield* Deferred.await(started);
+                    expect((yield* Effect.flip(remote.write(binding, record))).reason).toBe('unavailable');
+                    yield* Fiber.interrupt(fiber);
+                    yield* remote.flush(binding);
+                }
+            ).pipe(Effect.provide(postHogTelemetryLayer(settings, binding)));
+            expect(aborted).toBe(true);
+            expect(transport).toHaveBeenCalledTimes(1);
+        }
+    );
+
+/** Exercise interruption before the SDK has entered its network transport. */
+const retainDelayedCancellation = () =>
+    Effect.gen(
+        /** Delay SDK preparation to verify cancellation survives until the eventual fetch. */ function* () {
+            // Hold SDK preparation before fetch exists, exercising retained cancellation rather than an already-live request.
+            /** Release SDK preparation once the pending capture has been interrupted. */
+            let release: () => void =
+                /** Provide an inert initial release until the promise executor installs the resolver. */ () =>
+                    undefined;
+            const gate = new Promise<void>(
+                /** Retain the preparation resolver for deterministic interruption ordering. */ (resolve) => {
+                    release = resolve;
+                }
+            );
+            const prepared = yield* Deferred.make<void>();
+            const capture = PostHog.prototype.captureImmediate;
+            vi.spyOn(PostHog.prototype, 'captureImmediate').mockImplementation(
+                /** Pause before delegating to real SDK delivery, preserving its receiver and payload. */ async function (
+                    this: PostHog,
+                    props
+                ) {
+                    // Preserve the real SDK receiver and delivery path after the test-controlled preparation barrier.
+                    Effect.runSync(Deferred.succeed(prepared, undefined));
+                    await gate;
+                    return capture.call(this, props);
+                }
+            );
+            let delivered = 0;
+            vi.stubGlobal(
+                'fetch',
+                vi.fn<typeof fetch>(
+                    /** Reject a request carrying the retained abort signal before counting delivery. */ async (
+                        _url,
+                        options
+                    ) => {
+                        // Count only non-aborted delivery attempts so losing the retained signal becomes observable.
+                        if (options?.signal?.aborted) throw new Error('aborted-local-fixture');
+                        delivered++;
+                        return new Response('{}', { status: 200 });
+                    }
+                )
+            );
+            yield* Effect.gen(
+                /** Interrupt during preparation and reject replacement work until the original capture settles. */ function* () {
+                    const remote = yield* TelemetryExportProvider;
+                    const fiber = yield* remote.write(binding, record).pipe(Effect.fork);
+                    yield* Deferred.await(prepared);
+                    yield* Fiber.interrupt(fiber);
+                    expect((yield* Effect.flip(remote.write(binding, record))).reason).toBe('unavailable');
+                    // Resume only after interruption so a lost abort signal would produce an observable delivery.
+                    release();
+                }
+            ).pipe(Effect.provide(postHogTelemetryLayer(settings, binding)));
+            expect(delivered).toBe(0);
+        }
+    );
+
+/** Exercise exact binding checks before SDK delivery. */
+const rejectMismatchedBinding = () =>
+    Effect.gen(
+        /** Alter each authority dimension independently and verify no request is emitted. */ function* () {
+            // A successful transport stub makes validation, not an incidental network error, responsible for rejection.
+            const transport = vi.fn<typeof fetch>(
+                /** Supply a harmless response if an unexpected request escapes validation. */ async () =>
+                    new Response('{}', { status: 200 })
+            );
+            vi.stubGlobal('fetch', transport);
+            yield* Effect.gen(
+                /** Attempt writes and flushes under substituted bindings, then malformed records. */ function* () {
+                    const remote = yield* TelemetryExportProvider;
+                    // Mutate one binding dimension at a time so a single rejected field cannot mask unchecked dimensions.
+                    for (const candidate of [
+                        {
+                            ...binding,
+                            tenantId: Schema.decodeSync(TenantId)('22222222-2222-4222-8222-222222222222'),
+                        },
+                        { ...binding, moduleId: 'other' },
+                        { ...binding, moduleVersion: '2.0.0' },
+                        { ...binding, generation: 4 },
+                        { ...binding, purpose: 'other' },
+                        { ...binding, profile: 'sensitive' as const },
+                        { ...binding, operation: 'protected' as const },
+                        { ...binding, destinationId: '88888888-8888-4888-8888-888888888888' },
+                    ]) {
+                        expect((yield* Effect.flip(remote.write(candidate, record))).reason).toBe(
+                            'unavailable'
+                        );
+                        expect((yield* Effect.flip(remote.flush(candidate))).reason).toBe('unavailable');
+                    }
+                    // Separate denied profiles, invalid record structure and malformed bindings to preserve error taxonomy.
+                    expect(
+                        (yield* Effect.flip(remote.write(binding, { ...record, profile: 'vault' }))).reason
+                    ).toBe('unavailable');
+                    expect(
+                        (yield* Effect.flip(remote.write(binding, { ...record, traceId: 'secret' }))).reason
+                    ).toBe('invalid-record');
+                    expect((yield* Effect.flip(remote.flush({ ...binding, generation: -1 }))).reason).toBe(
+                        'configuration'
+                    );
+                }
+            ).pipe(Effect.provide(postHogTelemetryLayer(settings, binding)));
+            expect(transport).not.toHaveBeenCalled();
+        }
+    );
+
 describe('PostHog telemetry provider', /** Register real-SDK transport, privacy and lifecycle regressions. */ () => {
     it.effect(
         'sends correlated minimal events through the real SDK without user identity, text or attributes',
-        /** Exercise the actual SDK's serialized export projection. */ () =>
-            Effect.gen(
-                /** Inspect outbound request bodies rather than only the SDK capture arguments. */ function* () {
-                    // Capture serialized bytes so privacy assertions cover SDK-added fields as well as our projection.
-                    const bodies: Array<string> = [];
-                    vi.stubGlobal(
-                        'fetch',
-                        vi.fn<typeof fetch>(
-                            /** Decode SDK compression locally while preventing external network access. */ async (
-                                _url,
-                                options
-                            ) => {
-                                // The SDK may gzip batches; decode either wire form before inspecting private-field leakage.
-                                const bytes = Buffer.from(await new Response(options?.body).arrayBuffer());
-                                bodies.push(
-                                    (bytes[0] === 31 && bytes[1] === 139 ? gunzipSync(bytes) : bytes).toString('utf8')
-                                );
-                                return new Response('{}', { status: 200 });
-                            }
-                        )
-                    );
-                    yield* Effect.gen(
-                        /** Deliver both supported signals through one scoped provider. */ function* () {
-                            // Reuse one binding so signal handling, rather than independent client setup, explains the requests.
-                            const remote = yield* TelemetryExportProvider;
-                            yield* remote.write(binding, record);
-                            yield* remote.write(binding, { ...record, signal: 'log' });
-                            yield* remote.flush(binding);
-                        }
-                    ).pipe(Effect.provide(postHogTelemetryLayer(settings, binding)));
-                    expect(bodies).toHaveLength(2);
-                    const wire = Schema.parseJson(
-                        Schema.Struct({
-                            batch: Schema.Array(
-                                Schema.Struct({
-                                    event: Schema.String,
-                                    distinct_id: Schema.String,
-                                    properties: Schema.Record({
-                                        key: Schema.String,
-                                        value: Schema.Union(Schema.String, Schema.Number, Schema.Boolean),
-                                    }),
-                                })
-                            ),
-                        })
-                    );
-                    expect(
-                        bodies.map(
-                            /** Validate the wire envelope before comparing projected event properties. */ (body) =>
-                                Schema.decodeUnknownSync(wire)(body).batch
-                        )
-                    ).toEqual([
-                        [
-                            expect.objectContaining({
-                                event: 'eventiva.telemetry.span',
-                                distinct_id: binding.destinationId,
-                                properties: expect.objectContaining({
-                                    code: 'sample.completed',
-                                    trace_id: 'a'.repeat(32),
-                                    span_id: 'b'.repeat(16),
-                                    parent_span_id: 'c'.repeat(16),
-                                    duration_ms: 47,
-                                    outcome: 'succeeded',
-                                    $process_person_profile: false,
-                                    $geoip_disable: true,
-                                }),
-                            }),
-                        ],
-                        [
-                            expect.objectContaining({
-                                event: 'eventiva.telemetry.log',
-                                distinct_id: binding.destinationId,
-                            }),
-                        ],
-                    ]);
-                    expect(bodies.join('')).not.toContain('private-canary');
-                    expect(bodies.join('')).not.toContain(binding.tenantId);
-                    expect(bodies.join('')).not.toContain(binding.moduleId);
-                }
-            )
+        sendMinimalEvents
     );
 
     it.effect(
         'rejects mismatched tenant, module, version, generation, purpose, profile and destination',
-        /** Exercise exact binding checks before SDK delivery. */ () =>
-            Effect.gen(
-                /** Alter each authority dimension independently and verify no request is emitted. */ function* () {
-                    // A successful transport stub makes validation, not an incidental network error, responsible for rejection.
-                    const transport = vi.fn<typeof fetch>(
-                        /** Supply a harmless response if an unexpected request escapes validation. */ async () =>
-                            new Response('{}', { status: 200 })
-                    );
-                    vi.stubGlobal('fetch', transport);
-                    yield* Effect.gen(
-                        /** Attempt writes and flushes under substituted bindings, then malformed records. */ function* () {
-                            const remote = yield* TelemetryExportProvider;
-                            // Mutate one binding dimension at a time so a single rejected field cannot mask unchecked dimensions.
-                            for (const candidate of [
-                                {
-                                    ...binding,
-                                    tenantId: Schema.decodeSync(TenantId)('22222222-2222-4222-8222-222222222222'),
-                                },
-                                { ...binding, moduleId: 'other' },
-                                { ...binding, moduleVersion: '2.0.0' },
-                                { ...binding, generation: 4 },
-                                { ...binding, purpose: 'other' },
-                                { ...binding, profile: 'sensitive' as const },
-                                { ...binding, operation: 'protected' as const },
-                                { ...binding, destinationId: '88888888-8888-4888-8888-888888888888' },
-                            ]) {
-                                expect((yield* Effect.flip(remote.write(candidate, record))).reason).toBe(
-                                    'unavailable'
-                                );
-                                expect((yield* Effect.flip(remote.flush(candidate))).reason).toBe('unavailable');
-                            }
-                            // Separate denied profiles, invalid record structure and malformed bindings to preserve error taxonomy.
-                            expect(
-                                (yield* Effect.flip(remote.write(binding, { ...record, profile: 'vault' }))).reason
-                            ).toBe('unavailable');
-                            expect(
-                                (yield* Effect.flip(remote.write(binding, { ...record, traceId: 'secret' }))).reason
-                            ).toBe('invalid-record');
-                            expect((yield* Effect.flip(remote.flush({ ...binding, generation: -1 }))).reason).toBe(
-                                'configuration'
-                            );
-                        }
-                    ).pipe(Effect.provide(postHogTelemetryLayer(settings, binding)));
-                    expect(transport).not.toHaveBeenCalled();
-                }
-            )
+        rejectMismatchedBinding
     );
 
     it.effect(
@@ -248,48 +355,7 @@ describe('PostHog telemetry provider', /** Register real-SDK transport, privacy 
 
     it.effect(
         'interrupts network IO and rejects contending writes rather than queueing authorized payloads',
-        /** Exercise transport cancellation and single-flight admission. */ () =>
-            Effect.gen(
-                /** Keep one network request pending so contention and interruption are deterministic. */ function* () {
-                    // Synchronize on actual transport entry rather than elapsed time to keep the contention window deterministic.
-                    const started = yield* Deferred.make<void>();
-                    let aborted = false;
-                    const transport = vi.fn<typeof fetch>(
-                        /** Model a pending request that settles only when its abort signal fires. */ (_url, options) =>
-                            new Promise(
-                                /** Notify the test of network entry and attach cancellation handling. */ (
-                                    _resolve,
-                                    reject
-                                ) => {
-                                    // Signal admission before waiting for abort so the competing write overlaps this request.
-                                    Effect.runSync(Deferred.succeed(started, undefined));
-                                    options?.signal?.addEventListener(
-                                        'abort',
-                                        /** Record cancellation and reject with a private transport cause. */ () => {
-                                            // Retain local abort evidence while the private cause probes public error sanitization.
-                                            aborted = true;
-                                            reject(new Error('private-network-canary'));
-                                        }
-                                    );
-                                }
-                            )
-                    );
-                    vi.stubGlobal('fetch', transport);
-                    yield* Effect.gen(
-                        /** Reject a contending write, then interrupt the sole admitted request. */ function* () {
-                            const remote = yield* TelemetryExportProvider;
-                            const fiber = yield* remote.write(binding, record).pipe(Effect.fork);
-                            // The second payload must be refused while the first is in flight, never queued for later authorization.
-                            yield* Deferred.await(started);
-                            expect((yield* Effect.flip(remote.write(binding, record))).reason).toBe('unavailable');
-                            yield* Fiber.interrupt(fiber);
-                            yield* remote.flush(binding);
-                        }
-                    ).pipe(Effect.provide(postHogTelemetryLayer(settings, binding)));
-                    expect(aborted).toBe(true);
-                    expect(transport).toHaveBeenCalledTimes(1);
-                }
-            )
+        interruptNetworkIo
     );
 
     it.effect(
@@ -321,61 +387,7 @@ describe('PostHog telemetry provider', /** Register real-SDK transport, privacy 
 
     it.effect(
         'retains cancellation through delayed SDK preparation and refuses replacement work until settlement',
-        /** Exercise interruption before the SDK has entered its network transport. */ () =>
-            Effect.gen(
-                /** Delay SDK preparation to verify cancellation survives until the eventual fetch. */ function* () {
-                    // Hold SDK preparation before fetch exists, exercising retained cancellation rather than an already-live request.
-                    /** Release SDK preparation once the pending capture has been interrupted. */
-                    let release: () => void =
-                        /** Provide an inert initial release until the promise executor installs the resolver. */ () =>
-                            undefined;
-                    const gate = new Promise<void>(
-                        /** Retain the preparation resolver for deterministic interruption ordering. */ (resolve) => {
-                            release = resolve;
-                        }
-                    );
-                    const prepared = yield* Deferred.make<void>();
-                    const capture = PostHog.prototype.captureImmediate;
-                    vi.spyOn(PostHog.prototype, 'captureImmediate').mockImplementation(
-                        /** Pause before delegating to real SDK delivery, preserving its receiver and payload. */ async function (
-                            this: PostHog,
-                            props
-                        ) {
-                            // Preserve the real SDK receiver and delivery path after the test-controlled preparation barrier.
-                            Effect.runSync(Deferred.succeed(prepared, undefined));
-                            await gate;
-                            return capture.call(this, props);
-                        }
-                    );
-                    let delivered = 0;
-                    vi.stubGlobal(
-                        'fetch',
-                        vi.fn<typeof fetch>(
-                            /** Reject a request carrying the retained abort signal before counting delivery. */ async (
-                                _url,
-                                options
-                            ) => {
-                                // Count only non-aborted delivery attempts so losing the retained signal becomes observable.
-                                if (options?.signal?.aborted) throw new Error('aborted-local-fixture');
-                                delivered++;
-                                return new Response('{}', { status: 200 });
-                            }
-                        )
-                    );
-                    yield* Effect.gen(
-                        /** Interrupt during preparation and reject replacement work until the original capture settles. */ function* () {
-                            const remote = yield* TelemetryExportProvider;
-                            const fiber = yield* remote.write(binding, record).pipe(Effect.fork);
-                            yield* Deferred.await(prepared);
-                            yield* Fiber.interrupt(fiber);
-                            expect((yield* Effect.flip(remote.write(binding, record))).reason).toBe('unavailable');
-                            // Resume only after interruption so a lost abort signal would produce an observable delivery.
-                            release();
-                        }
-                    ).pipe(Effect.provide(postHogTelemetryLayer(settings, binding)));
-                    expect(delivered).toBe(0);
-                }
-            )
+        retainDelayedCancellation
     );
 
     it.effect(

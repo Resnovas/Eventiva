@@ -318,3 +318,7 @@ playwright-report
 # Existing tracked reference bytes remain versioned; new imports need git add -f.
 **/[Ee][Xx][Aa][Mm][Pp][Ll][Ee][Ss]/
 **/[Ee][Xx][Tt][Ee][Rr][Nn][Aa][Ll][Ss]/
+
+# EVE-378: oracle-gaps writes its per-run session directory (.oracle-gaps-<pid>) in
+# the package root and removes it when the run ends; an interrupted run can leave it.
+.oracle-gaps-*/

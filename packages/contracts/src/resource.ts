@@ -666,6 +666,40 @@ export const canonicalDefinition = (definition: ResourceDefinition) =>
     });
 
 /**
+ * Whether a successor keeps the resource id, owner and creating release and is exactly one schema version higher.
+ *
+ * @param previous - The currently applied declaration.
+ * @param next - The proposed successor declaration.
+ * @returns True when identity and owner pin are stable and the version is contiguous.
+ */
+const isContiguousSuccessor = (previous: ResourceDefinition, next: ResourceDefinition) =>
+    previous.id === next.id &&
+    previous.owner === next.owner &&
+    previous.moduleVersion === next.moduleVersion &&
+    next.version === previous.version + 1;
+
+/**
+ * Whether a prior field survives in the successor with the same type, optionality and contributor pin.
+ *
+ * @param previous - The currently applied declaration, which owns the field.
+ * @param next - The proposed successor declaration.
+ * @param key - The name of a field of `previous`.
+ * @returns True when the field is present and unchanged in `next`.
+ */
+const isFieldPreserved = (previous: ResourceDefinition, next: ResourceDefinition, key: string) => {
+    const field = previous.fields[key];
+    const candidate = next.fields[key];
+    return (
+        field !== undefined &&
+        candidate !== undefined &&
+        candidate.type === field.type &&
+        candidate.optional === field.optional &&
+        previous.owners[key]?.module === next.owners[key]?.module &&
+        previous.owners[key]?.version === next.owners[key]?.version
+    );
+};
+
+/**
  * Expand only. Contract/drop/backfill require a separately approved staged protocol.
  * Existing records and older generations keep their original field contract, so every prior field keeps its exact type,
  * optionality and owner pin; even loosening optionality is refused.
@@ -683,25 +717,13 @@ export const validateEvolution = (previous: ResourceDefinition, next: ResourceDe
         /** Require contiguous additive history with stable identity, original fields and contributor pins. */ function* () {
             yield* validateDefinition(previous);
             yield* validateDefinition(next);
-            if (
-                previous.id !== next.id ||
-                previous.owner !== next.owner ||
-                previous.moduleVersion !== next.moduleVersion ||
-                next.version !== previous.version + 1
-            )
+            if (!isContiguousSuccessor(previous, next))
                 return yield* failure(
                     'unsafe-migration',
                     'Resource identity and owner pin are stable; schema versions must be contiguous'
                 );
-            for (const [key, field] of Object.entries(previous.fields)) {
-                const candidate = next.fields[key];
-                if (
-                    !candidate ||
-                    candidate.type !== field.type ||
-                    candidate.optional !== field.optional ||
-                    previous.owners[key]?.module !== next.owners[key]?.module ||
-                    previous.owners[key]?.version !== next.owners[key]?.version
-                )
+            for (const key of Object.keys(previous.fields)) {
+                if (!isFieldPreserved(previous, next, key))
                     return yield* failure(
                         'unsafe-migration',
                         `Existing field cannot be removed, retyped, reassigned or tightened: ${key}`

@@ -96,7 +96,7 @@ const canaries = [
     { file: 'docs/foundation.md', tasks: [] },
 ];
 
-test('every file a task reads selects that task in nx affected, and docs select none', /** Guard the real task graph so pull request scoping cannot silently drop a gate. */ async () => {
+await test('every file a task reads selects that task in nx affected, and docs select none', /** Guard the real task graph so pull request scoping cannot silently drop a gate. */ async () => {
     const results = await Promise.all(
         canaries.map(
             /**

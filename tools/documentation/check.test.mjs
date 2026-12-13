@@ -56,7 +56,7 @@ for (const [name, source, count = 1] of [
     ['variable function type', 'let read: () => void;'],
     ['overloads', 'function read(id: string): string; function read(id: number): number;', 2],
 ]) {
-    test(`requires a separate contract for ${name}`, /** Count the missing-contract findings for the undocumented fixture. */ () => {
+    await test(`requires a separate contract for ${name}`, /** Count the missing-contract findings for the undocumented fixture. */ () => {
         assert.equal(
             findings(source).filter(
                 /**
@@ -98,12 +98,12 @@ for (const [name, source] of [
         `${contract}\n// effect-boundary: only the approved SDK constructs this client.\nconst read = () => 1;`,
     ],
 ]) {
-    test(`accepts useful attached JSDoc on ${name}`, /** Expect no findings for the documented fixture. */ () => {
+    await test(`accepts useful attached JSDoc on ${name}`, /** Expect no findings for the documented fixture. */ () => {
         assert.deepEqual(findings(source), []);
     });
 }
 
-test('rejects licence headers, ordinary comments, tags alone, placeholders and name-only repetition', /** Attach each unhelpful comment to a function and expect it to be flagged. */ () => {
+await test('rejects licence headers, ordinary comments, tags alone, placeholders and name-only repetition', /** Attach each unhelpful comment to a function and expect it to be flagged. */ () => {
     for (const doc of [
         '/** @file fixture.ts\n * Preserve tenant boundaries before exposing records to an observer. */',
         '// Preserve tenant boundaries before exposing records to an observer.\n',
@@ -116,13 +116,13 @@ test('rejects licence headers, ordinary comments, tags alone, placeholders and n
     assert.deepEqual(findings('/** Normalize locale tags. */ const normalizeLocale = () => 1;'), []);
 });
 
-test('does not borrow a sibling, enclosing contract or multi-declaration statement comment', /** Place one contract before several functions and count the uncovered ones. */ () => {
+await test('does not borrow a sibling, enclosing contract or multi-declaration statement comment', /** Place one contract before several functions and count the uncovered ones. */ () => {
     assert.equal(findings(`${contract} const first = () => 1; const second = () => 2;`).length, 1);
     assert.equal(findings(`${contract} const first = () => 1, second = () => 2;`).length, 2);
     assert.equal(findings(`${contract} class Registry { read() {} }`).length, 1);
 });
 
-test('retired review-internal-rationale: complex bodies with attached JSDoc pass without inline comments', /** Check documented bodies of growing complexity raise no rationale finding. */ () => {
+await test('retired review-internal-rationale: complex bodies with attached JSDoc pass without inline comments', /** Check documented bodies of growing complexity raise no rationale finding. */ () => {
     for (const body of [
         'const value = decode(); return authorize(value);',
         'if (denied) return 0; return read();',
@@ -169,7 +169,7 @@ test('retired review-internal-rationale: complex bodies with attached JSDoc pass
     }
 });
 
-test('exact finding identity survives prose/line shifts but not changed code, names or duplicate additions', /** Compare finding identities across shifted, edited, renamed and duplicated code. */ () => {
+await test('exact finding identity survives prose/line shifts but not changed code, names or duplicate additions', /** Compare finding identities across shifted, edited, renamed and duplicated code. */ () => {
     const first = findings('const read = (value: string) => value;');
     const shifted = findings('\n// Existing surrounding context.\nconst read = (value: string) => value;');
     assert.equal(first[0].id, shifted[0].id);
@@ -179,7 +179,7 @@ test('exact finding identity survives prose/line shifts but not changed code, na
     assert.notEqual(duplicate[0].id, duplicate[1].id);
 });
 
-test('finding identity uses parser context across interpolated template tails', /** Compare identities when a comment shifts the code and when the template changes. */ () => {
+await test('finding identity uses parser context across interpolated template tails', /** Compare identities when a comment shifts the code and when the template changes. */ () => {
     const before = 'const read = () => { const query = sql`select ${table} where id = ${id}`; return finish(query); };';
     const shifted = before.replace('; return', ';\n/* Context retained for the next review. */\nreturn');
     const id = findings(before).find(
@@ -223,7 +223,7 @@ test('finding identity uses parser context across interpolated template tails', 
         );
 });
 
-test('parser-context identities ignore nested contracts but retain contextual literal contents', /** Compare identities of regex, JSX and nested template fixtures with and without a nested contract. */ () => {
+await test('parser-context identities ignore nested contracts but retain contextual literal contents', /** Compare identities of regex, JSX and nested template fixtures with and without a nested contract. */ () => {
     for (const [file, before, changed] of [
         ['fixture.ts', 'const read = () => /[/*]/gu.test(value);', 'const read = () => /[/*]/g.test(value);'],
         ['fixture.tsx', 'const read = () => <Text>{value}</Text>;', 'const read = () => <Text>{other}</Text>;'],
@@ -239,7 +239,7 @@ test('parser-context identities ignore nested contracts but retain contextual li
     assert.equal(findings(before)[0].id, findings(documented)[0].id);
 });
 
-test('internal legacy fingerprints change only identities, never classification or order', /** Inspect one fixture with current and legacy fingerprints. */ () => {
+await test('internal legacy fingerprints change only identities, never classification or order', /** Inspect one fixture with current and legacy fingerprints. */ () => {
     const source = 'const read = () => { const query = sql`select ${table} where id = ${id}`; return finish(query); };';
     const current = inspectSource('fixture.ts', source);
     const legacy = inspectSource('fixture.ts', source, { internalLegacyFingerprint: true });
@@ -264,7 +264,7 @@ test('internal legacy fingerprints change only identities, never classification 
     assert.notEqual(current[0].id, legacy[0].id);
 });
 
-test('parses TSX and rejects malformed TypeScript without skipping its declarations', /** Inspect a documented TSX view and an unparsable fixture. */ () => {
+await test('parses TSX and rejects malformed TypeScript without skipping its declarations', /** Inspect a documented TSX view and an unparsable fixture. */ () => {
     assert.deepEqual(inspectSource('fixture.tsx', `${contract} const View = () => <Text>Content</Text>;`), []);
     assert.ok(
         findings('const read = ( => 1;').some(
@@ -279,7 +279,7 @@ test('parses TSX and rejects malformed TypeScript without skipping its declarati
     );
 });
 
-test('covers editable declarations, configs, tests, examples and tools; excludes only history/vendor/output', /** Classify editable and excluded paths. */ () => {
+await test('covers editable declarations, configs, tests, examples and tools; excludes only history/vendor/output', /** Classify editable and excluded paths. */ () => {
     for (const file of [
         'packages/a/src/a.ts',
         'apps/a/src/a.tsx',

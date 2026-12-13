@@ -37,7 +37,7 @@ const accepted = refreshLedger(original, null, base);
 const check = (findings, ledger = accepted, extras = {}) =>
     evaluate({ findings, ledger, previousFindings: original, previousLedger: accepted, ...extras });
 
-test('unchanged exact debt is visible and passes, while a touched indebted file must improve', /** Accepted debt passes untouched, and touching the file demands a lower count. */ () => {
+await test('unchanged exact debt is visible and passes, while a touched indebted file must improve', /** Accepted debt passes untouched, and touching the file demands a lower count. */ () => {
     assert.deepEqual(check(original), []);
     assert.match(check(original, accepted, { touched: ['packages/a.ts'] }).join('\n'), /Touched file must reduce debt/);
     const improved = inspectSource(
@@ -50,7 +50,7 @@ test('unchanged exact debt is visible and passes, while a touched indebted file 
     assert.match(check(improved).join('\n'), /Resolved\/stale debt must be removed/);
 });
 
-test('new/changed code cannot be accepted by ledger edits or traded against a lower count', /** Changed or added undocumented code fails even when the ledger is rewritten to include it. */ () => {
+await test('new/changed code cannot be accepted by ledger edits or traded against a lower count', /** Changed or added undocumented code fails even when the ledger is rewritten to include it. */ () => {
     const changed = inspectSource('packages/a.ts', 'const read = () => 3;');
     assert.match(check(changed).join('\n'), /New or changed undocumented syntax/);
     const forged = refreshLedger(changed, null, base);
@@ -60,7 +60,7 @@ test('new/changed code cannot be accepted by ledger edits or traded against a lo
     assert.equal(refreshLedger(changed, accepted, base).entries.length, 0);
 });
 
-test('copied identical callbacks on added lines cannot inherit old accepted identities', /** A finding on an added line fails even when its fingerprint matches accepted debt. */ () => {
+await test('copied identical callbacks on added lines cannot inherit old accepted identities', /** A finding on an added line fails even when its fingerprint matches accepted debt. */ () => {
     assert.match(
         check([original[0]], refreshLedger([original[0]], accepted, base), {
             added: new Map([['packages/a.ts', [[1, 1]]]]),
@@ -69,7 +69,7 @@ test('copied identical callbacks on added lines cannot inherit old accepted iden
     );
 });
 
-test('ledger tampering, duplicate/wildcard entries, parse errors and rewritten provenance fail closed', /** Every tampered ledger shape and parse error is rejected. */ () => {
+await test('ledger tampering, duplicate/wildcard entries, parse errors and rewritten provenance fail closed', /** Every tampered ledger shape and parse error is rejected. */ () => {
     for (const mutate of [
         /**
          * Duplicate the first entry.
@@ -131,7 +131,7 @@ test('ledger tampering, duplicate/wildcard entries, parse errors and rewritten p
     assert.match(check(malformed).join('\n'), /parse-error/);
 });
 
-test('bootstrap can record only preexisting trusted-source findings, never new in-flight source', /** Bootstrap accepts only findings present at the trusted base. */ () => {
+await test('bootstrap can record only preexisting trusted-source findings, never new in-flight source', /** Bootstrap accepts only findings present at the trusted base. */ () => {
     assert.deepEqual(evaluate({ findings: original, ledger: accepted, previousFindings: original }), []);
     const extra = inspectSource('packages/inflight.ts', 'const run = () => 1;');
     const candidate = refreshLedger([...original, ...extra], null, base);
@@ -141,7 +141,7 @@ test('bootstrap can record only preexisting trusted-source findings, never new i
     );
 });
 
-test('source locations may shift but exact declaration metadata may not be reassigned', /** Line shifts pass while renaming a recorded declaration fails. */ () => {
+await test('source locations may shift but exact declaration metadata may not be reassigned', /** Line shifts pass while renaming a recorded declaration fails. */ () => {
     const shifted = inspectSource('packages/a.ts', '\n' + source);
     assert.deepEqual(check(shifted), []);
     const altered = structuredClone(accepted);
@@ -149,14 +149,14 @@ test('source locations may shift but exact declaration metadata may not be reass
     assert.match(check(original, altered).join('\n'), /Debt addition or mutation/);
 });
 
-test('added-range parser respects single additions, deletions and asymmetric offsets', /** Hunk headers yield inclusive added ranges and skip pure deletions. */ () => {
+await test('added-range parser respects single additions, deletions and asymmetric offsets', /** Hunk headers yield inclusive added ranges and skip pure deletions. */ () => {
     assert.deepEqual(addedRanges('@@ -2 +5,3 @@\n+x\n@@ -10,2 +14,0 @@\n-x\n@@ -20,0 +24 @@\n+x'), [
         [5, 7],
         [24, 24],
     ]);
 });
 
-test('trusted history requires an explicit immutable SHA or local HEAD and does not accept arbitrary refs', /** Branch names, options and short SHAs are refused as trusted bases. */ () => {
+await test('trusted history requires an explicit immutable SHA or local HEAD and does not accept arbitrary refs', /** Branch names, options and short SHAs are refused as trusted bases. */ () => {
     for (const value of [undefined, 'main', 'origin/main', '--help', 'abc123'])
         assert.throws(
             /** Load history from the refused base. */ () => {
@@ -166,7 +166,7 @@ test('trusted history requires an explicit immutable SHA or local HEAD and does 
         );
 });
 
-test('the complete inventory renders bounded batches cleanly after retiring internal rationale', /** The inventory counts findings per batch and renders deterministically. */ () => {
+await test('the complete inventory renders bounded batches cleanly after retiring internal rationale', /** The inventory counts findings per batch and renders deterministically. */ () => {
     const findings = [
         ...inspectSource('packages/runtime/src/guard.ts', 'function guard() { if (denied) return 0; return read(); }'),
         ...inspectSource('tests/runtime/guard.spec.ts', 'const fixture = () => 1;'),
@@ -181,7 +181,7 @@ test('the complete inventory renders bounded batches cleanly after retiring inte
     assert.equal(renderInventory(ledger), rendered);
 });
 
-test('complex bodies with attached JSDoc pass while undocumented declarations still fail', /** Documented complex bodies pass and the same body without JSDoc fails. */ () => {
+await test('complex bodies with attached JSDoc pass while undocumented declarations still fail', /** Documented complex bodies pass and the same body without JSDoc fails. */ () => {
     const adequate = inspectSource(
         'packages/new.ts',
         '/** Reauthorize the payload-free provider barrier instead of replaying queued metadata. */ function flush() { authorize(); barrier(); }'
@@ -249,7 +249,7 @@ const historicalFixture = (t, text = contextualSource) => {
     writeLedger(ledger);
     git('add', '.');
     git('commit', '--quiet', '-m', 'fixture accepted ledger');
-    const base = git('rev-parse', 'HEAD');
+    const acceptedBase = git('rev-parse', 'HEAD');
     /**
      * Run the fixture's ratchet CLI against the accepted base.
      *
@@ -257,12 +257,12 @@ const historicalFixture = (t, text = contextualSource) => {
      * @returns {import('node:child_process').SpawnSyncReturns<string>} The finished process result.
      */
     const run = (...args) =>
-        spawnSync(process.execPath, ['tools/documentation/ratchet.mjs', '--base', base, ...args], {
+        spawnSync(process.execPath, ['tools/documentation/ratchet.mjs', '--base', acceptedBase, ...args], {
             cwd: root,
             encoding: 'utf8',
-            env: { ...process.env, DOCUMENTATION_BASE: base },
+            env: { ...process.env, DOCUMENTATION_BASE: acceptedBase },
         });
-    return { root, file, base, ledger, writeLedger, run, git };
+    return { root, file, base: acceptedBase, ledger, writeLedger, run, git };
 };
 
 /**
@@ -310,9 +310,9 @@ const strictCliContract = (t) => {
     );
 };
 
-test('strict CLI rejects missing JSDoc while documented source passes without inline comments', strictCliContract);
+await test('strict CLI rejects missing JSDoc while documented source passes without inline comments', strictCliContract);
 
-test('root and uncached Nx documentation wiring retain the ratchet and end with the strict scanner', /** The package scripts and Nx target run the ratchet and finish with the strict scanner, uncached. */ () => {
+await test('root and uncached Nx documentation wiring retain the ratchet and end with the strict scanner', /** The package scripts and Nx target run the ratchet and finish with the strict scanner, uncached. */ () => {
     const { scripts, nx } = JSON.parse(readFileSync('package.json', 'utf8'));
     const commands = scripts.documentation.split(' && ');
     assert.equal(commands.at(-1), 'node tools/documentation/check.mjs');
@@ -344,7 +344,7 @@ const legacyReconciliationContract = (t) => {
     assert.deepEqual(evaluate({ findings: canonical, ledger: written, ...trusted }), []);
 };
 
-test(
+await test(
     'trusted history reconciles exact legacy pairs without changing provenance, metadata or classification',
     legacyReconciliationContract
 );
@@ -394,7 +394,7 @@ const identityShiftContract = (t) => {
     assert.notEqual(fixture.run('--update-ledger').status, 0);
 };
 
-test(
+await test(
     'same-node comment and line shifts keep canonical identity while touched debt must still decrease',
     identityShiftContract
 );
@@ -428,7 +428,7 @@ const remediationContract = (t) => {
     );
 };
 
-test(
+await test(
     'comment-only remapping permits real contract remediation while retaining remaining missing-jsdoc debt',
     remediationContract
 );
@@ -457,7 +457,7 @@ const migrationContract = (t) => {
     }
 };
 
-test(
+await test(
     'migration never maps changed code, renamed contracts or candidate-provided debt into accepted history',
     migrationContract
 );
@@ -528,7 +528,7 @@ const reconciliationRejectionContract = (t) => {
     assert.match(fixture.run('--update-ledger').stderr, /cannot be deleted or reset/);
 };
 
-test(
+await test(
     'reconciliation rejects malformed entries, metadata reassignment, duplicates and provenance resets',
     reconciliationRejectionContract
 );
@@ -550,7 +550,7 @@ const duplicateSubstitutionContract = (t) => {
     assert.match(result.stderr, /Changed source must comply immediately/);
 };
 
-test(
+await test(
     'duplicate substitutions on added lines cannot inherit a reconciled legacy identity',
     duplicateSubstitutionContract
 );

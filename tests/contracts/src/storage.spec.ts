@@ -21,6 +21,7 @@ import {
     GuardedCommand,
     IntentOutcome,
     Json,
+    JsonValue,
     MinorUnits,
     Quantity,
     UuidV7,
@@ -104,4 +105,31 @@ it.effect(
                 expect(typeProof).toBeTypeOf('function');
             }
         )
+);
+
+it(
+    'bounds compact JSON by encoded size, container depth and member count',
+    /** Exercise both sides of each limit through the public storage codec. */ () => {
+        const accepts = Schema.is(JsonValue);
+        const exact = 'é'.repeat(32_767);
+        expect(accepts(exact)).toBe(true);
+        expect(accepts(exact + 'a')).toBe(false);
+        expect(accepts('\\'.repeat(32_768))).toBe(false);
+        expect(accepts({ a: exact })).toBe(false);
+        expect(accepts(new Array<number>(10_000).fill(0))).toBe(true);
+        expect(accepts(new Array<number>(10_001).fill(0))).toBe(false);
+        const record: Record<string, number> = {};
+        for (let key = 0; key < 1_000; key += 1) record[String(key)] = key;
+        expect(accepts(record)).toBe(true);
+        expect(accepts({ ...record, extra: 0 })).toBe(false);
+        let nested: JsonValue = null;
+        for (let depth = 0; depth < 64; depth += 1) nested = [nested];
+        expect(accepts(nested)).toBe(true);
+        expect(accepts([nested])).toBe(false);
+        const child = { text: 'x'.repeat(33_000) };
+        expect(accepts([child, child])).toBe(false);
+        expect(accepts(new Array<number>(1))).toBe(false);
+        expect(accepts(Object.assign([0], { extra: true }))).toBe(false);
+        expect(accepts(Object.defineProperty({}, 'x', { get: Math.random, enumerable: true }))).toBe(false);
+    }
 );

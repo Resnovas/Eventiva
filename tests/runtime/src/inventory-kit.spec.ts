@@ -99,6 +99,272 @@ const database = (dialect: Dialect) =>
         }
     );
 
+/** One synthetic fault injected around the real guard or definition write. */
+type KitFault = 'none' | 'rollback' | 'flag' | 'permission' | 'resource' | 'identity' | 'conflict' | 'storage';
+
+/** Create the live controls one kit scenario flips; they stay outside SQL so rollback cannot undo revocation. */
+const kitControls = Effect.gen(
+    /** Start enabled, permitted and unfaulted, with every race barrier still closed. */ function* () {
+        const enabled = yield* Ref.make<boolean | null>(true);
+        const permitted = yield* Ref.make(true);
+        const resourceAllowed = yield* Ref.make(true);
+        const validIdentity = yield* Ref.make(true);
+        const mutate = yield* Ref.make(false);
+        const retained: Array<unknown> = [];
+        const fault = yield* Ref.make<KitFault>('none');
+        const racing = yield* Ref.make(false);
+        const arrivals = yield* Ref.make(0);
+        const barrier = yield* Deferred.make<void>();
+        const hold = yield* Ref.make(false);
+        const heldAttempts = yield* Ref.make(0);
+        const acquired = yield* Deferred.make<void>();
+        const attempted = yield* Deferred.make<void>();
+        const release = yield* Deferred.make<void>();
+        return {
+            enabled,
+            permitted,
+            resourceAllowed,
+            validIdentity,
+            mutate,
+            retained,
+            fault,
+            racing,
+            arrivals,
+            barrier,
+            hold,
+            heldAttempts,
+            acquired,
+            attempted,
+            release,
+        };
+    }
+);
+/** Live kit scenario controls shared by every adapter of one fixture. */
+type KitControls = Effect.Effect.Success<typeof kitControls>;
+/** The declared kit definition and guard resources. */
+type KitDeclarations = Effect.Effect.Success<typeof kitResources>;
+
+/** Consult revocable grants every time and let a hostile observer corrupt only its own copy of the target. */
+const kitAuthority = ({ permitted, retained, mutate }: KitControls) =>
+    Layer.succeed(Authorizer, {
+        /** Consult revocable grants every time, including after a database lock wait. */
+        canInvoke: (_who, action) =>
+            Ref.get(permitted).pipe(
+                Effect.flatMap(
+                    /** Do not derive authority from a supplied Product ID. */ (value) =>
+                        value ? Effect.void : Effect.fail(new Forbidden({ action: action.name, reason: 'permission' }))
+                )
+            ),
+        /** Deliberately corrupt only observer copies, never the request's original composition. */
+        check: (_who, _action, target) =>
+            Effect.gen(
+                /** Nested mutation distinguishes real detachment from a shallow top-level clone. */ function* () {
+                    // Schema-free introspection keeps this hostile observer independent of the handler's component type.
+                    retained.push(target);
+                    if (
+                        (yield* Ref.get(mutate)) &&
+                        typeof target === 'object' &&
+                        target !== null &&
+                        'components' in target &&
+                        Array.isArray(target.components) &&
+                        target.components[0]
+                    )
+                        Reflect.set(target.components[0], 'quantity', 999);
+                }
+            ),
+    });
+
+/** Enable this fixture explicitly, or refuse with the safe default when the live control is null. */
+const kitFlags = ({ enabled }: KitControls) =>
+    Layer.succeed(Flags, {
+        /** Null proves safe-default refusal without changing any remotely configured flag. */
+        evaluate: (flag) =>
+            Ref.get(enabled).pipe(
+                Effect.map(
+                    /** Preserve declaration metadata while explicitly enabling only this fixture. */ (value) =>
+                        value === null ? safeDefault(flag) : { ...safeDefault(flag), value, fallback: false }
+                )
+            ),
+    });
+
+/**
+ * Hold the first two PostgreSQL guard readers at one barrier so both observe the guard before either writes.
+ *
+ * @param c - The live scenario controls.
+ * @returns An effect that counts this reader and waits for its partner when it is one of the first two.
+ */
+const raceGuardRead = (c: KitControls) =>
+    Effect.gen(
+        /** This is deterministic race coordination, not a sleep-based probabilistic test. */ function* () {
+            const n = yield* Ref.updateAndGet(
+                c.arrivals,
+                /** Count only the two first guard reads; a real CAS loser may retry later. */ (value) => value + 1
+            );
+            if (n === 2) yield* Deferred.succeed(c.barrier, undefined);
+            if (n <= 2) yield* Deferred.await(c.barrier);
+        }
+    );
+
+/**
+ * Before the real guard write, signal the waiting second writer and inject any synthetic guard failure.
+ *
+ * @param c - The live scenario controls.
+ * @param mode - The fault selected for this attempt.
+ * @returns An effect that fails with the synthetic guard failure for conflict and storage faults.
+ */
+const beforeGuardWrite = (c: KitControls, mode: KitFault) =>
+    Effect.gen(
+        /** The second writer signals before SQL; the first can retain its real lock until revocation is applied. */ function* () {
+            if (yield* Ref.get(c.hold)) {
+                const n = yield* Ref.updateAndGet(
+                    c.heldAttempts,
+                    /** Signal the actual waiter, not the already-held first writer. */ (value) => value + 1
+                );
+                if (n === 2) yield* Deferred.succeed(c.attempted, undefined);
+            }
+            if (mode === 'conflict' || mode === 'storage')
+                return yield* Effect.fail(
+                    new ResourceFailure({
+                        reason: mode,
+                        detail: 'Synthetic guard failure',
+                    })
+                );
+        }
+    );
+
+/**
+ * After the real guard write, hold its lock when asked and then apply the selected live revocation.
+ *
+ * @param c - The live scenario controls.
+ * @param mode - The fault selected for this attempt.
+ * @returns An effect that waits for release when holding and flips the matching control.
+ */
+const afterGuardWrite = (c: KitControls, mode: KitFault) =>
+    Effect.gen(
+        /** Revoke only after the guard row is really written so rollback, not refusal, is exercised. */ function* () {
+            if (yield* Ref.get(c.hold)) {
+                yield* Deferred.succeed(c.acquired, undefined);
+                yield* Deferred.await(c.release);
+            }
+            if (mode === 'flag') yield* Ref.set(c.enabled, false);
+            if (mode === 'permission') yield* Ref.set(c.permitted, false);
+            if (mode === 'resource') yield* Ref.set(c.resourceAllowed, false);
+            if (mode === 'identity') yield* Ref.set(c.validIdentity, false);
+        }
+    );
+
+/**
+ * Wrap the real SQL provider with race coordination and post-write fault injection, keeping every real write.
+ *
+ * @param dialect - The SQL dialect; only PostgreSQL uses the two-reader barrier.
+ * @param base - The real resource provider.
+ * @param kits - The declared kit resources whose guard and definitions are targeted.
+ * @param c - The live scenario controls.
+ * @returns A provider whose driver still performs every real read and write.
+ */
+const faultingProvider = (
+    dialect: Dialect,
+    base: ResourceProvider,
+    kits: KitDeclarations,
+    c: KitControls
+): ResourceProvider => ({
+    ...base,
+    driver: {
+        ...base.driver,
+        /** Force initial graph-guard absence to be observed from both independent PostgreSQL transactions. */
+        get: (resource, key) =>
+            base.driver.get(resource, key).pipe(
+                Effect.tap(
+                    /** SQLite single-owner transactions serialize before this point and cannot use a two-reader barrier. */ () =>
+                        Effect.gen(
+                            /** Coordinate only racing PostgreSQL guard reads. */ function* () {
+                                // Both would accept the cycle if validation were just unguarded in-memory preflight.
+                                if (dialect !== 'postgres' || resource !== kits.guard.id || !(yield* Ref.get(c.racing)))
+                                    return;
+                                yield* raceGuardRead(c);
+                            }
+                        )
+                )
+            ),
+        /** Inject after actual writes so failure assertions exercise real transaction rollback and history. */
+        write: (resource, key, revision, value) =>
+            Effect.gen(
+                /** Keep the real write between the guard hooks so its atomic rollback is what fails. */ function* () {
+                    // A synthetic outage must not replace the real write whose atomic rollback is being tested.
+                    const mode = yield* Ref.get(c.fault);
+                    if (resource.id === kits.guard.id) yield* beforeGuardWrite(c, mode);
+                    const row = yield* base.driver.write(resource, key, revision, value);
+                    if (resource.id === kits.guard.id) yield* afterGuardWrite(c, mode);
+                    if (resource.id === kits.definitions.id && mode === 'rollback')
+                        return yield* Effect.fail(
+                            new ResourceFailure({
+                                reason: 'storage',
+                                detail: 'Synthetic post-write failure: private SQL must not escape',
+                            })
+                        );
+                    return row;
+                }
+            ),
+    },
+});
+
+/**
+ * Build the Resources runtime over the provider, keeping tenant enforcement while the live control can revoke access.
+ *
+ * @param provider - The faulting SQL provider.
+ * @param c - The live scenario controls.
+ * @returns An effect producing the Resources service.
+ */
+const revocableResources = (provider: ResourceProvider, c: KitControls) =>
+    Effect.gen(
+        /** Resolve the resource policy from the live control on every access. */ function* () {
+            const { resourceAllowed } = c;
+            return Context.get(
+                yield* Layer.build(
+                    resourceRuntime(
+                        provider,
+                        /** Leave tenant enforcement intact while independently revoking Resource access. */ () =>
+                            Ref.get(resourceAllowed).pipe(
+                                Effect.flatMap(
+                                    /** Policy denial is not absence and must not admit a partial graph. */ (value) =>
+                                        value
+                                            ? Effect.void
+                                            : Effect.fail(
+                                                  new ResourceFailure({
+                                                      reason: 'denied',
+                                                      detail: 'Synthetic policy revocation',
+                                                  })
+                                              )
+                                )
+                            )
+                    )
+                ),
+                Resources
+            );
+        }
+    );
+
+/** Resolve presented identities, substituting a changed session once the live identity control is revoked. */
+const kitIdentity = ({ validIdentity }: KitControls) =>
+    Layer.succeed(IdentityResolver, {
+        /** A changed session cannot reuse authority captured before guard acquisition. */ resolve: (presented) =>
+            Ref.get(validIdentity).pipe(
+                Effect.map(
+                    /** Return only fixture identities, never credentials. */ (valid) =>
+                        valid ? presented : { ...presented, session: SessionId.make(id(999)) }
+                )
+            ),
+    });
+
+/** Replace the harness's readable test digest with a one-way real digest. */
+const privateDigest = Layer.succeed(InputDigest, {
+    /** Keep private component IDs out of durable digest fields. */ digest: (value) =>
+        Effect.sync(
+            /** One-way real digest replaces the harness's intentionally readable test digest. */ () =>
+                createHash('sha256').update(value).digest('hex')
+        ),
+});
+
 /** Build real provider/host fixtures with explicit fault controls, while all storage and rollback stay in SQL. */
 const setup = (dialect: Dialect) =>
     Effect.gen(
@@ -108,63 +374,11 @@ const setup = (dialect: Dialect) =>
             const kits = yield* kitResources;
             const products = yield* productResources;
             const declarations = [products.products, products.guard, kits.definitions, kits.guard];
-            const enabled = yield* Ref.make<boolean | null>(true);
-            const permitted = yield* Ref.make(true);
-            const resourceAllowed = yield* Ref.make(true);
-            const validIdentity = yield* Ref.make(true);
-            const mutate = yield* Ref.make(false);
-            const retained: Array<unknown> = [];
-            const fault = yield* Ref.make<
-                'none' | 'rollback' | 'flag' | 'permission' | 'resource' | 'identity' | 'conflict' | 'storage'
-            >('none');
-            const racing = yield* Ref.make(false);
-            const arrivals = yield* Ref.make(0);
-            const barrier = yield* Deferred.make<void>();
-            const hold = yield* Ref.make(false);
-            const heldAttempts = yield* Ref.make(0);
-            const acquired = yield* Deferred.make<void>();
-            const attempted = yield* Deferred.make<void>();
-            const release = yield* Deferred.make<void>();
-            const authority = Layer.succeed(Authorizer, {
-                /** Consult revocable grants every time, including after a database lock wait. */
-                canInvoke: (_who, action) =>
-                    Ref.get(permitted).pipe(
-                        Effect.flatMap(
-                            /** Do not derive authority from a supplied Product ID. */ (value) =>
-                                value
-                                    ? Effect.void
-                                    : Effect.fail(new Forbidden({ action: action.name, reason: 'permission' }))
-                        )
-                    ),
-                /** Deliberately corrupt only observer copies, never the request's original composition. */
-                check: (_who, _action, target) =>
-                    Effect.gen(
-                        /** Nested mutation distinguishes real detachment from a shallow top-level clone. */ function* () {
-                            // Schema-free introspection keeps this hostile observer independent of the handler's component type.
-                            retained.push(target);
-                            if (
-                                (yield* Ref.get(mutate)) &&
-                                typeof target === 'object' &&
-                                target !== null &&
-                                'components' in target &&
-                                Array.isArray(target.components) &&
-                                target.components[0]
-                            )
-                                Reflect.set(target.components[0], 'quantity', 999);
-                        }
-                    ),
-            });
-            const flags = Layer.succeed(Flags, {
-                /** Null proves safe-default refusal without changing any remotely configured flag. */
-                evaluate: (flag) =>
-                    Ref.get(enabled).pipe(
-                        Effect.map(
-                            /** Preserve declaration metadata while explicitly enabling only this fixture. */ (
-                                value
-                            ) => (value === null ? safeDefault(flag) : { ...safeDefault(flag), value, fallback: false })
-                        )
-                    ),
-            });
+            const c = yield* kitControls;
+            const { enabled, permitted, resourceAllowed, validIdentity, mutate, retained, fault, racing } = c;
+            const { hold, acquired, attempted, release } = c;
+            const authority = kitAuthority(c);
+            const flags = kitFlags(c);
             /** Independent hosts may share a SQL connection or use a different pool to force a real lock race. */
             const hostFor = (sql: typeof SqlClient.SqlClient.Service, who = caller) =>
                 Effect.gen(
@@ -181,107 +395,8 @@ const setup = (dialect: Dialect) =>
                             { key: { module: 'inventory.sql', instance: 'primary' }, version: '1.0.0' },
                             declarations
                         ).pipe(Effect.provideService(SqlClient.SqlClient, sql));
-                        const provider: ResourceProvider = {
-                            ...base,
-                            driver: {
-                                ...base.driver,
-                                /** Force initial graph-guard absence to be observed from both independent PostgreSQL transactions. */
-                                get: (resource, key) =>
-                                    base.driver.get(resource, key).pipe(
-                                        Effect.tap(
-                                            /** SQLite single-owner transactions serialize before this point and cannot use a two-reader barrier. */ () =>
-                                                Effect.gen(
-                                                    /** This is deterministic race coordination, not a sleep-based probabilistic test. */ function* () {
-                                                        // Both would accept the cycle if validation were just unguarded in-memory preflight.
-                                                        if (
-                                                            dialect !== 'postgres' ||
-                                                            resource !== kits.guard.id ||
-                                                            !(yield* Ref.get(racing))
-                                                        )
-                                                            return;
-                                                        const n = yield* Ref.updateAndGet(
-                                                            arrivals,
-                                                            /** Count only the two first guard reads; a real CAS loser may retry later. */ (
-                                                                value
-                                                            ) => value + 1
-                                                        );
-                                                        if (n === 2) yield* Deferred.succeed(barrier, undefined);
-                                                        if (n <= 2) yield* Deferred.await(barrier);
-                                                    }
-                                                )
-                                        )
-                                    ),
-                                /** Inject after actual writes so failure assertions exercise real transaction rollback and history. */
-                                write: (resource, key, revision, value) =>
-                                    Effect.gen(
-                                        /** The second writer signals before SQL; the first can retain its real lock until revocation is applied. */ function* () {
-                                            // A synthetic outage must not replace the real write whose atomic rollback is being tested.
-                                            const mode = yield* Ref.get(fault);
-                                            if (resource.id === kits.guard.id) {
-                                                if (yield* Ref.get(hold)) {
-                                                    const n = yield* Ref.updateAndGet(
-                                                        heldAttempts,
-                                                        /** Signal the actual waiter, not the already-held first writer. */ (
-                                                            value
-                                                        ) => value + 1
-                                                    );
-                                                    if (n === 2) yield* Deferred.succeed(attempted, undefined);
-                                                }
-                                                if (mode === 'conflict' || mode === 'storage')
-                                                    return yield* Effect.fail(
-                                                        new ResourceFailure({
-                                                            reason: mode,
-                                                            detail: 'Synthetic guard failure',
-                                                        })
-                                                    );
-                                            }
-                                            const row = yield* base.driver.write(resource, key, revision, value);
-                                            if (resource.id === kits.guard.id) {
-                                                if (yield* Ref.get(hold)) {
-                                                    yield* Deferred.succeed(acquired, undefined);
-                                                    yield* Deferred.await(release);
-                                                }
-                                                if (mode === 'flag') yield* Ref.set(enabled, false);
-                                                if (mode === 'permission') yield* Ref.set(permitted, false);
-                                                if (mode === 'resource') yield* Ref.set(resourceAllowed, false);
-                                                if (mode === 'identity') yield* Ref.set(validIdentity, false);
-                                            }
-                                            if (resource.id === kits.definitions.id && mode === 'rollback')
-                                                return yield* Effect.fail(
-                                                    new ResourceFailure({
-                                                        reason: 'storage',
-                                                        detail: 'Synthetic post-write failure: private SQL must not escape',
-                                                    })
-                                                );
-                                            return row;
-                                        }
-                                    ),
-                            },
-                        };
-                        const resources = Context.get(
-                            yield* Layer.build(
-                                resourceRuntime(
-                                    provider,
-                                    /** Leave tenant enforcement intact while independently revoking Resource access. */ () =>
-                                        Ref.get(resourceAllowed).pipe(
-                                            Effect.flatMap(
-                                                /** Policy denial is not absence and must not admit a partial graph. */ (
-                                                    value
-                                                ) =>
-                                                    value
-                                                        ? Effect.void
-                                                        : Effect.fail(
-                                                              new ResourceFailure({
-                                                                  reason: 'denied',
-                                                                  detail: 'Synthetic policy revocation',
-                                                              })
-                                                          )
-                                            )
-                                        )
-                                )
-                            ),
-                            Resources
-                        );
+                        const provider = faultingProvider(dialect, base, kits, c);
+                        const resources = yield* revocableResources(provider, c);
                         const fixture = yield* makeTestOnlyHarness(who);
                         const persistence = durable.pipe(
                             Layer.provide(Layer.succeed(Storage, provider.storage)),
@@ -292,25 +407,8 @@ const setup = (dialect: Dialect) =>
                             persistence,
                             flags,
                             authority,
-                            Layer.succeed(IdentityResolver, {
-                                /** A changed session cannot reuse authority captured before guard acquisition. */ resolve:
-                                    (presented) =>
-                                        Ref.get(validIdentity).pipe(
-                                            Effect.map(
-                                                /** Return only fixture identities, never credentials. */ (valid) =>
-                                                    valid
-                                                        ? presented
-                                                        : { ...presented, session: SessionId.make(id(999)) }
-                                            )
-                                        ),
-                            }),
-                            Layer.succeed(InputDigest, {
-                                /** Keep private component IDs out of durable digest fields. */ digest: (value) =>
-                                    Effect.sync(
-                                        /** One-way real digest replaces the harness's intentionally readable test digest. */ () =>
-                                            createHash('sha256').update(value).digest('hex')
-                                    ),
-                            })
+                            kitIdentity(c),
+                            privateDigest
                         );
                         const context = yield* Layer.build(services);
                         const host = Context.get(
@@ -337,8 +435,14 @@ const setup = (dialect: Dialect) =>
             const first = yield* hostFor(db.sql);
             let key = 100000;
             /** Every ordinary attempt has a new key; replay tests explicitly retain their original key and content. */
-            const invoke = (action: string, input: JsonValue, host = first.host, who = caller, replay = id(key++)) =>
-                host.invoke(action, input, { idempotencyKey: replay }).pipe(Effect.provideService(Caller, who));
+            const invoke = (
+                action: string,
+                input: JsonValue,
+                via: { readonly host?: typeof first.host; readonly who?: typeof caller; readonly replay?: string } = {}
+            ) =>
+                (via.host ?? first.host)
+                    .invoke(action, input, { idempotencyKey: via.replay ?? id(key++) })
+                    .pipe(Effect.provideService(Caller, via.who ?? caller));
             /** Fixture creation uses the public Product action rather than allowing kit code to become a product writer. */
             const product = (n: number, unit = 'each', host = first.host, who = caller) =>
                 invoke(
@@ -353,14 +457,14 @@ const setup = (dialect: Dialect) =>
                             unit,
                         },
                     },
-                    host,
-                    who
+                    { host, who }
                 );
             /** Observe definitions through their public action; never call private handlers for business assertions. */
-            const get = (n: number, host = first.host, who = caller) => invoke(GetKit.name, { id: id(n) }, host, who);
+            const get = (n: number, host = first.host, who = caller) =>
+                invoke(GetKit.name, { id: id(n) }, { host, who });
             /** Replace the entire ordered list at its composition revision, independently of product revisions. */
             const define = (n: number, revision: number, components: Kit['components'], host = first.host) =>
-                invoke(DefineKit.name, { id: id(n), revision, components }, host);
+                invoke(DefineKit.name, { id: id(n), revision, components }, { host });
             return {
                 ...db,
                 ...first,
@@ -384,6 +488,88 @@ const setup = (dialect: Dialect) =>
                 attempted,
                 release,
             };
+        }
+    );
+
+/** The full kit fixture one scenario drives. */
+type KitFixture = Effect.Effect.Success<ReturnType<typeof setup>>;
+
+/**
+ * Refuse a definition under each live revocation or guard fault, then read the durable state through a reopened client.
+ *
+ * @param f - The kit fixture.
+ * @returns An effect asserting every refusal leaves no kit and the committed kit survives reconnection.
+ */
+const revocationsAndReopen = (f: KitFixture) =>
+    Effect.gen(
+        /** Restore every control after each refusal so faults cannot mask one another. */ function* () {
+            for (const mode of ['flag', 'permission', 'resource', 'identity', 'conflict', 'storage'] as const) {
+                yield* Ref.set(f.fault, mode);
+                const denied = yield* Effect.flip(f.define(14, 0, []));
+                expect(denied).toMatchObject({ error: { _tag: 'KitUnavailable' } });
+                expect(JSON.stringify(denied)).not.toContain('Synthetic');
+                yield* Ref.set(f.fault, 'none');
+                yield* Ref.set(f.enabled, true);
+                yield* Ref.set(f.permitted, true);
+                yield* Ref.set(f.resourceAllowed, true);
+                yield* Ref.set(f.validIdentity, true);
+                expect(yield* Effect.flip(f.get(14))).toMatchObject({ error: { _tag: 'KitNotFound' } });
+            }
+            const reopened = yield* f.hostFor(Context.get(yield* Layer.build(f.open()), SqlClient.SqlClient));
+            expect(yield* f.get(10, reopened.host)).toEqual({
+                id: id(10),
+                revision: 2,
+                components: [edge(13, 4, true)],
+            });
+        }
+    );
+
+/**
+ * Keep kits and products tenant-local across an independent database and keep product names out of receipts.
+ *
+ * @param f - The kit fixture.
+ * @param dialect - The SQL dialect for the foreign tenant's database.
+ * @returns An effect asserting cross-tenant reads and definitions never see the other tenant's records.
+ */
+const foreignTenantIsolation = (f: KitFixture, dialect: Dialect) =>
+    Effect.gen(
+        /** A foreign host shares no products, so only its own products can be composed. */ function* () {
+            const otherDb = yield* database(dialect);
+            const other = { ...caller, tenant: TenantId.make(id(500)) };
+            const foreign = yield* f.hostFor(otherDb.sql, other);
+            expect(yield* Effect.flip(f.get(10, foreign.host, other))).toMatchObject({
+                error: { _tag: 'KitNotFound' },
+            });
+            expect(
+                yield* Effect.flip(
+                    f.invoke(
+                        DefineKit.name,
+                        { id: id(10), revision: 0, components: [] },
+                        { host: foreign.host, who: other }
+                    )
+                )
+            ).toMatchObject({ error: { _tag: 'ProductNotFound' } });
+            yield* f.product(10, 'each', foreign.host, other);
+            expect(
+                yield* Effect.flip(
+                    f.invoke(
+                        DefineKit.name,
+                        { id: id(10), revision: 0, components: [edge(11)] },
+                        { host: foreign.host, who: other }
+                    )
+                )
+            ).toMatchObject({ error: { _tag: 'ProductNotFound' } });
+            expect(
+                yield* f.invoke(
+                    DefineKit.name,
+                    { id: id(10), revision: 0, components: [] },
+                    { host: foreign.host, who: other }
+                )
+            ).toEqual({ id: id(10), revision: 1, components: [] });
+            expect((yield* Effect.either(f.get(10, f.host, other)))._tag).toBe('Left');
+            const receipts = yield* f.sql`SELECT receipt FROM action_receipt`;
+            expect(receipts.length).toBeGreaterThan(0);
+            expect(JSON.stringify(receipts)).not.toContain('Synthetic product');
         }
     );
 
@@ -412,11 +598,21 @@ for (const dialect of ['sqlite', 'postgres'] as const) {
                     const before = yield* f.invoke(GetProduct.name, { id: id(10) });
                     const productGuardBefore = yield* scoped(f.resources.query(f.products.guard, { limit: 1 }));
                     const leaf = { id: id(12), revision: 0, components: [] };
-                    const original = yield* f.invoke(DefineKit.name, leaf, f.host, caller, id(9000));
+                    const original = yield* f.invoke(DefineKit.name, leaf, {
+                        host: f.host,
+                        who: caller,
+                        replay: id(9000),
+                    });
                     expect(original).toEqual({ ...leaf, revision: 1 });
-                    expect(yield* f.invoke(DefineKit.name, leaf, f.host, caller, id(9000))).toEqual(original);
+                    expect(
+                        yield* f.invoke(DefineKit.name, leaf, { host: f.host, who: caller, replay: id(9000) })
+                    ).toEqual(original);
                     const changed = yield* Effect.flip(
-                        f.invoke(DefineKit.name, { ...leaf, components: [edge(13)] }, f.host, caller, id(9000))
+                        f.invoke(
+                            DefineKit.name,
+                            { ...leaf, components: [edge(13)] },
+                            { host: f.host, who: caller, replay: id(9000) }
+                        )
                     );
                     expect(changed._tag).toBe('InvocationDenied');
                     expect(yield* scoped(f.resources.history(f.kits.definitions, id(12)))).toHaveLength(1);
@@ -486,58 +682,8 @@ for (const dialect of ['sqlite', 'postgres'] as const) {
                     expect(yield* Effect.flip(f.define(15, 0, []))).toMatchObject({
                         error: { _tag: 'UnsupportedKitUnit' },
                     });
-                    for (const mode of ['flag', 'permission', 'resource', 'identity', 'conflict', 'storage'] as const) {
-                        yield* Ref.set(f.fault, mode);
-                        const denied = yield* Effect.flip(f.define(14, 0, []));
-                        expect(denied).toMatchObject({ error: { _tag: 'KitUnavailable' } });
-                        expect(JSON.stringify(denied)).not.toContain('Synthetic');
-                        yield* Ref.set(f.fault, 'none');
-                        yield* Ref.set(f.enabled, true);
-                        yield* Ref.set(f.permitted, true);
-                        yield* Ref.set(f.resourceAllowed, true);
-                        yield* Ref.set(f.validIdentity, true);
-                        expect(yield* Effect.flip(f.get(14))).toMatchObject({ error: { _tag: 'KitNotFound' } });
-                    }
-                    const reopened = yield* f.hostFor(Context.get(yield* Layer.build(f.open()), SqlClient.SqlClient));
-                    expect(yield* f.get(10, reopened.host)).toEqual({
-                        id: id(10),
-                        revision: 2,
-                        components: [edge(13, 4, true)],
-                    });
-                    const otherDb = yield* database(dialect);
-                    const other = { ...caller, tenant: TenantId.make(id(500)) };
-                    const foreign = yield* f.hostFor(otherDb.sql, other);
-                    expect(yield* Effect.flip(f.get(10, foreign.host, other))).toMatchObject({
-                        error: { _tag: 'KitNotFound' },
-                    });
-                    expect(
-                        yield* Effect.flip(
-                            f.invoke(DefineKit.name, { id: id(10), revision: 0, components: [] }, foreign.host, other)
-                        )
-                    ).toMatchObject({ error: { _tag: 'ProductNotFound' } });
-                    yield* f.product(10, 'each', foreign.host, other);
-                    expect(
-                        yield* Effect.flip(
-                            f.invoke(
-                                DefineKit.name,
-                                { id: id(10), revision: 0, components: [edge(11)] },
-                                foreign.host,
-                                other
-                            )
-                        )
-                    ).toMatchObject({ error: { _tag: 'ProductNotFound' } });
-                    expect(
-                        yield* f.invoke(
-                            DefineKit.name,
-                            { id: id(10), revision: 0, components: [] },
-                            foreign.host,
-                            other
-                        )
-                    ).toEqual({ id: id(10), revision: 1, components: [] });
-                    expect((yield* Effect.either(f.get(10, f.host, other)))._tag).toBe('Left');
-                    const receipts = yield* f.sql`SELECT receipt FROM action_receipt`;
-                    expect(receipts.length).toBeGreaterThan(0);
-                    expect(JSON.stringify(receipts)).not.toContain('Synthetic product');
+                    yield* revocationsAndReopen(f);
+                    yield* foreignTenantIsolation(f, dialect);
                     yield* Ref.set(f.hold, true);
                     const suspended = yield* Effect.fork(f.define(14, 0, [edge(12, 17, true)]));
                     yield* Deferred.await(f.acquired);

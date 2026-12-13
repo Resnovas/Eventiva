@@ -1,5 +1,7 @@
 # Provider-neutral trust preflight
 
+Canonical signing refuses sparse arrays. Both the runtime and signing encoders reject unpaired UTF-16 surrogates in values and keys. A valid surrogate pair remains intact.
+
 Use `@eventiva/contracts/trust` for `Assurance`, `TrustGate`, `TrustScope`, `TrustKeyVersion`, `TrustRequest`, `TrustEvidence`, `TrustPolicy`, `TrustPreflight`, `TrustFailure`, `TrustVerifier`, the four gate tags, `TrustReplay` and `TrustUnavailable`. Use `@eventiva/runtime/trust` for `trustPreflight`.
 
 ```ts

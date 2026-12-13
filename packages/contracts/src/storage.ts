@@ -88,28 +88,180 @@ export const Version = Schema.Number.pipe(Schema.int(), Schema.between(0, Number
 export type JsonValue =
     null | boolean | number | string | ReadonlyArray<JsonValue> | { readonly [key: string]: JsonValue };
 /**
- * The recursive schema for `JsonValue`. Numbers must be finite (`Schema.JsonNumber`), and values that JSON cannot
- * carry, such as `undefined`, functions and symbols, fail to decode.
+ * The deepest nesting of arrays and records the `JsonValue` schema accepts: the outermost container is level 1, and a
+ * container below level `maxJsonDepth` fails to decode instead of being walked at an unbounded depth (Power of Ten R2,
+ * R3).
+ */
+const maxJsonDepth = 64;
+const maxJsonBytes = 64 * 1024;
+const maxJsonItems = 10_000;
+const maxJsonKeys = 1_000;
+
+/** Charge each occurrence of a shared child, since JSON repeats it at every reference. */
+interface JsonBudget {
+    readonly stack: Array<JsonContainer>;
+    bytes: number;
+}
+
+/**
+ * Count compact JSON scalar bytes, including quotes and escapes. Reject oversized text before allocating its encoding.
+ *
+ * @param value - An admitted scalar or a record key.
+ * @returns Its UTF-8 size, or an over-budget sentinel.
+ */
+const encodedBytes = <Value>(value: Value): number => {
+    if (typeof value === 'string' && value.length > maxJsonBytes) return maxJsonBytes + 1;
+    let size = 0;
+    for (const character of JSON.stringify(value)) {
+        const code = character.codePointAt(0) ?? 0;
+        size += code <= 0x7f ? 1 : code <= 0x7ff ? 2 : code <= 0xffff ? 3 : 4;
+    }
+    return size;
+};
+/** A plain array or record still to read, with its nesting level: the outermost container is level 1. */
+interface JsonContainer {
+    readonly container: object;
+    readonly depth: number;
+}
+
+/**
+ * Whether a value is a JSON scalar: `null`, a boolean, a string or a finite number.
+ *
+ * @param value - The value to classify.
+ * @returns True for a scalar JSON can carry unchanged.
+ */
+const isJsonScalar = <Value>(value: Value): boolean =>
+    value === null ||
+    typeof value === 'boolean' ||
+    typeof value === 'string' ||
+    (typeof value === 'number' && Number.isFinite(value));
+
+/**
+ * Admit one value at a nesting level. A scalar is finished; a plain array or plain record (prototype
+ * `Array.prototype`, `Object.prototype` or `null`) within `maxJsonDepth` levels is queued so its members are read
+ * later; anything else refuses the whole value.
+ *
+ * @param value - The value to admit.
+ * @param depth - The nesting level the value would occupy if it is a container.
+ * @param budget - Pending containers and compact JSON bytes charged so far.
+ * @returns Whether the value can still be part of a JSON value.
+ */
+const admitJson = <Value>(value: Value, depth: number, budget: JsonBudget): boolean => {
+    if (isJsonScalar(value)) {
+        budget.bytes += encodedBytes(value);
+        return budget.bytes <= maxJsonBytes;
+    }
+    if (typeof value !== 'object' || value === null || depth > maxJsonDepth) return false;
+    const prototype = Reflect.getPrototypeOf(value);
+    const plain = Array.isArray(value)
+        ? prototype === Array.prototype
+        : prototype === Object.prototype || prototype === null;
+    if (!plain) return false;
+    budget.bytes += 2;
+    budget.stack.push({ container: value, depth });
+    return budget.bytes <= maxJsonBytes;
+};
+
+/**
+ * Read one enumerable data property and immediately validate it without invoking an accessor.
+ *
+ * @param frame - Container and parent depth.
+ * @param key - Own property name or numeric array index.
+ * @param budget - Remaining walk and the bytes already accounted for.
+ * @returns Whether this property may participate in the JSON document.
+ */
+const admitMember = (frame: JsonContainer, key: string, budget: JsonBudget): boolean => {
+    const descriptor = Object.getOwnPropertyDescriptor(frame.container, key);
+    if (descriptor === undefined || !('value' in descriptor) || descriptor.enumerable !== true) return false;
+    const member: unknown = descriptor.value;
+    return admitJson(member, frame.depth + 1, budget);
+};
+
+/**
+ * Count array slots or own record keys before any descriptor read. A dense array also owns its length.
+ *
+ * @param container - Plain array or record admitted by the walker.
+ * @returns The keys when the count is legal, otherwise undefined.
+ */
+const boundedKeys = (container: object): ReadonlyArray<string | symbol> | undefined => {
+    if (Array.isArray(container) && container.length > maxJsonItems) return undefined;
+    const keys = Reflect.ownKeys(container);
+    if (Array.isArray(container) ? keys.length !== container.length + 1 : keys.length > maxJsonKeys) return undefined;
+    return keys;
+};
+
+/**
+ * Read a queued container's members and admit each one. Each member is
+ * read from its own data descriptor, never through `container[key]`, so ordinary getters never run, and it is
+ * validated immediately by `admitJson`. Accessors, non-enumerable properties, symbol keys and array holes refuse the
+ * value, because JSON text cannot carry them and an accepted value is returned unchanged. The length check precedes key enumeration and the count check precedes descriptor reads.
+ *
+ * @param frame - The container and its nesting level.
+ * @param budget - Pending containers and bytes already charged.
+ * @returns Whether every member was admitted.
+ */
+const readJsonMembers = (frame: JsonContainer, budget: JsonBudget): boolean => {
+    const { container } = frame;
+    const isArray = Array.isArray(container);
+    const keys = boundedKeys(container);
+    if (keys === undefined) return false;
+    const count = isArray ? container.length : keys.length;
+    budget.bytes += Math.max(0, count - 1);
+    for (let index = 0; index < count; index += 1) {
+        const key = isArray ? String(index) : keys[index];
+        if (typeof key !== 'string') return false;
+        if (!isArray) budget.bytes += encodedBytes(key) + 1;
+        if (budget.bytes > maxJsonBytes) return false;
+        if (!admitMember(frame, key, budget)) return false;
+    }
+    return true;
+};
+
+/**
+ * Check a whole value with an explicit stack, so neither recursion nor an unrolled schema bounds or bloats the walk
+ * (Power of Ten R1, R2).
+ *
+ * @param input - The value to check.
+ * @returns Whether every member is a JSON scalar or a plain container, nested at most `maxJsonDepth` levels.
+ */
+const isJsonValue = <Input>(input: Input): boolean => {
+    const budget: JsonBudget = { stack: [], bytes: 0 };
+    if (!admitJson(input, 1, budget)) return false;
+    for (let frame = budget.stack.pop(); frame !== undefined; frame = budget.stack.pop()) {
+        if (!readJsonMembers(frame, budget)) return false;
+    }
+    return true;
+};
+
+/**
+ * The schema for `JsonValue`. Numbers must be finite, and values that JSON text cannot carry fail to decode:
+ * `undefined`, functions, symbols, symbol keys, accessors, sparse arrays and objects that are not plain arrays or
+ * records. Compact UTF-8 JSON is at most 64 KiB and nests at most 64 levels. Each array holds at most 10,000 items
+ * and each record at most 1,000 keys. Counts are checked before member values. Accepted values round-trip unchanged.
  *
  * @since 0.0.1
  * @example
  * const payload = yield* Schema.decodeUnknown(JsonValue)({ nested: [true, null, { id: 'run-1' }] });
  */
-export const JsonValue: Schema.Schema<JsonValue> = Schema.suspend(
+export const JsonValue: Schema.Schema<JsonValue> = Schema.declare(
     /**
-     * Resolve recursive JSON containers lazily while excluding nonfinite numbers and non-JSON values.
+     * Narrow raw input to `JsonValue`. The parameter takes its type from `Schema.declare`, which hands the guard raw
+     * input.
      *
-     * @returns The union of JSON scalars, arrays of `JsonValue` and string-keyed records of `JsonValue`.
+     * @param input - The raw value.
+     * @returns Whether it is a JSON value within the depth limit.
      */
-    () =>
-        Schema.Union(
-            Schema.Null,
-            Schema.Boolean,
-            Schema.JsonNumber,
-            Schema.String,
-            Schema.Array(JsonValue),
-            Schema.Record({ key: Schema.String, value: JsonValue })
-        )
+    (input): input is JsonValue => isJsonValue(input),
+    {
+        identifier: 'JsonValue',
+        /**
+         * Name what the value must be, without echoing any of it.
+         *
+         * @returns The fixed failure message.
+         */
+        message: () =>
+            `Expected a JSON value: null, a boolean, a finite number, a string, or a plain array or record of JSON values nested at most ${maxJsonDepth} levels`,
+    }
 );
 /**
  * A codec between JSON text and a validated `JsonValue`. Decoding parses and then validates; encoding validates before
@@ -228,9 +380,34 @@ export const GuardedCommand = Schema.Struct({
  *
  * @since 0.0.1
  * @example
- * const updated = yield* storage.compareAndSet(command, 'confirmed', { seats: 2 }, { pending: ['confirmed'] });
+ * const updated = yield* storage.compareAndSet(command, {
+ *     next: 'confirmed',
+ *     payload: { seats: 2 },
+ *     machine: { pending: ['confirmed'] },
+ * });
  */
 export type GuardedCommand = typeof GuardedCommand.Type;
+/**
+ * The transition `Storage.compareAndSet` applies once its `GuardedCommand` guards pass. `next` is the target state,
+ * which `machine` must list as an allowed successor of the record's current state; `payload` replaces the record's JSON
+ * payload; and `leaseUntil`, when present, is the new future lease expiry in Unix milliseconds. Omitting `leaseUntil`
+ * clears the record's lease.
+ *
+ * @since 0.0.1
+ * @example
+ * const transition: GuardedTransition = {
+ *     next: 'confirmed',
+ *     payload: { seats: 2 },
+ *     machine: { pending: ['confirmed'] },
+ *     leaseUntil: Date.now() + 30_000,
+ * };
+ */
+export interface GuardedTransition {
+    readonly next: string;
+    readonly payload: JsonValue;
+    readonly machine: Readonly<Record<string, ReadonlyArray<string>>>;
+    readonly leaseUntil?: number;
+}
 /**
  * The closed set of states a queued intent can report: `pending`, `confirmed`, `rejected` or `expired`. As with
  * `GuardedCommand`, only `confirmed` reports an allocation; `pending` is never evidence of one.
@@ -395,10 +572,7 @@ export class Storage extends Context.Tag('@eventiva/contracts/Storage')<
         /** Check current version/state, deadline and lease under serialization, then apply an allowed transition and increment version. */
         readonly compareAndSet: (
             command: GuardedCommand,
-            next: string,
-            payload: JsonValue,
-            machine: Readonly<Record<string, ReadonlyArray<string>>>,
-            leaseUntil?: number
+            transition: GuardedTransition
         ) => Effect.Effect<RecordValue, StorageFailure | Conflict>;
         /** Initialize positive integer stock and its opening ledger entry atomically; this is not an upsert. */
         readonly stock: (id: string, capacity: number) => Effect.Effect<void, StorageFailure>;

@@ -30,6 +30,66 @@ const childTest = childTests();
 const stableOutput = (output: string) =>
     output.replace(/\d{4}-\d\d-\d\dT[\d:.]+Z/g, '<timestamp>').replace(/\b(?:trace|span)=[a-f0-9]+/g, '<correlation>');
 
+/**
+ * Check a failed bootstrap releases its scopes in order: main use, services, telemetry, the logged failure, bootstrap
+ * use and finally the root.
+ *
+ * @param journal - The observed child's fd3 phase journal.
+ */
+const expectFailureReleaseOrder = (journal: string) => {
+    expect(journal).toContain('main-use-exit:failure');
+    expect(journal.indexOf('main-use-exit:failure')).toBeLessThan(journal.indexOf('main-services-released:failure'));
+    expect(journal.indexOf('main-services-released:failure')).toBeLessThan(
+        journal.indexOf('main-telemetry-released:failure')
+    );
+    expect(journal.indexOf('main-telemetry-released:failure')).toBeLessThan(journal.indexOf('bootstrap-failure-logged'));
+    expect(journal.indexOf('bootstrap-failure-logged')).toBeLessThan(journal.indexOf('bootstrap-use-exit:failure'));
+    expect(journal.indexOf('bootstrap-use-exit:failure')).toBeLessThan(journal.indexOf('root-exit:failure'));
+};
+
+/**
+ * Compare observed and unobserved execution without relaxing existing server assertions.
+ *
+ * @param environment - Server settings shared by the original and the observed run.
+ * @returns The scenario that runs the server with and without the observer and compares them.
+ */
+const compareObservedServer = (environment: Readonly<Record<string, string>>) =>
+    Effect.gen(
+        /** Keep the observer's side channel independent from stdout, stderr and process results. */ function* () {
+            // Independent executions require timestamp/ID normalization, not relaxed business-output assertions.
+            const original = yield* probe(['apps/server/src/main.ts'], environment, false);
+            const observed = yield* probe(['--import', preload, 'apps/server/src/main.ts'], environment);
+            expect(original.error).toBeUndefined();
+            expect(observed.error).toBeUndefined();
+            expect(observed.status).toBe(original.status);
+            expect(observed.signal).toBe(original.signal);
+            expect(observed.stderr).toBe(original.stderr);
+            expect(stableOutput(observed.stdout)).toBe(stableOutput(original.stdout));
+            expect(original.output[3]).toBeUndefined();
+            // Observer parity needs an uninstrumented control, not an untimed child.
+            for (const result of [original, observed])
+                expect(result.timings).toEqual(
+                    expect.arrayContaining([
+                        expect.objectContaining({ phase: 'spawn-request' }),
+                        expect.objectContaining({ phase: 'spawned' }),
+                        expect.objectContaining({ phase: 'exit' }),
+                        expect.objectContaining({ phase: 'close' }),
+                    ])
+                );
+            const journal = observed.output[3];
+            expect(typeof journal).toBe('string');
+            if (typeof journal !== 'string') return;
+            expect(Buffer.byteLength(journal)).toBeLessThanOrEqual(4096);
+            expect(journal).toContain('child-start');
+            expect(journal).toContain('entry-source-loaded');
+            expect(journal).toContain('root-start');
+            expect(journal).toContain(`root-exit:${observed.status === 0 ? 'success' : 'failure'}`);
+            expect(journal).toContain(`process-exit-${observed.status === 0 ? 'success' : 'failure'}`);
+            expect(journal).not.toMatch(/SECRET|BAD_JSON|Cause|Error|\/home|file:/);
+            if (observed.status === 1) expectFailureReleaseOrder(journal);
+        }
+    );
+
 describe('bootstrap diagnostic observer', /** Exercise real descriptors and process termination, not mocked lifecycle callbacks. @agent-optimization reviewed=2026-11-20; result=best-found; evidence=docs/core-qualification/telemetry-timeouts.md#function-optimization-review */ () => {
     // These real children distinguish normal drain, diagnostic noninterference and forced termination; none implies the others.
     childTest(
@@ -81,63 +141,11 @@ describe('bootstrap diagnostic observer', /** Exercise real descriptors and proc
             `preserves server output and exit with settings ${Object.keys(environment).join(',') || 'default'}`,
             [2300, 2300],
             /**
-             * Compare observed and unobserved execution without relaxing existing server assertions.
+             * Run the observed-versus-unobserved comparison for this environment.
              *
-             * @returns The scenario that runs the server with and without the observer and compares them.
+             * @returns The comparison scenario.
              */
-            () =>
-                Effect.gen(
-                    /** Keep the observer's side channel independent from stdout, stderr and process results. */ function* () {
-                        // Independent executions require timestamp/ID normalization, not relaxed business-output assertions.
-                        const original = yield* probe(['apps/server/src/main.ts'], environment, false);
-                        const observed = yield* probe(['--import', preload, 'apps/server/src/main.ts'], environment);
-                        expect(original.error).toBeUndefined();
-                        expect(observed.error).toBeUndefined();
-                        expect(observed.status).toBe(original.status);
-                        expect(observed.signal).toBe(original.signal);
-                        expect(observed.stderr).toBe(original.stderr);
-                        expect(stableOutput(observed.stdout)).toBe(stableOutput(original.stdout));
-                        expect(original.output[3]).toBeUndefined();
-                        // Observer parity needs an uninstrumented control, not an untimed child.
-                        for (const result of [original, observed])
-                            expect(result.timings).toEqual(
-                                expect.arrayContaining([
-                                    expect.objectContaining({ phase: 'spawn-request' }),
-                                    expect.objectContaining({ phase: 'spawned' }),
-                                    expect.objectContaining({ phase: 'exit' }),
-                                    expect.objectContaining({ phase: 'close' }),
-                                ])
-                            );
-                        const journal = observed.output[3];
-                        expect(typeof journal).toBe('string');
-                        if (typeof journal !== 'string') return;
-                        expect(Buffer.byteLength(journal)).toBeLessThanOrEqual(4096);
-                        expect(journal).toContain('child-start');
-                        expect(journal).toContain('entry-source-loaded');
-                        expect(journal).toContain('root-start');
-                        expect(journal).toContain(`root-exit:${observed.status === 0 ? 'success' : 'failure'}`);
-                        expect(journal).toContain(`process-exit-${observed.status === 0 ? 'success' : 'failure'}`);
-                        expect(journal).not.toMatch(/SECRET|BAD_JSON|Cause|Error|\/home|file:/);
-                        if (observed.status === 1) {
-                            expect(journal).toContain('main-use-exit:failure');
-                            expect(journal.indexOf('main-use-exit:failure')).toBeLessThan(
-                                journal.indexOf('main-services-released:failure')
-                            );
-                            expect(journal.indexOf('main-services-released:failure')).toBeLessThan(
-                                journal.indexOf('main-telemetry-released:failure')
-                            );
-                            expect(journal.indexOf('main-telemetry-released:failure')).toBeLessThan(
-                                journal.indexOf('bootstrap-failure-logged')
-                            );
-                            expect(journal.indexOf('bootstrap-failure-logged')).toBeLessThan(
-                                journal.indexOf('bootstrap-use-exit:failure')
-                            );
-                            expect(journal.indexOf('bootstrap-use-exit:failure')).toBeLessThan(
-                                journal.indexOf('root-exit:failure')
-                            );
-                        }
-                    }
-                )
+            () => compareObservedServer(environment)
         );
     }
 

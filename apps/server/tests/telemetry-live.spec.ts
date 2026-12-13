@@ -94,6 +94,86 @@ afterEach(
     /** Transport stubs are test-only and must never hide network use in another suite. */ () => vi.unstubAllGlobals()
 );
 
+/** Assert serialized output rather than assuming adapter acquisition means ingestion. */
+const consentGatedExport = () =>
+    Effect.gen(
+        /** The controlled identity seam represents verified OIDC output; production authentication is a separate entrypoint requirement. */ function* () {
+            // Reuse the acquired sink after SQL revocation to detect cached consent, not just denied reconstruction.
+            const bodies: Array<{ url: string; body: string }> = [];
+            vi.stubGlobal(
+                'fetch',
+                vi.fn<typeof fetch>(
+                    /** Capture compressed SDK and ordinary OTLP requests, with no external network path. */ async (
+                        url,
+                        options
+                    ) => {
+                        // Inspect decompressed wire bytes so compression cannot conceal a raw-identity leak.
+                        const bytes = Buffer.from(await new Response(options?.body).arrayBuffer());
+                        bodies.push({
+                            url: String(url),
+                            body: (bytes[0] === 31 && bytes[1] === 139 ? gunzipSync(bytes) : bytes).toString(
+                                'utf8'
+                            ),
+                        });
+                        return new Response('{}', { status: 200 });
+                    }
+                )
+            );
+            const layer = requestTelemetryLayer(binding, Effect.succeed(session), true, policy);
+            expect(Exit.isFailure(yield* Effect.exit(Layer.build(layer)))).toBe(true);
+            expect(bodies).toHaveLength(0);
+            const granted = yield* updateTelemetryConsent(binding, Effect.succeed(session), true, null);
+            expect(granted?.version).toBe(0);
+            expect(granted?.expiresAt).toBeLessThanOrEqual(Date.now() + 3_600_000);
+            const sink = Context.get(yield* Layer.build(layer), TelemetrySink);
+            yield* sink.write(record);
+            yield* sink.write({ ...record, signal: 'log' });
+            yield* sink.flush;
+            expect(bodies).toHaveLength(3);
+            expect(
+                bodies.filter(
+                    /** Separate OTLP spans from diagnostic events by the actual endpoint. */ (item) =>
+                        item.url === 'https://eu.i.posthog.com/i/v1/traces'
+                )
+            ).toHaveLength(1);
+            const wire = bodies
+                .map(/** Inspect sanitized payloads only, never authorization headers. */ (item) => item.body)
+                .join('\n');
+            expect(wire).toContain('eventiva.telemetry.span');
+            expect(wire).toContain('eventiva.telemetry.log');
+            expect(wire).toContain('posthog.distinct_id');
+            expect(wire).toContain('$session_id');
+            for (const raw of ['PRIVATE-CANARY', caller.subject, caller.session, session.issuer])
+                expect(wire).not.toContain(raw);
+            expect(yield* updateTelemetryConsent(binding, Effect.succeed(session), false, 0)).toEqual({
+                version: 1,
+                expiresAt: 0,
+            });
+            expect(Exit.isFailure(yield* Effect.exit(sink.write(record)))).toBe(true);
+            expect(Exit.isFailure(yield* Effect.exit(sink.flush))).toBe(true);
+            expect(bodies).toHaveLength(3);
+        }
+    ).pipe(
+        Effect.provide(
+            Layer.merge(
+                storage,
+                Layer.succeed(Flags, {
+                    /** Only the two remotely representable telemetry aliases may match this host-owned dev target. */ evaluate:
+                        (flag, context) => {
+                            // A true result is valid only for host-owned environment/destination targeting, not raw identity.
+                            expect(flag.key).toMatch(/^eventiva-telemetry-/);
+                            expect(context).toEqual({
+                                targetingKey: binding.destinationId,
+                                attributes: { eventiva_environment: 'development' },
+                            });
+                            return Effect.succeed({ ...safeDefault(flag), value: true, fallback: false });
+                        },
+                })
+            )
+        ),
+        configured()
+    );
+
 describe('non-production request export composition', /** Exercise real SQL consent plus both actual serializers without contacting a vendor using fixture credentials. */ () => {
     it.scoped(
         'caps an explicit consent grant at session expiry and rejects expired, stale and unauthenticated changes',
@@ -135,84 +215,7 @@ describe('non-production request export composition', /** Exercise real SQL cons
 
     it.scopedLive(
         'denies missing consent, exports minimized events/traces, then blocks the same sink after durable revocation',
-        /** Assert serialized output rather than assuming adapter acquisition means ingestion. */ () =>
-            Effect.gen(
-                /** The controlled identity seam represents verified OIDC output; production authentication is a separate entrypoint requirement. */ function* () {
-                    // Reuse the acquired sink after SQL revocation to detect cached consent, not just denied reconstruction.
-                    const bodies: Array<{ url: string; body: string }> = [];
-                    vi.stubGlobal(
-                        'fetch',
-                        vi.fn<typeof fetch>(
-                            /** Capture compressed SDK and ordinary OTLP requests, with no external network path. */ async (
-                                url,
-                                options
-                            ) => {
-                                // Inspect decompressed wire bytes so compression cannot conceal a raw-identity leak.
-                                const bytes = Buffer.from(await new Response(options?.body).arrayBuffer());
-                                bodies.push({
-                                    url: String(url),
-                                    body: (bytes[0] === 31 && bytes[1] === 139 ? gunzipSync(bytes) : bytes).toString(
-                                        'utf8'
-                                    ),
-                                });
-                                return new Response('{}', { status: 200 });
-                            }
-                        )
-                    );
-                    const layer = requestTelemetryLayer(binding, Effect.succeed(session), true, policy);
-                    expect(Exit.isFailure(yield* Effect.exit(Layer.build(layer)))).toBe(true);
-                    expect(bodies).toHaveLength(0);
-                    const granted = yield* updateTelemetryConsent(binding, Effect.succeed(session), true, null);
-                    expect(granted?.version).toBe(0);
-                    expect(granted?.expiresAt).toBeLessThanOrEqual(Date.now() + 3_600_000);
-                    const sink = Context.get(yield* Layer.build(layer), TelemetrySink);
-                    yield* sink.write(record);
-                    yield* sink.write({ ...record, signal: 'log' });
-                    yield* sink.flush;
-                    expect(bodies).toHaveLength(3);
-                    expect(
-                        bodies.filter(
-                            /** Separate OTLP spans from diagnostic events by the actual endpoint. */ (item) =>
-                                item.url === 'https://eu.i.posthog.com/i/v1/traces'
-                        )
-                    ).toHaveLength(1);
-                    const wire = bodies
-                        .map(/** Inspect sanitized payloads only, never authorization headers. */ (item) => item.body)
-                        .join('\n');
-                    expect(wire).toContain('eventiva.telemetry.span');
-                    expect(wire).toContain('eventiva.telemetry.log');
-                    expect(wire).toContain('posthog.distinct_id');
-                    expect(wire).toContain('$session_id');
-                    for (const raw of ['PRIVATE-CANARY', caller.subject, caller.session, session.issuer])
-                        expect(wire).not.toContain(raw);
-                    expect(yield* updateTelemetryConsent(binding, Effect.succeed(session), false, 0)).toEqual({
-                        version: 1,
-                        expiresAt: 0,
-                    });
-                    expect(Exit.isFailure(yield* Effect.exit(sink.write(record)))).toBe(true);
-                    expect(Exit.isFailure(yield* Effect.exit(sink.flush))).toBe(true);
-                    expect(bodies).toHaveLength(3);
-                }
-            ).pipe(
-                Effect.provide(
-                    Layer.merge(
-                        storage,
-                        Layer.succeed(Flags, {
-                            /** Only the two remotely representable telemetry aliases may match this host-owned dev target. */ evaluate:
-                                (flag, context) => {
-                                    // A true result is valid only for host-owned environment/destination targeting, not raw identity.
-                                    expect(flag.key).toMatch(/^eventiva-telemetry-/);
-                                    expect(context).toEqual({
-                                        targetingKey: binding.destinationId,
-                                        attributes: { eventiva_environment: 'development' },
-                                    });
-                                    return Effect.succeed({ ...safeDefault(flag), value: true, fallback: false });
-                                },
-                        })
-                    )
-                ),
-                configured()
-            )
+        consentGatedExport
     );
 
     it.scopedLive(

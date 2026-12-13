@@ -222,6 +222,70 @@ const fixture = Effect.gen(
     }
 );
 
+/** Verify sender/receiver policy across an in-process entity protocol, not distributed recovery. */
+const persistedEntityProtocol = () =>
+    Effect.gen(
+        /** Build volatile sharding services and exercise replay, policy changes and tenant mismatch through RPC. */ function* () {
+            // Memory storage and noop peer transport deliberately limit this test to protocol conformance.
+            const { h, context } = yield* fixture;
+            const profile = yield* Schema.decodeUnknown(DeploymentProfile)({
+                edition: 'community',
+                assignmentRefreshMs: 10,
+            });
+            const testRunner = ShardingLayer.layer.pipe(
+                Layer.provideMerge(Runners.layerNoop),
+                Layer.provideMerge(MessageStorage.layerMemory),
+                Layer.provide(RunnerStorage.layerMemory),
+                Layer.provide(RunnerHealth.layerNoop),
+                Layer.provide(ShardingConfig.layer(shardingConfig(profile)))
+            );
+            const services = yield* Layer.build(
+                ClusterActionsLive.pipe(
+                    Layer.provide(testRunner),
+                    Layer.provide(h.TestOnly),
+                    Layer.provide(Layer.succeedContext(context))
+                )
+            );
+            const actions = Context.get(services, ClusterActions);
+            const first = yield* actions.execute(request);
+            expect(first.output).toBe(7);
+            const replay = yield* actions.execute(request);
+            expect(replay.replayed).toBe(true);
+            expect(replay.receipt.id).not.toBe(first.receipt.id);
+            const conflict = yield* actions.execute({ ...request, input: { value: 99 } }).pipe(Effect.either);
+            expect(conflict).toMatchObject({ _tag: 'Left', left: { reason: 'invocation-denied' } });
+            yield* Ref.update(
+                h.policy,
+                /** Require fresh approval even for the already committed business request. */ (policy) => ({
+                    ...policy,
+                    approval: 'confirm' as const
+                })
+            );
+            expect(yield* actions.execute(request).pipe(Effect.either)).toMatchObject({
+                _tag: 'Left',
+                left: { reason: 'invocation-denied' },
+            });
+            yield* Ref.update(
+                h.policy,
+                /** Restore approval policy so the next assertion isolates permission revocation. */ (
+                    policy
+                ) => ({ ...policy, approval: 'none' as const })
+            );
+            yield* Ref.set(h.authorization, { invoke: false, input: true });
+            expect(yield* actions.execute(request).pipe(Effect.either)).toMatchObject({
+                _tag: 'Left',
+                left: { reason: 'invocation-denied' },
+            });
+            yield* Ref.set(h.authorization, { invoke: true, input: true });
+            yield* Ref.set(h.identity, { ...caller, tenant: undefined });
+            expect(yield* actions.execute(request).pipe(Effect.either)).toMatchObject({
+                _tag: 'Left',
+                left: { reason: 'tenant-route-mismatch' },
+            });
+            expect((yield* Ref.get(h.state)).domain).toEqual([7]);
+        }
+    );
+
 describe('one authorized dispatch boundary', /** Register receiver authorization and protocol tests; volatile transport is not a real process cluster. */ () => {
     it('namespaces entity identities by tenant without delimiter collisions', /** Distinguish absent and different tenants in compute keys and require a business idempotency key. */ () => {
         expect(entityId(caller, 'a:b')).not.toBe(
@@ -333,232 +397,222 @@ describe('one authorized dispatch boundary', /** Register receiver authorization
 
     it.scopedLive(
         'exercises the persisted entity protocol without confusing TestRunner with a process cluster',
-        /** Verify sender/receiver policy across an in-process entity protocol, not distributed recovery. */ () =>
-            Effect.gen(
-                /** Build volatile sharding services and exercise replay, policy changes and tenant mismatch through RPC. */ function* () {
-                    // Memory storage and noop peer transport deliberately limit this test to protocol conformance.
-                    const { h, context } = yield* fixture;
-                    const profile = yield* Schema.decodeUnknown(DeploymentProfile)({
-                        edition: 'community',
-                        assignmentRefreshMs: 10,
-                    });
-                    const testRunner = ShardingLayer.layer.pipe(
-                        Layer.provideMerge(Runners.layerNoop),
-                        Layer.provideMerge(MessageStorage.layerMemory),
-                        Layer.provide(RunnerStorage.layerMemory),
-                        Layer.provide(RunnerHealth.layerNoop),
-                        Layer.provide(ShardingConfig.layer(shardingConfig(profile)))
-                    );
-                    const services = yield* Layer.build(
-                        ClusterActionsLive.pipe(
-                            Layer.provide(testRunner),
-                            Layer.provide(h.TestOnly),
-                            Layer.provide(Layer.succeedContext(context))
-                        )
-                    );
-                    const actions = Context.get(services, ClusterActions);
-                    const first = yield* actions.execute(request);
-                    expect(first.output).toBe(7);
-                    const replay = yield* actions.execute(request);
-                    expect(replay.replayed).toBe(true);
-                    expect(replay.receipt.id).not.toBe(first.receipt.id);
-                    const conflict = yield* actions.execute({ ...request, input: { value: 99 } }).pipe(Effect.either);
-                    expect(conflict).toMatchObject({ _tag: 'Left', left: { reason: 'invocation-denied' } });
-                    yield* Ref.update(
-                        h.policy,
-                        /** Require fresh approval even for the already committed business request. */ (policy) => ({
-                            ...policy,
-                            approval: 'confirm' as const
-                        })
-                    );
-                    expect(yield* actions.execute(request).pipe(Effect.either)).toMatchObject({
-                        _tag: 'Left',
-                        left: { reason: 'invocation-denied' },
-                    });
-                    yield* Ref.update(
-                        h.policy,
-                        /** Restore approval policy so the next assertion isolates permission revocation. */ (
-                            policy
-                        ) => ({ ...policy, approval: 'none' as const })
-                    );
-                    yield* Ref.set(h.authorization, { invoke: false, input: true });
-                    expect(yield* actions.execute(request).pipe(Effect.either)).toMatchObject({
-                        _tag: 'Left',
-                        left: { reason: 'invocation-denied' },
-                    });
-                    yield* Ref.set(h.authorization, { invoke: true, input: true });
-                    yield* Ref.set(h.identity, { ...caller, tenant: undefined });
-                    expect(yield* actions.execute(request).pipe(Effect.either)).toMatchObject({
-                        _tag: 'Left',
-                        left: { reason: 'tenant-route-mismatch' },
-                    });
-                    expect((yield* Ref.get(h.state)).domain).toEqual([7]);
-                }
-            )
+        persistedEntityProtocol
     );
 });
 
-describe('health observations, not availability promises', /** Register synthetic health observations without claiming deployment availability. */ () => {
-    it.scoped(
-        'reports actual counts, owned shards, degradation, drain and storage outage',
-        /** Verify local metrics and group counts across independent health and membership failures. */ () =>
-            Effect.gen(
-                /**
-                 * Vary liveness, ownership, drain, storage and registration-claim state against a controlled membership
-                 * fixture. The group-less runner has no claim on purpose: only action-group members can be mismatched, and
-                 * a differing or absent claim alone degrades an otherwise live, owning cluster.
-                 */ function* () {
-                    // Keep membership and transport liveness independently controllable to distinguish degraded from unavailable.
-                    const context = yield* Layer.build(TestRunner.layer);
-                    const real = Context.get(context, Sharding);
-                    const memory = yield* RunnerStorage.makeMemory;
-                    const registered = yield* Ref.make<Array<readonly [Runner, boolean]>>([
-                        [
-                            new Runner({
-                                address: RunnerAddress.make({ host: 'a', port: 1 }),
-                                groups: ['eventiva-actions'],
-                                weight: 1,
-                            }),
-                            true,
-                        ],
-                        [
-                            new Runner({
-                                address: RunnerAddress.make({ host: 'b', port: 2 }),
-                                groups: ['eventiva-actions'],
-                                weight: 2,
-                            }),
-                            true,
-                        ],
-                        [
-                            new Runner({
-                                address: RunnerAddress.make({ host: 'empty', port: 3 }),
-                                groups: [],
-                                weight: 1
-                            }),
-                            true
-                        ],
-                    ]);
-                    const unavailable = yield* Ref.make(false);
-                    const alive = yield* Ref.make(true);
-                    const draining = yield* Ref.make(false);
-                    const owns = yield* Ref.make(true);
-                    const claimA: RegistrationClaim = { address: 'a:1', fingerprint: 'current' };
-                    const claimB: RegistrationClaim = { address: 'b:2', fingerprint: 'current' };
-                    const matching = [claimA, claimB];
-                    const claims = yield* Ref.make(matching);
-                    const claimsDown = yield* Ref.make(false);
-                    /** Sample the production status layer with the current fixture state and edition capacity target. */
-                    const snapshot = (edition: 'cloud' | 'community') =>
-                        Effect.gen(
-                            /** Bind controlled observation services while retaining the real sharding service's other members. */ function* () {
-                                // Resample ownership for each layer so an earlier snapshot cannot hide later transitions.
-                                const owned = yield* Ref.get(owns);
-                                const layer = clusterStatus(
-                                    yield* Schema.decodeUnknown(DeploymentProfile)({ edition, shards: 4 })
-                                ).pipe(
-                                    Layer.provide(
-                                        Layer.succeed(Sharding, {
-                                            ...real,
-                                            /** Expose exactly shard three when this fixture owns any work. */
-                                            hasShardId: (shard) => owned && shard.id === 3,
-                                            isShutdown: Ref.get(draining),
-                                            activeEntityCount: Effect.succeed(9),
-                                        })
-                                    ),
-                                    Layer.provide(
-                                        Layer.succeed(RunnerHealth.RunnerHealth, {
-                                            /** Keep runner A alive while allowing runner B to fail independently. */
-                                            isAlive: (address) =>
-                                                (address.host === 'a' ? Effect.succeed(true) : Ref.get(alive)),
-                                        })
-                                    ),
-                                    Layer.provide(
-                                        Layer.succeed(RunnerStorage.RunnerStorage, {
-                                            ...memory,
-                                            getRunners: Effect.gen(
-                                                /** Fail membership reads on demand rather than disguising outage as an empty cluster. */ function* () {
-                                                    // Keep last-known membership intact so outage handling cannot pass as legitimate removal.
-                                                    if (yield* Ref.get(unavailable))
-                                                        return yield* new PersistenceError({ cause: 'test-outage' });
-                                                    return yield* Ref.get(registered);
-                                                }
-                                            ),
-                                        })
-                                    ),
-                                    Layer.provide(
-                                        Layer.succeed(ClusterRegistrations, {
-                                            fingerprint: Effect.succeed('current'),
-                                            claims: Effect.gen(
-                                                /** Fail claim reads on demand so a guard-table outage cannot pass as matching. */ function* () {
-                                                    if (yield* Ref.get(claimsDown))
-                                                        return yield* new SqlError({ cause: 'test-outage' });
-                                                    return yield* Ref.get(claims);
-                                                }
-                                            ),
-                                        })
-                                    )
-                                );
-                                return yield* ClusterStatus.pipe(
-                                    Effect.flatMap(
-                                        /** Evaluate the newly composed status service against current mutable fixture state. */ (
-                                            s
-                                        ) => s.snapshot
-                                    ),
-                                    Effect.provide(layer)
-                                );
-                            }
-                        );
-                    expect(yield* snapshot('cloud')).toMatchObject({
-                        status: 'healthy',
-                        registeredRunners: 2,
-                        healthyRunners: 2,
-                        mismatchedRunners: 0,
-                        ownedShards: [3],
-                        activeEntities: 9,
-                        mailboxCapacity: 4096,
-                        shardWeight: 1,
-                    });
-                    yield* Ref.set(claims, [claimA, { ...claimB, fingerprint: 'older' }]);
-                    expect(yield* snapshot('cloud')).toMatchObject({
-                        status: 'degraded',
-                        healthyRunners: 2,
-                        mismatchedRunners: 1,
-                    });
-                    yield* Ref.set(claims, [claimB]);
-                    expect(yield* snapshot('community')).toMatchObject({ status: 'degraded', mismatchedRunners: 1 });
-                    yield* Ref.set(claims, []);
-                    expect(yield* snapshot('cloud')).toMatchObject({ status: 'degraded', mismatchedRunners: 2 });
-                    yield* Ref.set(claims, matching);
-                    yield* Ref.set(claimsDown, true);
-                    expect(yield* snapshot('cloud')).toMatchObject({
-                        status: 'unavailable',
-                        registeredRunners: 0,
-                        mismatchedRunners: 0,
-                        ownedShards: [3],
-                    });
-                    yield* Ref.set(claimsDown, false);
-                    expect(yield* snapshot('cloud')).toMatchObject({ status: 'healthy', mismatchedRunners: 0 });
-                    yield* Ref.set(alive, false);
-                    expect(yield* snapshot('cloud')).toMatchObject({ status: 'degraded', healthyRunners: 1 });
-                    expect(yield* snapshot('community')).toMatchObject({ status: 'healthy', healthyRunners: 1 });
-                    yield* Ref.update(
-                        registered,
-                        /** Preserve membership while withdrawing all stored health marks. */ (runners) =>
-                            runners.map(
-                                /** Mark each runner unhealthy without removing it from the membership count. */ ([
-                                    runner
-                                ]) => [runner, false] as const
-                            )
-                    );
-                    expect(yield* snapshot('community')).toMatchObject({ status: 'degraded', healthyRunners: 0 });
-                    yield* Ref.set(owns, false);
-                    yield* Ref.set(draining, true);
-                    expect(yield* snapshot('cloud')).toMatchObject({ status: 'draining', ownedShards: [] });
-                    yield* Ref.set(unavailable, true);
-                    expect(yield* snapshot('cloud')).toMatchObject({ status: 'unavailable', healthyRunners: 0 });
-                }
-            )
+/** The independently controllable observations one health snapshot samples. */
+interface HealthFixture {
+    readonly real: Context.Tag.Service<typeof Sharding>;
+    readonly memory: Effect.Effect.Success<typeof RunnerStorage.makeMemory>;
+    readonly registered: Ref.Ref<Array<readonly [Runner, boolean]>>;
+    readonly unavailable: Ref.Ref<boolean>;
+    readonly alive: Ref.Ref<boolean>;
+    readonly draining: Ref.Ref<boolean>;
+    readonly owns: Ref.Ref<boolean>;
+    readonly claims: Ref.Ref<Array<RegistrationClaim>>;
+    readonly claimsDown: Ref.Ref<boolean>;
+}
+
+/** Two action-group runners and a group-less runner, all initially marked healthy. */
+const initialRunners = (): Array<readonly [Runner, boolean]> => [
+    [
+        new Runner({
+            address: RunnerAddress.make({ host: 'a', port: 1 }),
+            groups: ['eventiva-actions'],
+            weight: 1,
+        }),
+        true,
+    ],
+    [
+        new Runner({
+            address: RunnerAddress.make({ host: 'b', port: 2 }),
+            groups: ['eventiva-actions'],
+            weight: 2,
+        }),
+        true,
+    ],
+    [
+        new Runner({
+            address: RunnerAddress.make({ host: 'empty', port: 3 }),
+            groups: [],
+            weight: 1
+        }),
+        true
+    ],
+];
+
+/**
+ * The real sharding service with ownership, drain and entity count under fixture control.
+ *
+ * @param f - The health fixture.
+ * @param owned - Whether this fixture owns any work for this sample.
+ * @returns A sharding layer that owns exactly shard three when `owned` holds.
+ */
+const controlledSharding = (f: HealthFixture, owned: boolean) =>
+    Layer.succeed(Sharding, {
+        ...f.real,
+        /** Expose exactly shard three when this fixture owns any work. */
+        hasShardId: (shard) => owned && shard.id === 3,
+        isShutdown: Ref.get(f.draining),
+        activeEntityCount: Effect.succeed(9),
+    });
+
+/**
+ * Runner liveness where runner A stays alive and runner B follows the fixture.
+ *
+ * @param f - The health fixture.
+ * @returns A runner health layer.
+ */
+const controlledHealth = (f: HealthFixture) =>
+    Layer.succeed(RunnerHealth.RunnerHealth, {
+        /** Keep runner A alive while allowing runner B to fail independently. */
+        isAlive: (address) =>
+            (address.host === 'a' ? Effect.succeed(true) : Ref.get(f.alive)),
+    });
+
+/**
+ * Membership storage whose reads fail on demand.
+ *
+ * @param f - The health fixture.
+ * @returns A runner storage layer over the in-memory store.
+ */
+const controlledMembership = (f: HealthFixture) =>
+    Layer.succeed(RunnerStorage.RunnerStorage, {
+        ...f.memory,
+        getRunners: Effect.gen(
+            /** Fail membership reads on demand rather than disguising outage as an empty cluster. */ function* () {
+                // Keep last-known membership intact so outage handling cannot pass as legitimate removal.
+                if (yield* Ref.get(f.unavailable))
+                    return yield* new PersistenceError({ cause: 'test-outage' });
+                return yield* Ref.get(f.registered);
+            }
+        ),
+    });
+
+/**
+ * Registration claims whose reads fail on demand.
+ *
+ * @param f - The health fixture.
+ * @returns A registrations layer reporting the current fingerprint.
+ */
+const controlledClaims = (f: HealthFixture) =>
+    Layer.succeed(ClusterRegistrations, {
+        fingerprint: Effect.succeed('current'),
+        claims: Effect.gen(
+            /** Fail claim reads on demand so a guard-table outage cannot pass as matching. */ function* () {
+                if (yield* Ref.get(f.claimsDown))
+                    return yield* new SqlError({ cause: 'test-outage' });
+                return yield* Ref.get(f.claims);
+            }
+        ),
+    });
+
+/** Sample the production status layer with the current fixture state and edition capacity target. */
+const healthSnapshot = (f: HealthFixture, edition: 'cloud' | 'community') =>
+    Effect.gen(
+        /** Bind controlled observation services while retaining the real sharding service's other members. */ function* () {
+            // Resample ownership for each layer so an earlier snapshot cannot hide later transitions.
+            const owned = yield* Ref.get(f.owns);
+            const layer = clusterStatus(
+                yield* Schema.decodeUnknown(DeploymentProfile)({ edition, shards: 4 })
+            ).pipe(
+                Layer.provide(controlledSharding(f, owned)),
+                Layer.provide(controlledHealth(f)),
+                Layer.provide(controlledMembership(f)),
+                Layer.provide(controlledClaims(f))
+            );
+            return yield* ClusterStatus.pipe(
+                Effect.flatMap(
+                    /** Evaluate the newly composed status service against current mutable fixture state. */ (
+                        s
+                    ) => s.snapshot
+                ),
+                Effect.provide(layer)
+            );
+        }
     );
+
+/** Preserve membership while withdrawing all stored health marks: each runner stays counted but unhealthy. */
+const withdrawHealth = (runners: ReadonlyArray<readonly [Runner, boolean]>) =>
+    runners.map(
+        /** Keep the runner, drop its health mark. */ ([
+            runner
+        ]) => [runner, false] as const
+    );
+
+/** Verify local metrics and group counts across independent health and membership failures. */
+const healthObservations = () =>
+    Effect.gen(
+        /**
+         * Vary liveness, ownership, drain, storage and registration-claim state against a controlled membership
+         * fixture. The group-less runner has no claim on purpose: only action-group members can be mismatched, and
+         * a differing or absent claim alone degrades an otherwise live, owning cluster.
+         */ function* () {
+            // Keep membership and transport liveness independently controllable to distinguish degraded from unavailable.
+            const context = yield* Layer.build(TestRunner.layer);
+            const claimA: RegistrationClaim = { address: 'a:1', fingerprint: 'current' };
+            const claimB: RegistrationClaim = { address: 'b:2', fingerprint: 'current' };
+            const matching = [claimA, claimB];
+            const f: HealthFixture = {
+                real: Context.get(context, Sharding),
+                memory: yield* RunnerStorage.makeMemory,
+                registered: yield* Ref.make(initialRunners()),
+                unavailable: yield* Ref.make(false),
+                alive: yield* Ref.make(true),
+                draining: yield* Ref.make(false),
+                owns: yield* Ref.make(true),
+                claims: yield* Ref.make(matching),
+                claimsDown: yield* Ref.make(false),
+            };
+            const { registered, unavailable, alive, draining, owns, claims, claimsDown } = f;
+            /** Sample one edition's status against the current fixture state. */
+            const snapshot = (edition: 'cloud' | 'community') => healthSnapshot(f, edition);
+            expect(yield* snapshot('cloud')).toMatchObject({
+                status: 'healthy',
+                registeredRunners: 2,
+                healthyRunners: 2,
+                mismatchedRunners: 0,
+                ownedShards: [3],
+                activeEntities: 9,
+                mailboxCapacity: 4096,
+                shardWeight: 1,
+            });
+            yield* Ref.set(claims, [claimA, { ...claimB, fingerprint: 'older' }]);
+            expect(yield* snapshot('cloud')).toMatchObject({
+                status: 'degraded',
+                healthyRunners: 2,
+                mismatchedRunners: 1,
+            });
+            yield* Ref.set(claims, [claimB]);
+            expect(yield* snapshot('community')).toMatchObject({ status: 'degraded', mismatchedRunners: 1 });
+            yield* Ref.set(claims, []);
+            expect(yield* snapshot('cloud')).toMatchObject({ status: 'degraded', mismatchedRunners: 2 });
+            yield* Ref.set(claims, matching);
+            yield* Ref.set(claimsDown, true);
+            expect(yield* snapshot('cloud')).toMatchObject({
+                status: 'unavailable',
+                registeredRunners: 0,
+                mismatchedRunners: 0,
+                ownedShards: [3],
+            });
+            yield* Ref.set(claimsDown, false);
+            expect(yield* snapshot('cloud')).toMatchObject({ status: 'healthy', mismatchedRunners: 0 });
+            yield* Ref.set(alive, false);
+            expect(yield* snapshot('cloud')).toMatchObject({ status: 'degraded', healthyRunners: 1 });
+            expect(yield* snapshot('community')).toMatchObject({ status: 'healthy', healthyRunners: 1 });
+            yield* Ref.update(registered, withdrawHealth);
+            expect(yield* snapshot('community')).toMatchObject({ status: 'degraded', healthyRunners: 0 });
+            yield* Ref.set(owns, false);
+            yield* Ref.set(draining, true);
+            expect(yield* snapshot('cloud')).toMatchObject({ status: 'draining', ownedShards: [] });
+            yield* Ref.set(unavailable, true);
+            expect(yield* snapshot('cloud')).toMatchObject({ status: 'unavailable', healthyRunners: 0 });
+        }
+    );
+
+describe('health observations, not availability promises', /** Register synthetic health observations without claiming deployment availability. */ () => {
+    it.scoped('reports actual counts, owned shards, degradation, drain and storage outage', healthObservations);
 });
 
 const servedTypes = ['EventivaAction', 'EventivaAgentRunControl-v1', 'Workflow/-/DurableClock', 'Workflow/Probe'];

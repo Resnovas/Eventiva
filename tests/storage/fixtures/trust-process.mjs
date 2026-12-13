@@ -88,11 +88,11 @@ if (role === 'worker') {
     const port = await replay(
         phase === 'before'
             ? new Proxy(sql, {
-                  get: (target, property, receiver) =>
+                  get: (connection, property, receiver) =>
                       property === 'withTransaction'
                           ? (effect) =>
                                 sql.withTransaction(effect.pipe(Effect.tap((audit) => barrier('before', audit))))
-                          : Reflect.get(target, property, receiver),
+                          : Reflect.get(connection, property, receiver),
               })
             : sql
     );
@@ -149,10 +149,10 @@ if (role === 'worker') {
             child.once('error', failed);
             child.once('exit', exited);
         });
-    const launch = (database, boundary, nonce) => {
+    const launch = (database, boundary, workerNonce) => {
         const child = fork(
             fileURLToPath(import.meta.url),
-            ['worker', dialect, database, boundary, ...(nonce ? [nonce] : [])],
+            ['worker', dialect, database, boundary, ...(workerNonce ? [workerNonce] : [])],
             {
                 execArgv: [],
                 stdio: ['ignore', 'inherit', 'inherit', 'ipc'],
@@ -174,6 +174,18 @@ if (role === 'worker') {
         const [, signal] = await exited;
         assert.equal(signal, 'SIGKILL');
         children.delete(child);
+    };
+    /** Check one race result: a winner carries only its audit id, every loser only a closed refusal reason. */
+    const isWinningResult = (message) => {
+        assert.equal(message.boundary, 'result');
+        if (Object.hasOwn(message.value, 'audit')) {
+            assert.deepEqual(Object.keys(message.value), ['audit']);
+            assert.match(message.value.audit, /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/);
+            return true;
+        }
+        assert.ok(['replay', 'unavailable'].includes(message.value.reason));
+        assert.deepEqual(message.value, { reason: message.value.reason });
+        return false;
     };
     let directory;
     try {
@@ -250,18 +262,7 @@ if (role === 'worker') {
             const results = contenders.map((worker) => nextMessage(worker.child));
             for (const worker of contenders) worker.child.send({ boundary: 'go' });
             const messages = await Promise.all(results);
-            const winners = [];
-            for (const [index, message] of messages.entries()) {
-                assert.equal(message.boundary, 'result');
-                if (Object.hasOwn(message.value, 'audit')) {
-                    assert.deepEqual(Object.keys(message.value), ['audit']);
-                    assert.match(message.value.audit, /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/);
-                    winners.push(index);
-                } else {
-                    assert.ok(['replay', 'unavailable'].includes(message.value.reason));
-                    assert.deepEqual(message.value, { reason: message.value.reason });
-                }
-            }
+            const winners = [...messages.keys()].filter((index) => isWinningResult(messages[index]));
             assert.equal(winners.length, 1);
             assert.deepEqual(
                 await Promise.all(contenders.map((worker) => worker.exited)),

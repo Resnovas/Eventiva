@@ -18,7 +18,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { explainedProjects, restrict } from './ci-tasks.mjs';
 
-test('a job runs only its own projects, and the catch-all job none of the others', /** Every project lands in exactly one test job. */ () => {
+await test('a job runs only its own projects, and the catch-all job none of the others', /** Every project lands in exactly one test job. */ () => {
     const all = ['@eventiva/client', '@eventiva/server', '@eventiva/storage-tests', '@eventiva/client'];
     assert.deepEqual(restrict(all, { projects: ['@eventiva/server'], exclude: [] }), ['@eventiva/server']);
     assert.deepEqual(restrict(all, { projects: [], exclude: ['@eventiva/server', '@eventiva/storage-tests'] }), [
@@ -27,7 +27,7 @@ test('a job runs only its own projects, and the catch-all job none of the others
     assert.deepEqual(restrict(['@eventiva/client'], { projects: ['@eventiva/server'], exclude: [] }), []);
 });
 
-test('affected task ids map to their projects, and an empty report to none', /** Read Nx's own explain output. */ () => {
+await test('affected task ids map to their projects, and an empty report to none', /** Read Nx's own explain output. */ () => {
     const report =
         'NX note\n{"affected":{"@eventiva/server:test":[],"@eventiva/server:cluster-conformance":[],"@eventiva/client:lint":[]}}';
     assert.deepEqual(explainedProjects(report), ['@eventiva/server', '@eventiva/server', '@eventiva/client']);

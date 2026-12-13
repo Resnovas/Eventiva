@@ -45,23 +45,24 @@ describe('client bootstrap', /** Verify registration observes readiness and reta
                         }
                     );
                     let released = 0;
+                    /**
+                     * Count actual finalization so returning immediately after registration fails this scenario.
+                     *
+                     * @returns An Effect that records the release.
+                     */
+                    const release = () =>
+                        Effect.sync(
+                            /** Observe scope disposal without replacing its release behavior. */ () => {
+                                released += 1;
+                            }
+                        );
                     const flags = Layer.scoped(
                         Flags,
                         Effect.acquireRelease(
                             Effect.zipRight(Deferred.succeed(acquiring, undefined), Deferred.await(ready)).pipe(
                                 Effect.zipRight(Effect.provide(Flags, FlagsSafeDefaults))
                             ),
-                            /**
-                             * Count actual finalization so returning immediately after registration fails this scenario.
-                             *
-                             * @returns An Effect that records the release.
-                             */
-                            () =>
-                                Effect.sync(
-                                    /** Observe scope disposal without replacing its release behavior. */ () => {
-                                        released += 1;
-                                    }
-                                )
+                            release
                         )
                     );
                     const fiber = Effect.runSync(
@@ -112,25 +113,23 @@ describe('client bootstrap', /** Verify registration observes readiness and reta
                     );
                     let registered = false;
                     let released = false;
+                    /**
+                     * Dispose even when initialization does not yield a service.
+                     *
+                     * @returns An Effect that records the release.
+                     */
+                    const release = () =>
+                        Effect.sync(
+                            /** Observe dependency release on failed acquisition. */ () => {
+                                released = true;
+                            }
+                        );
                     const flags = Layer.scoped(
                         Flags,
                         Effect.gen(
                             /** Acquire a dependency before simulating a fatal initialization failure. */ function* () {
                                 // Partial acquisition is intentional: the regression concerns release on failed startup.
-                                yield* Effect.acquireRelease(
-                                    Effect.void,
-                                    /**
-                                     * Dispose even when initialization does not yield a service.
-                                     *
-                                     * @returns An Effect that records the release.
-                                     */
-                                    () =>
-                                        Effect.sync(
-                                            /** Observe dependency release on failed acquisition. */ () => {
-                                                released = true;
-                                            }
-                                        )
-                                );
+                                yield* Effect.acquireRelease(Effect.void, release);
                                 return yield* Effect.fail('synthetic-startup-failure');
                             }
                         )

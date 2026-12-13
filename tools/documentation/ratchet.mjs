@@ -187,6 +187,57 @@ const inventoryDocument = (root, ledger) => {
 };
 
 /**
+ * Check a ledger's header: exactly the expected keys, version 1, a full initial base SHA, the recorded authority and an
+ * entries array.
+ *
+ * @param {any} ledger - A parsed debt ledger.
+ * @returns {boolean} Whether the header is well formed.
+ */
+const isValidLedgerHeader = (ledger) =>
+    Boolean(ledger) &&
+    Object.keys(ledger).sort().join() === ['version', 'initialBase', 'authority', 'entries'].sort().join() &&
+    ledger.version === 1 &&
+    /^[a-f0-9]{40}$/.test(ledger.initialBase) &&
+    ledger.authority === 'Jonathan, 2026-11-17: reviewed documentation debt ratchet; tracked under EVE-13/EVE-261' &&
+    Array.isArray(ledger.entries);
+
+/**
+ * Check that an entry's file is an editable TypeScript path with only plain segments and no wildcard characters.
+ *
+ * @param {string} file - The entry's repository-relative file.
+ * @returns {boolean} Whether the path is exact and in scope.
+ */
+const isExactSourcePath = (file) =>
+    isEditableTypeScript(file) &&
+    !file.split('/').some(
+        /**
+         * Reject empty, current-directory and parent-directory path segments.
+         *
+         * @param {string} part - One segment of the entry's file path.
+         * @returns {boolean} Whether the segment is not a plain name.
+         */
+        (part) => ['.', '..', ''].includes(part)
+    ) &&
+    !/[\\*?[\]]/.test(file);
+
+/**
+ * Check one ledger entry: exactly the ledger keys, a fingerprint id, an exact source path, a positive line, a known
+ * rule and string kind and name.
+ *
+ * @param {any} entry - One ledger entry.
+ * @returns {boolean} Whether the entry is well formed.
+ */
+const isValidLedgerEntry = (entry) =>
+    Object.keys(entry).sort().join() === [...entryKeys].sort().join() &&
+    /^[a-f0-9]{64}:\d+$/.test(entry.id) &&
+    isExactSourcePath(entry.file) &&
+    Number.isInteger(entry.line) &&
+    entry.line >= 1 &&
+    rules.includes(entry.rule) &&
+    typeof entry.kind === 'string' &&
+    typeof entry.name === 'string';
+
+/**
  * Exact entries only: no patterns, parse-error exemptions, duplicate identities or unrecognized fields.
  * An invalid header or entry raises an error.
  *
@@ -197,43 +248,101 @@ const inventoryDocument = (root, ledger) => {
  * const ledger = validateLedger(JSON.parse(readFileSync('tools/documentation/debt.json', 'utf8')));
  */
 export const validateLedger = (ledger) => {
-    if (
-        !ledger ||
-        Object.keys(ledger).sort().join() !== ['version', 'initialBase', 'authority', 'entries'].sort().join() ||
-        ledger.version !== 1 ||
-        !/^[a-f0-9]{40}$/.test(ledger.initialBase) ||
-        ledger.authority !==
-            'Jonathan, 2026-11-17: reviewed documentation debt ratchet; tracked under EVE-13/EVE-261' ||
-        !Array.isArray(ledger.entries)
-    )
-        throw new Error('Invalid documentation debt ledger header');
+    if (!isValidLedgerHeader(ledger)) throw new Error('Invalid documentation debt ledger header');
     const seen = new Set();
     for (const entry of ledger.entries) {
-        if (
-            Object.keys(entry).sort().join() !== [...entryKeys].sort().join() ||
-            !/^[a-f0-9]{64}:\d+$/.test(entry.id) ||
-            !isEditableTypeScript(entry.file) ||
-            entry.file.split('/').some(
-                /**
-                 * Reject empty, current-directory and parent-directory path segments.
-                 *
-                 * @param {string} part - One segment of the entry's file path.
-                 * @returns {boolean} Whether the segment is not a plain name.
-                 */
-                (part) => ['.', '..', ''].includes(part)
-            ) ||
-            /[\\*?[\]]/.test(entry.file) ||
-            !Number.isInteger(entry.line) ||
-            entry.line < 1 ||
-            !rules.includes(entry.rule) ||
-            typeof entry.kind !== 'string' ||
-            typeof entry.name !== 'string' ||
-            seen.has(entry.id)
-        )
+        if (!isValidLedgerEntry(entry) || seen.has(entry.id))
             throw new Error('Invalid, duplicate or wildcard documentation debt entry');
         seen.add(entry.id);
     }
     return ledger;
+};
+
+/**
+ * Key entries by fingerprint.
+ *
+ * @param {{ id: string }[]} entries - Ledger entries or findings.
+ * @returns {Map<string, string>} Each fingerprint's debt identity.
+ */
+const identities = (entries) =>
+    new Map(
+        entries.map(
+            /**
+             * Key one entry by its fingerprint.
+             *
+             * @param {{ id: string }} entry - One ledger entry or finding.
+             * @returns {[string, string]} The fingerprint and the entry's debt identity.
+             */
+            (entry) => [entry.id, identity(entry)]
+        )
+    );
+
+/**
+ * Report candidate ledger entries that trusted history did not allow, or that no current finding still matches.
+ *
+ * @param {object[]} entries - The candidate ledger's entries.
+ * @param {Map<string, string>} allowed - Trusted debt identities by fingerprint.
+ * @param {Map<string, string>} actual - Current finding identities by fingerprint.
+ * @returns {string[]} One message per added, mutated, resolved or stale entry.
+ */
+const ledgerErrors = (entries, allowed, actual) => {
+    const errors = [];
+    for (const entry of entries) {
+        if (allowed.get(entry.id) !== identity(entry))
+            errors.push(`Debt addition or mutation: ${entry.file}:${entry.line} ${entry.rule}`);
+        if (actual.get(entry.id) !== identity(entry))
+            errors.push(`Resolved/stale debt must be removed: ${entry.file}:${entry.line} ${entry.rule}`);
+    }
+    return errors;
+};
+
+/**
+ * Report blocking findings the candidate ledger does not record, and any inside an added line range.
+ *
+ * @param {object[]} findings - Current findings.
+ * @param {Map<string, string>} recorded - Candidate ledger identities by fingerprint.
+ * @param {Map<string, [number, number][]>} added - Added line ranges per changed file.
+ * @returns {string[]} One message per new, changed or freshly added undocumented declaration.
+ */
+const findingErrors = (findings, recorded, added) => {
+    const errors = [];
+    for (const finding of findings) {
+        if (!blocking(finding)) continue;
+        if (finding.rule === 'parse-error' || recorded.get(finding.id) !== identity(finding))
+            errors.push(`New or changed undocumented syntax: ${finding.file}:${finding.line} ${finding.rule}`);
+        if (
+            (added.get(finding.file) ?? []).some(
+                /**
+                 * Detect whether the finding sits inside an added line range.
+                 *
+                 * @param {[number, number]} range - The first and last added line, inclusive.
+                 * @returns {boolean} Whether the finding's line falls within the range.
+                 */
+                (range) => finding.line >= range[0] && finding.line <= range[1]
+            )
+        )
+            errors.push(`Changed source must comply immediately: ${finding.file}:${finding.line} ${finding.rule}`);
+    }
+    return errors;
+};
+
+/**
+ * Report touched files with debt that did not reduce it.
+ *
+ * @param {string[]} touched - Files changed since the trusted base.
+ * @param {object[]} previousFindings - Findings at the trusted base.
+ * @param {object[]} findings - Current findings.
+ * @returns {string[]} One message per touched file whose blocking debt did not fall.
+ */
+const touchedErrors = (touched, previousFindings, findings) => {
+    const errors = [];
+    for (const file of touched) {
+        const before = count(previousFindings, file);
+        const after = count(findings, file);
+        if (before > 0 && after >= before)
+            errors.push(`Touched file must reduce debt: ${file} (${before} -> ${after})`);
+    }
+    return errors;
 };
 
 /**
@@ -266,70 +375,12 @@ export const evaluate = ({
         if (ledger.initialBase !== previousLedger.initialBase || ledger.authority !== previousLedger.authority)
             throw new Error('Documentation ledger provenance cannot be rewritten');
     }
-    const allowed = new Map(
-        (previousLedger?.entries ?? previousFindings).map(
-            /**
-             * Key a trusted entry by its fingerprint.
-             *
-             * @param {{ id: string }} entry - One trusted ledger entry or base finding.
-             * @returns {[string, string]} The fingerprint and the entry's debt identity.
-             */
-            (entry) => [entry.id, identity(entry)]
-        )
-    );
-    const actual = new Map(
-        findings.map(
-            /**
-             * Key a current finding by its fingerprint.
-             *
-             * @param {{ id: string }} entry - One current finding.
-             * @returns {[string, string]} The fingerprint and the finding's debt identity.
-             */
-            (entry) => [entry.id, identity(entry)]
-        )
-    );
-    const recorded = new Map(
-        ledger.entries.map(
-            /**
-             * Key a candidate ledger entry by its fingerprint.
-             *
-             * @param {{ id: string }} entry - One candidate ledger entry.
-             * @returns {[string, string]} The fingerprint and the entry's debt identity.
-             */
-            (entry) => [entry.id, identity(entry)]
-        )
-    );
-    const errors = [];
-    for (const entry of ledger.entries) {
-        if (allowed.get(entry.id) !== identity(entry))
-            errors.push(`Debt addition or mutation: ${entry.file}:${entry.line} ${entry.rule}`);
-        if (actual.get(entry.id) !== identity(entry))
-            errors.push(`Resolved/stale debt must be removed: ${entry.file}:${entry.line} ${entry.rule}`);
-    }
-    for (const finding of findings) {
-        if (!blocking(finding)) continue;
-        if (finding.rule === 'parse-error' || recorded.get(finding.id) !== identity(finding))
-            errors.push(`New or changed undocumented syntax: ${finding.file}:${finding.line} ${finding.rule}`);
-        if (
-            (added.get(finding.file) ?? []).some(
-                /**
-                 * Detect whether the finding sits inside an added line range.
-                 *
-                 * @param {[number, number]} range - The first and last added line, inclusive.
-                 * @returns {boolean} Whether the finding's line falls within the range.
-                 */
-                (range) => finding.line >= range[0] && finding.line <= range[1]
-            )
-        )
-            errors.push(`Changed source must comply immediately: ${finding.file}:${finding.line} ${finding.rule}`);
-    }
-    for (const file of touched) {
-        const before = count(previousFindings, file);
-        const after = count(findings, file);
-        if (before > 0 && after >= before)
-            errors.push(`Touched file must reduce debt: ${file} (${before} -> ${after})`);
-    }
-    return errors;
+    const allowed = identities(previousLedger?.entries ?? previousFindings);
+    return [
+        ...ledgerErrors(ledger.entries, allowed, identities(findings)),
+        ...findingErrors(findings, identities(ledger.entries), added),
+        ...touchedErrors(touched, previousFindings, findings),
+    ];
 };
 
 /**
@@ -363,6 +414,109 @@ export const addedRanges = (diff) =>
         );
 
 /**
+ * Serialize every entry field except the fingerprint.
+ *
+ * @param {object} entry - One finding.
+ * @returns {string} A JSON key for the finding's metadata.
+ */
+const metadata = (entry) =>
+    JSON.stringify(
+        entryKeys
+            .filter(
+                /**
+                 * Leave out the fingerprint field.
+                 *
+                 * @param {string} key - One entry field name.
+                 * @returns {boolean} Whether the field is not `id`.
+                 */
+                (key) => key !== 'id'
+            )
+            .map(
+                /**
+                 * Read one field from the finding.
+                 *
+                 * @param {string} key - One entry field name.
+                 * @returns {unknown} The finding's value for that field.
+                 */
+                (key) => entry[key]
+            )
+    );
+
+/**
+ * Detect a pairing that is one-sided or reuses a fingerprint already paired.
+ *
+ * @param {{ id?: string }} current - The canonical finding.
+ * @param {{ id?: string }} previous - The legacy finding at the same position.
+ * @param {{ legacy: Map<string, object>, canonical: Map<string, object> }} pairs - Pairings so far.
+ * @returns {boolean} Whether the pairing cannot be trusted.
+ */
+const isAmbiguousPair = (current, previous, pairs) =>
+    !current.id || !previous.id || pairs.legacy.has(previous.id) || pairs.canonical.has(current.id);
+
+/**
+ * Inspect one base file with both fingerprints and pair each legacy id with its canonical finding.
+ * A change in finding count, metadata or order, or an ambiguous pairing, raises an error.
+ *
+ * @param {string} file - The repository-relative path.
+ * @param {string} text - The file's text at the trusted base.
+ * @param {{ legacy: Map<string, object>, canonical: Map<string, object>, changes: object[] }} pairs - Pairings so far:
+ * canonical findings by legacy and by canonical id, and every changed fingerprint.
+ * @returns {object[]} The file's canonical findings.
+ */
+const reconcileFile = (file, text, pairs) => {
+    const canonical = inspectSource(file, text);
+    const legacy = inspectSource(file, text, { internalLegacyFingerprint: true });
+    if (canonical.length !== legacy.length) throw new Error('Fingerprint reconciliation changed finding count');
+    for (const [index, current] of canonical.entries()) {
+        const previous = legacy[index];
+        if (metadata(current) !== metadata(previous))
+            throw new Error('Fingerprint reconciliation changed finding metadata or order');
+        if (!current.id && !previous.id) continue;
+        if (isAmbiguousPair(current, previous, pairs)) throw new Error('Ambiguous fingerprint reconciliation');
+        pairs.legacy.set(previous.id, current);
+        pairs.canonical.set(current.id, current);
+        if (previous.id !== current.id) pairs.changes.push({ previous, current });
+    }
+    return canonical;
+};
+
+/**
+ * Build the ledger normalizer for one trusted base's fingerprint pairings.
+ *
+ * @param {{ legacy: Map<string, object>, canonical: Map<string, object> }} pairs - Canonical findings by legacy and by
+ * canonical id.
+ * @returns {(ledger: object) => object} A function rewriting a ledger's legacy fingerprints to their canonical form.
+ */
+const ledgerNormalizer =
+    (pairs) =>
+    /**
+     * Rewrite legacy fingerprints in a ledger to their canonical form without changing any other field.
+     * A rewrite that would reassign declaration metadata raises an error.
+     *
+     * @param {{ entries: { id: string }[] }} ledger - A parsed debt ledger.
+     * @returns {{ entries: { id: string }[] }} A validated ledger with canonical fingerprints.
+     */
+    (ledger) => {
+        validateLedger(ledger);
+        const entries = ledger.entries.map(
+            /**
+             * Replace one entry's fingerprint with its canonical counterpart, when one exists.
+             *
+             * @param {{ id: string }} entry - One ledger entry.
+             * @returns {{ id: string }} The entry with its canonical fingerprint.
+             */
+            (entry) => {
+                const current = pairs.legacy.get(entry.id) ?? pairs.canonical.get(entry.id);
+                if (!current) return entry;
+                if (identity({ ...entry, id: current.id }) !== identity(current))
+                    throw new Error('Fingerprint reconciliation cannot reassign declaration metadata');
+                return { ...entry, id: current.id };
+            }
+        );
+        return validateLedger({ ...ledger, entries });
+    };
+
+/**
  * Load an explicit trusted commit, its original source inventory and original ledger, never candidate-edited baselines.
  * An untrusted base, a non-ancestor base or an ambiguous fingerprint reconciliation raises an error.
  *
@@ -393,85 +547,14 @@ export const history = (root, input) => {
     git(['merge-base', '--is-ancestor', base, 'HEAD']);
     const paths = git(['ls-tree', '-rz', '--name-only', base]).split('\0');
     const previousFindings = [];
-    const legacyPairs = new Map();
-    const canonicalPairs = new Map();
-    const fingerprintChanges = [];
-    for (const file of paths.filter(isEditableTypeScript)) {
-        const text = git(['show', `${base}:${file}`]);
-        const canonical = inspectSource(file, text);
-        const legacy = inspectSource(file, text, { internalLegacyFingerprint: true });
-        if (canonical.length !== legacy.length) throw new Error('Fingerprint reconciliation changed finding count');
-        for (const [index, current] of canonical.entries()) {
-            const previous = legacy[index];
-            /**
-             * Serialize every entry field except the fingerprint.
-             *
-             * @param {object} entry - One finding.
-             * @returns {string} A JSON key for the finding's metadata.
-             */
-            const metadata = (entry) =>
-                JSON.stringify(
-                    entryKeys
-                        .filter(
-                            /**
-                             * Leave out the fingerprint field.
-                             *
-                             * @param {string} key - One entry field name.
-                             * @returns {boolean} Whether the field is not `id`.
-                             */
-                            (key) => key !== 'id'
-                        )
-                        .map(
-                            /**
-                             * Read one field from the finding.
-                             *
-                             * @param {string} key - One entry field name.
-                             * @returns {unknown} The finding's value for that field.
-                             */
-                            (key) => entry[key]
-                        )
-                );
-            if (metadata(current) !== metadata(previous))
-                throw new Error('Fingerprint reconciliation changed finding metadata or order');
-            if (!current.id && !previous.id) continue;
-            if (!current.id || !previous.id || legacyPairs.has(previous.id) || canonicalPairs.has(current.id))
-                throw new Error('Ambiguous fingerprint reconciliation');
-            legacyPairs.set(previous.id, current);
-            canonicalPairs.set(current.id, current);
-            if (previous.id !== current.id) fingerprintChanges.push({ previous, current });
-        }
-        previousFindings.push(...canonical);
-    }
-    for (const [id, current] of legacyPairs) {
-        if (canonicalPairs.has(id) && canonicalPairs.get(id).id !== current.id)
+    const pairs = { legacy: new Map(), canonical: new Map(), changes: [] };
+    for (const file of paths.filter(isEditableTypeScript))
+        previousFindings.push(...reconcileFile(file, git(['show', `${base}:${file}`]), pairs));
+    for (const [id, current] of pairs.legacy) {
+        if (pairs.canonical.has(id) && pairs.canonical.get(id).id !== current.id)
             throw new Error('Overlapping legacy and canonical fingerprint identities');
     }
-    /**
-     * Rewrite legacy fingerprints in a ledger to their canonical form without changing any other field.
-     * A rewrite that would reassign declaration metadata raises an error.
-     *
-     * @param {{ entries: { id: string }[] }} ledger - A parsed debt ledger.
-     * @returns {{ entries: { id: string }[] }} A validated ledger with canonical fingerprints.
-     */
-    const normalizeLedger = (ledger) => {
-        validateLedger(ledger);
-        const entries = ledger.entries.map(
-            /**
-             * Replace one entry's fingerprint with its canonical counterpart, when one exists.
-             *
-             * @param {{ id: string }} entry - One ledger entry.
-             * @returns {{ id: string }} The entry with its canonical fingerprint.
-             */
-            (entry) => {
-                const current = legacyPairs.get(entry.id) ?? canonicalPairs.get(entry.id);
-                if (!current) return entry;
-                if (identity({ ...entry, id: current.id }) !== identity(current))
-                    throw new Error('Fingerprint reconciliation cannot reassign declaration metadata');
-                return { ...entry, id: current.id };
-            }
-        );
-        return validateLedger({ ...ledger, entries });
-    };
+    const normalizeLedger = ledgerNormalizer(pairs);
     const previousLedger = paths.includes(ledgerPath)
         ? normalizeLedger(JSON.parse(git(['show', `${base}:${ledgerPath}`])))
         : null;
@@ -492,7 +575,15 @@ export const history = (root, input) => {
             (file) => [file, addedRanges(git(['diff', '--no-ext-diff', '--unified=0', base, '--', file]))]
         )
     );
-    return { base, previousFindings, previousLedger, touched, added, normalizeLedger, fingerprintChanges };
+    return {
+        base,
+        previousFindings,
+        previousLedger,
+        touched,
+        added,
+        normalizeLedger,
+        fingerprintChanges: pairs.changes,
+    };
 };
 
 /**

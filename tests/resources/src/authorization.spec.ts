@@ -69,16 +69,16 @@ type Contact = Effect.Effect.Success<ReturnType<typeof base>>;
  * @param api - The bound resource service.
  * @param resource - The active contact declaration.
  * @param operation - The public operation to exercise.
- * @param target - The record the read, update and history calls address.
- * @param fresh - The new record id the create and transaction calls insert.
+ * @param records - The record ids the call uses.
+ * @param records.target - The record the read, update and history calls address.
+ * @param records.fresh - The new record id the create and transaction calls insert.
  * @returns The operation with its success value discarded.
  */
 const call = (
     api: Resources['Type'],
     resource: Contact,
     operation: (typeof operations)[number],
-    target: string,
-    fresh: string
+    { target, fresh }: { readonly target: string; readonly fresh: string }
 ): Effect.Effect<void, ResourceFailure, ResourceScope> => {
     switch (operation) {
         case 'get':
@@ -95,6 +95,23 @@ const call = (
             return api.transaction(api.create(resource, fresh, { ...data, name: canary })).pipe(Effect.asVoid);
     }
 };
+
+/**
+ * Restore the caller's original grants for the next scenario.
+ *
+ * @param grants - The mutable grant table the bound service consults.
+ * @param original - The caller's original grants, or undefined when the caller had none.
+ * @returns An Effect that reinstates the captured grant set.
+ */
+const restoreGrants = (
+    grants: Map<string, ReadonlySet<ResourceOperation>>,
+    original: ReadonlySet<ResourceOperation> | undefined
+) =>
+    Effect.sync(
+        /** Reinstate the caller grant set captured before this scenario. */ () => {
+            if (original) grants.set(caller.subject, original);
+        }
+    );
 
 for (const dialect of dialects)
     describe(
@@ -154,14 +171,14 @@ for (const dialect of dialects)
                                         statements: statements.counter.statements,
                                     });
                                     const control = counts();
-                                    yield* auth(call(api, resource, operation, id(11), id(20)));
+                                    yield* auth(call(api, resource, operation, { target: id(11), fresh: id(20) }));
                                     expect(watched.calls.driver).toBeGreaterThan(control.driver);
                                     expect(statements.counter.statements).toBeGreaterThan(control.statements);
                                     if (required[operation] === 'write' || operation === 'transaction')
                                         expect(watched.calls.transactions).toBeGreaterThan(control.transactions);
                                     const before = yield* rows(sql, observedTables);
                                     expect(before['resource_record']?.join()).toContain(canary);
-                                    const target = call(api, resource, operation, seeded, id(30));
+                                    const target = call(api, resource, operation, { target: seeded, fresh: id(30) });
                                     /**
                                      * Temporarily replace the fixture grant set for one denial, restoring it even on failure.
                                      *
@@ -195,12 +212,7 @@ for (const dialect of dialects)
                                              * @param original - The caller's original grants.
                                              * @returns An Effect that restores them.
                                              */
-                                            (original) =>
-                                                Effect.sync(
-                                                    /** Reinstate the caller grant set captured before this scenario. */ () => {
-                                                        if (original) grants.set(caller.subject, original);
-                                                    }
-                                                )
+                                            (original) => restoreGrants(grants, original)
                                         );
                                     const narrowed = new Set(
                                         permissions.filter(
@@ -271,7 +283,7 @@ for (const dialect of dialects)
                                     grants.set(caller.subject, narrowed);
                                     const other = required[operation] === 'read' ? 'history' : 'get';
                                     const allowed = counts();
-                                    yield* auth(call(api, resource, other, seeded, id(40)));
+                                    yield* auth(call(api, resource, other, { target: seeded, fresh: id(40) }));
                                     expect(watched.calls.driver).toBeGreaterThan(allowed.driver);
                                 }
                             )

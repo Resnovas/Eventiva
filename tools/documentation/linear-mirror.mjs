@@ -217,17 +217,11 @@ const exactKeys = (object, keys) => {
 };
 
 /**
- * Validate the owner-authorized issue mirror; unrelated raw fields and credential-shaped values fail closed.
+ * Check the snapshot's top-level fields and its supported version, team, publication mode and capture date.
  *
- * Throws on an unsupported policy, incomplete or mismatched enumeration, unexpected fields, unsafe URLs or credential-shaped text.
- *
- * @since 0.0.1
- * @param {object} snapshot - A parsed `linear-snapshot.json` value.
- * @returns {object} The same snapshot, once every check passes.
- * @example
- * const snapshot = validateSnapshot(JSON.parse(readFileSync('tools/documentation/linear-snapshot.json', 'utf8')));
+ * @param {object} snapshot - A parsed snapshot.
  */
-export const validateSnapshot = (snapshot) => {
+const validateHeader = (snapshot) => {
     exactKeys(snapshot, ['version', 'team', 'capturedOn', 'enumeratedAt', 'publication', 'enumeration', 'issues']);
     nullableText(snapshot.enumeratedAt);
     if (
@@ -237,6 +231,14 @@ export const validateSnapshot = (snapshot) => {
         !/^\d{4}-\d{2}-\d{2}$/.test(snapshot.capturedOn)
     )
         throw new Error('Unsupported snapshot policy');
+};
+
+/**
+ * Check that both enumerations are terminal, include archived issues, agree with each other and match the mirrored issues.
+ *
+ * @param {object} snapshot - A parsed snapshot whose header has been checked.
+ */
+const validateEnumeration = (snapshot) => {
     exactKeys(snapshot.enumeration, [
         'includeArchived',
         'firstIds',
@@ -257,116 +259,154 @@ export const validateSnapshot = (snapshot) => {
         if (new Set(values).size !== values.length || digest(values) !== digest(sets[0]))
             throw new Error('Issue count or identifier set differs between enumerations/details');
     }
-    const mirrored = snapshot.issues.map(
-        /**
-         * Read a mirrored issue's identifier.
-         *
-         * @param {{ id: string }} issue - One mirrored issue.
-         * @returns {string} Its identifier.
-         */
-        (issue) => issue.id
-    );
+    const mirrored = snapshot.issues.map(issueId);
     if (new Set(mirrored).size !== mirrored.length || digest(mirrored) !== digest(sets[0].filter(includedIssue)))
         throw new Error('Issue count or identifier set differs between enumerations/details');
-    for (const issue of snapshot.issues) {
-        exactKeys(issue, issueKeys);
-        id(issue.id);
-        for (const key of ['title', 'status', 'statusType', 'updatedAt', 'url']) text(issue[key]);
-        if (
-            !/^https:\/\/linear\.app\/resnovas\/issue\/EVE-\d+(?:\/[^\s]*)?$/.test(issue.url) ||
-            (!issue.url.includes(`/issue/${issue.id}/`) && !issue.url.endsWith(`/issue/${issue.id}`))
-        )
-            throw new Error('Unsafe or mismatched source URL');
-        issue.labels.forEach(text);
-        nullableText(issue.project);
-        nullableText(issue.archivedAt);
-        if (issue.parentId !== null) id(issue.parentId);
-        exactKeys(issue.priority, ['value', 'name']);
-        if (!Number.isInteger(issue.priority.value) || issue.priority.value < 0 || issue.priority.value > 4)
-            throw new Error('Invalid priority');
-        text(issue.priority.name);
-        publishable(issue.description);
-        const commentIds = new Set();
-        for (const comment of issue.comments) {
-            exactKeys(comment, [
-                'id',
-                'body',
-                'author',
-                'onBehalfOf',
-                'createdAt',
-                'updatedAt',
-                'parentId',
-                'quotedText',
-                'resolvedAt',
-                'attachments',
-            ]);
-            for (const key of ['id', 'createdAt', 'updatedAt']) text(comment[key]);
-            for (const key of ['author', 'onBehalfOf', 'parentId', 'resolvedAt']) nullableText(comment[key]);
-            publishable(comment.body);
-            publishable(comment.quotedText);
-            comment.attachments.forEach(text);
-            if (commentIds.has(comment.id)) throw new Error('Duplicate comment identifier');
-            commentIds.add(comment.id);
-        }
-        exactKeys(issue.relations, relationKeys);
-        for (const key of relationKeys) {
-            const values =
-                key === 'duplicateOf'
-                    ? issue.relations[key] === null
-                        ? []
-                        : [issue.relations[key]]
-                    : issue.relations[key];
-            values.forEach(id);
-        }
-    }
+};
+
+/**
+ * Check that an issue URL is a Linear Resnovas issue link that names the issue itself.
+ *
+ * @param {{ id: string, url: string }} issue - One mirrored issue.
+ * @returns {boolean} Whether the URL is safe to publish for this issue.
+ */
+const isSafeIssueUrl = (issue) =>
+    /^https:\/\/linear\.app\/resnovas\/issue\/EVE-\d+(?:\/[^\s]*)?$/.test(issue.url) &&
+    (issue.url.includes(`/issue/${issue.id}/`) || issue.url.endsWith(`/issue/${issue.id}`));
+
+/**
+ * Check one issue's identity, scalar fields, source URL, labels, project, archive time, parent and priority.
+ *
+ * @param {object} issue - One mirrored issue with exactly the published keys.
+ */
+const validateIssueFields = (issue) => {
+    id(issue.id);
+    for (const key of ['title', 'status', 'statusType', 'updatedAt', 'url']) text(issue[key]);
+    if (!isSafeIssueUrl(issue)) throw new Error('Unsafe or mismatched source URL');
+    issue.labels.forEach(text);
+    nullableText(issue.project);
+    nullableText(issue.archivedAt);
+    if (issue.parentId !== null) id(issue.parentId);
+    exactKeys(issue.priority, ['value', 'name']);
+    if (!Number.isInteger(issue.priority.value) || issue.priority.value < 0 || issue.priority.value > 4)
+        throw new Error('Invalid priority');
+    text(issue.priority.name);
+};
+
+/**
+ * Check one comment's fields and publishable text, and record its id so a repeat fails.
+ *
+ * @param {object} comment - One published comment.
+ * @param {Set<string>} commentIds - The comment ids already seen on the same issue.
+ */
+const validateComment = (comment, commentIds) => {
+    exactKeys(comment, [
+        'id',
+        'body',
+        'author',
+        'onBehalfOf',
+        'createdAt',
+        'updatedAt',
+        'parentId',
+        'quotedText',
+        'resolvedAt',
+        'attachments',
+    ]);
+    for (const key of ['id', 'createdAt', 'updatedAt']) text(comment[key]);
+    for (const key of ['author', 'onBehalfOf', 'parentId', 'resolvedAt']) nullableText(comment[key]);
+    publishable(comment.body);
+    publishable(comment.quotedText);
+    comment.attachments.forEach(text);
+    if (commentIds.has(comment.id)) throw new Error('Duplicate comment identifier');
+    commentIds.add(comment.id);
+};
+
+/**
+ * List the identifiers one relation kind holds: the single duplicate target, or the related issue list.
+ *
+ * @param {object} relations - One issue's published relations.
+ * @param {string} key - One relation key.
+ * @returns {unknown[]} The identifiers to validate.
+ */
+const relationValues = (relations, key) => {
+    if (key !== 'duplicateOf') return relations[key];
+    return relations[key] === null ? [] : [relations[key]];
+};
+
+/**
+ * Check one mirrored issue: exact keys, fields, publishable description, unique valid comments and relation identifiers.
+ *
+ * @param {object} issue - One mirrored issue.
+ */
+const validateIssue = (issue) => {
+    exactKeys(issue, issueKeys);
+    validateIssueFields(issue);
+    publishable(issue.description);
+    const commentIds = new Set();
+    for (const comment of issue.comments) validateComment(comment, commentIds);
+    exactKeys(issue.relations, relationKeys);
+    for (const key of relationKeys) relationValues(issue.relations, key).forEach(id);
+};
+
+/**
+ * Validate the owner-authorized issue mirror; unrelated raw fields and credential-shaped values fail closed.
+ *
+ * Throws on an unsupported policy, incomplete or mismatched enumeration, unexpected fields, unsafe URLs or credential-shaped text.
+ *
+ * @since 0.0.1
+ * @param {object} snapshot - A parsed `linear-snapshot.json` value.
+ * @returns {object} The same snapshot, once every check passes.
+ * @example
+ * const snapshot = validateSnapshot(JSON.parse(readFileSync('tools/documentation/linear-snapshot.json', 'utf8')));
+ */
+export const validateSnapshot = (snapshot) => {
+    validateHeader(snapshot);
+    validateEnumeration(snapshot);
+    for (const issue of snapshot.issues) validateIssue(issue);
     return snapshot;
 };
 
 /**
- * Strip private fields at acquisition, and cross-check independently paginated accessible issue sets.
+ * Select the acquisition records of one kind, in acquisition order.
  *
- * Throws on duplicate details, missing terminal enumeration evidence or incomplete comment pagination.
- *
- * @since 0.0.1
- * @param {object[]} records - Acquisition records: issue pages, the enumeration, the independent count, details, refreshes and comment pages.
- * @param {string} capturedOn - The capture date, `YYYY-MM-DD`.
- * @returns {object} The validated, deterministically ordered snapshot.
- * @example
- * const snapshot = normalizeAcquisition(records, '2026-11-21');
+ * @param {Array<{ kind: string }>} records - Acquisition records.
+ * @param {string} kind - The record kind, such as `issue-page`.
+ * @returns {object[]} The records of that kind.
  */
-export const normalizeAcquisition = (records, capturedOn) => {
-    const enumeration = records
-        .filter(
-            /**
-             * Keep issue-enumeration records.
-             *
-             * @param {{ kind: string }} record - One acquisition record.
-             * @returns {boolean} Whether it is an `issue-enumeration` record.
-             */
-            (record) => record.kind === 'issue-enumeration'
-        )
-        .at(-1);
-    const pages =
-        enumeration?.pages ??
-        records
-            .filter(
-                /**
-                 * Keep issue-page records.
-                 *
-                 * @param {{ kind: string }} record - One acquisition record.
-                 * @returns {boolean} Whether it is an `issue-page` record.
-                 */
-                (record) => record.kind === 'issue-page'
-            )
-            .map(
-                /**
-                 * Extract an issue-page record's page.
-                 *
-                 * @param {{ page: object }} record - One `issue-page` record.
-                 * @returns {object} Its page.
-                 */
-                (record) => record.page
-            );
+const ofKind = (records, kind) =>
+    records.filter(
+        /**
+         * Keep records of the requested kind.
+         *
+         * @param {{ kind: string }} record - One acquisition record.
+         * @returns {boolean} Whether it has the requested kind.
+         */
+        (record) => record.kind === kind
+    );
+
+/**
+ * Extract a page-carrying record's page.
+ *
+ * @param {{ page: object }} record - One `issue-page` or `comment-page` record.
+ * @returns {object} Its page.
+ */
+const pageOf = (record) => record.page;
+
+/**
+ * Detect a non-final page that does not continue with a cursor.
+ *
+ * @param {{ hasNextPage: boolean, cursor?: string | null }} page - One enumeration or comment page before the last.
+ * @returns {boolean} Whether the page breaks the pagination chain.
+ */
+const breaksChain = (page) => page.hasNextPage !== true || !page.cursor;
+
+/**
+ * Collect one detail per issue, rejecting repeated details and letting explicit refresh records replace them.
+ *
+ * @param {Array<{ kind: string }>} records - Acquisition records.
+ * @returns {object[]} The detail or refresh record of each issue, in first-acquired order.
+ */
+const acquiredDetails = (records) => {
     const originalDetails = records.flatMap(
         /**
          * Expand detail batches and single details into one list of detail records.
@@ -389,46 +429,198 @@ export const normalizeAcquisition = (records, capturedOn) => {
     );
     if (detailMap.size !== originalDetails.length)
         throw new Error('Duplicate acquired detail; use an explicit issue-refresh record');
-    for (const record of records.filter(
+    for (const record of ofKind(records, 'issue-refresh')) detailMap.set(record.issue.id, record);
+    return [...detailMap.values()];
+};
+
+/**
+ * Check the independent count and the enumeration pages prove a complete, terminal enumeration including archived issues.
+ *
+ * @param {{ terminal: boolean, includeArchived: boolean, count: number, ids: string[] } | undefined} independent - The latest independent-count record.
+ * @param {Array<{ hasNextPage: boolean, cursor?: string | null }>} pages - The enumeration pages in order.
+ * @returns {boolean} Whether the evidence is complete.
+ */
+const hasTerminalEvidence = (independent, pages) =>
+    Boolean(independent) &&
+    independent.terminal === true &&
+    independent.includeArchived === true &&
+    independent.count === independent.ids.length &&
+    pages.length > 0 &&
+    !pages.slice(0, -1).some(breaksChain) &&
+    pages.at(-1).hasNextPage === false;
+
+/**
+ * Keep only the published comment fields, with author names and attachment titles.
+ *
+ * @param {object} comment - One acquired comment.
+ * @returns {object} The published comment record.
+ */
+const publishedComment = (comment) => ({
+    id: comment.id,
+    body: comment.body,
+    author: comment.author?.name ?? null,
+    onBehalfOf: comment.onBehalfOf?.name ?? null,
+    createdAt: comment.createdAt,
+    updatedAt: comment.updatedAt,
+    parentId: comment.parentId,
+    quotedText: comment.quotedText,
+    resolvedAt: comment.resolvedAt,
+    attachments: comment.attachments.map(
         /**
-         * Keep issue-refresh records, which replace an earlier detail.
+         * Publish an attachment by title only, never its signed URL or content.
          *
-         * @param {{ kind: string }} record - One acquisition record.
-         * @returns {boolean} Whether it is an `issue-refresh` record.
+         * @param {{ title?: string }} attachment - One acquired attachment.
+         * @returns {string} Its title, or `Untitled attachment`.
          */
-        (record) => record.kind === 'issue-refresh'
-    ))
-        detailMap.set(record.issue.id, record);
-    const details = [...detailMap.values()];
-    const independent = records
+        (attachment) => attachment.title ?? 'Untitled attachment'
+    ),
+});
+
+/**
+ * Collect an issue's comments from its latest refresh or its comment pages, requiring terminal pagination.
+ *
+ * @param {{ id: string }} issue - The acquired issue.
+ * @param {Array<{ kind: string }>} records - Acquisition records.
+ * @param {Array<{ issueId: string, page: object }>} commentPages - Every comment-page record.
+ * @returns {object[]} The published comment records, oldest first.
+ */
+const issueComments = (issue, records, commentPages) => {
+    const refresh = ofKind(records, 'issue-refresh')
         .filter(
             /**
-             * Keep independent-count records.
+             * Keep refresh records for this issue.
              *
-             * @param {{ kind: string }} record - One acquisition record.
-             * @returns {boolean} Whether it is an `independent-count` record.
+             * @param {{ issue: { id: string } }} record - One refresh record.
+             * @returns {boolean} Whether it refreshes the current issue.
              */
-            (record) => record.kind === 'independent-count'
+            (record) => record.issue.id === issue.id
         )
         .at(-1);
-    if (
-        !independent ||
-        independent.terminal !== true ||
-        independent.includeArchived !== true ||
-        independent.count !== independent.ids.length ||
-        !pages.length ||
-        pages.slice(0, -1).some(
+    const pages =
+        refresh?.commentPages ??
+        commentPages
+            .filter(
+                /**
+                 * Keep comment pages for this issue.
+                 *
+                 * @param {{ issueId: string }} record - One comment-page record.
+                 * @returns {boolean} Whether it belongs to the current issue.
+                 */
+                (record) => record.issueId === issue.id
+            )
+            .map(pageOf);
+    if (!pages.length || pages.at(-1).hasNextPage !== false || pages.slice(0, -1).some(breaksChain))
+        throw new Error(`Incomplete comment pagination: ${issue.id}`);
+    return pages
+        .flatMap(
             /**
-             * Detect a non-final page that does not continue with a cursor.
+             * Read the comments held by one page.
              *
-             * @param {{ hasNextPage: boolean, cursor?: string | null }} page - One enumeration page before the last.
-             * @returns {boolean} Whether the page breaks the pagination chain.
+             * @param {{ comments: object[] }} page - One comment page.
+             * @returns {object[]} Its comments.
              */
-            (page) => page.hasNextPage !== true || !page.cursor
-        ) ||
-        pages.at(-1).hasNextPage !== false
-    )
-        throw new Error('Missing terminal enumeration evidence');
+            (page) => page.comments
+        )
+        .map(publishedComment)
+        .sort(
+            /**
+             * Order comments by creation time, then by id for a stable tie-break.
+             *
+             * @param {{ createdAt: string, id: string }} a - The first comment.
+             * @param {{ createdAt: string, id: string }} b - The second comment.
+             * @returns {number} The comparison result.
+             */
+            (a, b) => lexical(a.createdAt, b.createdAt) || lexical(a.id, b.id)
+        );
+};
+
+/**
+ * Normalize an issue's relations to an identifier or null for the duplicate target and sorted identifier lists otherwise.
+ *
+ * @param {object} relations - The acquired relations, each an `{ id }` reference or a list of them.
+ * @returns {object} The published relations.
+ */
+const normalizedRelations = (relations) =>
+    Object.fromEntries(
+        relationKeys.map(
+            /**
+             * Normalize one relation kind to an identifier, null or a sorted identifier list.
+             *
+             * @param {string} key - One relation key.
+             * @returns {[string, string | null | string[]]} The key and its normalized value.
+             */
+            (key) => [
+                key,
+                key === 'duplicateOf'
+                    ? (relations[key]?.id ?? null)
+                    : sortedIds(
+                          relations[key].map(
+                              /**
+                               * Read a related issue's identifier.
+                               *
+                               * @param {{ id: string }} item - One related issue reference.
+                               * @returns {string} Its identifier.
+                               */
+                              (item) => item.id
+                          )
+                      ),
+            ]
+        )
+    );
+
+/**
+ * Reduce an acquired issue to the published issue fields, sorted labels, complete comments and sorted relations.
+ *
+ * @param {object} issue - The acquired issue of one detail or refresh record.
+ * @param {Array<{ kind: string }>} records - Acquisition records.
+ * @param {Array<{ issueId: string, page: object }>} commentPages - Every comment-page record.
+ * @returns {object} The normalized issue.
+ */
+const normalizeIssue = (issue, records, commentPages) => ({
+    ...Object.fromEntries(
+        issueKeys
+            .filter(
+                /**
+                 * Keep scalar fields, which are copied as they are.
+                 *
+                 * @param {string} key - One published issue key.
+                 * @returns {boolean} Whether the key is neither `relations` nor `comments`.
+                 */
+                (key) => !['relations', 'comments'].includes(key)
+            )
+            .map(
+                /**
+                 * Copy one scalar field from the acquired issue.
+                 *
+                 * @param {string} key - One scalar issue key.
+                 * @returns {[string, unknown]} The key and the acquired value.
+                 */
+                (key) => [key, issue[key]]
+            )
+    ),
+    labels: [...issue.labels].sort(),
+    comments: issueComments(issue, records, commentPages),
+    relations: normalizedRelations(issue.relations),
+});
+
+/**
+ * Strip private fields at acquisition, and cross-check independently paginated accessible issue sets.
+ *
+ * Throws on duplicate details, missing terminal enumeration evidence or incomplete comment pagination.
+ *
+ * @since 0.0.1
+ * @param {object[]} records - Acquisition records: issue pages, the enumeration, the independent count, details, refreshes and comment pages.
+ * @param {string} capturedOn - The capture date, `YYYY-MM-DD`.
+ * @returns {object} The validated, deterministically ordered snapshot.
+ * @example
+ * const snapshot = normalizeAcquisition(records, '2026-11-21');
+ */
+export const normalizeAcquisition = (records, capturedOn) => {
+    const enumeration = ofKind(records, 'issue-enumeration').at(-1);
+    const pages = enumeration?.pages ?? ofKind(records, 'issue-page').map(pageOf);
+    const details = acquiredDetails(records);
+    const independent = ofKind(records, 'independent-count').at(-1);
+    if (!hasTerminalEvidence(independent, pages)) throw new Error('Missing terminal enumeration evidence');
     const commentPages = records.flatMap(
         /**
          * Expand comment batches and single comment pages into one list of comment-page records.
@@ -450,167 +642,12 @@ export const normalizeAcquisition = (records, capturedOn) => {
         )
         .map(
             /**
-             * Reduce a detail record to the published issue fields, sorted labels, complete comments and sorted relations.
+             * Reduce a detail record to the published issue fields.
              *
              * @param {{ issue: object }} detail - One detail or refresh record.
              * @returns {object} The normalized issue.
              */
-            (detail) => {
-                const issue = detail.issue;
-                return {
-                    ...Object.fromEntries(
-                        issueKeys
-                            .filter(
-                                /**
-                                 * Keep scalar fields, which are copied as they are.
-                                 *
-                                 * @param {string} key - One published issue key.
-                                 * @returns {boolean} Whether the key is neither `relations` nor `comments`.
-                                 */
-                                (key) => !['relations', 'comments'].includes(key)
-                            )
-                            .map(
-                                /**
-                                 * Copy one scalar field from the acquired issue.
-                                 *
-                                 * @param {string} key - One scalar issue key.
-                                 * @returns {[string, unknown]} The key and the acquired value.
-                                 */
-                                (key) => [key, issue[key]]
-                            )
-                    ),
-                    labels: [...issue.labels].sort(),
-                    comments: (
-                        /**
-                         * Collect the issue's comments from its latest refresh or its comment pages, requiring terminal pagination.
-                         *
-                         * @returns {object[]} The published comment records, oldest first.
-                         */
-                        () => {
-                            const refresh = records
-                                .filter(
-                                    /**
-                                     * Keep refresh records for this issue.
-                                     *
-                                     * @param {{ kind: string, issue?: { id: string } }} record - One acquisition record.
-                                     * @returns {boolean} Whether it refreshes the current issue.
-                                     */
-                                    (record) => record.kind === 'issue-refresh' && record.issue.id === issue.id
-                                )
-                                .at(-1);
-                            const pages =
-                                refresh?.commentPages ??
-                                commentPages
-                                    .filter(
-                                        /**
-                                         * Keep comment pages for this issue.
-                                         *
-                                         * @param {{ issueId: string }} record - One comment-page record.
-                                         * @returns {boolean} Whether it belongs to the current issue.
-                                         */
-                                        (record) => record.issueId === issue.id
-                                    )
-                                    .map(
-                                        /**
-                                         * Extract a comment-page record's page.
-                                         *
-                                         * @param {{ page: object }} record - One comment-page record.
-                                         * @returns {object} Its page.
-                                         */
-                                        (record) => record.page
-                                    );
-                            if (
-                                !pages.length ||
-                                pages.at(-1).hasNextPage !== false ||
-                                pages.slice(0, -1).some(
-                                    /**
-                                     * Detect a non-final comment page that does not continue with a cursor.
-                                     *
-                                     * @param {{ hasNextPage: boolean, cursor?: string | null }} page - One comment page before the last.
-                                     * @returns {boolean} Whether the page breaks the pagination chain.
-                                     */
-                                    (page) => page.hasNextPage !== true || !page.cursor
-                                )
-                            )
-                                throw new Error(`Incomplete comment pagination: ${issue.id}`);
-                            return pages
-                                .flatMap(
-                                    /**
-                                     * Read the comments held by one page.
-                                     *
-                                     * @param {{ comments: object[] }} page - One comment page.
-                                     * @returns {object[]} Its comments.
-                                     */
-                                    (page) => page.comments
-                                )
-                                .map(
-                                    /**
-                                     * Keep only the published comment fields, with author names and attachment titles.
-                                     *
-                                     * @param {object} comment - One acquired comment.
-                                     * @returns {object} The published comment record.
-                                     */
-                                    (comment) => ({
-                                        id: comment.id,
-                                        body: comment.body,
-                                        author: comment.author?.name ?? null,
-                                        onBehalfOf: comment.onBehalfOf?.name ?? null,
-                                        createdAt: comment.createdAt,
-                                        updatedAt: comment.updatedAt,
-                                        parentId: comment.parentId,
-                                        quotedText: comment.quotedText,
-                                        resolvedAt: comment.resolvedAt,
-                                        attachments: comment.attachments.map(
-                                            /**
-                                             * Publish an attachment by title only, never its signed URL or content.
-                                             *
-                                             * @param {{ title?: string }} attachment - One acquired attachment.
-                                             * @returns {string} Its title, or `Untitled attachment`.
-                                             */
-                                            (attachment) => attachment.title ?? 'Untitled attachment'
-                                        ),
-                                    })
-                                )
-                                .sort(
-                                    /**
-                                     * Order comments by creation time, then by id for a stable tie-break.
-                                     *
-                                     * @param {{ createdAt: string, id: string }} a - The first comment.
-                                     * @param {{ createdAt: string, id: string }} b - The second comment.
-                                     * @returns {number} The comparison result.
-                                     */
-                                    (a, b) => lexical(a.createdAt, b.createdAt) || lexical(a.id, b.id)
-                                );
-                        }
-                    )(),
-                    relations: Object.fromEntries(
-                        relationKeys.map(
-                            /**
-                             * Normalize one relation kind to an identifier, null or a sorted identifier list.
-                             *
-                             * @param {string} key - One relation key.
-                             * @returns {[string, string | null | string[]]} The key and its normalized value.
-                             */
-                            (key) => [
-                                key,
-                                key === 'duplicateOf'
-                                    ? (issue.relations[key]?.id ?? null)
-                                    : sortedIds(
-                                          issue.relations[key].map(
-                                              /**
-                                               * Read a related issue's identifier.
-                                               *
-                                               * @param {{ id: string }} item - One related issue reference.
-                                               * @returns {string} Its identifier.
-                                               */
-                                              (item) => item.id
-                                          )
-                                      ),
-                            ]
-                        )
-                    ),
-                };
-            }
+            (detail) => normalizeIssue(detail.issue, records, commentPages)
         )
         .sort(
             /**
@@ -679,75 +716,48 @@ export const mergeGenerated = (
 };
 
 /**
- * Render all accessible issues deterministically without inferring approvals or extracting prose decisions.
+ * Render one issue's generated page: the field table, publication notes, description and every comment.
  *
- * @since 0.0.1
- * @param {object} input - The snapshot to validate and render.
- * @returns {Map<string, string>} Generated region content for each `EVE-<n>.md` page and the `README.md` index.
- * @example
- * const files = renderSnapshot(snapshot);
+ * @param {object} issue - One mirrored issue.
+ * @param {object[]} issues - Every mirrored issue, used to list children.
+ * @param {string} capturedOn - The snapshot capture date.
+ * @param {string} omissions - The shared publication omissions and authority text.
+ * @returns {string} The generated region content of `EVE-<n>.md`.
  */
-export const renderSnapshot = (input) => {
-    const snapshot = validateSnapshot(input);
-    const issues = [...snapshot.issues].sort(
-        /**
-         * Order issues by issue number.
-         *
-         * @param {{ id: string }} a - The first issue.
-         * @param {{ id: string }} b - The second issue.
-         * @returns {number} The comparison result.
-         */
-        (a, b) => order(a.id, b.id)
-    );
-    const files = new Map();
-    const omissions =
-        `Enumerated visible EVE set: ${snapshot.enumeration.firstIds.length}; mirrored: ${issues.length}. Enumeration timestamp: ${snapshot.enumeratedAt ?? 'not recorded by acquisition adapter'}. EVE-10 is deliberately excluded under Jonathan's 2026-11-17 instruction because it belongs to a different repository; its Linear/GitHub records are not deleted by this tool. The identifier hash above, when shown, covers mirrored issues only.\n\n` +
-        'Descriptions and all returned comment pages are synchronized verbatim, except reserved generation-marker escaping. Acceptance criteria, prose blockers and decisions stay in their source context below; no approval is inferred from a label, status, author name or automated summary. The latest binding owner comment governs until the human timeline/decision index is updated. Missing authors are marked unavailable; no comments means a successfully enumerated empty connection. Attachment titles are retained when supplied by the acquisition service, but binary content and short-lived signed download URLs are not mirrored. Follow the live source to download attachments; linked external documents and deleted/inaccessible comments are not proven captured.';
-    for (const issue of issues) {
-        const children = issues
-            .filter(
-                /**
-                 * Keep the issues whose parent is the current issue.
-                 *
-                 * @param {{ parentId: string | null }} child - One mirrored issue.
-                 * @returns {boolean} Whether it is a child of the current issue.
-                 */
-                (child) => child.parentId === issue.id
-            )
-            .map(issueId);
-        const discussion = issue.comments
-            .map(
-                /**
-                 * Render one comment with its attribution, timestamps, thread position, quote, body and attachment titles.
-                 *
-                 * @param {object} comment - One published comment.
-                 * @returns {string} The comment's Markdown section.
-                 */
-                (comment) =>
-                    `### Comment ${comment.id}\n\nAuthor: ${comment.author === null ? 'Unavailable' : safeText(comment.author)}${comment.onBehalfOf === null ? '' : `; on behalf of ${safeText(comment.onBehalfOf)}`}. Created: ${safeText(comment.createdAt)}; updated: ${safeText(comment.updatedAt)}. [Live discussion source](${issue.url}) (comment ID above). Parent: ${comment.parentId === null ? 'None' : safeText(comment.parentId)}. Resolved: ${comment.resolvedAt === null ? 'Not recorded' : safeText(comment.resolvedAt)}.\n\n${comment.quotedText === null ? '' : `Quoted description text:\n\n${sourceProse(comment.quotedText)}\n\n`}${sourceProse(comment.body ?? '')}\n\n${comment.attachments.length ? `Attachment bodies omitted; titles: ${comment.attachments.map(safeText).join(', ')}.\n` : ''}`
-            )
-            .join('\n');
-        files.set(
-            `${issue.id}.md`,
-            `# ${issue.id}: ${safeText(issue.title)}\n\n[Live Linear source](${issue.url}) | [Issue index](README.md) | [Maintained timeline](../timeline.md)\n\nSnapshot: ${snapshot.capturedOn}; Linear updated: ${safeText(issue.updatedAt)}. Generated source mirror; edit Linear and refresh, not this region.\n\n| Field | Value |\n| --- | --- |\n| Status | ${safeText(issue.status)} (${safeText(issue.statusType)}) |\n| Priority | ${issue.priority.value}: ${safeText(issue.priority.name)} |\n| Labels | ${issue.labels.map(safeText).join(', ') || 'None recorded'} |\n| Project | ${issue.project === null ? 'None recorded' : safeText(issue.project)} |\n| Archived | ${issue.archivedAt === null ? 'No' : safeText(issue.archivedAt)} |\n| Parent | ${issue.parentId === null ? 'None recorded' : link(issue.parentId)} |\n| Children | ${ids(children)} |\n| Blocked by | ${ids(issue.relations.blockedBy)} |\n| Blocks | ${ids(issue.relations.blocks)} |\n| Related to | ${ids(issue.relations.relatedTo)} |\n| Duplicate of | ${issue.relations.duplicateOf === null ? 'None recorded' : link(issue.relations.duplicateOf)} |\n\n## Publication omissions and authority\n\n${omissions}\n\n## Linear description\n\n${issue.description === null ? 'No description returned (null).' : sourceProse(issue.description)}\n\n## Linear comments (${issue.comments.length})\n\n${discussion || 'No comments returned after complete pagination.'}\n`
-        );
-    }
-    /**
-     * Group issues by project, collecting unassigned issues under `No project`.
-     *
-     * @param {{ project: string | null }} issue - One mirrored issue.
-     * @returns {string} The project name.
-     */
-    const projectOf = (issue) => issue.project ?? 'No project';
-    /**
-     * Group issues by their Linear status name.
-     *
-     * @param {{ status: string }} issue - One mirrored issue.
-     * @returns {string} The status name.
-     */
-    const statusOf = (issue) => issue.status;
-    const groups = Object.groupBy(issues, projectOf);
-    const statuses = Object.entries(Object.groupBy(issues, statusOf)).sort(byEntryKey);
+const issuePage = (issue, issues, capturedOn, omissions) => {
+    const children = issues
+        .filter(
+            /**
+             * Keep the issues whose parent is the current issue.
+             *
+             * @param {{ parentId: string | null }} child - One mirrored issue.
+             * @returns {boolean} Whether it is a child of the current issue.
+             */
+            (child) => child.parentId === issue.id
+        )
+        .map(issueId);
+    const discussion = issue.comments
+        .map(
+            /**
+             * Render one comment with its attribution, timestamps, thread position, quote, body and attachment titles.
+             *
+             * @param {object} comment - One published comment.
+             * @returns {string} The comment's Markdown section.
+             */
+            (comment) =>
+                `### Comment ${comment.id}\n\nAuthor: ${comment.author === null ? 'Unavailable' : safeText(comment.author)}${comment.onBehalfOf === null ? '' : `; on behalf of ${safeText(comment.onBehalfOf)}`}. Created: ${safeText(comment.createdAt)}; updated: ${safeText(comment.updatedAt)}. [Live discussion source](${issue.url}) (comment ID above). Parent: ${comment.parentId === null ? 'None' : safeText(comment.parentId)}. Resolved: ${comment.resolvedAt === null ? 'Not recorded' : safeText(comment.resolvedAt)}.\n\n${comment.quotedText === null ? '' : `Quoted description text:\n\n${sourceProse(comment.quotedText)}\n\n`}${sourceProse(comment.body ?? '')}\n\n${comment.attachments.length ? `Attachment bodies omitted; titles: ${comment.attachments.map(safeText).join(', ')}.\n` : ''}`
+        )
+        .join('\n');
+    return `# ${issue.id}: ${safeText(issue.title)}\n\n[Live Linear source](${issue.url}) | [Issue index](README.md) | [Maintained timeline](../timeline.md)\n\nSnapshot: ${capturedOn}; Linear updated: ${safeText(issue.updatedAt)}. Generated source mirror; edit Linear and refresh, not this region.\n\n| Field | Value |\n| --- | --- |\n| Status | ${safeText(issue.status)} (${safeText(issue.statusType)}) |\n| Priority | ${issue.priority.value}: ${safeText(issue.priority.name)} |\n| Labels | ${issue.labels.map(safeText).join(', ') || 'None recorded'} |\n| Project | ${issue.project === null ? 'None recorded' : safeText(issue.project)} |\n| Archived | ${issue.archivedAt === null ? 'No' : safeText(issue.archivedAt)} |\n| Parent | ${issue.parentId === null ? 'None recorded' : link(issue.parentId)} |\n| Children | ${ids(children)} |\n| Blocked by | ${ids(issue.relations.blockedBy)} |\n| Blocks | ${ids(issue.relations.blocks)} |\n| Related to | ${ids(issue.relations.relatedTo)} |\n| Duplicate of | ${issue.relations.duplicateOf === null ? 'None recorded' : link(issue.relations.duplicateOf)} |\n\n## Publication omissions and authority\n\n${omissions}\n\n## Linear description\n\n${issue.description === null ? 'No description returned (null).' : sourceProse(issue.description)}\n\n## Linear comments (${issue.comments.length})\n\n${discussion || 'No comments returned after complete pagination.'}\n`;
+};
+
+/**
+ * Build the Mermaid roadmap: issues grouped by state type, recorded `blocks` arrows and a source link per node.
+ *
+ * @param {object[]} issues - Every mirrored issue, in issue order.
+ * @returns {string[]} The flowchart lines.
+ */
+const roadmapLines = (issues) => {
     const roadmap = ['flowchart LR'];
     for (const [phase, label, types] of [
         ['completed', 'Completed', ['completed']],
@@ -773,6 +783,52 @@ export const renderSnapshot = (input) => {
             roadmap.push(`    E${issue.id.slice(4)} --> E${blocked.slice(4)}`);
     for (const issue of issues)
         roadmap.push(`    click E${issue.id.slice(4)} "https://linear.app/resnovas/issue/${issue.id}"`);
+    return roadmap;
+};
+
+/**
+ * Render all accessible issues deterministically without inferring approvals or extracting prose decisions.
+ *
+ * @since 0.0.1
+ * @param {object} input - The snapshot to validate and render.
+ * @returns {Map<string, string>} Generated region content for each `EVE-<n>.md` page and the `README.md` index.
+ * @example
+ * const files = renderSnapshot(snapshot);
+ */
+export const renderSnapshot = (input) => {
+    const snapshot = validateSnapshot(input);
+    const issues = [...snapshot.issues].sort(
+        /**
+         * Order issues by issue number.
+         *
+         * @param {{ id: string }} a - The first issue.
+         * @param {{ id: string }} b - The second issue.
+         * @returns {number} The comparison result.
+         */
+        (a, b) => order(a.id, b.id)
+    );
+    const files = new Map();
+    const omissions =
+        `Enumerated visible EVE set: ${snapshot.enumeration.firstIds.length}; mirrored: ${issues.length}. Enumeration timestamp: ${snapshot.enumeratedAt ?? 'not recorded by acquisition adapter'}. EVE-10 is deliberately excluded under Jonathan's 2026-11-17 instruction because it belongs to a different repository; its Linear/GitHub records are not deleted by this tool. The identifier hash above, when shown, covers mirrored issues only.\n\n` +
+        'Descriptions and all returned comment pages are synchronized verbatim, except reserved generation-marker escaping. Acceptance criteria, prose blockers and decisions stay in their source context below; no approval is inferred from a label, status, author name or automated summary. The latest binding owner comment governs until the human timeline/decision index is updated. Missing authors are marked unavailable; no comments means a successfully enumerated empty connection. Attachment titles are retained when supplied by the acquisition service, but binary content and short-lived signed download URLs are not mirrored. Follow the live source to download attachments; linked external documents and deleted/inaccessible comments are not proven captured.';
+    for (const issue of issues) files.set(`${issue.id}.md`, issuePage(issue, issues, snapshot.capturedOn, omissions));
+    /**
+     * Group issues by project, collecting unassigned issues under `No project`.
+     *
+     * @param {{ project: string | null }} issue - One mirrored issue.
+     * @returns {string} The project name.
+     */
+    const projectOf = (issue) => issue.project ?? 'No project';
+    /**
+     * Group issues by their Linear status name.
+     *
+     * @param {{ status: string }} issue - One mirrored issue.
+     * @returns {string} The status name.
+     */
+    const statusOf = (issue) => issue.status;
+    const groups = Object.groupBy(issues, projectOf);
+    const statuses = Object.entries(Object.groupBy(issues, statusOf)).sort(byEntryKey);
+    const roadmap = roadmapLines(issues);
     /**
      * Render one delivery-status bullet.
      *
@@ -811,6 +867,19 @@ export const renderSnapshot = (input) => {
 };
 
 /**
+ * Refuse a committed issue page whose issue the rendering no longer contains, rather than deleting human context.
+ *
+ * @param {string} directory - The existing issue page directory.
+ * @param {Map<string, string>} rendered - The freshly rendered pages by file name.
+ */
+const assertNoStaleIssues = (directory, rendered) => {
+    for (const file of readdirSync(directory)) {
+        if (/^EVE-\d+\.md$/.test(file) && !rendered.has(file))
+            throw new Error(`Stale issue ${file}: review removal without deleting human context`);
+    }
+};
+
+/**
  * Audit or update generated regions, retaining all human-authored context and refusing stale issue deletion.
  *
  * Throws when a committed issue page has no issue in the snapshot, rather than deleting it.
@@ -827,11 +896,7 @@ export const synchronize = (root, snapshot, check = false) => {
     const directory = join(root, 'docs/planning/issues');
     const rendered = renderSnapshot(snapshot);
     if (!check) mkdirSync(directory, { recursive: true });
-    if (existsSync(directory))
-        for (const file of readdirSync(directory)) {
-            if (/^EVE-\d+\.md$/.test(file) && !rendered.has(file))
-                throw new Error(`Stale issue ${file}: review removal without deleting human context`);
-        }
+    if (existsSync(directory)) assertNoStaleIssues(directory, rendered);
     const stale = [];
     for (const [file, content] of rendered) {
         const path = join(directory, file);

@@ -32,6 +32,28 @@ if (resolve(bootstrap) !== fileURLToPath(new URL('./sql-fixture.mjs', import.met
     throw new Error('Only the reviewed Phase B SQL/action fixture is supported.');
 const { makeBackend, commands: extraCommands } = await import('./sql-fixture.mjs');
 
+/** Calls one SQL fixture command by name over its closed command set; undefined for any other name. */
+const fixtureCommand = (name, input) => {
+    switch (name) {
+        case 'workflow':
+            return extraCommands.workflow(input);
+        case 'poll':
+            return extraCommands.poll(input);
+        case 'agentOutput':
+            return extraCommands.agentOutput(input);
+        case 'agentOutputPoll':
+            return extraCommands.agentOutputPoll(input);
+        case 'agentStart':
+            return extraCommands.agentStart(input);
+        case 'agentStatus':
+            return extraCommands.agentStatus(input);
+        case 'agentInterrupt':
+            return extraCommands.agentInterrupt(input);
+        default:
+            return undefined;
+    }
+};
+
 const program = Effect.gen(function* () {
     const profile = yield* deploymentProfile;
     const socket = yield* NodeSocketServer.make({ host: profile.listenHost, port: Number(process.argv[3]) });
@@ -41,19 +63,23 @@ const program = Effect.gen(function* () {
     const sharding = yield* Sharding.pipe(Effect.provide(context));
     const commands = yield* FiberSet.make();
     const runFork = yield* FiberSet.runtime(commands)();
+    /** Picks the harness operation for one IPC message, calling fixture commands by name. */
+    const operationFor = (message) => {
+        switch (message?.command) {
+            case 'status':
+                return status.snapshot;
+            case 'execute':
+                return Schema.decodeUnknown(ClusterInvocation)(message.request).pipe(Effect.flatMap(actions.execute));
+            case 'shard':
+                return Effect.succeed(sharding.getShardId(message.entityId, 'eventiva-actions').id);
+            default: {
+                const extra = fixtureCommand(message?.command, message?.request ?? message?.executionId);
+                return extra ? extra.pipe(Effect.provide(context)) : Effect.fail(new Error('Unknown harness command'));
+            }
+        }
+    };
     const respond = (message) => {
-        const operation =
-            message?.command === 'status'
-                ? status.snapshot
-                : message?.command === 'execute'
-                  ? Schema.decodeUnknown(ClusterInvocation)(message.request).pipe(Effect.flatMap(actions.execute))
-                  : message?.command === 'shard'
-                    ? Effect.succeed(sharding.getShardId(message.entityId, 'eventiva-actions').id)
-                    : extraCommands?.[message?.command]
-                      ? extraCommands[message.command](message.request ?? message.executionId).pipe(
-                            Effect.provide(context)
-                        )
-                      : Effect.fail(new Error('Unknown harness command'));
+        const operation = operationFor(message);
         runFork(
             operation.pipe(
                 Effect.matchCause({

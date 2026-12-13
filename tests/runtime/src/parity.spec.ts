@@ -41,7 +41,13 @@ const Status = define('parity.read', {
     offline: 'local',
 });
 
-describe('action parity', /** Register inventory, dispatch and live discovery conformance scenarios. */ () => {
+/** Supply the optional read's empty successful result. */
+const emptyRead = () => Effect.succeed({});
+/** Inspect discoverable identifiers only. */
+const itemId = (item: { readonly id: string }) => item.id;
+
+/** Register canonical inventory dispatch and disposed-registration cases. */
+const registerDispatchCases = (): void => {
     it.scoped('a registered surface reaches the canonical inventory and its authorized dispatch', /** Install the test-only identity and invocation harness. */ () =>
         Effect.gen(/** Compare one registered action's discovery metadata with its actual dispatch. */ function* () {
             // Both discovery and dispatch receive one host fixture, preventing a metadata-only stand-in from proving parity.
@@ -138,7 +144,10 @@ describe('action parity', /** Register inventory, dispatch and live discovery co
             );
         })
     );
+};
 
+/** Register live discovery gating and parity validation cases. */
+const registerDiscoveryCases = (): void => {
     it.scoped('discovery uses live authorization and flags and follows scoped module disposal', /** Exercise independent live discovery gates and registration lifetime. */ () =>
         Effect.gen(/** Build independently mutable policy and flag controls for inventory queries. */ function* () {
             // Independent controls detect discovery implementations that consult only one gate or cache their first answer.
@@ -196,9 +205,9 @@ describe('action parity', /** Register inventory, dispatch and live discovery co
                                     },
                                 ],
                             },
-                            actions: [implement(Optional, /** Supply the optional read's empty successful result. */ () => Effect.succeed({}))],
+                            actions: [implement(Optional, emptyRead)],
                         });
-                        expect((yield* inventory.list(shellCaller)).map(/** Inspect discoverable identifiers only. */ (item) => item.id)).toEqual([Optional.name]);
+                        expect((yield* inventory.list(shellCaller)).map(itemId)).toEqual([Optional.name]);
                         yield* Ref.set(allowed, false);
                         expect(yield* inventory.list(shellCaller)).toEqual([]);
                         yield* Ref.set(allowed, true);
@@ -239,4 +248,9 @@ describe('action parity', /** Register inventory, dispatch and live discovery co
             expect(incompatible._tag).toBe('InventoryParityError');
         })
     );
+};
+
+describe('action parity', /** Register inventory, dispatch and live discovery conformance scenarios. */ () => {
+    registerDispatchCases();
+    registerDiscoveryCases();
 });

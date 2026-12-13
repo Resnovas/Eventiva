@@ -303,6 +303,53 @@ export interface SurfaceAction {
 }
 
 /**
+ * The parity failure reason for one advertised action, checked in the fixed order unknown, duplicate, permission and
+ * version, or undefined when it matches its canonical entry.
+ *
+ * @param expected - The canonical metadata with the same id, or undefined when the inventory has none.
+ * @param action - The action the surface advertises.
+ * @param seen - The ids this surface has already advertised before this action.
+ * @returns The fixed failure text for the first mismatch, or undefined when the action matches.
+ */
+const actionMismatch = (
+    expected: ActionMetadata | undefined,
+    action: SurfaceAction,
+    seen: ReadonlySet<string>
+): string | undefined => {
+    if (expected === undefined) return 'Unknown action';
+    if (seen.has(action.id)) return 'Duplicate action';
+    if (!Schema.is(Permission)(action.permission) || action.permission !== expected.permission) {
+        return 'Missing or mismatched permission';
+    }
+    if (action.version !== expected.version) return 'Mismatched version';
+    return undefined;
+};
+
+/**
+ * The first parity mismatch of one surface against the canonical index: each advertised action in order, then every
+ * canonical id the surface omits.
+ *
+ * @param canonical - The canonical metadata keyed by unique action id, in inventory order.
+ * @param actions - The actions one surface advertises, in advertised order.
+ * @returns The offending action id and fixed failure text, or undefined when the surface matches exactly.
+ */
+const surfaceMismatch = (
+    canonical: ReadonlyMap<string, ActionMetadata>,
+    actions: ReadonlyArray<SurfaceAction>
+): { readonly action: string; readonly reason: string } | undefined => {
+    const seen = new Set<string>();
+    for (const action of actions) {
+        const reason = actionMismatch(canonical.get(action.id), action, seen);
+        if (reason !== undefined) return { action: action.id, reason };
+        seen.add(action.id);
+    }
+    for (const id of canonical.keys()) {
+        if (!seen.has(id)) return { action: id, reason: 'Missing action' };
+    }
+    return undefined;
+};
+
+/**
  * Compare unfiltered inventories in tests/build validation, not caller-filtered discovery.
  * Required surfaces are explicit and checked on their own, because iterating the supplied surfaces alone cannot
  * detect an omitted adapter. Every supplied surface, required or not, must expose exactly the canonical ids, once
@@ -343,21 +390,8 @@ export const validateParity = (
                 if (!Object.hasOwn(surfaces, surface)) return yield* fail(surface, '', 'Missing surface');
             }
             for (const [surface, actions] of Object.entries(surfaces)) {
-                const seen = new Set<string>();
-                for (const action of actions) {
-                    const expected = canonical.get(action.id);
-                    if (expected === undefined) return yield* fail(surface, action.id, 'Unknown action');
-                    if (seen.has(action.id)) return yield* fail(surface, action.id, 'Duplicate action');
-                    if (!Schema.is(Permission)(action.permission) || action.permission !== expected.permission) {
-                        return yield* fail(surface, action.id, 'Missing or mismatched permission');
-                    }
-                    if (action.version !== expected.version)
-                        return yield* fail(surface, action.id, 'Mismatched version');
-                    seen.add(action.id);
-                }
-                for (const id of canonical.keys()) {
-                    if (!seen.has(id)) return yield* fail(surface, id, 'Missing action');
-                }
+                const mismatch = surfaceMismatch(canonical, actions);
+                if (mismatch !== undefined) return yield* fail(surface, mismatch.action, mismatch.reason);
             }
         }
     );

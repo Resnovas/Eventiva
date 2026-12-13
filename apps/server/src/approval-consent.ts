@@ -45,6 +45,8 @@ const intent = Schema.Struct({
     version: Schema.Number.pipe(Schema.int(), Schema.positive()),
 });
 const review = Schema.Struct({ review: ApprovalPreparation, expiresAt: EpochMillis });
+/** The reviewed target intent together with the review the human confirms. */
+const confirmation = Schema.Struct({ ...intent.fields, ...review.fields });
 const metadata = {
     version: 1,
     permission: 'approvals.consent',
@@ -66,7 +68,7 @@ export const prepareConsent = define('approvals.prepare', {
 export const completeConsent = define('approvals.complete', {
     ...metadata,
     description: 'Confirm an unchanged reviewed action using current live human and target authority.',
-    input: Schema.Struct({ ...intent.fields, ...review.fields }),
+    input: confirmation,
     output: Schema.Struct({ id: UuidV7, expiresAt: EpochMillis }),
     sideEffect: 'write',
 });
@@ -146,6 +148,96 @@ export const openOidcSessionWithPolicy = (claims: OidcAccessClaims) =>
         }
     );
 
+/** The registered manifest of this intrinsic module; it names only its own three human operations. */
+const consentManifest = {
+    format: 1,
+    id: 'approval-consent',
+    version: '1.0.0',
+    description: 'Explicit human approval lifecycle.',
+    actions: [prepareConsent.name, completeConsent.name, cancelConsent.name],
+    flags: [approvalConsentFlag],
+} as const;
+
+/** Derive the live review inside the approval transaction without running the target. */
+const liveReview = (host: ActionHost['Type'], value: typeof intent.Type) =>
+    Effect.gen(
+        /** The requested actor is untrusted until the host resolves its actual current identity. */
+        function* () {
+            const session = yield* liveSession;
+            const policy = yield* IdentitySessionPolicy;
+            const expiresAt = yield* policy.approvalExpiresAt(session);
+            // Reviewing for an agent cannot expose a target the consenting human cannot independently authorize.
+            yield* host.prepareApproval(value.action, value.input, value.writeKey, value.version);
+            const prepared = yield* host
+                .prepareApproval(value.action, value.input, value.writeKey, value.version)
+                .pipe(Effect.provideService(Caller, value.principal));
+            return { review: prepared, expiresAt };
+        }
+    );
+
+/** Recompute the target review without running it; missing trusted policy fails closed here. */
+const prepareReview = (host: ActionHost['Type'], value: typeof intent.Type) =>
+    Effect.gen(
+        /** Serialize SQL identity checks with concurrent revocation while deriving the live review. */
+        function* () {
+            // Recursively consenting to consent would create an alternate authority path rather than reviewing a target.
+            if (intrinsic(value.action)) return yield* new ApprovalFailure({ reason: 'denied' });
+            const store = yield* ApprovalStore;
+            return yield* store.transaction(liveReview(host, value));
+        }
+    ).pipe(
+        Effect.mapError(
+            /** Never expose parser, identity or configuration diagnostics through a consent action. */
+            (error) => (error._tag === 'ApprovalFailure' ? error : new ApprovalFailure({ reason: 'denied' }))
+        )
+    );
+
+/** Integrity deduplicates this explicit completion by its own key; the reviewed target key is not reused. */
+const confirmReview = (host: ActionHost['Type'], value: typeof confirmation.Type) =>
+    Effect.gen(
+        /** Recheck current policy and actual session before the host compares the entire reviewed target. */
+        function* () {
+            // The transport command key deduplicates this confirmation, not the separate target work key.
+            if (
+                intrinsic(value.action) ||
+                value.writeKey !== value.review.binding.writeKey ||
+                value.version !== value.review.binding.version
+            )
+                return yield* new ApprovalFailure({ reason: 'binding' });
+            const session = yield* liveSession;
+            const policy = yield* IdentitySessionPolicy;
+            const configured = yield* policy.current;
+            if (value.expiresAt > (yield* policy.approvalExpiresAt(session)))
+                return yield* new ApprovalFailure({ reason: 'expired' });
+            const record = yield* host.completeApproval(
+                value.action,
+                value.input,
+                value.principal,
+                value.review,
+                value.expiresAt,
+                {
+                    sessionLifetimeMs: configured.sessionLifetimeMs,
+                    lifetimeMs: configured.approvalWindowMs,
+                }
+            );
+            return { id: record.id, expiresAt: record.expiresAt };
+        }
+    ).pipe(
+        Effect.mapError(
+            /** Completion preserves bounded approval refusal only; it never returns private target-policy diagnostics. */
+            (error) => (error._tag === 'ApprovalFailure' ? error : new ApprovalFailure({ reason: 'denied' }))
+        )
+    );
+
+/** Cancellation's intrinsic human admission does not replace its independently scoped ownership/lead checks. */
+const cancelReview = ({ id }: { readonly id: typeof UuidV7.Type }) =>
+    cancelApproval(id).pipe(
+        Effect.map(
+            /** A successful cancellation always has a terminal timestamp; return no stored principal/session detail. */
+            (record) => ({ id: record.id, revokedAt: record.revokedAt ?? record.issuedAt })
+        )
+    );
+
 /** Register inside the routed SQL host; capture only stable service capabilities and leave invocation Caller dynamic. */
 export const registerApprovalConsent = (host: ActionHost['Type']) =>
     Effect.gen(
@@ -177,116 +269,23 @@ export const registerApprovalConsent = (host: ActionHost['Type']) =>
             const events = yield* Effect.serviceOption(ApprovalEvents);
             const dependencies = Option.isSome(events) ? Context.add(routed, ApprovalEvents, events.value) : routed;
             return yield* host.register({
-                manifest: {
-                    format: 1,
-                    id: 'approval-consent',
-                    version: '1.0.0',
-                    description: 'Explicit human approval lifecycle.',
-                    actions: [prepareConsent.name, completeConsent.name, cancelConsent.name],
-                    flags: [approvalConsentFlag],
-                },
+                manifest: consentManifest,
                 layer: Layer.succeedContext(dependencies),
                 actions: [
                     implement(
                         prepareConsent,
                         /** Recompute the target review without running it; missing trusted policy fails closed here. */
-                        (value) =>
-                            Effect.gen(
-                                /** Serialize SQL identity checks with concurrent revocation while deriving the live review. */
-                                function* () {
-                                    // Recursively consenting to consent would create an alternate authority path rather than reviewing a target.
-                                    if (intrinsic(value.action))
-                                        return yield* new ApprovalFailure({ reason: 'denied' });
-                                    const store = yield* ApprovalStore;
-                                    return yield* store.transaction(
-                                        Effect.gen(
-                                            /** The requested actor is untrusted until the host resolves its actual current identity. */
-                                            function* () {
-                                                const session = yield* liveSession;
-                                                const policy = yield* IdentitySessionPolicy;
-                                                const expiresAt = yield* policy.approvalExpiresAt(session);
-                                                // Reviewing for an agent cannot expose a target the consenting human cannot independently authorize.
-                                                yield* host.prepareApproval(
-                                                    value.action,
-                                                    value.input,
-                                                    value.writeKey,
-                                                    value.version
-                                                );
-                                                const prepared = yield* host
-                                                    .prepareApproval(
-                                                        value.action,
-                                                        value.input,
-                                                        value.writeKey,
-                                                        value.version
-                                                    )
-                                                    .pipe(Effect.provideService(Caller, value.principal));
-                                                return { review: prepared, expiresAt };
-                                            }
-                                        )
-                                    );
-                                }
-                            ).pipe(
-                                Effect.mapError(
-                                    /** Never expose parser, identity or configuration diagnostics through a consent action. */
-                                    (error) =>
-                                        error._tag === 'ApprovalFailure'
-                                            ? error
-                                            : new ApprovalFailure({ reason: 'denied' })
-                                )
-                            )
+                        (value) => prepareReview(host, value)
                     ),
                     implement(
                         completeConsent,
                         /** Integrity deduplicates this explicit completion by its own key; the reviewed target key is not reused. */
-                        (value) =>
-                            Effect.gen(
-                                /** Recheck current policy and actual session before the host compares the entire reviewed target. */
-                                function* () {
-                                    // The transport command key deduplicates this confirmation, not the separate target work key.
-                                    if (
-                                        intrinsic(value.action) ||
-                                        value.writeKey !== value.review.binding.writeKey ||
-                                        value.version !== value.review.binding.version
-                                    )
-                                        return yield* new ApprovalFailure({ reason: 'binding' });
-                                    const session = yield* liveSession;
-                                    const policy = yield* IdentitySessionPolicy;
-                                    const configured = yield* policy.current;
-                                    if (value.expiresAt > (yield* policy.approvalExpiresAt(session)))
-                                        return yield* new ApprovalFailure({ reason: 'expired' });
-                                    const record = yield* host.completeApproval(
-                                        value.action,
-                                        value.input,
-                                        value.principal,
-                                        value.review,
-                                        value.expiresAt,
-                                        {
-                                            sessionLifetimeMs: configured.sessionLifetimeMs,
-                                            lifetimeMs: configured.approvalWindowMs,
-                                        }
-                                    );
-                                    return { id: record.id, expiresAt: record.expiresAt };
-                                }
-                            ).pipe(
-                                Effect.mapError(
-                                    /** Completion preserves bounded approval refusal only; it never returns private target-policy diagnostics. */
-                                    (error) =>
-                                        error._tag === 'ApprovalFailure'
-                                            ? error
-                                            : new ApprovalFailure({ reason: 'denied' })
-                                )
-                            )
+                        (value) => confirmReview(host, value)
                     ),
                     implement(
                         cancelConsent,
                         /** Cancellation's intrinsic human admission does not replace its independently scoped ownership/lead checks. */
-                        ({ id }) =>
-                            cancelApproval(id).pipe(
-                                Effect.map(
-                                    /** A successful cancellation always has a terminal timestamp; return no stored principal/session detail. */
-                                    (record) => ({ id: record.id, revokedAt: record.revokedAt ?? record.issuedAt })
-                                )
-                            )
+                        cancelReview
                     ),
                 ],
             });

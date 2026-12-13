@@ -21,6 +21,29 @@ import { ClusterStatus } from '../dist/cluster.js';
 import { deploymentProfile } from '../dist/cluster-profile.js';
 import { makeBackend, commands } from './module-run-fixture.mjs';
 
+/**
+ * Select the fixture command a harness message names, from the closed set the fixture exports.
+ *
+ * @param message - The harness request.
+ * @returns The command effect, or a failure for an unknown command.
+ */
+const command = (message) => {
+    switch (message.command) {
+        case 'start':
+            return commands.start(message.request);
+        case 'poll':
+            return commands.poll(message.request);
+        case 'claim':
+            return commands.claim(message.request);
+        case 'stale':
+            return commands.stale(message.request);
+        case 'output':
+            return commands.output(message.request);
+        default:
+            return Effect.fail(new Error('Unknown module-run command'));
+    }
+};
+
 NodeRuntime.runMain(
     Effect.scoped(
         Effect.gen(function* () {
@@ -42,11 +65,7 @@ NodeRuntime.runMain(
             const fibers = yield* FiberSet.make();
             const fork = yield* FiberSet.runtime(fibers)();
             const respond = (message) => {
-                const effect =
-                    message.command === 'status'
-                        ? status.snapshot
-                        : (commands[message.command]?.(message.request) ??
-                          Effect.fail(new Error('Unknown module-run command')));
+                const effect = message.command === 'status' ? status.snapshot : command(message);
                 fork(
                     effect.pipe(
                         Effect.provide(context),

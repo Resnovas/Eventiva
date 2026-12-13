@@ -32,7 +32,6 @@ const fixture = await run(
 const children = new Set();
 const ports = new WeakMap();
 const events = [];
-let sequence = 0;
 const until = async (read, predicate) => {
     const deadline = Date.now() + 90000;
     while (Date.now() < deadline) {
@@ -81,32 +80,41 @@ const launch = async (port = 0, options = {}, avoided = 0) => {
     ports.set(child, ready.port);
     return child;
 };
-const request = (child, command, input) =>
-    new Promise((resolve, reject) => {
-        const key = ++sequence;
-        const cleanup = () => {
-            clearTimeout(timer);
-            child.off('message', message);
-            child.off('exit', exit);
-        };
-        const message = (value) => {
-            if (value.id !== key) return;
-            cleanup();
-            if (value.error) reject(new Error(value.error));
-            else resolve(value.value);
-        };
-        const exit = () => {
-            cleanup();
-            reject(new Error('Module runner exited during request'));
-        };
-        const timer = setTimeout(() => {
-            cleanup();
-            reject(new Error('Module runner response timed out'));
-        }, 90000);
-        child.on('message', message);
-        child.once('exit', exit);
-        child.send({ id: key, command, request: input });
-    });
+/**
+ * Create the request channel; it owns the message sequence that correlates replies with requests.
+ *
+ * @returns A function sending one command to a runner and resolving with its reply.
+ */
+const requester = () => {
+    let sequence = 0;
+    return (child, command, input) =>
+        new Promise((resolve, reject) => {
+            const key = ++sequence;
+            const cleanup = () => {
+                clearTimeout(timer);
+                child.off('message', message);
+                child.off('exit', exit);
+            };
+            const message = (value) => {
+                if (value.id !== key) return;
+                cleanup();
+                if (value.error) reject(new Error(value.error));
+                else resolve(value.value);
+            };
+            const exit = () => {
+                cleanup();
+                reject(new Error('Module runner exited during request'));
+            };
+            const timer = setTimeout(() => {
+                cleanup();
+                reject(new Error('Module runner response timed out'));
+            }, 90000);
+            child.on('message', message);
+            child.once('exit', exit);
+            child.send({ id: key, command, request: input });
+        });
+};
+const request = requester();
 const stop = (child) =>
     new Promise((resolve) => {
         child.once('exit', resolve);

@@ -97,7 +97,7 @@ export interface FreshnessAssertion {
 export type Freshness = 'verified' | 'stale' | 'unknown';
 
 /**
- * Classify an assertion for a step. Missing or future-dated assertions are unknown, never verified;
+ * Classify an assertion for a step. Missing, non-finite or future-dated assertions are unknown, never verified;
  * expired or over-age assertions are stale. An assertion exactly the step's maximum age is still verified, while one
  * at its `expiresAt` is already stale. A step that requires a synchronous recheck must still
  * perform it: `verified` here means only that the cached assertion may be shown, not that it may commit.
@@ -116,6 +116,8 @@ export const assessFreshness = (
     now: number
 ): Freshness => {
     if (assertion === undefined || assertion.asOf > now) return 'unknown';
+    if (!Number.isFinite(now) || !Number.isFinite(assertion.asOf) || !Number.isFinite(assertion.expiresAt))
+        return 'unknown';
     if (assertion.expiresAt <= now || now - assertion.asOf > freshnessPolicy[step].maxAgeMs) return 'stale';
     return 'verified';
 };
@@ -267,41 +269,15 @@ export type RecoveryAction =
     | { readonly kind: 'manual-recovery' };
 
 /**
- * Compensation for every completed step before `step`, in reverse order. The failed step never completed, so only its
- * predecessors are unwound, newest first, and `collect-payment` maps to no undo action rather than an invented payment
- * reversal.
+ * Only failures before collection can be compensated. Collection always goes to manual recovery.
  *
- * @param step - The failed step; only the steps before it in `SagaStep` order are unwound.
- * @returns The undo actions for the completed predecessors, newest first; empty for the first step.
+ * @param step - Failed step before collection.
+ * @returns The compensations for completed predecessors, most recent first.
  */
-const undoBefore = (step: SagaStep): ReadonlyArray<Compensation> => {
-    const undo: Record<SagaStep, Compensation | undefined> = {
-        'hold-stock': 'release-stock-hold',
-        'create-contract': 'void-contract-snapshot',
-        'schedule-payment': 'cancel-payment-schedule',
-        'collect-payment': undefined,
-    };
-    const done = SagaStep.literals.slice(0, SagaStep.literals.indexOf(step));
-    return done
-        .map(
-            /**
-             * Map each completed step to its undo action.
-             *
-             * @param completed - A step that finished before the failure.
-             * @returns Its undo action, or `undefined` when it has none.
-             */
-            (completed) => undo[completed]
-        )
-        .filter(
-            /**
-             * Drop steps with no undo.
-             *
-             * @param action - The undo action looked up for one completed step.
-             * @returns Whether an undo action exists.
-             */
-            (action): action is Compensation => action !== undefined
-        )
-        .reverse();
+const undoBefore = (step: Exclude<SagaStep, 'collect-payment'>): ReadonlyArray<Compensation> => {
+    if (step === 'hold-stock') return [];
+    if (step === 'create-contract') return ['release-stock-hold'];
+    return ['void-contract-snapshot', 'release-stock-hold'];
 };
 
 /**
@@ -361,8 +337,24 @@ export type ReconciliationResult =
     { readonly state: 'matched' } | { readonly state: 'discrepancy'; readonly lines: ReadonlyArray<string> };
 
 /**
+ * Retain the schedule's last entry per line while flagging amounts whose exact integer value is unavailable.
+ *
+ * @param schedule - Baseline invoice entries.
+ * @returns Expected amounts and the names already requiring manual review.
+ */
+const indexSchedule = (schedule: ReadonlyArray<ReconciliationLine>) => {
+    const expected = new Map<string, number>();
+    const bad = new Set<string>();
+    for (const { line, amountMinor } of schedule) {
+        if (!Number.isSafeInteger(amountMinor)) bad.add(line);
+        expected.set(line, amountMinor);
+    }
+    return { expected, bad };
+};
+
+/**
  * Compare provider and supplier lines against the immutable Eventiva contract schedule, which is the
- * baseline. Any missing, extra or different line is a discrepancy for manual review; nothing is adjusted. A line
+ * baseline. Any missing, extra, non-safe-integer or different line is a discrepancy for manual review; nothing is adjusted. A line
  * repeated within one source is a discrepancy as well, because a repeat would otherwise hide a double charge behind one
  * matching entry. A source left out of `others` is not compared, and schedule lines are assumed unique: a repeated
  * schedule line keeps only its last amount.
@@ -378,18 +370,7 @@ export const reconcileInvoice = (
     schedule: ReadonlyArray<ReconciliationLine>,
     others: Readonly<Partial<Record<Exclude<InvoiceSource, 'contract-schedule'>, ReadonlyArray<ReconciliationLine>>>>
 ): ReconciliationResult => {
-    const expected = new Map(
-        schedule.map(
-            /**
-             * Index baseline lines.
-             *
-             * @param l - One contract schedule line.
-             * @returns The line name paired with its amount.
-             */
-            (l) => [l.line, l.amountMinor]
-        )
-    );
-    const bad = new Set<string>();
+    const { expected, bad } = indexSchedule(schedule);
     for (const lines of Object.values(others)) {
         const seen = new Map<string, number>();
         for (const { line, amountMinor } of lines) {

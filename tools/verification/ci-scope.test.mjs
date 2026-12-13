@@ -18,7 +18,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { classify, forcesFullRun, isDocsOnlyPath } from './ci-scope.mjs';
 
-test('only prose that no job reads takes the docs-only path', /** Pin both sides of the docs-only boundary. */ () => {
+await test('only prose that no job reads takes the docs-only path', /** Pin both sides of the docs-only boundary. */ () => {
     for (const path of [
         'AGENTS.md',
         'README.md',
@@ -50,7 +50,7 @@ test('only prose that no job reads takes the docs-only path', /** Pin both sides
         assert.equal(isDocsOnlyPath(path), false, path);
 });
 
-test('the safety-net events always run everything and unknown changes never shrink a run', /** Keep the merge queue and main as complete verification. */ () => {
+await test('the safety-net events always run everything and unknown changes never shrink a run', /** Keep the merge queue and main as complete verification. */ () => {
     for (const event of ['push', 'merge_group', 'workflow_dispatch', 'schedule', ''])
         assert.equal(classify(event, ['docs/foundation.md']), 'full', event);
     assert.equal(classify('pull_request', null), 'full');
@@ -59,7 +59,7 @@ test('the safety-net events always run everything and unknown changes never shri
     assert.equal(classify('pull_request', []), 'docs');
 });
 
-test('a pull request that changes CI or the workspace manifest proves the whole pipeline', /** Nx affected cannot see workflow or catalogue changes. */ () => {
+await test('a pull request that changes CI or the workspace manifest proves the whole pipeline', /** Nx affected cannot see workflow or catalogue changes. */ () => {
     for (const path of ['.github/workflows/ci.yml', '.github/actions/postgres/action.yml', 'pnpm-workspace.yaml'])
         assert.equal(forcesFullRun(path), true, path);
     for (const path of ['.github/workflows/house-codeql.yml', 'nx.json', 'apps/client/src/App.tsx'])

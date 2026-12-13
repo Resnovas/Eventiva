@@ -38,57 +38,131 @@ const broken: Provider = {
     resolveObjectEvaluation: () => Promise.reject(new Error('down')),
 };
 
+/** Inject a canary-bearing initialization rejection and inspect sanitized diagnostics. */
+const sanitizeStartupDiagnostics = () => {
+    // Capture acquisition logging as well as evaluation so startup failures cannot leak vendor secrets.
+    const secret = 'flag-server-secret-canary';
+    const messages: string[] = [];
+    const bind = vi
+        .spyOn(OpenFeature, 'setProviderAndWait')
+        .mockRejectedValueOnce(Object.assign(new Error(secret), { secret }));
+    return Effect.gen(
+        /** Verify initialization failure preserves the declared safe default. */ function* () {
+            expect(yield* (yield* Flags).evaluate(flag('a.secret', true))).toMatchObject({
+                value: true,
+                fallback: true,
+            });
+        }
+    ).pipe(
+        Effect.provide(
+            layer([], { domain: 'test-secret' }).pipe(
+                Layer.provideMerge(
+                    Logger.replace(
+                        Logger.defaultLogger,
+                        Logger.make(
+                            /** Retain public log payloads for canary and raw-cause checks. */ ({ message }) =>
+                                messages.push(JSON.stringify(message))
+                        )
+                    )
+                )
+            )
+        ),
+        Effect.tap(
+            /** Inspect acquisition diagnostics after the fallback assertion succeeds. */ () =>
+                Effect.sync(
+                    /** Require bounded error metadata without vendor exception contents. */ () => {
+                        // A public error tag alone cannot prove redaction of the serialized private message or raw cause.
+                        const diagnostics = messages.join('\n');
+                        expect(diagnostics).toContain('FlagProviderError');
+                        expect(diagnostics).toContain('initialize');
+                        expect(diagnostics).not.toContain(secret);
+                        expect(diagnostics).not.toContain('cause');
+                    }
+                )
+        ),
+        Effect.ensuring(
+            Effect.sync(
+                /** Restore the global provider binder even on assertion failure. */ () => bind.mockRestore()
+            )
+        )
+    );
+};
+
+/** Bind a context-sensitive provider that requires both identity and tier. */
+const passTargetingContext = () =>
+    Effect.gen(
+        /** Verify identity and attribute controls each affect the provider's targeting result. */ function* () {
+            // Vary each required field independently so forwarding only identity or only attributes cannot pass.
+            const flags = yield* Flags;
+            const gold = flag('a.gold', false);
+            expect(
+                (yield* flags.evaluate(gold, { targetingKey: 'u1', attributes: { tier: 'gold' } })).value
+            ).toBe(true);
+            expect(
+                (yield* flags.evaluate(gold, { targetingKey: 'u2', attributes: { tier: 'gold' } })).value
+            ).toBe(false);
+            expect(
+                (yield* flags.evaluate(gold, { targetingKey: 'u1', attributes: { tier: 'free' } })).value
+            ).toBe(false);
+            expect((yield* flags.evaluate(gold)).value).toBe(false);
+        }
+    ).pipe(
+        Effect.provide(
+            layer(
+                [
+                    {
+                        source: 'targeting',
+                        provider: {
+                            ...broken,
+                            /** Match only the designated identity with the gold-tier attribute. */
+                            resolveBooleanEvaluation: (_key, _value, context) =>
+                                Promise.resolve({
+                                    value: context.targetingKey === 'u1' && context['tier'] === 'gold',
+                                    reason: 'TARGETING_MATCH',
+                                }),
+                        },
+                    },
+                ],
+                { domain: 'test-targeting' }
+            )
+        )
+    );
+
+/** Bind a reasonless successful resolution for normalization coverage. */
+const reportUnknownReason = () =>
+    Effect.gen(
+        /** Verify a missing reason becomes UNKNOWN while preserving the resolved boolean. */ function* () {
+            // True opposes the declared false default, separating missing metadata from failed evaluation.
+            const flags = yield* Flags;
+            expect(yield* flags.evaluate(flag('a.flag', false))).toMatchObject({
+                value: true,
+                reason: 'UNKNOWN'
+            });
+        }
+    ).pipe(
+        Effect.provide(
+            layer(
+                [
+                    {
+                        source: 'remote',
+                        provider: {
+                            ...broken,
+                            /** Resolve successfully without optional reason metadata. */ resolveBooleanEvaluation:
+                                () => Promise.resolve({ value: true })
+                        },
+                    },
+                ],
+                {
+                    domain: 'test-terse',
+                }
+            )
+        )
+    );
+
 describe('OpenFeature server flags', /** Register server evaluation, targeting and scoped provider regressions. */ () => {
     it.effect(
         'keeps vendor secrets out of public startup diagnostics and preserves defaults',
-        /** Inject a canary-bearing initialization rejection and inspect sanitized diagnostics. */ () => {
-            // Capture acquisition logging as well as evaluation so startup failures cannot leak vendor secrets.
-            const secret = 'flag-server-secret-canary';
-            const messages: string[] = [];
-            const bind = vi
-                .spyOn(OpenFeature, 'setProviderAndWait')
-                .mockRejectedValueOnce(Object.assign(new Error(secret), { secret }));
-            return Effect.gen(
-                /** Verify initialization failure preserves the declared safe default. */ function* () {
-                    expect(yield* (yield* Flags).evaluate(flag('a.secret', true))).toMatchObject({
-                        value: true,
-                        fallback: true,
-                    });
-                }
-            ).pipe(
-                Effect.provide(
-                    layer([], { domain: 'test-secret' }).pipe(
-                        Layer.provideMerge(
-                            Logger.replace(
-                                Logger.defaultLogger,
-                                Logger.make(
-                                    /** Retain public log payloads for canary and raw-cause checks. */ ({ message }) =>
-                                        messages.push(JSON.stringify(message))
-                                )
-                            )
-                        )
-                    )
-                ),
-                Effect.tap(
-                    /** Inspect acquisition diagnostics after the fallback assertion succeeds. */ () =>
-                        Effect.sync(
-                            /** Require bounded error metadata without vendor exception contents. */ () => {
-                                // A public error tag alone cannot prove redaction of the serialized private message or raw cause.
-                                const diagnostics = messages.join('\n');
-                                expect(diagnostics).toContain('FlagProviderError');
-                                expect(diagnostics).toContain('initialize');
-                                expect(diagnostics).not.toContain(secret);
-                                expect(diagnostics).not.toContain('cause');
-                            }
-                        )
-                ),
-                Effect.ensuring(
-                    Effect.sync(
-                        /** Restore the global provider binder even on assertion failure. */ () => bind.mockRestore()
-                    )
-                )
-            );
-        }
+        sanitizeStartupDiagnostics
     );
 
     it.effect(
@@ -136,77 +210,12 @@ describe('OpenFeature server flags', /** Register server evaluation, targeting a
 
     it.effect(
         'passes the targeting key and attributes to providers',
-        /** Bind a context-sensitive provider that requires both identity and tier. */ () =>
-            Effect.gen(
-                /** Verify identity and attribute controls each affect the provider's targeting result. */ function* () {
-                    // Vary each required field independently so forwarding only identity or only attributes cannot pass.
-                    const flags = yield* Flags;
-                    const gold = flag('a.gold', false);
-                    expect(
-                        (yield* flags.evaluate(gold, { targetingKey: 'u1', attributes: { tier: 'gold' } })).value
-                    ).toBe(true);
-                    expect(
-                        (yield* flags.evaluate(gold, { targetingKey: 'u2', attributes: { tier: 'gold' } })).value
-                    ).toBe(false);
-                    expect(
-                        (yield* flags.evaluate(gold, { targetingKey: 'u1', attributes: { tier: 'free' } })).value
-                    ).toBe(false);
-                    expect((yield* flags.evaluate(gold)).value).toBe(false);
-                }
-            ).pipe(
-                Effect.provide(
-                    layer(
-                        [
-                            {
-                                source: 'targeting',
-                                provider: {
-                                    ...broken,
-                                    /** Match only the designated identity with the gold-tier attribute. */
-                                    resolveBooleanEvaluation: (_key, _value, context) =>
-                                        Promise.resolve({
-                                            value: context.targetingKey === 'u1' && context['tier'] === 'gold',
-                                            reason: 'TARGETING_MATCH',
-                                        }),
-                                },
-                            },
-                        ],
-                        { domain: 'test-targeting' }
-                    )
-                )
-            )
+        passTargetingContext
     );
 
     it.effect(
         'reports UNKNOWN when a provider gives no reason',
-        /** Bind a reasonless successful resolution for normalization coverage. */ () =>
-            Effect.gen(
-                /** Verify a missing reason becomes UNKNOWN while preserving the resolved boolean. */ function* () {
-                    // True opposes the declared false default, separating missing metadata from failed evaluation.
-                    const flags = yield* Flags;
-                    expect(yield* flags.evaluate(flag('a.flag', false))).toMatchObject({
-                        value: true,
-                        reason: 'UNKNOWN'
-                    });
-                }
-            ).pipe(
-                Effect.provide(
-                    layer(
-                        [
-                            {
-                                source: 'remote',
-                                provider: {
-                                    ...broken,
-                                    /** Resolve successfully without optional reason metadata. */ resolveBooleanEvaluation:
-                                        () => Promise.resolve({ value: true })
-                                },
-                            },
-                        ],
-                        {
-                            domain: 'test-terse',
-                        }
-                    )
-                )
-            )
+        reportUnknownReason
     );
 
     it.effect(

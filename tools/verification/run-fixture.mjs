@@ -19,6 +19,83 @@ import { copyFileSync, mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 
 /**
+ * Copy the verification tools, the composed pre-commit installer and the boundary check into the fixture.
+ *
+ * @param {string} cwd - The fixture repository.
+ * @returns {void} Nothing; the files are written into the fixture.
+ */
+const copyTools = (cwd) => {
+    mkdirSync(join(cwd, 'tools/verification'), { recursive: true });
+    mkdirSync(join(cwd, 'tools/dev'), { recursive: true });
+    copyFileSync(resolve(import.meta.dirname, '../dev/pre-commit.mjs'), join(cwd, 'tools/dev/pre-commit.mjs'));
+    mkdirSync(join(cwd, 'tools/resources'), { recursive: true });
+    copyFileSync(
+        resolve(import.meta.dirname, '../resources/boundaries.mjs'),
+        join(cwd, 'tools/resources/boundaries.mjs')
+    );
+    mkdirSync(join(cwd, 'docs/verification'), { recursive: true });
+    mkdirSync(join(cwd, 'apps/billing'), { recursive: true });
+    for (const name of ['run.mjs', 'pre-commit.mjs', 'pipeline.mjs', 'affected.mjs', 'static-affected.mjs', 'database-suites.mjs', 'processes.mjs'])
+        copyFileSync(join(import.meta.dirname, name), join(cwd, 'tools/verification', name));
+};
+
+/**
+ * Write the fixture's ignore file, its tracked input and a package whose scripts print synthetic markers.
+ *
+ * @param {string} cwd - The fixture repository.
+ * @returns {void} Nothing; the files are written into the fixture.
+ */
+const writeSyntheticPackage = (cwd) => {
+    writeFileSync(join(cwd, '.gitignore'), 'test-output/\n');
+    writeFileSync(join(cwd, 'apps/billing/input'), 'before\n');
+    writeFileSync(
+        join(cwd, 'package.json'),
+        JSON.stringify({
+            name: 'synthetic-proof',
+            scripts: {
+                'verify:static': 'node -e "console.log(\'STATIC_OK\')"',
+                'test:affected': 'node tools/verification/affected.mjs',
+                'verify:staged': 'node tools/verification/pre-commit.mjs',
+                check: 'node -e "console.log(\'CHECK_OK\')"',
+                'verify:features': 'node -e "console.log(\'FEATURES_OK\')"',
+                verify: 'node tools/verification/pipeline.mjs',
+            },
+        })
+    );
+};
+
+/**
+ * Stub the pipeline's test files and the Nx binary so each pipeline stage prints its own marker.
+ *
+ * @param {string} cwd - The fixture repository.
+ * @returns {void} Nothing; the stubs are written into the fixture.
+ */
+const writePipelineStubs = (cwd) => {
+    mkdirSync(join(cwd, 'tests/telemetry/benchmark'), { recursive: true });
+    for (const [path, marker] of [
+        ['tests/telemetry/benchmark/check.mjs', 'TELEMETRY'],
+        ['tools/resources/boundaries.test.mjs', 'BOUNDARIES'],
+        ['tools/resources/types.test.mjs', 'TYPES'],
+        ['tools/verification/run.test.mjs', 'RUNNER'],
+    ])
+        writeFileSync(join(cwd, path), `console.log('${marker}_OK');\n`);
+    mkdirSync(join(cwd, 'node_modules/nx/dist/bin'), { recursive: true });
+    writeFileSync(
+        join(cwd, 'node_modules/nx/dist/bin/nx.js'),
+        `const args = process.argv.slice(2).join(' ');
+if (args === 'run-many -t test build parity') console.log('AGGREGATE_OK');
+else if (args === 'run-many -t smoke') console.log('SMOKE_OK');
+else if (args.startsWith('affected -t test --stdin --exclude=')) {
+    require('node:fs').writeFileSync('test-output/affected-paths.json', JSON.stringify(require('node:fs').readFileSync(0, 'utf8').trimEnd().split('\\n')));
+    console.log('AFFECTED_OK');
+}
+else process.exit(9);
+`
+    );
+    mkdirSync(join(cwd, 'test-output'), { recursive: true });
+};
+
+/**
  * Isolate real CLI/hook operations from this checkout and leave reproducible fixtures in ignored orb scratch.
  *
  * Shared by `run.test.mjs` and `hook.test.mjs`, which run as separate files so Node's test runner
@@ -47,58 +124,9 @@ export function fixture({ pipeline = false } = {}) {
     git('init', '--quiet');
     git('config', 'user.name', 'Synthetic Fixture');
     git('config', 'user.email', 'fixture@example.invalid');
-    mkdirSync(join(cwd, 'tools/verification'), { recursive: true });
-    mkdirSync(join(cwd, 'tools/dev'), { recursive: true });
-    copyFileSync(resolve(import.meta.dirname, '../dev/pre-commit.mjs'), join(cwd, 'tools/dev/pre-commit.mjs'));
-    mkdirSync(join(cwd, 'tools/resources'), { recursive: true });
-    copyFileSync(
-        resolve(import.meta.dirname, '../resources/boundaries.mjs'),
-        join(cwd, 'tools/resources/boundaries.mjs')
-    );
-    mkdirSync(join(cwd, 'docs/verification'), { recursive: true });
-    mkdirSync(join(cwd, 'apps/billing'), { recursive: true });
-    for (const name of ['run.mjs', 'pre-commit.mjs', 'pipeline.mjs', 'affected.mjs', 'static-affected.mjs', 'database-suites.mjs', 'processes.mjs'])
-        copyFileSync(join(import.meta.dirname, name), join(cwd, 'tools/verification', name));
-    writeFileSync(join(cwd, '.gitignore'), 'test-output/\n');
-    writeFileSync(join(cwd, 'apps/billing/input'), 'before\n');
-    writeFileSync(
-        join(cwd, 'package.json'),
-        JSON.stringify({
-            name: 'synthetic-proof',
-            scripts: {
-                'verify:static': 'node -e "console.log(\'STATIC_OK\')"',
-                'test:affected': 'node tools/verification/affected.mjs',
-                'verify:staged': 'node tools/verification/pre-commit.mjs',
-                check: 'node -e "console.log(\'CHECK_OK\')"',
-                'verify:features': 'node -e "console.log(\'FEATURES_OK\')"',
-                verify: 'node tools/verification/pipeline.mjs',
-            },
-        })
-    );
-    if (pipeline) {
-        mkdirSync(join(cwd, 'tests/telemetry/benchmark'), { recursive: true });
-        for (const [path, marker] of [
-            ['tests/telemetry/benchmark/check.mjs', 'TELEMETRY'],
-            ['tools/resources/boundaries.test.mjs', 'BOUNDARIES'],
-            ['tools/resources/types.test.mjs', 'TYPES'],
-            ['tools/verification/run.test.mjs', 'RUNNER'],
-        ])
-            writeFileSync(join(cwd, path), `console.log('${marker}_OK');\n`);
-        mkdirSync(join(cwd, 'node_modules/nx/dist/bin'), { recursive: true });
-        writeFileSync(
-            join(cwd, 'node_modules/nx/dist/bin/nx.js'),
-            `const args = process.argv.slice(2).join(' ');
-if (args === 'run-many -t test build parity') console.log('AGGREGATE_OK');
-else if (args === 'run-many -t smoke') console.log('SMOKE_OK');
-else if (args.startsWith('affected -t test --stdin --exclude=')) {
-    require('node:fs').writeFileSync('test-output/affected-paths.json', JSON.stringify(require('node:fs').readFileSync(0, 'utf8').trimEnd().split('\\n')));
-    console.log('AFFECTED_OK');
-}
-else process.exit(9);
-`
-        );
-        mkdirSync(join(cwd, 'test-output'), { recursive: true });
-    }
+    copyTools(cwd);
+    writeSyntheticPackage(cwd);
+    if (pipeline) writePipelineStubs(cwd);
     git('add', '.');
     git(
         '-c',

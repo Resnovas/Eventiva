@@ -34,6 +34,157 @@ export class PaymentSandbox extends Context.Tag('@eventiva/runtime/PaymentSandbo
     }
 >() {}
 
+/** An issue command and the invoice snapshot it carries. */
+type IssueCommand = Extract<InvoiceCommand, { operation: 'issue' }>;
+/** A refund command against one exact stored mapping. */
+type RefundCommand = Extract<InvoiceCommand, { operation: 'refund' }>;
+
+/** One acquisition's private merchant records, idempotency snapshots and simulated availability. */
+interface SandboxMerchant {
+    readonly connection: string;
+    readonly supplier: string;
+    readonly records: Map<string, { readonly invoice: IssueCommand['invoice']; readonly value: ProviderInvoice }>;
+    readonly commands: Map<string, { readonly input: string; readonly result: ProviderInvoice }>;
+    available: boolean;
+}
+
+/** Return detached scalar state so callers cannot rewrite retained mapping or refund totals. */
+const copyInvoice = (value: ProviderInvoice): ProviderInvoice => ({ ...value, mapping: { ...value.mapping } });
+
+/**
+ * Inspect only this merchant's exact historical mapping, refusing stale revisions and forged references.
+ *
+ * @param merchant - The acquisition's private state.
+ * @param mapping - The mapping to look up.
+ * @returns The stored record, or undefined when the mapping is not this merchant's current exact mapping.
+ */
+const lookupRecord = (merchant: SandboxMerchant, mapping: InvoiceMapping) => {
+    const record = merchant.records.get(mapping.invoice);
+    return mapping.connection === merchant.connection &&
+        record?.value.mapping.revision === mapping.revision &&
+        record.value.mapping.reference === mapping.reference
+        ? record
+        : undefined;
+};
+
+/**
+ * Validate and publish a new open invoice for this merchant's supplier.
+ *
+ * @param merchant - The acquisition's private state.
+ * @param command - The issue command.
+ * @returns The new provider invoice, or the bounded refusal.
+ */
+const issueInvoice = (merchant: SandboxMerchant, command: IssueCommand): ProviderInvoice | InvoiceProviderFailure => {
+    if (command.invoice.supplier !== merchant.supplier) return new InvoiceProviderFailure({ reason: 'unsupported' });
+    if (merchant.records.has(command.invoice.invoice)) return new InvoiceProviderFailure({ reason: 'conflict' });
+    if (command.invoice.totalMinor === '0') return new InvoiceProviderFailure({ reason: 'unsupported' });
+    const value: ProviderInvoice = {
+        mapping: {
+            connection: merchant.connection,
+            invoice: command.invoice.invoice,
+            revision: command.invoice.revision,
+            reference: `sandbox-${command.invoice.invoice}`,
+        },
+        state: 'open',
+        totalMinor: command.invoice.totalMinor,
+        refundedMinor: '0',
+        commissionMinor: command.invoice.commissionMinor,
+        refundedCommissionMinor: '0',
+    };
+    merchant.records.set(command.invoice.invoice, { invoice: command.invoice, value });
+    return value;
+};
+
+/**
+ * Validate and publish one cumulative refund against a paid or partially refunded invoice.
+ *
+ * @param merchant - The acquisition's private state.
+ * @param command - The refund command.
+ * @returns The refunded provider invoice, or the bounded refusal.
+ */
+const refundInvoice = (merchant: SandboxMerchant, command: RefundCommand): ProviderInvoice | InvoiceProviderFailure => {
+    const record = lookupRecord(merchant, command.mapping);
+    if (!record) return new InvoiceProviderFailure({ reason: 'not-found' });
+    const refunded = BigInt(record.value.refundedMinor) + BigInt(command.amountMinor);
+    const total = BigInt(record.value.totalMinor);
+    if (
+        (record.value.state !== 'paid' && record.value.state !== 'partially-refunded') ||
+        command.amountMinor === '0' ||
+        refunded > total
+    )
+        return new InvoiceProviderFailure({ reason: 'conflict' });
+    // Cumulative integer allocation makes split refunds converge; the final refund returns the exact full fee.
+    const value: ProviderInvoice = {
+        ...record.value,
+        state: refunded === total ? 'refunded' : 'partially-refunded',
+        refundedMinor: refunded.toString(),
+        refundedCommissionMinor: ((BigInt(record.value.commissionMinor) * refunded) / total).toString(),
+    };
+    merchant.records.set(command.mapping.invoice, { ...record, value });
+    return value;
+};
+
+/**
+ * Simulate one validated command atomically; no Effect suspension occurs between checking and publishing state.
+ *
+ * @param merchant - The acquisition's private state.
+ * @param command - The decoded command.
+ * @returns The detached provider invoice, or the bounded refusal.
+ */
+const applyCommand = (
+    merchant: SandboxMerchant,
+    command: InvoiceCommand
+): Effect.Effect<ProviderInvoice, InvoiceProviderFailure> =>
+    Effect.suspend(
+        /** Keep read-back, replay and transition checks in the same synchronous critical section. */
+        () => {
+            if (!merchant.available) return Effect.fail(new InvoiceProviderFailure({ reason: 'unavailable' }));
+            const scopedConnection = command.operation === 'issue' ? command.connection : command.mapping.connection;
+            if (scopedConnection !== merchant.connection)
+                return Effect.fail(new InvoiceProviderFailure({ reason: 'not-found' }));
+            if (command.operation === 'read') {
+                const record = lookupRecord(merchant, command.mapping);
+                return record
+                    ? Effect.succeed(copyInvoice(record.value))
+                    : Effect.fail(new InvoiceProviderFailure({ reason: 'not-found' }));
+            }
+            // Decoding canonicalizes property order before fingerprinting; keys bind the operation and complete payload.
+            const input = JSON.stringify(command);
+            const previous = merchant.commands.get(command.key);
+            if (previous)
+                return previous.input === input
+                    ? Effect.succeed(copyInvoice(previous.result))
+                    : Effect.fail(new InvoiceProviderFailure({ reason: 'conflict' }));
+            const value =
+                command.operation === 'issue' ? issueInvoice(merchant, command) : refundInvoice(merchant, command);
+            if (value instanceof InvoiceProviderFailure) return Effect.fail(value);
+            merchant.commands.set(command.key, { input, result: value });
+            return Effect.succeed(copyInvoice(value));
+        }
+    );
+
+/**
+ * Repeated confirmations converge and cannot reverse an already refunded payment.
+ *
+ * @param merchant - The acquisition's private state.
+ * @param mapping - The exact mapping to confirm.
+ * @returns The detached settled invoice, or the bounded refusal.
+ */
+const settleInvoice = (merchant: SandboxMerchant, mapping: InvoiceMapping) =>
+    Effect.suspend(
+        /** A fake confirmation changes only one exact stored mapping, never the issue snapshot. */
+        () => {
+            // Only open invoices advance to paid; repeated confirmation must preserve refunded state.
+            if (!merchant.available) return Effect.fail(new InvoiceProviderFailure({ reason: 'unavailable' }));
+            const record = lookupRecord(merchant, mapping);
+            if (!record) return Effect.fail(new InvoiceProviderFailure({ reason: 'not-found' }));
+            const value: ProviderInvoice =
+                record.value.state === 'open' ? { ...record.value, state: 'paid' } : record.value;
+            merchant.records.set(mapping.invoice, { ...record, value });
+            return Effect.succeed(copyInvoice(value));
+        }
+    );
+
 /**
  * Create one isolated, volatile fake merchant connection. Both card and bank-transfer are simulations only.
  * Issue/refund keys are connection-scoped; changed-input replay refuses and successful replay returns its original result.
@@ -45,100 +196,13 @@ export const fakeInvoiceProviderLayer = (merchant: { readonly connection: string
             /** Own private records and idempotency snapshots for this Layer acquisition only. */
             () => {
                 // Each acquired fake isolates merchant records and replay results; no state survives a new layer acquisition.
-                const connection = merchant.connection;
-                const supplier = merchant.supplier;
-                const records = new Map<
-                    string,
-                    {
-                        readonly invoice: Extract<InvoiceCommand, { operation: 'issue' }>['invoice'];
-                        readonly value: ProviderInvoice;
-                    }
-                >();
-                const commands = new Map<string, { readonly input: string; readonly result: ProviderInvoice }>();
-                let available = true;
-                /** Return detached scalar state so callers cannot rewrite retained mapping or refund totals. */
-                const copy = (value: ProviderInvoice): ProviderInvoice => ({ ...value, mapping: { ...value.mapping } });
-                /** Inspect only this merchant's exact historical mapping, refusing stale revisions and forged references. */
-                const lookup = (mapping: InvoiceMapping) => {
-                    const record = records.get(mapping.invoice);
-                    return mapping.connection === connection &&
-                        record?.value.mapping.revision === mapping.revision &&
-                        record.value.mapping.reference === mapping.reference
-                        ? record
-                        : undefined;
+                const state: SandboxMerchant = {
+                    connection: merchant.connection,
+                    supplier: merchant.supplier,
+                    records: new Map(),
+                    commands: new Map(),
+                    available: true,
                 };
-                /** Simulate one validated command atomically; no Effect suspension occurs between checking and publishing state. */
-                const apply = (command: InvoiceCommand): Effect.Effect<ProviderInvoice, InvoiceProviderFailure> =>
-                    Effect.suspend(
-                        /** Keep read-back, replay and transition checks in the same synchronous critical section. */
-                        () => {
-                            if (!available) return Effect.fail(new InvoiceProviderFailure({ reason: 'unavailable' }));
-                            const scopedConnection =
-                                command.operation === 'issue' ? command.connection : command.mapping.connection;
-                            if (scopedConnection !== connection)
-                                return Effect.fail(new InvoiceProviderFailure({ reason: 'not-found' }));
-                            if (command.operation === 'read') {
-                                const record = lookup(command.mapping);
-                                return record
-                                    ? Effect.succeed(copy(record.value))
-                                    : Effect.fail(new InvoiceProviderFailure({ reason: 'not-found' }));
-                            }
-                            // Decoding canonicalizes property order before fingerprinting; keys bind the operation and complete payload.
-                            const input = JSON.stringify(command);
-                            const previous = commands.get(command.key);
-                            if (previous)
-                                return previous.input === input
-                                    ? Effect.succeed(copy(previous.result))
-                                    : Effect.fail(new InvoiceProviderFailure({ reason: 'conflict' }));
-                            let value: ProviderInvoice;
-                            if (command.operation === 'issue') {
-                                if (command.invoice.supplier !== supplier)
-                                    return Effect.fail(new InvoiceProviderFailure({ reason: 'unsupported' }));
-                                if (records.has(command.invoice.invoice))
-                                    return Effect.fail(new InvoiceProviderFailure({ reason: 'conflict' }));
-                                if (command.invoice.totalMinor === '0')
-                                    return Effect.fail(new InvoiceProviderFailure({ reason: 'unsupported' }));
-                                value = {
-                                    mapping: {
-                                        connection,
-                                        invoice: command.invoice.invoice,
-                                        revision: command.invoice.revision,
-                                        reference: `sandbox-${command.invoice.invoice}`,
-                                    },
-                                    state: 'open',
-                                    totalMinor: command.invoice.totalMinor,
-                                    refundedMinor: '0',
-                                    commissionMinor: command.invoice.commissionMinor,
-                                    refundedCommissionMinor: '0',
-                                };
-                                records.set(command.invoice.invoice, { invoice: command.invoice, value });
-                            } else {
-                                const record = lookup(command.mapping);
-                                if (!record) return Effect.fail(new InvoiceProviderFailure({ reason: 'not-found' }));
-                                const refunded = BigInt(record.value.refundedMinor) + BigInt(command.amountMinor);
-                                const total = BigInt(record.value.totalMinor);
-                                if (
-                                    (record.value.state !== 'paid' && record.value.state !== 'partially-refunded') ||
-                                    command.amountMinor === '0' ||
-                                    refunded > total
-                                )
-                                    return Effect.fail(new InvoiceProviderFailure({ reason: 'conflict' }));
-                                // Cumulative integer allocation makes split refunds converge; the final refund returns the exact full fee.
-                                value = {
-                                    ...record.value,
-                                    state: refunded === total ? 'refunded' : 'partially-refunded',
-                                    refundedMinor: refunded.toString(),
-                                    refundedCommissionMinor: (
-                                        (BigInt(record.value.commissionMinor) * refunded) /
-                                        total
-                                    ).toString(),
-                                };
-                                records.set(command.mapping.invoice, { ...record, value });
-                            }
-                            commands.set(command.key, { input, result: value });
-                            return Effect.succeed(copy(value));
-                        }
-                    );
                 return Context.make(InvoiceProvider, {
                     /** Decode a detached snapshot and sanitize schema failures before touching private provider state. */
                     execute: (command) =>
@@ -147,34 +211,20 @@ export const fakeInvoiceProviderLayer = (merchant: { readonly connection: string
                                 /** Never expose submitted invoice contents through parser diagnostics. */ () =>
                                     new InvoiceProviderFailure({ reason: 'invalid' })
                             ),
-                            Effect.flatMap(apply)
+                            Effect.flatMap(
+                                /** Apply only the decoded snapshot against this acquisition's state. */ (decoded) =>
+                                    applyCommand(state, decoded)
+                            )
                         ),
                 }).pipe(
                     Context.add(PaymentSandbox, {
                         /** Repeated confirmations converge and cannot reverse an already refunded payment. */
-                        settle: (mapping) =>
-                            Effect.suspend(
-                                /** A fake confirmation changes only one exact stored mapping, never the issue snapshot. */
-                                () => {
-                                    // Only open invoices advance to paid; repeated confirmation must preserve refunded state.
-                                    if (!available)
-                                        return Effect.fail(new InvoiceProviderFailure({ reason: 'unavailable' }));
-                                    const record = lookup(mapping);
-                                    if (!record)
-                                        return Effect.fail(new InvoiceProviderFailure({ reason: 'not-found' }));
-                                    const value: ProviderInvoice =
-                                        record.value.state === 'open'
-                                            ? { ...record.value, state: 'paid' }
-                                            : record.value;
-                                    records.set(mapping.invoice, { ...record, value });
-                                    return Effect.succeed(copy(value));
-                                }
-                            ),
+                        settle: (mapping) => settleInvoice(state, mapping),
                         /** Change only the isolated fixture's availability; this is not a runtime rollout toggle. */
                         availability: (value) =>
                             Effect.sync(
                                 /** Preserve retained records and replay results across a simulated outage. */ () => {
-                                    available = value;
+                                    state.available = value;
                                 }
                             ),
                     })

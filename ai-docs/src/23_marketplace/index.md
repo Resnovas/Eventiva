@@ -1,5 +1,7 @@
 # Marketplace reference and local intent contract
 
+`assessFreshness` returns `unknown` for non-finite observation, expiry or current times. `reconcileInvoice` reports a discrepancy for amounts outside the safe integer domain, even when rounding would make two inputs compare equal. Record exact minor units before converting to a JavaScript number.
+
 Read `docs/marketplace.md`. EVE-250 architecture is confirmed. Canonical operational
 records stay tenant-owned. This isolated increment adds only contracts/schemas,
 internal runtime functions and tests for classified references and pending local

@@ -116,7 +116,126 @@ const fixture = Effect.gen(
     }
 );
 
-describe('registered approval preparation', /** Review uses the execution registry without creating proof or invoking handlers. */ () => {
+/** Register one accepting-lifecycle action whose volatile approval adapter records uses and read transactions. */
+const acceptingHost = (sideEffect: 'write' | 'read') =>
+    Effect.gen(
+        /** Build the volatile harness, approval adapter and registered host for one side effect. */
+        function* () {
+            const h = yield* makeTestOnlyHarness(human);
+            const ledger = yield* TestOnlyLedger.pipe(Effect.provide(h.TestOnly));
+            const uses = yield* Ref.make(0);
+            const inReadTransaction = yield* Ref.make(false);
+            const failUse = yield* Ref.make(false);
+            const spec = define(`fixture.accept-${sideEffect}`, {
+                version: 4,
+                description: 'Exercise registered accepting approval lifecycle.',
+                permission: 'fixture.accept',
+                sideEffect,
+                offline: 'online-only',
+                approval: 'confirm',
+                input: Schema.Struct({ amount: Schema.NumberFromString }),
+                output: Schema.Number,
+            });
+            const proof = {
+                principal: human.subject,
+                tenant: human.tenant,
+                action: spec.name,
+                version: 4,
+                inputHash: testOnlyDigest('{"amount":"17"}'),
+                approver: human,
+                issuedAt: 0,
+                expiresAt: 60_000,
+                stepUp: false,
+                limits: {},
+            };
+            const approvals = Layer.succeed(Approvals, {
+                /** Deny a changed canonical target or key even when the opaque approval id remains unchanged. */
+                get: (id, target) =>
+                    Effect.gen(
+                        /** The context must come from the registered executor, never a fixture-captured binding. */
+                        function* () {
+                            // Unequal wire/decoded input detects forwarding a mutated or decoded target instead of canonical wire bytes.
+                            const caller = yield* Caller;
+                            if (
+                                id !== 'proof' ||
+                                target.action.spec.name !== spec.name ||
+                                target.action.spec.version !== 4 ||
+                                JSON.stringify(target.input) !== '{"amount":"17"}' ||
+                                !['target-19', 'target-fail'].includes(target.writeKey) ||
+                                caller.subject !== human.subject
+                            )
+                                return yield* new InvocationDenied({
+                                    action: spec.name,
+                                    reason: 'binding',
+                                });
+                            return proof;
+                        }
+                    ),
+                /** Refusal before publication leaves no staged accepting mutation in the volatile ledger. */
+                use: () =>
+                    Effect.gen(
+                        /** Require the correct accepting transaction instead of treating a successful lookup as consumption. */
+                        function* () {
+                            // A read must use its lifecycle transaction; mutations must already be inside Integrity.
+                            if (yield* Ref.get(failUse))
+                                return yield* new InvocationDenied({
+                                    action: spec.name,
+                                    reason: 'use-denied',
+                                });
+                            if (sideEffect === 'read') expect(yield* Ref.get(inReadTransaction)).toBe(true);
+                            else yield* ledger.stage('outbox', { proof: 'used' });
+                            yield* Ref.update(
+                                uses,
+                                /** Count accepting uses, not admission/replay lookups. */ (n) => n + 1
+                            );
+                        }
+                    ),
+                /** Mark the approved-read lifecycle scope; no durable or SQL claim is made by this fixture. */
+                transaction: (effect) =>
+                    Effect.acquireUseRelease(
+                        Ref.getAndSet(inReadTransaction, true),
+                        /** Preserve the callback's own error and service requirements. */ () => effect,
+                        /** Restore nesting state after success, refusal or interruption. */ (previous) =>
+                            Ref.set(inReadTransaction, previous)
+                    ),
+            });
+            const host = Context.get(
+                yield* Layer.build(
+                    ActionHostLive.pipe(
+                        Layer.provide(approvals),
+                        Layer.provide(h.TestOnly),
+                        Layer.provide(FlagsSafeDefaults)
+                    )
+                ),
+                ActionHost
+            );
+            yield* host.register({
+                manifest: {
+                    format: 1,
+                    id: 'fixture',
+                    version: '1.0.0',
+                    description: 'Accepting lifecycle fixture.',
+                    actions: [spec.name],
+                    flags: [],
+                },
+                actions: [
+                    implement(
+                        spec,
+                        /** Stage only mutation effects; an approved read still needs successful use and durable audit. */
+                        ({ amount }) =>
+                            (sideEffect === 'write'
+                                ? ledger.stage('domain', { amount })
+                                : Effect.void
+                            ).pipe(Effect.as(amount))
+                    ),
+                ],
+            });
+            return { h, spec, uses, failUse, host };
+        }
+    );
+
+/** Register the exact-binding and registration-drift preparation cases. */
+const registerPreparationCases = (): void => {
     // Distinguishing identities and transformed wire input prevent a cached caller or decoded-object hash from passing.
     it.scoped(
         'binds transformed input, live principal, version, limits and the exact target write key without running',
@@ -191,7 +310,10 @@ describe('registered approval preparation', /** Review uses the execution regist
                 }
             ).pipe(Effect.provideService(Caller, human))
     );
+};
 
+/** Register the removal, gating and live-refresh preparation cases. */
+const registerLifetimeCases = (): void => {
     it.scoped(
         'refuses a captured registration removed or gated off while live target policy is waiting',
         /** Both controls fail when preparation checks availability only before entering the codec/policy path. */ () =>
@@ -272,7 +394,10 @@ describe('registered approval preparation', /** Review uses the execution regist
                 }
             ).pipe(Effect.provideService(Caller, human))
     );
+};
 
+/** Register the accepting lookup and use lifecycle cases for writes and reads. */
+const registerAcceptingLifecycleCases = (): void => {
     for (const sideEffect of ['write', 'read'] as const) {
         it.scoped(
             `binds ${sideEffect} proof lookup and successful use to live invocation input/key without consuming on replay or refusal`,
@@ -281,115 +406,7 @@ describe('registered approval preparation', /** Review uses the execution regist
                     /** Exercise only volatile adapter mechanics; the SQL suites own durable rollback and same-client evidence. */
                     function* () {
                         // Approval use stages a ledger write for mutations, so calling it outside Integrity cannot pass.
-                        const h = yield* makeTestOnlyHarness(human);
-                        const ledger = yield* TestOnlyLedger.pipe(Effect.provide(h.TestOnly));
-                        const uses = yield* Ref.make(0);
-                        const inReadTransaction = yield* Ref.make(false);
-                        const failUse = yield* Ref.make(false);
-                        const spec = define(`fixture.accept-${sideEffect}`, {
-                            version: 4,
-                            description: 'Exercise registered accepting approval lifecycle.',
-                            permission: 'fixture.accept',
-                            sideEffect,
-                            offline: 'online-only',
-                            approval: 'confirm',
-                            input: Schema.Struct({ amount: Schema.NumberFromString }),
-                            output: Schema.Number,
-                        });
-                        const proof = {
-                            principal: human.subject,
-                            tenant: human.tenant,
-                            action: spec.name,
-                            version: 4,
-                            inputHash: testOnlyDigest('{"amount":"17"}'),
-                            approver: human,
-                            issuedAt: 0,
-                            expiresAt: 60_000,
-                            stepUp: false,
-                            limits: {},
-                        };
-                        const approvals = Layer.succeed(Approvals, {
-                            /** Deny a changed canonical target or key even when the opaque approval id remains unchanged. */
-                            get: (id, target) =>
-                                Effect.gen(
-                                    /** The context must come from the registered executor, never a fixture-captured binding. */
-                                    function* () {
-                                        // Unequal wire/decoded input detects forwarding a mutated or decoded target instead of canonical wire bytes.
-                                        const caller = yield* Caller;
-                                        if (
-                                            id !== 'proof' ||
-                                            target.action.spec.name !== spec.name ||
-                                            target.action.spec.version !== 4 ||
-                                            JSON.stringify(target.input) !== '{"amount":"17"}' ||
-                                            !['target-19', 'target-fail'].includes(target.writeKey) ||
-                                            caller.subject !== human.subject
-                                        )
-                                            return yield* new InvocationDenied({
-                                                action: spec.name,
-                                                reason: 'binding',
-                                            });
-                                        return proof;
-                                    }
-                                ),
-                            /** Refusal before publication leaves no staged accepting mutation in the volatile ledger. */
-                            use: () =>
-                                Effect.gen(
-                                    /** Require the correct accepting transaction instead of treating a successful lookup as consumption. */
-                                    function* () {
-                                        // A read must use its lifecycle transaction; mutations must already be inside Integrity.
-                                        if (yield* Ref.get(failUse))
-                                            return yield* new InvocationDenied({
-                                                action: spec.name,
-                                                reason: 'use-denied',
-                                            });
-                                        if (sideEffect === 'read') expect(yield* Ref.get(inReadTransaction)).toBe(true);
-                                        else yield* ledger.stage('outbox', { proof: 'used' });
-                                        yield* Ref.update(
-                                            uses,
-                                            /** Count accepting uses, not admission/replay lookups. */ (n) => n + 1
-                                        );
-                                    }
-                                ),
-                            /** Mark the approved-read lifecycle scope; no durable or SQL claim is made by this fixture. */
-                            transaction: (effect) =>
-                                Effect.acquireUseRelease(
-                                    Ref.getAndSet(inReadTransaction, true),
-                                    /** Preserve the callback's own error and service requirements. */ () => effect,
-                                    /** Restore nesting state after success, refusal or interruption. */ (previous) =>
-                                        Ref.set(inReadTransaction, previous)
-                                ),
-                        });
-                        const host = Context.get(
-                            yield* Layer.build(
-                                ActionHostLive.pipe(
-                                    Layer.provide(approvals),
-                                    Layer.provide(h.TestOnly),
-                                    Layer.provide(FlagsSafeDefaults)
-                                )
-                            ),
-                            ActionHost
-                        );
-                        yield* host.register({
-                            manifest: {
-                                format: 1,
-                                id: 'fixture',
-                                version: '1.0.0',
-                                description: 'Accepting lifecycle fixture.',
-                                actions: [spec.name],
-                                flags: [],
-                            },
-                            actions: [
-                                implement(
-                                    spec,
-                                    /** Stage only mutation effects; an approved read still needs successful use and durable audit. */
-                                    ({ amount }) =>
-                                        (sideEffect === 'write'
-                                            ? ledger.stage('domain', { amount })
-                                            : Effect.void
-                                        ).pipe(Effect.as(amount))
-                                ),
-                            ],
-                        });
+                        const { h, spec, uses, failUse, host } = yield* acceptingHost(sideEffect);
                         const options = { approvalId: 'proof', idempotencyKey: 'target-19' };
                         const first = yield* host.execute(spec.name, { amount: '17' }, options);
                         expect(first.result).toEqual(Exit.succeed(17));
@@ -432,4 +449,10 @@ describe('registered approval preparation', /** Review uses the execution regist
                 ).pipe(Effect.provideService(Caller, human))
         );
     }
+};
+
+describe('registered approval preparation', /** Review uses the execution registry without creating proof or invoking handlers. */ () => {
+    registerPreparationCases();
+    registerLifetimeCases();
+    registerAcceptingLifecycleCases();
 });

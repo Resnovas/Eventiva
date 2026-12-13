@@ -21,7 +21,7 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fixture } from './run-fixture.mjs';
 
-test('hook installs idempotently without replacing foreign hooks or commit-msg', /** Installing twice is safe and never overwrites another hook. */ () => {
+await test('hook installs idempotently without replacing foreign hooks or commit-msg', /** Installing twice is safe and never overwrites another hook. */ () => {
     const { cwd, run } = fixture();
     const hook = join(cwd, '.git/hooks/pre-commit');
     const commitMsg = join(cwd, '.git/hooks/commit-msg');
@@ -55,7 +55,7 @@ test('hook installs idempotently without replacing foreign hooks or commit-msg',
     }
 });
 
-test('installed hook runs only static and affected tests while standalone retains full acceptance', /** The hook runs the commit subset; the standalone run keeps every stage. */ () => {
+await test('installed hook runs only static and affected tests while standalone retains full acceptance', /** The hook runs the commit subset; the standalone run keeps every stage. */ () => {
     const { cwd, git, run, env } = fixture({ pipeline: true });
     assert.equal(run('pre-commit', '--install').status, 0);
     writeFileSync(join(cwd, 'apps/billing/input'), 'staged\n');
@@ -129,7 +129,7 @@ test('installed hook runs only static and affected tests while standalone retain
     assert.doesNotMatch(missing.stdout, /CHECK_OK|AGGREGATE_OK|SMOKE_OK|FEATURES_OK/);
 });
 
-test('static failure stops installed hook and standalone verification before documentation', /** A static failure stops both runs before later stages. */ () => {
+await test('static failure stops installed hook and standalone verification before documentation', /** A static failure stops both runs before later stages. */ () => {
     const { cwd, git, run, env } = fixture({ pipeline: true });
     const path = join(cwd, 'package.json');
     const manifest = JSON.parse(readFileSync(path, 'utf8'));
@@ -157,7 +157,7 @@ test('static failure stops installed hook and standalone verification before doc
     assert.equal(git('rev-parse', 'HEAD'), head);
 });
 
-test('hook checks static before verification and rejects unstaged files and index mutation', /** The hook refuses unstaged work and a staged tree that changes mid-run. */ () => {
+await test('hook checks static before verification and rejects unstaged files and index mutation', /** The hook refuses unstaged work and a staged tree that changes mid-run. */ () => {
     const { cwd, git, run } = fixture({ pipeline: true });
     writeFileSync(join(cwd, 'apps/billing/input'), 'staged\n');
     git('add', '.');
@@ -187,7 +187,7 @@ test('hook checks static before verification and rejects unstaged files and inde
     assert.match(mutation.stderr, /staged tree changed/);
 });
 
-test('installed worktree hook isolates nested Git histories while preserving the outer commit and index guard', /** Nested repositories created by tests cannot touch the outer worktree's index. */ () => {
+await test('installed worktree hook isolates nested Git histories while preserving the outer commit and index guard', /** Nested repositories created by tests cannot touch the outer worktree's index. */ () => {
     const primary = fixture({ pipeline: true });
     const cwd = `${primary.cwd}-worktree`;
     primary.git('worktree', 'add', '--quiet', '-b', 'nested-history-proof', cwd);

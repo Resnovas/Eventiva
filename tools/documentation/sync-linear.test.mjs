@@ -45,6 +45,87 @@ const comment = (id, parentId = null) => ({
     onBehalfOf: null,
 });
 /**
+ * Answer an issue-list query: the updated-order count query, or the paginated identifier listing.
+ *
+ * @param {string} query - The GraphQL document.
+ * @param {object} vars - The query variables, including the pagination cursor `after`.
+ * @param {boolean} failCount - Whether the count query reports only EVE-2.
+ * @returns {object} The response data for that query.
+ */
+const issueList = (query, vars, failCount) => {
+    if (query.includes('orderBy: updatedAt'))
+        return {
+            issues: page(failCount ? [{ identifier: 'EVE-2' }] : [{ identifier: 'EVE-3' }, { identifier: 'EVE-2' }]),
+        };
+    return {
+        issues: vars.after === null ? page([{ identifier: 'EVE-2' }], 'next') : page([{ identifier: 'EVE-3' }]),
+    };
+};
+
+/**
+ * Build the detail record for one issue, with fields traceable to its identifier.
+ *
+ * @param {string} id - The requested issue identifier.
+ * @returns {object} The response data for an issue detail query.
+ */
+const issueDetail = (id) => ({
+    issue: {
+        identifier: id,
+        title: `Exact ${id}`,
+        description: 'Acceptance: preserve exact failure boundaries.',
+        url: `https://linear.app/resnovas/issue/${id}/source`,
+        updatedAt: '2026-11-17T00:00:00Z',
+        archivedAt: null,
+        priority: 1,
+        priorityLabel: 'Urgent',
+        state: { name: 'In Progress', type: 'started' },
+        project: { name: 'Platform' },
+        parent: null,
+    },
+});
+
+/**
+ * Answer a connection query for labels, comments or relations of one issue.
+ * EVE-2 reports the relation outward and EVE-3 reports it inverse, both with the configured type.
+ *
+ * @param {string} query - The GraphQL document.
+ * @param {object} vars - The query variables, such as `id` and the pagination cursor `after`.
+ * @param {string} relationType - The relation type reported between EVE-2 and EVE-3.
+ * @returns {object} The response data for that connection.
+ */
+const issueConnection = (query, vars, relationType) => {
+    const field = ['labels', 'comments', 'inverseRelations', 'relations'].find(
+        /**
+         * Detect whether the query requests this connection field.
+         *
+         * @param {string} name - A connection field name.
+         * @returns {boolean} Whether the query calls that field.
+         */
+        (name) => query.includes(`${name}(`)
+    );
+    if (field === 'labels') return { issue: { labels: page([{ name: 'Code' }]) } };
+    if (field === 'comments')
+        return {
+            issue: {
+                comments:
+                    vars.after === null
+                        ? page([comment(`${vars.id}-first`)], 'reply')
+                        : page([comment(`${vars.id}-reply`, `${vars.id}-first`)]),
+            },
+        };
+    const edge = { type: relationType, issue: { identifier: 'EVE-2' }, relatedIssue: { identifier: 'EVE-3' } };
+    return {
+        issue: {
+            [field]: page(
+                (field === 'relations' && vars.id === 'EVE-2') || (field === 'inverseRelations' && vars.id === 'EVE-3')
+                    ? [edge]
+                    : []
+            ),
+        },
+    };
+};
+
+/**
  * Build a fake read-only Linear GraphQL service that answers every mirror query with two linked issues.
  *
  * @param {object} [options] - Which failure, if any, the fake service should simulate.
@@ -64,66 +145,12 @@ const service =
     async (query, vars) => {
         assert.match(query, /^query /);
         assert.doesNotMatch(query, /mutation\s/);
-        if (query.includes('MirrorIssues')) {
-            if (query.includes('orderBy: updatedAt'))
-                return {
-                    issues: page(
-                        failCount ? [{ identifier: 'EVE-2' }] : [{ identifier: 'EVE-3' }, { identifier: 'EVE-2' }]
-                    ),
-                };
-            return {
-                issues: vars.after === null ? page([{ identifier: 'EVE-2' }], 'next') : page([{ identifier: 'EVE-3' }]),
-            };
-        }
-        if (query.includes('MirrorIssue('))
-            return {
-                issue: {
-                    identifier: vars.id,
-                    title: `Exact ${vars.id}`,
-                    description: 'Acceptance: preserve exact failure boundaries.',
-                    url: `https://linear.app/resnovas/issue/${vars.id}/source`,
-                    updatedAt: '2026-11-17T00:00:00Z',
-                    archivedAt: null,
-                    priority: 1,
-                    priorityLabel: 'Urgent',
-                    state: { name: 'In Progress', type: 'started' },
-                    project: { name: 'Platform' },
-                    parent: null,
-                },
-            };
-        const field = ['labels', 'comments', 'inverseRelations', 'relations'].find(
-            /**
-             * Detect whether the query requests this connection field.
-             *
-             * @param {string} field - A connection field name.
-             * @returns {boolean} Whether the query calls that field.
-             */
-            (field) => query.includes(`${field}(`)
-        );
-        if (field === 'labels') return { issue: { labels: page([{ name: 'Code' }]) } };
-        if (field === 'comments')
-            return {
-                issue: {
-                    comments:
-                        vars.after === null
-                            ? page([comment(`${vars.id}-first`)], 'reply')
-                            : page([comment(`${vars.id}-reply`, `${vars.id}-first`)]),
-                },
-            };
-        const edge = { type: relationType, issue: { identifier: 'EVE-2' }, relatedIssue: { identifier: 'EVE-3' } };
-        return {
-            issue: {
-                [field]: page(
-                    (field === 'relations' && vars.id === 'EVE-2') ||
-                        (field === 'inverseRelations' && vars.id === 'EVE-3')
-                        ? [edge]
-                        : []
-                ),
-            },
-        };
+        if (query.includes('MirrorIssues')) return issueList(query, vars, failCount);
+        if (query.includes('MirrorIssue(')) return issueDetail(vars.id);
+        return issueConnection(query, vars, relationType);
     };
 
-test('acquisition paginates issues/comments, preserves source bodies and blocking direction', /** Acquire both issues from the fake service and inspect the published record. */ async () => {
+await test('acquisition paginates issues/comments, preserves source bodies and blocking direction', /** Acquire both issues from the fake service and inspect the published record. */ async () => {
     const result = await acquire(service(), '2026-11-17');
     assert.deepEqual(
         result.issues.map(
@@ -145,12 +172,12 @@ test('acquisition paginates issues/comments, preserves source bodies and blockin
     assert.equal(result.issues[0].comments[0].author, 'Owner');
 });
 
-test('incomplete visible sets and new relation semantics fail before publication', /** Acquire from services that disagree on the count or report an unmapped relation. */ async () => {
+await test('incomplete visible sets and new relation semantics fail before publication', /** Acquire from services that disagree on the count or report an unmapped relation. */ async () => {
     await assert.rejects(acquire(service({ failCount: true }), '2026-11-17'), /count or identifier set/);
     await assert.rejects(acquire(service({ relationType: 'unreviewed' }), '2026-11-17'), /Unmapped Linear relation/);
 });
 
-test('GraphQL refresh retains unchanged MCP attachment titles, but cannot silently reuse edited context', /** Compare a live acquisition with a captured copy that carries attachment titles. */ async () => {
+await test('GraphQL refresh retains unchanged MCP attachment titles, but cannot silently reuse edited context', /** Compare a live acquisition with a captured copy that carries attachment titles. */ async () => {
     const live = await acquire(service(), '2026-11-17');
     const captured = structuredClone(live);
     captured.issues[0].comments[0].attachments = [' ', 'Architecture.pdf'];
@@ -171,7 +198,7 @@ test('GraphQL refresh retains unchanged MCP attachment titles, but cannot silent
     assert.deepEqual(preserveAttachmentContext(unrelated, captured), unrelated);
 });
 
-test('pagination rejects missing cursors, loops and malformed terminal responses', /** Paginate over each broken page source and expect a rejection. */ async () => {
+await test('pagination rejects missing cursors, loops and malformed terminal responses', /** Paginate over each broken page source and expect a rejection. */ async () => {
     for (const request of [
         /**
          * Claim another page without giving a cursor.
@@ -195,7 +222,7 @@ test('pagination rejects missing cursors, loops and malformed terminal responses
         await assert.rejects(paginate(request), /pagination|Malformed/);
 });
 
-test('GraphQL transport is read-only, fixed-origin, timeout bounded and never logs returned errors/secrets', /** Send a query through a checking fake fetch, then through fetches that fail with secrets. */ async () => {
+await test('GraphQL transport is read-only, fixed-origin, timeout bounded and never logs returned errors/secrets', /** Send a query through a checking fake fetch, then through fetches that fail with secrets. */ async () => {
     /**
      * Check the transport's request options and answer with an empty issue list.
      *

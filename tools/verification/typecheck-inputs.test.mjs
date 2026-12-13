@@ -64,6 +64,9 @@ const readFiles = async (config) => {
         );
 };
 
+/** The most configuration visits one typecheck input walk may make; more fails rather than being cut short. */
+const MAX_CONFIG_VISITS = 10_000;
+
 /**
  * List the configuration files one tsconfig pulls in: its `extends` chain and its project references.
  *
@@ -75,27 +78,43 @@ const readFiles = async (config) => {
  */
 const readConfigs = (ts, config) => {
     const seen = new Set();
-    /**
-     * Visit one configuration file and everything it extends or references.
-     *
-     * @param {string} path - An absolute tsconfig path.
-     * @returns {void} Nothing; paths are collected in `seen`.
-     */
-    const visit = (path) => {
+    const stack = [resolve(root, config)];
+    let visited = 0;
+    for (; stack.length > 0 && visited < MAX_CONFIG_VISITS; visited += 1) {
+        const path = stack.pop();
         const file = ts.sys.directoryExists(path) ? resolve(path, 'tsconfig.json') : path;
         const key = relative(root, file);
-        if (seen.has(key) || key.split('/').includes('node_modules')) return;
+        if (seen.has(key) || key.split('/').includes('node_modules')) continue;
         seen.add(key);
         const { config: json, error } = ts.readConfigFile(file, ts.sys.readFile);
         if (error) throw new Error(`Cannot read ${key}: ${ts.flattenDiagnosticMessageText(error.messageText, '\n')}`);
-        for (const parent of [json.extends ?? []].flat()) visit(resolve(file, '..', parent));
-        for (const reference of json.references ?? []) visit(resolve(file, '..', reference.path));
-    };
-    visit(resolve(root, config));
+        const next = [
+            ...[json.extends ?? []].flat().map(
+                /**
+                 * Resolve one extended configuration beside this one.
+                 *
+                 * @param {string} parent - An `extends` entry.
+                 * @returns {string} Its absolute path.
+                 */
+                (parent) => resolve(file, '..', parent)
+            ),
+            ...(json.references ?? []).map(
+                /**
+                 * Resolve one project reference beside this configuration.
+                 *
+                 * @param {{ path: string }} reference - A `references` entry.
+                 * @returns {string} Its absolute path.
+                 */
+                (reference) => resolve(file, '..', reference.path)
+            ),
+        ];
+        stack.push(...next.reverse());
+    }
+    if (stack.length > 0) throw new Error(`Reading ${config} exceeded ${MAX_CONFIG_VISITS} configuration visits`);
     return [...seen];
 };
 
-test('every cached tsc typecheck declares every workspace file TypeScript reads', /** A missing input would let the cache replay a stale pass. */ async () => {
+await test('every cached tsc typecheck declares every workspace file TypeScript reads', /** A missing input would let the cache replay a stale pass. */ async () => {
     process.env.NX_DAEMON = 'false';
     process.env.NX_NO_CLOUD = 'true';
     const req = createRequire(resolve(root, 'package.json'));

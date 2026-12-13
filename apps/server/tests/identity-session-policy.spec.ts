@@ -40,6 +40,81 @@ const build = (source: Effect.Effect<JsonValue | undefined, SessionPolicyFailure
         )
     );
 
+/** Test rejected trusted-source values without choosing any production policy default. */
+const absentPolicyDenial = () =>
+    Effect.gen(
+        /** Invalid values must not be coerced, rounded, capped into validity or replaced by one hour. */
+        function* () {
+            // Each numeric case is invalid independently for either duration, even when the other is valid.
+            const invalidDurations = [299_999, 300_000.5, Number.NaN, Infinity, Number.MAX_SAFE_INTEGER + 1];
+            const invalid = [
+                undefined,
+                null,
+                {},
+                { ...explicit, tenant: 'not-a-tenant' },
+                { ...explicit, approvalWindowMs: 7_200_001 },
+                { ...explicit, sessionLifetimeMs: '7200000' },
+                { ...explicit, preference: 'must-not-be-policy' },
+                ...invalidDurations.flatMap(
+                    /** Distinguish validation of the maximum from validation of only the tenant window. */
+                    (value) => [
+                        { ...explicit, sessionLifetimeMs: value },
+                        { ...explicit, approvalWindowMs: value },
+                    ]
+                ),
+            ];
+            for (const value of invalid) {
+                const policy = yield* build(Effect.succeed(value));
+                expect(yield* Effect.flip(policy.current)).toMatchObject({
+                    _tag: 'SessionPolicyFailure',
+                    reason: 'invalid',
+                });
+            }
+            const unavailable = yield* build(Effect.fail(new SessionPolicyFailure({ reason: 'unavailable' })));
+            expect(yield* Effect.flip(unavailable.current)).toMatchObject({ reason: 'unavailable' });
+            expect(yield* Effect.flip(unavailable.sessionExpiresAt)).toMatchObject({ reason: 'unavailable' });
+            expect(
+                yield* Effect.flip(unavailable.approvalExpiresAt({ tenant, expiresAt: 9_000_000 }))
+            ).toMatchObject({ reason: 'unavailable' });
+        }
+    );
+
+/** Config keys are an unactivated adapter contract, not the selection of production configuration authority. */
+const explicitConfigFields = () =>
+    Effect.gen(
+        /** Load independently controlled providers rather than reading the orb environment. */
+        function* () {
+            // Replace the entire provider so the orb environment cannot fill a deliberately missing field.
+            const values = new Map([
+                ['IDENTITY_SESSION_POLICY_TENANT', tenant],
+                ['IDENTITY_SESSION_MAXIMUM_MS', '7200000'],
+                ['IDENTITY_APPROVAL_WINDOW_MS', '300000'],
+            ]);
+            expect(
+                yield* sessionPolicyFromConfig.pipe(Effect.withConfigProvider(ConfigProvider.fromMap(values)))
+            ).toEqual({ tenant, sessionLifetimeMs: 7_200_000, approvalWindowMs: 300_000 });
+            for (const key of values.keys()) {
+                const missing = new Map(values);
+                missing.delete(key);
+                const error = yield* Effect.flip(
+                    sessionPolicyFromConfig.pipe(Effect.withConfigProvider(ConfigProvider.fromMap(missing)))
+                );
+                expect(error).toBeInstanceOf(SessionPolicyFailure);
+                expect(error.reason).toBe('unavailable');
+            }
+            const secret = 'synthetic-private-configuration-canary';
+            for (const value of [secret, '299999']) {
+                const invalid = new Map(values).set('IDENTITY_SESSION_MAXIMUM_MS', value);
+                const error = yield* Effect.flip(
+                    sessionPolicyFromConfig.pipe(Effect.withConfigProvider(ConfigProvider.fromMap(invalid)))
+                );
+                expect(error).toBeInstanceOf(SessionPolicyFailure);
+                expect(JSON.stringify(error)).not.toContain(secret);
+                expect(error).not.toHaveProperty('cause');
+            }
+        }
+    );
+
 describe('required trusted tenant session policy', /** Deadlines express policy only; these tests do not authenticate sessions or activate a provider. */ () => {
     it.scoped(
         'uses asymmetric explicit limits and caps consent by the actual earlier session expiry',
@@ -86,43 +161,7 @@ describe('required trusted tenant session policy', /** Deadlines express policy 
 
     it.scoped(
         'denies absent and malformed policy, both duration boundaries and unavailable trusted sources',
-        /** Test rejected trusted-source values without choosing any production policy default. */ () =>
-            Effect.gen(
-                /** Invalid values must not be coerced, rounded, capped into validity or replaced by one hour. */
-                function* () {
-                    // Each numeric case is invalid independently for either duration, even when the other is valid.
-                    const invalidDurations = [299_999, 300_000.5, Number.NaN, Infinity, Number.MAX_SAFE_INTEGER + 1];
-                    const invalid = [
-                        undefined,
-                        null,
-                        {},
-                        { ...explicit, tenant: 'not-a-tenant' },
-                        { ...explicit, approvalWindowMs: 7_200_001 },
-                        { ...explicit, sessionLifetimeMs: '7200000' },
-                        { ...explicit, preference: 'must-not-be-policy' },
-                        ...invalidDurations.flatMap(
-                            /** Distinguish validation of the maximum from validation of only the tenant window. */
-                            (value) => [
-                                { ...explicit, sessionLifetimeMs: value },
-                                { ...explicit, approvalWindowMs: value },
-                            ]
-                        ),
-                    ];
-                    for (const value of invalid) {
-                        const policy = yield* build(Effect.succeed(value));
-                        expect(yield* Effect.flip(policy.current)).toMatchObject({
-                            _tag: 'SessionPolicyFailure',
-                            reason: 'invalid',
-                        });
-                    }
-                    const unavailable = yield* build(Effect.fail(new SessionPolicyFailure({ reason: 'unavailable' })));
-                    expect(yield* Effect.flip(unavailable.current)).toMatchObject({ reason: 'unavailable' });
-                    expect(yield* Effect.flip(unavailable.sessionExpiresAt)).toMatchObject({ reason: 'unavailable' });
-                    expect(
-                        yield* Effect.flip(unavailable.approvalExpiresAt({ tenant, expiresAt: 9_000_000 }))
-                    ).toMatchObject({ reason: 'unavailable' });
-                }
-            )
+        absentPolicyDenial
     );
 
     it.scoped(
@@ -201,39 +240,6 @@ describe('required trusted tenant session policy', /** Deadlines express policy 
 
     it.effect(
         'requires every explicit Config field and sanitizes unparseable or invalid settings without a fallback',
-        /** Config keys are an unactivated adapter contract, not the selection of production configuration authority. */ () =>
-            Effect.gen(
-                /** Load independently controlled providers rather than reading the orb environment. */
-                function* () {
-                    // Replace the entire provider so the orb environment cannot fill a deliberately missing field.
-                    const values = new Map([
-                        ['IDENTITY_SESSION_POLICY_TENANT', tenant],
-                        ['IDENTITY_SESSION_MAXIMUM_MS', '7200000'],
-                        ['IDENTITY_APPROVAL_WINDOW_MS', '300000'],
-                    ]);
-                    expect(
-                        yield* sessionPolicyFromConfig.pipe(Effect.withConfigProvider(ConfigProvider.fromMap(values)))
-                    ).toEqual({ tenant, sessionLifetimeMs: 7_200_000, approvalWindowMs: 300_000 });
-                    for (const key of values.keys()) {
-                        const missing = new Map(values);
-                        missing.delete(key);
-                        const error = yield* Effect.flip(
-                            sessionPolicyFromConfig.pipe(Effect.withConfigProvider(ConfigProvider.fromMap(missing)))
-                        );
-                        expect(error).toBeInstanceOf(SessionPolicyFailure);
-                        expect(error.reason).toBe('unavailable');
-                    }
-                    const secret = 'synthetic-private-configuration-canary';
-                    for (const value of [secret, '299999']) {
-                        const invalid = new Map(values).set('IDENTITY_SESSION_MAXIMUM_MS', value);
-                        const error = yield* Effect.flip(
-                            sessionPolicyFromConfig.pipe(Effect.withConfigProvider(ConfigProvider.fromMap(invalid)))
-                        );
-                        expect(error).toBeInstanceOf(SessionPolicyFailure);
-                        expect(JSON.stringify(error)).not.toContain(secret);
-                        expect(error).not.toHaveProperty('cause');
-                    }
-                }
-            )
+        explicitConfigFields
     );
 });

@@ -1,5 +1,7 @@
 # SQL storage increment (EVE-42)
 
+`JsonValue` admits at most 64 KiB of compact UTF-8 JSON, 64 levels of containers, 10,000 items per array and 1,000 keys per record. Counts are checked before member values. Shared children count each time they appear. Accessors, array holes and non-finite numbers fail decoding. A machine transition requires an own source state, including when its name matches an inherited property.
+
 This increment supplies provider-neutral storage contracts and PostgreSQL/Node SQLite implementations. It does not complete EVE-42's deferred Drizzle or device-sync scope and does not activate storage in the server. The server remains fail-closed until a separate durable-wiring integration.
 
 ## Boundaries
@@ -76,7 +78,7 @@ Use domain errors at public action boundaries; do not expose driver or parser er
 
 The v1 consumer contract is the existing `Storage`, `CurrentTenant` and `TenantRouter` services from `@eventiva/contracts/storage`, together with the machine contracts from `@eventiva/contracts/machine`. There is no separate runner/workflow persistence service. `Storage.commit({ key, inputHash }, execute)` accepts an Effect returning `{ output: JsonValue, receipt: JsonValue }` and returns those values plus `replayed: boolean`. A repeated key with the same hash returns the stored result; a different hash fails with `Conflict`. The runtime `durable` layer adds caller/action/version key scoping and Receipt validation, so action hosts use `Integrity.commit` rather than inventing their own key scheme.
 
-Use `compareAndSet(command, next, payload, machine, leaseUntil?)` for operational version/state transitions and leases. Its `GuardedCommand` carries the expected version/state and deadline; the implementation rechecks the existing lease after acquiring the row lock and appends transition history atomically.
+Use `compareAndSet(command, { next, payload, machine, leaseUntil? })` for operational version/state transitions and leases. Its `GuardedCommand` carries the expected version/state and deadline, and its `GuardedTransition` carries the target state, replacement payload, allowed-transition machine and optional new lease; the implementation rechecks the existing lease after acquiring the row lock and appends transition history atomically.
 
 The `clientMutationId` is the transition history key. Once every expiry, version/state, transition and lease guard has passed, reusing it on any record fails with `Conflict` reason `duplicate`, whose `id` is that client mutation id, and rolls the update back; a concurrent uncommitted first use is waited for, not reported as a driver failure. An exact retry after success reports `stale`, because the version has moved. There is no idempotent replay at this level (owner decision). Storage validates `idempotencyKey` but does not deduplicate on it: replaying a whole action is `Integrity.commit`'s job, keyed by caller, action, version and the request key. `enqueue(id, command)` stages outbox intent inside the same transaction. These methods do not claim a transport message, dispatch a provider request, or implement cluster shard ownership. Those lifecycles belong to their consumers.
 

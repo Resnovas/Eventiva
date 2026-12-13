@@ -35,6 +35,21 @@
             "outputs": [],
             "options": { "command": "tsc -p tests/contracts/tsconfig.json --noEmit", "cwd": "{workspaceRoot}" },
             "dependsOn": ["^build"]
+        },
+        "oracle-gaps": {
+            "executor": "nx:run-commands",
+            "cache": true,
+            "inputs": [
+                "default",
+                "^default",
+                { "externalDependencies": ["vitest", "@tanstack/oracles", "fast-check"] },
+                { "fileset": "{workspaceRoot}/tools/verification/oracle-gate.mjs" }
+            ],
+            "outputs": ["{workspaceRoot}/dist/oracle-gaps/contracts"],
+            "options": {
+                "command": "node tools/verification/oracle-gate.mjs --source packages/contracts/src/invoice.ts,packages/contracts/src/machine.ts,packages/contracts/src/marketplace-policy.ts --config tests/contracts/vitest.oracle.config.mts --seed 20261210 --out dist/oracle-gaps/contracts",
+                "cwd": "{workspaceRoot}"
+            }
         }
     }
 }

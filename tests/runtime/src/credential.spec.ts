@@ -194,519 +194,550 @@ const compose = (sealer: Layer.Layer<SecretSealer> = testOnlySealer, resourcesOv
         }
     );
 
-describe(
-    'credentialsModule and credentialResolverLive',
-    /** Qualify write-only secret custody, revocation, expiry, ownership and parity. */ () => {
-        it.scoped(
-            'registers credential actions in inventory parity, enforces ownership/origin/expiry/revocation and never exposes secrets',
-            /** Exercise user and tenant credentials end to end over SQLite Resources. */ () =>
-                Effect.gen(
-                    /** Verify create, describe, resolve, wrong owner/origin/tenant, expiry, revoke and fail-closed sealer. */ function* () {
-                        const { host, inventory, resolver, resources, resource } = yield* compose();
-                        const listed = yield* inventory.list(alice);
-                        expect(listed.map(/** Extract sorted action ids. */ (item) => item.id)).toEqual([
-                            'credentials.create',
-                            'credentials.describe',
-                            'credentials.revoke',
-                        ]);
-                        yield* validateParity(
-                            listed,
-                            {
-                                runtime: listed.map(
-                                    /** Project metadata for parity validation. */ (item) => ({
-                                        id: item.id,
-                                        version: item.version,
-                                        permission: item.permission,
-                                    })
-                                ),
-                            },
-                            ['runtime']
-                        );
+/** The composed SQLite credential harness one case drives. */
+type Composed = Effect.Effect.Success<ReturnType<typeof compose>>;
 
-                        const canary = 'RUNTIME_CREDENTIAL_SECRET_991';
-                        const credId = Schema.decodeUnknownSync(CredentialId)(uuid('c1'));
-                        const created = yield* host
-                            .invoke(
-                                credentialsCreate.name,
-                                {
-                                    id: credId,
-                                    scope: 'user',
-                                    endpoint: 'https://api.example.test',
-                                    label: 'openai',
-                                    secret: canary,
-                                    expiresAt: 10000,
-                                },
-                                { idempotencyKey: 'create-1' }
-                            )
-                            .pipe(Effect.provideService(Caller, alice));
-                        expect(JSON.stringify(created)).not.toContain(canary);
-                        expect(created).toEqual({
-                            id: credId,
-                            tenant: tenantA,
-                            scope: 'user',
-                            endpoint: 'https://api.example.test',
-                            label: 'openai',
-                            createdAt: 1000,
-                            expiresAt: 10000,
-                        });
+/** Resolve, refuse and revoke a user-scoped credential through its write-only handle. */
+const userCredentialResolution = (f: Composed, credId: CredentialId, canary: string) =>
+    Effect.gen(
+        /** Owner, origin and tenant mismatches fail closed before and after revocation. */ function* () {
+            const { host, resolver } = f;
+            const handle = Schema.decodeUnknownSync(CredentialHandle)({
+                id: credId,
+                tenant: tenantA,
+                scope: 'user',
+                endpoint: 'https://api.example.test',
+                label: 'openai',
+            });
 
-                        const row = yield* resources
-                            .get(resource, credId)
-                            .pipe(
-                                Effect.provideService(Caller, alice),
-                                Effect.provideService(CurrentTenant, { id: tenantA })
-                            );
-                        expect(row).toBeDefined();
-                        expect(JSON.stringify(row)).not.toContain(canary);
+            const resolved = yield* resolver
+                .resolve(handle, 'https://api.example.test')
+                .pipe(Effect.provideService(Caller, alice), Effect.provideService(CurrentTenant, { id: tenantA }));
+            expect(Redacted.value(resolved)).toBe(canary);
+            expect(String(resolved)).not.toContain(canary);
+            expect(inspect(resolved)).not.toContain(canary);
 
-                        const described = yield* host
-                            .invoke(credentialsDescribe.name, { id: credId })
-                            .pipe(Effect.provideService(Caller, alice));
-                        expect(described).toMatchObject({ id: credId, revoked: false, label: 'openai' });
-                        expect(JSON.stringify(described)).not.toContain(canary);
+            const wrongOwner = yield* resolver
+                .resolve(handle, 'https://api.example.test')
+                .pipe(
+                    Effect.provideService(Caller, bob),
+                    Effect.provideService(CurrentTenant, { id: tenantA }),
+                    Effect.flip
+                );
+            expect(wrongOwner).toMatchObject({ _tag: 'CredentialDenied', reason: 'owner-mismatch' });
 
-                        const otherDescribe = yield* host
-                            .invoke(credentialsDescribe.name, { id: credId })
-                            .pipe(Effect.provideService(Caller, bob), Effect.flip);
-                        expect(otherDescribe).toMatchObject({ _tag: 'ActionFailed', error: { reason: 'denied' } });
+            const wrongOrigin = yield* resolver
+                .resolve(handle, 'https://other.example.test')
+                .pipe(
+                    Effect.provideService(Caller, alice),
+                    Effect.provideService(CurrentTenant, { id: tenantA }),
+                    Effect.flip
+                );
+            expect(wrongOrigin).toMatchObject({ _tag: 'CredentialDenied', reason: 'origin-mismatch' });
 
-                        const handle = Schema.decodeUnknownSync(CredentialHandle)({
-                            id: credId,
-                            tenant: tenantA,
-                            scope: 'user',
-                            endpoint: 'https://api.example.test',
-                            label: 'openai',
-                        });
+            const wrongTenant = yield* resolver
+                .resolve(handle, 'https://api.example.test')
+                .pipe(
+                    Effect.provideService(Caller, foreignCaller),
+                    Effect.provideService(CurrentTenant, { id: tenantB }),
+                    Effect.flip
+                );
+            expect(wrongTenant).toMatchObject({ _tag: 'CredentialDenied', reason: 'tenant-mismatch' });
 
-                        const resolved = yield* resolver
-                            .resolve(handle, 'https://api.example.test')
-                            .pipe(
-                                Effect.provideService(Caller, alice),
-                                Effect.provideService(CurrentTenant, { id: tenantA })
-                            );
-                        expect(Redacted.value(resolved)).toBe(canary);
-                        expect(String(resolved)).not.toContain(canary);
-                        expect(inspect(resolved)).not.toContain(canary);
+            const wrongRevoke = yield* host
+                .invoke(credentialsRevoke.name, { id: credId }, { idempotencyKey: 'revoke-bob' })
+                .pipe(Effect.provideService(Caller, bob), Effect.flip);
+            expect(wrongRevoke).toMatchObject({ _tag: 'ActionFailed', error: { reason: 'denied' } });
 
-                        const wrongOwner = yield* resolver
-                            .resolve(handle, 'https://api.example.test')
-                            .pipe(
-                                Effect.provideService(Caller, bob),
-                                Effect.provideService(CurrentTenant, { id: tenantA }),
-                                Effect.flip
-                            );
-                        expect(wrongOwner).toMatchObject({ _tag: 'CredentialDenied', reason: 'owner-mismatch' });
+            const revoked = yield* host
+                .invoke(credentialsRevoke.name, { id: credId }, { idempotencyKey: 'revoke-alice' })
+                .pipe(Effect.provideService(Caller, alice));
+            expect(revoked).toEqual({ id: credId, revokedAt: 1000 });
 
-                        const wrongOrigin = yield* resolver
-                            .resolve(handle, 'https://other.example.test')
-                            .pipe(
-                                Effect.provideService(Caller, alice),
-                                Effect.provideService(CurrentTenant, { id: tenantA }),
-                                Effect.flip
-                            );
-                        expect(wrongOrigin).toMatchObject({ _tag: 'CredentialDenied', reason: 'origin-mismatch' });
+            const doubleRevoke = yield* host
+                .invoke(credentialsRevoke.name, { id: credId }, { idempotencyKey: 'revoke-alice-2' })
+                .pipe(Effect.provideService(Caller, alice), Effect.flip);
+            expect(doubleRevoke).toMatchObject({
+                _tag: 'ActionFailed',
+                error: { reason: 'already-revoked' },
+            });
 
-                        const wrongTenant = yield* resolver
-                            .resolve(handle, 'https://api.example.test')
-                            .pipe(
-                                Effect.provideService(Caller, foreignCaller),
-                                Effect.provideService(CurrentTenant, { id: tenantB }),
-                                Effect.flip
-                            );
-                        expect(wrongTenant).toMatchObject({ _tag: 'CredentialDenied', reason: 'tenant-mismatch' });
+            const afterRevoke = yield* resolver
+                .resolve(handle, 'https://api.example.test')
+                .pipe(
+                    Effect.provideService(Caller, alice),
+                    Effect.provideService(CurrentTenant, { id: tenantA }),
+                    Effect.flip
+                );
+            expect(afterRevoke).toMatchObject({ _tag: 'CredentialRevoked', id: credId });
+        }
+    );
 
-                        const wrongRevoke = yield* host
-                            .invoke(credentialsRevoke.name, { id: credId }, { idempotencyKey: 'revoke-bob' })
-                            .pipe(Effect.provideService(Caller, bob), Effect.flip);
-                        expect(wrongRevoke).toMatchObject({ _tag: 'ActionFailed', error: { reason: 'denied' } });
-
-                        const revoked = yield* host
-                            .invoke(credentialsRevoke.name, { id: credId }, { idempotencyKey: 'revoke-alice' })
-                            .pipe(Effect.provideService(Caller, alice));
-                        expect(revoked).toEqual({ id: credId, revokedAt: 1000 });
-
-                        const doubleRevoke = yield* host
-                            .invoke(credentialsRevoke.name, { id: credId }, { idempotencyKey: 'revoke-alice-2' })
-                            .pipe(Effect.provideService(Caller, alice), Effect.flip);
-                        expect(doubleRevoke).toMatchObject({
-                            _tag: 'ActionFailed',
-                            error: { reason: 'already-revoked' },
-                        });
-
-                        const afterRevoke = yield* resolver
-                            .resolve(handle, 'https://api.example.test')
-                            .pipe(
-                                Effect.provideService(Caller, alice),
-                                Effect.provideService(CurrentTenant, { id: tenantA }),
-                                Effect.flip
-                            );
-                        expect(afterRevoke).toMatchObject({ _tag: 'CredentialRevoked', id: credId });
-
-                        const tenantCredId = Schema.decodeUnknownSync(CredentialId)(uuid('c2'));
-                        yield* host
-                            .invoke(
-                                credentialsCreate.name,
-                                {
-                                    id: tenantCredId,
-                                    scope: 'tenant',
-                                    endpoint: 'https://api.example.test',
-                                    label: 'shared-tenant',
-                                    secret: 'TENANT_SHARED_CANARY',
-                                    expiresAt: 5000,
-                                },
-                                { idempotencyKey: 'create-tenant-1' }
-                            )
-                            .pipe(Effect.provideService(Caller, alice));
-                        const tenantHandle = Schema.decodeUnknownSync(CredentialHandle)({
-                            id: tenantCredId,
-                            tenant: tenantA,
-                            scope: 'tenant',
-                            endpoint: 'https://api.example.test',
-                            label: 'shared-tenant',
-                        });
-                        const bobResolved = yield* resolver
-                            .resolve(tenantHandle, 'https://api.example.test')
-                            .pipe(
-                                Effect.provideService(Caller, bob),
-                                Effect.provideService(CurrentTenant, { id: tenantA })
-                            );
-                        expect(Redacted.value(bobResolved)).toBe('TENANT_SHARED_CANARY');
-
-                        yield* TestClock.setTime(5000);
-                        const expired = yield* resolver
-                            .resolve(tenantHandle, 'https://api.example.test')
-                            .pipe(
-                                Effect.provideService(Caller, bob),
-                                Effect.provideService(CurrentTenant, { id: tenantA }),
-                                Effect.flip
-                            );
-                        expect(expired).toMatchObject({ _tag: 'CredentialExpired', id: tenantCredId });
-
-                        const missing = yield* resolver
-                            .resolve(
-                                Schema.decodeUnknownSync(CredentialHandle)({
-                                    id: Schema.decodeUnknownSync(CredentialId)(uuid('ff')),
-                                    tenant: tenantA,
-                                    scope: 'user',
-                                    endpoint: 'https://api.example.test',
-                                    label: 'absent',
-                                }),
-                                'https://api.example.test'
-                            )
-                            .pipe(
-                                Effect.provideService(Caller, alice),
-                                Effect.provideService(CurrentTenant, { id: tenantA }),
-                                Effect.flip
-                            );
-                        expect(missing).toMatchObject({ _tag: 'CredentialDenied', reason: 'not-found' });
-                    }
+/** Share a tenant-scoped credential, expire it on the trusted clock and refuse an absent handle. */
+const tenantCredentialExpiry = (f: Composed) =>
+    Effect.gen(
+        /** A tenant credential resolves for another member only until its exclusive expiry. */ function* () {
+            const { host, resolver } = f;
+            const tenantCredId = Schema.decodeUnknownSync(CredentialId)(uuid('c2'));
+            yield* host
+                .invoke(
+                    credentialsCreate.name,
+                    {
+                        id: tenantCredId,
+                        scope: 'tenant',
+                        endpoint: 'https://api.example.test',
+                        label: 'shared-tenant',
+                        secret: 'TENANT_SHARED_CANARY',
+                        expiresAt: 5000,
+                    },
+                    { idempotencyKey: 'create-tenant-1' }
                 )
-        );
+                .pipe(Effect.provideService(Caller, alice));
+            const tenantHandle = Schema.decodeUnknownSync(CredentialHandle)({
+                id: tenantCredId,
+                tenant: tenantA,
+                scope: 'tenant',
+                endpoint: 'https://api.example.test',
+                label: 'shared-tenant',
+            });
+            const bobResolved = yield* resolver
+                .resolve(tenantHandle, 'https://api.example.test')
+                .pipe(Effect.provideService(Caller, bob), Effect.provideService(CurrentTenant, { id: tenantA }));
+            expect(Redacted.value(bobResolved)).toBe('TENANT_SHARED_CANARY');
 
-        it.scoped(
-            'fails closed when no production sealer is composed and rejects invalid inputs without secret leakage',
-            /** Verify SecretSealerFailClosed, past expiry, empty secret and invalid endpoint rejections. */ () =>
-                Effect.gen(
-                    /** Check that every failure category stays closed and canary-free. */ function* () {
-                        const { host } = yield* compose(SecretSealerFailClosed);
-                        const credId = Schema.decodeUnknownSync(CredentialId)(uuid('d1'));
-                        const canary = 'FAIL_CLOSED_SECRET_CANARY_777';
-                        const sealedErr = yield* host
-                            .invoke(
-                                credentialsCreate.name,
-                                {
-                                    id: credId,
-                                    scope: 'user',
-                                    endpoint: 'https://api.example.test',
-                                    label: 'api',
-                                    secret: canary,
-                                    expiresAt: 10000,
-                                },
-                                { idempotencyKey: 'fail-closed-1' }
-                            )
-                            .pipe(Effect.provideService(Caller, alice), Effect.flip);
-                        expect(sealedErr).toMatchObject({
-                            _tag: 'ActionFailed',
-                            error: { reason: 'sealer-unavailable' },
-                        });
-                        expect(JSON.stringify(sealedErr)).not.toContain(canary);
-                        expect(inspect(sealedErr)).not.toContain(canary);
+            yield* TestClock.setTime(5000);
+            const expired = yield* resolver
+                .resolve(tenantHandle, 'https://api.example.test')
+                .pipe(
+                    Effect.provideService(Caller, bob),
+                    Effect.provideService(CurrentTenant, { id: tenantA }),
+                    Effect.flip
+                );
+            expect(expired).toMatchObject({ _tag: 'CredentialExpired', id: tenantCredId });
 
-                        const pastExpiry = yield* host
-                            .invoke(
-                                credentialsCreate.name,
-                                {
-                                    id: credId,
-                                    scope: 'user',
-                                    endpoint: 'https://api.example.test',
-                                    label: 'api',
-                                    secret: canary,
-                                    expiresAt: 1000,
-                                },
-                                { idempotencyKey: 'past-expiry-1' }
-                            )
-                            .pipe(Effect.provideService(Caller, alice), Effect.flip);
-                        expect(pastExpiry).toMatchObject({ _tag: 'ActionFailed', error: { reason: 'invalid-expiry' } });
+            const missing = yield* resolver
+                .resolve(
+                    Schema.decodeUnknownSync(CredentialHandle)({
+                        id: Schema.decodeUnknownSync(CredentialId)(uuid('ff')),
+                        tenant: tenantA,
+                        scope: 'user',
+                        endpoint: 'https://api.example.test',
+                        label: 'absent',
+                    }),
+                    'https://api.example.test'
+                )
+                .pipe(
+                    Effect.provideService(Caller, alice),
+                    Effect.provideService(CurrentTenant, { id: tenantA }),
+                    Effect.flip
+                );
+            expect(missing).toMatchObject({ _tag: 'CredentialDenied', reason: 'not-found' });
+        }
+    );
 
-                        const badEndpoint = yield* host
-                            .invoke(
-                                credentialsCreate.name,
-                                {
-                                    id: credId,
-                                    scope: 'user',
-                                    endpoint: 'http://insecure.example.test',
-                                    label: 'api',
-                                    secret: canary,
-                                    expiresAt: 10000,
-                                },
-                                { idempotencyKey: 'bad-endpoint-1' }
-                            )
-                            .pipe(Effect.provideService(Caller, alice), Effect.flip);
-                        expect(badEndpoint).toMatchObject({
-                            _tag: 'ActionFailed',
-                            error: { reason: 'invalid-endpoint' },
-                        });
+/** Reject a duplicate credential and stored binding or origin tampering on a live harness. */
+const duplicateAndTamper = (live: Composed, credId: CredentialId, canary: string) =>
+    Effect.gen(
+        /** Tampered rows must fail resolution even though the stored revision is current. */ function* () {
+            yield* live.host
+                .invoke(
+                    credentialsCreate.name,
+                    {
+                        id: credId,
+                        scope: 'user',
+                        endpoint: 'https://api.example.test',
+                        label: 'api',
+                        secret: canary,
+                        expiresAt: 10000,
+                    },
+                    { idempotencyKey: 'dup-1' }
+                )
+                .pipe(Effect.provideService(Caller, alice));
+            const duplicate = yield* live.host
+                .invoke(
+                    credentialsCreate.name,
+                    {
+                        id: credId,
+                        scope: 'user',
+                        endpoint: 'https://api.example.test',
+                        label: 'api',
+                        secret: canary,
+                        expiresAt: 10000,
+                    },
+                    { idempotencyKey: 'dup-2' }
+                )
+                .pipe(Effect.provideService(Caller, alice), Effect.flip);
+            expect(duplicate).toMatchObject({ _tag: 'ActionFailed', error: { reason: 'conflict' } });
 
-                        const missingDescribe = yield* host
-                            .invoke(credentialsDescribe.name, { id: credId })
-                            .pipe(Effect.provideService(Caller, alice), Effect.flip);
-                        expect(missingDescribe).toMatchObject({ _tag: 'ActionFailed', error: { reason: 'not-found' } });
-
-                        const missingRevoke = yield* host
-                            .invoke(credentialsRevoke.name, { id: credId }, { idempotencyKey: 'missing-revoke' })
-                            .pipe(Effect.provideService(Caller, alice), Effect.flip);
-                        expect(missingRevoke).toMatchObject({ _tag: 'ActionFailed', error: { reason: 'not-found' } });
-
-                        const badId = yield* host
-                            .invoke(credentialsDescribe.name, { id: 'not-a-uuid' })
-                            .pipe(Effect.provideService(Caller, alice), Effect.flip);
-                        expect(badId).toMatchObject({ _tag: 'ActionFailed', error: { reason: 'invalid-request' } });
-
-                        const echoSealer = Layer.succeed(SecretSealer, {
-                            /** Intentionally echo plaintext to verify credentialsModule rejects unsealed output. */
-                            seal: (plaintext) => Effect.succeed(Redacted.value(plaintext)),
-                            /** Fail closed on open. */
-                            open: () => Effect.fail(new CredentialUnavailable({ reason: 'sealer-unavailable' })),
-                        });
-                        const echoHarness = yield* compose(echoSealer);
-                        const echoErr = yield* echoHarness.host
-                            .invoke(
-                                credentialsCreate.name,
-                                {
-                                    id: credId,
-                                    scope: 'user',
-                                    endpoint: 'https://api.example.test',
-                                    label: 'api',
-                                    secret: canary,
-                                    expiresAt: 10000,
-                                },
-                                { idempotencyKey: 'echo-1' }
-                            )
-                            .pipe(Effect.provideService(Caller, alice), Effect.flip);
-                        expect(echoErr).toMatchObject({
-                            _tag: 'ActionFailed',
-                            error: { reason: 'sealer-unavailable' },
-                        });
-
-                        const live = yield* compose();
-                        yield* live.host
-                            .invoke(
-                                credentialsCreate.name,
-                                {
-                                    id: credId,
-                                    scope: 'user',
-                                    endpoint: 'https://api.example.test',
-                                    label: 'api',
-                                    secret: canary,
-                                    expiresAt: 10000,
-                                },
-                                { idempotencyKey: 'dup-1' }
-                            )
-                            .pipe(Effect.provideService(Caller, alice));
-                        const duplicate = yield* live.host
-                            .invoke(
-                                credentialsCreate.name,
-                                {
-                                    id: credId,
-                                    scope: 'user',
-                                    endpoint: 'https://api.example.test',
-                                    label: 'api',
-                                    secret: canary,
-                                    expiresAt: 10000,
-                                },
-                                { idempotencyKey: 'dup-2' }
-                            )
-                            .pipe(Effect.provideService(Caller, alice), Effect.flip);
-                        expect(duplicate).toMatchObject({ _tag: 'ActionFailed', error: { reason: 'conflict' } });
-
-                        const existingRow = yield* live.resources
-                            .get(live.resource, credId)
-                            .pipe(
-                                Effect.provideService(Caller, alice),
-                                Effect.provideService(CurrentTenant, { id: tenantA })
-                            );
-                        expect(existingRow).toBeDefined();
-                        if (existingRow) {
-                            yield* live.resources
-                                .update(live.resource, credId, existingRow.revision, { binding: 'tampered' })
-                                .pipe(
-                                    Effect.provideService(Caller, alice),
-                                    Effect.provideService(CurrentTenant, { id: tenantA })
-                                );
-                            const tamperedBinding = yield* live.resolver
-                                .resolve(
-                                    Schema.decodeUnknownSync(CredentialHandle)({
-                                        id: credId,
-                                        tenant: tenantA,
-                                        scope: 'user',
-                                        endpoint: 'https://api.example.test',
-                                        label: 'api',
-                                    }),
-                                    'https://api.example.test'
-                                )
-                                .pipe(
-                                    Effect.provideService(Caller, alice),
-                                    Effect.provideService(CurrentTenant, { id: tenantA }),
-                                    Effect.flip
-                                );
-                            expect(tamperedBinding).toMatchObject({
-                                _tag: 'CredentialDenied',
-                                reason: 'tenant-mismatch',
-                            });
-
-                            const updatedRow = yield* live.resources
-                                .get(live.resource, credId)
-                                .pipe(
-                                    Effect.provideService(Caller, alice),
-                                    Effect.provideService(CurrentTenant, { id: tenantA })
-                                );
-                            if (updatedRow) {
-                                yield* live.resources
-                                    .update(live.resource, credId, updatedRow.revision, {
-                                        endpoint: 'https://tampered.example.test',
-                                    })
-                                    .pipe(
-                                        Effect.provideService(Caller, alice),
-                                        Effect.provideService(CurrentTenant, { id: tenantA })
-                                    );
-                                const tamperedOrigin = yield* live.resolver
-                                    .resolve(
-                                        Schema.decodeUnknownSync(CredentialHandle)({
-                                            id: credId,
-                                            tenant: tenantA,
-                                            scope: 'user',
-                                            endpoint: 'https://api.example.test',
-                                            label: 'api',
-                                        }),
-                                        'https://api.example.test'
-                                    )
-                                    .pipe(
-                                        Effect.provideService(Caller, alice),
-                                        Effect.provideService(CurrentTenant, { id: tenantA }),
-                                        Effect.flip
-                                    );
-                                expect(tamperedOrigin).toMatchObject({
-                                    _tag: 'CredentialDenied',
-                                    reason: 'origin-mismatch',
-                                });
-                            }
-                        }
-
-                        const malformedHandle = yield* live.resolver
-                            .resolve(
-                                {
-                                    id: credId,
-                                    tenant: tenantA,
-                                    scope: 'user',
-                                    endpoint: 'https://api.example.test',
-                                    label: '',
-                                },
-                                'https://api.example.test'
-                            )
-                            .pipe(
-                                Effect.provideService(Caller, alice),
-                                Effect.provideService(CurrentTenant, { id: tenantA }),
-                                Effect.flip
-                            );
-                        expect(malformedHandle).toMatchObject({ _tag: 'CredentialDenied', reason: 'invalid-request' });
-
-                        const foreignMod = yield* credentialsModule.pipe(
-                            Effect.provide(
-                                Layer.mergeAll(
-                                    Layer.succeed(Resources, live.resources),
-                                    testOnlySealer,
-                                    Layer.succeed(CurrentTenant, { id: tenantA })
-                                )
-                            )
-                        );
-                        const describeBinding = foreignMod.actions.find(
-                            /** Locate credentials.describe on the module for direct tenant-boundary verification. */ (
-                                action
-                            ) => action.spec.name === credentialsDescribe.name
-                        );
-                        expect(describeBinding).toBeDefined();
-                        if (describeBinding) {
-                            const prepared = yield* describeBinding.prepare({ id: credId });
-                            const foreignAction = yield* prepared.run.pipe(
-                                Effect.provideService(Caller, foreignCaller),
-                                Effect.flip
-                            );
-                            expect(foreignAction).toMatchObject({ _tag: 'ActionFailed', error: { reason: 'denied' } });
-                        }
-
-                        const validHandle = Schema.decodeUnknownSync(CredentialHandle)({
+            const existingRow = yield* live.resources
+                .get(live.resource, credId)
+                .pipe(Effect.provideService(Caller, alice), Effect.provideService(CurrentTenant, { id: tenantA }));
+            expect(existingRow).toBeDefined();
+            if (existingRow) {
+                yield* live.resources
+                    .update(live.resource, credId, existingRow.revision, { binding: 'tampered' })
+                    .pipe(Effect.provideService(Caller, alice), Effect.provideService(CurrentTenant, { id: tenantA }));
+                const tamperedBinding = yield* live.resolver
+                    .resolve(
+                        Schema.decodeUnknownSync(CredentialHandle)({
                             id: credId,
                             tenant: tenantA,
                             scope: 'user',
                             endpoint: 'https://api.example.test',
                             label: 'api',
-                        });
-                        for (const [storageReason, expectedResolveTag, expectedResolveReason, expectedActionReason] of [
-                            ['denied', 'CredentialDenied', 'unauthorized', 'denied'],
-                            ['storage', 'CredentialUnavailable', 'storage', 'storage'],
-                        ] as const) {
-                            const failingResources = Layer.succeed(Resources, {
-                                /** Fail get with the requested ResourceFailure category. */
-                                get: () => Effect.fail(new ResourceFailure({ reason: storageReason, detail: 'fault' })),
-                                /** Fail query with the requested ResourceFailure category. */
-                                query: () =>
-                                    Effect.fail(new ResourceFailure({ reason: storageReason, detail: 'fault' })),
-                                /** Fail create with the requested ResourceFailure category. */
-                                create: () =>
-                                    Effect.fail(new ResourceFailure({ reason: storageReason, detail: 'fault' })),
-                                /** Fail update with the requested ResourceFailure category. */
-                                update: () =>
-                                    Effect.fail(new ResourceFailure({ reason: storageReason, detail: 'fault' })),
-                                /** Fail history with the requested ResourceFailure category. */
-                                history: () =>
-                                    Effect.fail(new ResourceFailure({ reason: storageReason, detail: 'fault' })),
-                                /** Fail transaction with the requested ResourceFailure category. */
-                                transaction: () =>
-                                    Effect.fail(new ResourceFailure({ reason: storageReason, detail: 'fault' })),
-                            });
-                            const faultHarness = yield* compose(testOnlySealer, failingResources);
-                            const resolveFault = yield* faultHarness.resolver
-                                .resolve(validHandle, 'https://api.example.test')
-                                .pipe(
-                                    Effect.provideService(Caller, alice),
-                                    Effect.provideService(CurrentTenant, { id: tenantA }),
-                                    Effect.flip
-                                );
-                            expect(resolveFault).toMatchObject({
-                                _tag: expectedResolveTag,
-                                reason: expectedResolveReason,
-                            });
+                        }),
+                        'https://api.example.test'
+                    )
+                    .pipe(
+                        Effect.provideService(Caller, alice),
+                        Effect.provideService(CurrentTenant, { id: tenantA }),
+                        Effect.flip
+                    );
+                expect(tamperedBinding).toMatchObject({
+                    _tag: 'CredentialDenied',
+                    reason: 'tenant-mismatch',
+                });
 
-                            const actionFault = yield* faultHarness.host
-                                .invoke(credentialsDescribe.name, { id: credId })
-                                .pipe(Effect.provideService(Caller, alice), Effect.flip);
-                            expect(actionFault).toMatchObject({
-                                _tag: 'ActionFailed',
-                                error: { reason: expectedActionReason },
-                            });
-                        }
-                    }
+                const updatedRow = yield* live.resources
+                    .get(live.resource, credId)
+                    .pipe(Effect.provideService(Caller, alice), Effect.provideService(CurrentTenant, { id: tenantA }));
+                if (updatedRow) {
+                    yield* live.resources
+                        .update(live.resource, credId, updatedRow.revision, {
+                            endpoint: 'https://tampered.example.test',
+                        })
+                        .pipe(
+                            Effect.provideService(Caller, alice),
+                            Effect.provideService(CurrentTenant, { id: tenantA })
+                        );
+                    const tamperedOrigin = yield* live.resolver
+                        .resolve(
+                            Schema.decodeUnknownSync(CredentialHandle)({
+                                id: credId,
+                                tenant: tenantA,
+                                scope: 'user',
+                                endpoint: 'https://api.example.test',
+                                label: 'api',
+                            }),
+                            'https://api.example.test'
+                        )
+                        .pipe(
+                            Effect.provideService(Caller, alice),
+                            Effect.provideService(CurrentTenant, { id: tenantA }),
+                            Effect.flip
+                        );
+                    expect(tamperedOrigin).toMatchObject({
+                        _tag: 'CredentialDenied',
+                        reason: 'origin-mismatch',
+                    });
+                }
+            }
+        }
+    );
+
+/** Reject a malformed handle and a foreign caller invoking the module action directly. */
+const malformedAndForeign = (live: Composed, credId: CredentialId) =>
+    Effect.gen(
+        /** Tenant boundaries hold even without the host admission path. */ function* () {
+            const malformedHandle = yield* live.resolver
+                .resolve(
+                    {
+                        id: credId,
+                        tenant: tenantA,
+                        scope: 'user',
+                        endpoint: 'https://api.example.test',
+                        label: '',
+                    },
+                    'https://api.example.test'
                 )
-        );
+                .pipe(
+                    Effect.provideService(Caller, alice),
+                    Effect.provideService(CurrentTenant, { id: tenantA }),
+                    Effect.flip
+                );
+            expect(malformedHandle).toMatchObject({ _tag: 'CredentialDenied', reason: 'invalid-request' });
+
+            const foreignMod = yield* credentialsModule.pipe(
+                Effect.provide(
+                    Layer.mergeAll(
+                        Layer.succeed(Resources, live.resources),
+                        testOnlySealer,
+                        Layer.succeed(CurrentTenant, { id: tenantA })
+                    )
+                )
+            );
+            const describeBinding = foreignMod.actions.find(
+                /** Locate credentials.describe on the module for direct tenant-boundary verification. */ (action) =>
+                    action.spec.name === credentialsDescribe.name
+            );
+            expect(describeBinding).toBeDefined();
+            if (describeBinding) {
+                const prepared = yield* describeBinding.prepare({ id: credId });
+                const foreignAction = yield* prepared.run.pipe(
+                    Effect.provideService(Caller, foreignCaller),
+                    Effect.flip
+                );
+                expect(foreignAction).toMatchObject({ _tag: 'ActionFailed', error: { reason: 'denied' } });
+            }
+        }
+    );
+
+/** Map denied and unavailable storage faults to closed resolver and action failures. */
+const storageFaults = (credId: CredentialId) =>
+    Effect.gen(
+        /** Each storage category keeps its own bounded resolver and action reason. */ function* () {
+            const validHandle = Schema.decodeUnknownSync(CredentialHandle)({
+                id: credId,
+                tenant: tenantA,
+                scope: 'user',
+                endpoint: 'https://api.example.test',
+                label: 'api',
+            });
+            for (const [storageReason, expectedResolveTag, expectedResolveReason, expectedActionReason] of [
+                ['denied', 'CredentialDenied', 'unauthorized', 'denied'],
+                ['storage', 'CredentialUnavailable', 'storage', 'storage'],
+            ] as const) {
+                const failingResources = Layer.succeed(Resources, {
+                    /** Fail get with the requested ResourceFailure category. */
+                    get: () => Effect.fail(new ResourceFailure({ reason: storageReason, detail: 'fault' })),
+                    /** Fail query with the requested ResourceFailure category. */
+                    query: () => Effect.fail(new ResourceFailure({ reason: storageReason, detail: 'fault' })),
+                    /** Fail create with the requested ResourceFailure category. */
+                    create: () => Effect.fail(new ResourceFailure({ reason: storageReason, detail: 'fault' })),
+                    /** Fail update with the requested ResourceFailure category. */
+                    update: () => Effect.fail(new ResourceFailure({ reason: storageReason, detail: 'fault' })),
+                    /** Fail history with the requested ResourceFailure category. */
+                    history: () => Effect.fail(new ResourceFailure({ reason: storageReason, detail: 'fault' })),
+                    /** Fail transaction with the requested ResourceFailure category. */
+                    transaction: () => Effect.fail(new ResourceFailure({ reason: storageReason, detail: 'fault' })),
+                });
+                const faultHarness = yield* compose(testOnlySealer, failingResources);
+                const resolveFault = yield* faultHarness.resolver
+                    .resolve(validHandle, 'https://api.example.test')
+                    .pipe(
+                        Effect.provideService(Caller, alice),
+                        Effect.provideService(CurrentTenant, { id: tenantA }),
+                        Effect.flip
+                    );
+                expect(resolveFault).toMatchObject({
+                    _tag: expectedResolveTag,
+                    reason: expectedResolveReason,
+                });
+
+                const actionFault = yield* faultHarness.host
+                    .invoke(credentialsDescribe.name, { id: credId })
+                    .pipe(Effect.provideService(Caller, alice), Effect.flip);
+                expect(actionFault).toMatchObject({
+                    _tag: 'ActionFailed',
+                    error: { reason: expectedActionReason },
+                });
+            }
+        }
+    );
+
+/** Register the end-to-end custody, ownership, expiry and revocation case. */
+const registerCustodyCase = (): void => {
+    it.scoped(
+        'registers credential actions in inventory parity, enforces ownership/origin/expiry/revocation and never exposes secrets',
+        /** Exercise user and tenant credentials end to end over SQLite Resources. */ () =>
+            Effect.gen(
+                /** Verify create, describe, resolve, wrong owner/origin/tenant, expiry, revoke and fail-closed sealer. */ function* () {
+                    const composed = yield* compose();
+                    const { host, inventory, resources, resource } = composed;
+                    const listed = yield* inventory.list(alice);
+                    expect(listed.map(/** Extract sorted action ids. */ (item) => item.id)).toEqual([
+                        'credentials.create',
+                        'credentials.describe',
+                        'credentials.revoke',
+                    ]);
+                    yield* validateParity(
+                        listed,
+                        {
+                            runtime: listed.map(
+                                /** Project metadata for parity validation. */ (item) => ({
+                                    id: item.id,
+                                    version: item.version,
+                                    permission: item.permission,
+                                })
+                            ),
+                        },
+                        ['runtime']
+                    );
+
+                    const canary = 'RUNTIME_CREDENTIAL_SECRET_991';
+                    const credId = Schema.decodeUnknownSync(CredentialId)(uuid('c1'));
+                    const created = yield* host
+                        .invoke(
+                            credentialsCreate.name,
+                            {
+                                id: credId,
+                                scope: 'user',
+                                endpoint: 'https://api.example.test',
+                                label: 'openai',
+                                secret: canary,
+                                expiresAt: 10000,
+                            },
+                            { idempotencyKey: 'create-1' }
+                        )
+                        .pipe(Effect.provideService(Caller, alice));
+                    expect(JSON.stringify(created)).not.toContain(canary);
+                    expect(created).toEqual({
+                        id: credId,
+                        tenant: tenantA,
+                        scope: 'user',
+                        endpoint: 'https://api.example.test',
+                        label: 'openai',
+                        createdAt: 1000,
+                        expiresAt: 10000,
+                    });
+
+                    const row = yield* resources
+                        .get(resource, credId)
+                        .pipe(
+                            Effect.provideService(Caller, alice),
+                            Effect.provideService(CurrentTenant, { id: tenantA })
+                        );
+                    expect(row).toBeDefined();
+                    expect(JSON.stringify(row)).not.toContain(canary);
+
+                    const described = yield* host
+                        .invoke(credentialsDescribe.name, { id: credId })
+                        .pipe(Effect.provideService(Caller, alice));
+                    expect(described).toMatchObject({ id: credId, revoked: false, label: 'openai' });
+                    expect(JSON.stringify(described)).not.toContain(canary);
+
+                    const otherDescribe = yield* host
+                        .invoke(credentialsDescribe.name, { id: credId })
+                        .pipe(Effect.provideService(Caller, bob), Effect.flip);
+                    expect(otherDescribe).toMatchObject({ _tag: 'ActionFailed', error: { reason: 'denied' } });
+
+                    yield* userCredentialResolution(composed, credId, canary);
+                    yield* tenantCredentialExpiry(composed);
+                }
+            )
+    );
+};
+
+/** Register the fail-closed sealer, invalid input, tampering and storage-fault case. */
+const registerFailClosedCase = (): void => {
+    it.scoped(
+        'fails closed when no production sealer is composed and rejects invalid inputs without secret leakage',
+        /** Verify SecretSealerFailClosed, past expiry, empty secret and invalid endpoint rejections. */ () =>
+            Effect.gen(
+                /** Check that every failure category stays closed and canary-free. */ function* () {
+                    const { host } = yield* compose(SecretSealerFailClosed);
+                    const credId = Schema.decodeUnknownSync(CredentialId)(uuid('d1'));
+                    const canary = 'FAIL_CLOSED_SECRET_CANARY_777';
+                    const sealedErr = yield* host
+                        .invoke(
+                            credentialsCreate.name,
+                            {
+                                id: credId,
+                                scope: 'user',
+                                endpoint: 'https://api.example.test',
+                                label: 'api',
+                                secret: canary,
+                                expiresAt: 10000,
+                            },
+                            { idempotencyKey: 'fail-closed-1' }
+                        )
+                        .pipe(Effect.provideService(Caller, alice), Effect.flip);
+                    expect(sealedErr).toMatchObject({
+                        _tag: 'ActionFailed',
+                        error: { reason: 'sealer-unavailable' },
+                    });
+                    expect(JSON.stringify(sealedErr)).not.toContain(canary);
+                    expect(inspect(sealedErr)).not.toContain(canary);
+
+                    const pastExpiry = yield* host
+                        .invoke(
+                            credentialsCreate.name,
+                            {
+                                id: credId,
+                                scope: 'user',
+                                endpoint: 'https://api.example.test',
+                                label: 'api',
+                                secret: canary,
+                                expiresAt: 1000,
+                            },
+                            { idempotencyKey: 'past-expiry-1' }
+                        )
+                        .pipe(Effect.provideService(Caller, alice), Effect.flip);
+                    expect(pastExpiry).toMatchObject({ _tag: 'ActionFailed', error: { reason: 'invalid-expiry' } });
+
+                    const badEndpoint = yield* host
+                        .invoke(
+                            credentialsCreate.name,
+                            {
+                                id: credId,
+                                scope: 'user',
+                                endpoint: 'http://insecure.example.test',
+                                label: 'api',
+                                secret: canary,
+                                expiresAt: 10000,
+                            },
+                            { idempotencyKey: 'bad-endpoint-1' }
+                        )
+                        .pipe(Effect.provideService(Caller, alice), Effect.flip);
+                    expect(badEndpoint).toMatchObject({
+                        _tag: 'ActionFailed',
+                        error: { reason: 'invalid-endpoint' },
+                    });
+
+                    const missingDescribe = yield* host
+                        .invoke(credentialsDescribe.name, { id: credId })
+                        .pipe(Effect.provideService(Caller, alice), Effect.flip);
+                    expect(missingDescribe).toMatchObject({ _tag: 'ActionFailed', error: { reason: 'not-found' } });
+
+                    const missingRevoke = yield* host
+                        .invoke(credentialsRevoke.name, { id: credId }, { idempotencyKey: 'missing-revoke' })
+                        .pipe(Effect.provideService(Caller, alice), Effect.flip);
+                    expect(missingRevoke).toMatchObject({ _tag: 'ActionFailed', error: { reason: 'not-found' } });
+
+                    const badId = yield* host
+                        .invoke(credentialsDescribe.name, { id: 'not-a-uuid' })
+                        .pipe(Effect.provideService(Caller, alice), Effect.flip);
+                    expect(badId).toMatchObject({ _tag: 'ActionFailed', error: { reason: 'invalid-request' } });
+
+                    const echoSealer = Layer.succeed(SecretSealer, {
+                        /** Intentionally echo plaintext to verify credentialsModule rejects unsealed output. */
+                        seal: (plaintext) => Effect.succeed(Redacted.value(plaintext)),
+                        /** Fail closed on open. */
+                        open: () => Effect.fail(new CredentialUnavailable({ reason: 'sealer-unavailable' })),
+                    });
+                    const echoHarness = yield* compose(echoSealer);
+                    const echoErr = yield* echoHarness.host
+                        .invoke(
+                            credentialsCreate.name,
+                            {
+                                id: credId,
+                                scope: 'user',
+                                endpoint: 'https://api.example.test',
+                                label: 'api',
+                                secret: canary,
+                                expiresAt: 10000,
+                            },
+                            { idempotencyKey: 'echo-1' }
+                        )
+                        .pipe(Effect.provideService(Caller, alice), Effect.flip);
+                    expect(echoErr).toMatchObject({
+                        _tag: 'ActionFailed',
+                        error: { reason: 'sealer-unavailable' },
+                    });
+
+                    const live = yield* compose();
+                    yield* duplicateAndTamper(live, credId, canary);
+                    yield* malformedAndForeign(live, credId);
+                    yield* storageFaults(credId);
+                }
+            )
+    );
+};
+
+describe(
+    'credentialsModule and credentialResolverLive',
+    /** Qualify write-only secret custody, revocation, expiry, ownership and parity. */ () => {
+        registerCustodyCase();
+        registerFailClosedCase();
     }
 );

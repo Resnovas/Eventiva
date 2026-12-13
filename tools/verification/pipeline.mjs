@@ -79,6 +79,35 @@ export const stagedStages = [
 const noStageCheck = () => undefined;
 
 /**
+ * Run one stage: a single command streams its output; several run concurrently and replay each command's output.
+ *
+ * @param {Array<Array<string>>} stage - The stage's commands, each as Node arguments.
+ * @param {object} env - The environment for each command.
+ * @returns {Promise<Array<object>>} The stage's failures, empty when every command passed.
+ */
+const runStage = async (stage, env) => {
+    if (stage.length === 1) {
+        const [argv] = stage;
+        const result = spawnSync(process.execPath, argv, { cwd: root, stdio: 'inherit', env });
+        return result.status !== 0 || result.error
+            ? [{ label: `node ${argv.join(' ')}`, status: result.status, signal: result.signal, error: result.error }]
+            : [];
+    }
+    return runConcurrently(
+        stage.map(
+            /**
+             * Describe one stage command for the concurrent runner.
+             *
+             * @param {Array<string>} argv - The command's Node arguments.
+             * @returns {{ label: string, argv: Array<string> }} The job.
+             */
+            (argv) => ({ label: `node ${argv.join(' ')}`, argv: [process.execPath, ...argv] })
+        ),
+        { cwd: root, env }
+    );
+};
+
+/**
  * Stop at the first failed stage or snapshot barrier; no caller can skip static verification.
  *
  * A stage with one command streams its output; a stage with several runs them concurrently and
@@ -107,27 +136,7 @@ export async function runVerification({ env = process.env, afterStage = noStageC
               (argv) => [argv]
           );
     for (const stage of stages) {
-        let failures;
-        if (stage.length === 1) {
-            const [argv] = stage;
-            const result = spawnSync(process.execPath, argv, { cwd: root, stdio: 'inherit', env });
-            failures =
-                result.status !== 0 || result.error
-                    ? [{ label: `node ${argv.join(' ')}`, status: result.status, signal: result.signal, error: result.error }]
-                    : [];
-        } else
-            failures = await runConcurrently(
-                stage.map(
-                    /**
-                     * Describe one stage command for the concurrent runner.
-                     *
-                     * @param {Array<string>} argv - The command's Node arguments.
-                     * @returns {{ label: string, argv: Array<string> }} The job.
-                     */
-                    (argv) => ({ label: `node ${argv.join(' ')}`, argv: [process.execPath, ...argv] })
-                ),
-                { cwd: root, env }
-            );
+        const failures = await runStage(stage, env);
         afterStage();
         if (failures.length)
             throw new Error(

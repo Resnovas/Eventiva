@@ -35,12 +35,12 @@ for (const dialect of ['sqlite', 'postgres'] as const)
                         { timeout: 60000, maxBuffer: 1024 * 1024 },
                         /** Reject unsuccessful proof execution with both captured streams; accept only its completed report. */ (
                             error,
-                            stdout,
+                            output,
                             stderr
                         ) => {
                             // A worker can print before crashing; only a successful exit permits interpreting its report as evidence.
-                            if (error) reject(new Error(`${error.message}\n${stdout}\n${stderr}`));
-                            else resolve(stdout);
+                            if (error) reject(new Error(`${error.message}\n${output}\n${stderr}`));
+                            else resolve(output);
                         }
                     );
                 }

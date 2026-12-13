@@ -219,6 +219,28 @@ const sanitized = (records: ReadonlyArray<TelemetryRecord>) => {
     for (const canary of canaries) expect(JSON.stringify(records)).not.toContain(canary);
 };
 
+/** A drained in-scenario telemetry snapshot. */
+type Snapshot = Effect.Effect<ReadonlyArray<TelemetryRecord>, never, TelemetryControl>;
+/** One exporter mode under which a scenario runs. */
+type TelemetryMode = 'enabled' | 'disabled' | 'outage';
+
+/** A consumer module that resolves a private service through its injected capability environment. */
+const resolvingConsumer = Layer.effect(
+    KernelModule,
+    Effect.gen(/** Resolve a private service through the consumer's injected capability environment. */ function* () {
+        // Resolve a real secret-bearing service so sanitization is tested against reachable data, not invented labels.
+        const environment = yield* KernelEnvironment;
+        expect(yield* environment.resolve('private-requirement', Schema.String)).toBe('PRIVATE_SECRET');
+        return KernelModule.of({
+            providers: new Map(),
+            install: Effect.void,
+            activate: Effect.void,
+            ready: Effect.void,
+            deactivate: Effect.void,
+        });
+    })
+);
+
 for (const mode of ['enabled', 'disabled', 'outage'] as const) {
     it.effect(`observes private provider selection and authorized resolution with telemetry ${mode}`, /** Exercise capability resolution under this exporter mode. */ () =>
         Effect.gen(/** Verify provider selection traces disclose outcomes without private binding metadata. */ function* () {
@@ -246,23 +268,7 @@ for (const mode of ['enabled', 'disabled', 'outage'] as const) {
                             definition(base, events, { providers: new Map([['private-instance', provider]]) }),
                             {
                                 ...definition(feature, events),
-                                layer: Layer.effect(
-                                    KernelModule,
-                                    Effect.gen(/** Resolve a private service through the consumer's injected capability environment. */ function* () {
-                                        // Resolve a real secret-bearing service so sanitization is tested against reachable data, not invented labels.
-                                        const environment = yield* KernelEnvironment;
-                                        expect(yield* environment.resolve('private-requirement', Schema.String)).toBe(
-                                            'PRIVATE_SECRET'
-                                        );
-                                        return KernelModule.of({
-                                            providers: new Map(),
-                                            install: Effect.void,
-                                            activate: Effect.void,
-                                            ready: Effect.void,
-                                            deactivate: Effect.void,
-                                        });
-                                    })
-                                ),
+                                layer: resolvingConsumer,
                             },
                         ]);
                         const composed = yield* snapshot;
@@ -308,6 +314,58 @@ for (const mode of ['enabled', 'disabled', 'outage'] as const) {
     );
 }
 
+/**
+ * Start a serving version, then hold and release a workflow lease in its own scope before replacing the module.
+ *
+ * @param snapshot - Drains and returns the telemetry recorded so far.
+ * @param events - The tracked module lifecycle events.
+ * @param spec - The serving module manifest.
+ * @param mode - The exporter mode under test.
+ * @returns An effect running the lease assertions inside the kernel scope.
+ */
+const leaseOwnership = (snapshot: Snapshot, events: Array<string>, spec: KernelManifest, mode: TelemetryMode) =>
+    Effect.gen(/** Start a serving version before testing independent workflow ownership. */ function* () {
+        // Keep registration alive across the shorter lease scope to distinguish lease release from module teardown.
+        const kernel = yield* Kernel;
+        const before = yield* start(kernel, definition(spec, events));
+        const candidate = definition({ ...spec, version: '1.0.1' }, events);
+        yield* Effect.scoped(
+            Effect.gen(/** Verify repeated scope closure releases a lease once and permits replacement. */ function* () {
+                // Own the lease in a separate scope so explicit closure can be observed before replacement.
+                const owner = yield* Effect.acquireRelease(Scope.make(), /** Ensure the independently created owner closes even on assertion failure. */ (scope) =>
+                    Scope.close(scope, Exit.void)
+                );
+                const lease = yield* kernel
+                    .workflow(spec.id)
+                    .pipe(Effect.provideService(Scope.Scope, owner));
+                expect(lease).toEqual({
+                    module: spec.id,
+                    version: spec.version,
+                    generation: before.generation,
+                });
+                const held = yield* snapshot;
+                expect(spansFor(held, 'kernel.workflow.acquire').map(outcomeOf)).toEqual(
+                    mode === 'disabled' ? [] : ['succeeded']
+                );
+                expect(spansFor(held, 'kernel.workflow.release')).toEqual([]);
+                expect(yield* Effect.either(kernel.update(spec.id, candidate))).toEqual(
+                    Either.left(new KernelError({ module: '<platform>', reason: 'workflow-active' }))
+                );
+                expect(yield* kernel.ready).toEqual({ ...before, emitted: false });
+                yield* Scope.close(owner, Exit.void);
+                yield* Scope.close(owner, Exit.void);
+                expect(spansFor(yield* snapshot, 'kernel.workflow.release').map(outcomeOf)).toEqual(
+                    mode === 'disabled' ? [] : ['succeeded']
+                );
+                expect(yield* kernel.update(spec.id, candidate)).toEqual({
+                    status: 'updated',
+                    version: '1.0.1',
+                });
+                expect((yield* kernel.ready).generation).toBeGreaterThan(before.generation);
+            })
+        );
+    });
+
 for (const mode of ['enabled', 'disabled', 'outage'] as const) {
     it.effect(`observes scoped lease admission and exactly one owning-scope release with telemetry ${mode}`, /** Trace workflow lease ownership under this exporter mode. */ () =>
         Effect.gen(/** Verify lease spans and real resource releases remain consistent across exporter health. */ function* () {
@@ -315,48 +373,7 @@ for (const mode of ['enabled', 'disabled', 'outage'] as const) {
             const events: Array<string> = [];
             const spec = manifest('private-feature');
             const { records, health, flushed } = yield* collect(
-                /** Allow exact span snapshots around lease scope closure. */ (snapshot) =>
-                    Effect.gen(/** Start a serving version before testing independent workflow ownership. */ function* () {
-                        // Keep registration alive across the shorter lease scope to distinguish lease release from module teardown.
-                        const kernel = yield* Kernel;
-                        const before = yield* start(kernel, definition(spec, events));
-                        const candidate = definition({ ...spec, version: '1.0.1' }, events);
-                        yield* Effect.scoped(
-                            Effect.gen(/** Verify repeated scope closure releases a lease once and permits replacement. */ function* () {
-                                // Own the lease in a separate scope so explicit closure can be observed before replacement.
-                                const owner = yield* Effect.acquireRelease(Scope.make(), /** Ensure the independently created owner closes even on assertion failure. */ (scope) =>
-                                    Scope.close(scope, Exit.void)
-                                );
-                                const lease = yield* kernel
-                                    .workflow(spec.id)
-                                    .pipe(Effect.provideService(Scope.Scope, owner));
-                                expect(lease).toEqual({
-                                    module: spec.id,
-                                    version: spec.version,
-                                    generation: before.generation,
-                                });
-                                const held = yield* snapshot;
-                                expect(spansFor(held, 'kernel.workflow.acquire').map(outcomeOf)).toEqual(
-                                    mode === 'disabled' ? [] : ['succeeded']
-                                );
-                                expect(spansFor(held, 'kernel.workflow.release')).toEqual([]);
-                                expect(yield* Effect.either(kernel.update(spec.id, candidate))).toEqual(
-                                    Either.left(new KernelError({ module: '<platform>', reason: 'workflow-active' }))
-                                );
-                                expect(yield* kernel.ready).toEqual({ ...before, emitted: false });
-                                yield* Scope.close(owner, Exit.void);
-                                yield* Scope.close(owner, Exit.void);
-                                expect(spansFor(yield* snapshot, 'kernel.workflow.release').map(outcomeOf)).toEqual(
-                                    mode === 'disabled' ? [] : ['succeeded']
-                                );
-                                expect(yield* kernel.update(spec.id, candidate)).toEqual({
-                                    status: 'updated',
-                                    version: '1.0.1',
-                                });
-                                expect((yield* kernel.ready).generation).toBeGreaterThan(before.generation);
-                            })
-                        );
-                    }),
+                /** Allow exact span snapshots around lease scope closure. */ (snapshot) => leaseOwnership(snapshot, events, spec, mode),
                 mode
             );
             expect(events.filter(/** Compare resource releases for old and replacement versions. */ (event) => event.startsWith('release:')).sort()).toEqual([
@@ -378,57 +395,101 @@ for (const mode of ['enabled', 'disabled', 'outage'] as const) {
     );
 }
 
+/**
+ * Arrange a denied or not-ready admission, then prove the rejected lease neither releases nor pins the module.
+ *
+ * @param snapshot - Drains and returns the telemetry recorded so far.
+ * @param events - The tracked module lifecycle events.
+ * @param spec - The module manifest.
+ * @param scenario - Which admission gate rejects the lease.
+ * @returns An effect running the rejection assertions inside the kernel scope.
+ */
+const rejectedAdmission = (
+    snapshot: Snapshot,
+    events: Array<string>,
+    spec: KernelManifest,
+    scenario: 'denied' | 'not-ready'
+) =>
+    Effect.gen(/** Arrange the precise admission failure while keeping subsequent cleanup authorized. */ function* () {
+        // Denial uses a serving module; invalid-state rejection uses only registration, isolating the two gates.
+        const kernel = yield* Kernel;
+        if (scenario === 'denied') yield* start(kernel, definition(spec, events));
+        else yield* kernel.register(definition(spec, events));
+        yield* Effect.scoped(
+            Effect.gen(/** Verify rejected admission does not pin module mutation until scope exit. */ function* () {
+                const attempt = kernel.workflow(spec.id);
+                expect(
+                    yield* Effect.either(
+                        scenario === 'denied'
+                            ? attempt.pipe(
+                                  Effect.provideService(Caller, {
+                                      ...caller,
+                                      subject: SubjectId.make('33333333-3333-4333-8333-333333333333'),
+                                  })
+                              )
+                            : attempt
+                    )
+                ).toEqual(
+                    Either.left(
+                        new KernelError({
+                            module: scenario === 'denied' ? '<policy>' : spec.id,
+                            reason: scenario === 'denied' ? 'denied' : 'invalid-state',
+                        })
+                    )
+                );
+                expect(spansFor(yield* snapshot, 'kernel.workflow.acquire').map(outcomeOf)).toEqual([
+                    'failed',
+                ]);
+                expect(spansFor(yield* snapshot, 'kernel.workflow.release')).toEqual([]);
+                // Mutation must succeed before this rejected attempt's scope closes.
+                if (scenario === 'denied') yield* kernel.deactivate(spec.id);
+                yield* kernel.unregister(spec.id);
+            })
+        );
+        expect(yield* kernel.snapshot).toEqual([]);
+    });
+
 for (const scenario of ['denied', 'not-ready'] as const) {
     it.effect(`observes rejected ${scenario} lease admission without a release or leaked lease`, /** Attempt lease admission with denied authority or a nonready module. */ () =>
         Effect.gen(/** Verify rejected admission emits failure without creating lease ownership. */ function* () {
             // Inspect after collection closes its scope; a spurious lease could otherwise appear harmless until cleanup.
             const events: Array<string> = [];
             const spec = manifest('private-feature');
-            const { records } = yield* collect(/** Observe rejection before its temporary scope closes. */ (snapshot) =>
-                Effect.gen(/** Arrange the precise admission failure while keeping subsequent cleanup authorized. */ function* () {
-                    // Denial uses a serving module; invalid-state rejection uses only registration, isolating the two gates.
-                    const kernel = yield* Kernel;
-                    if (scenario === 'denied') yield* start(kernel, definition(spec, events));
-                    else yield* kernel.register(definition(spec, events));
-                    yield* Effect.scoped(
-                        Effect.gen(/** Verify rejected admission does not pin module mutation until scope exit. */ function* () {
-                            const attempt = kernel.workflow(spec.id);
-                            expect(
-                                yield* Effect.either(
-                                    scenario === 'denied'
-                                        ? attempt.pipe(
-                                              Effect.provideService(Caller, {
-                                                  ...caller,
-                                                  subject: SubjectId.make('33333333-3333-4333-8333-333333333333'),
-                                              })
-                                          )
-                                        : attempt
-                                )
-                            ).toEqual(
-                                Either.left(
-                                    new KernelError({
-                                        module: scenario === 'denied' ? '<policy>' : spec.id,
-                                        reason: scenario === 'denied' ? 'denied' : 'invalid-state',
-                                    })
-                                )
-                            );
-                            expect(spansFor(yield* snapshot, 'kernel.workflow.acquire').map(outcomeOf)).toEqual([
-                                'failed',
-                            ]);
-                            expect(spansFor(yield* snapshot, 'kernel.workflow.release')).toEqual([]);
-                            // Mutation must succeed before this rejected attempt's scope closes.
-                            if (scenario === 'denied') yield* kernel.deactivate(spec.id);
-                            yield* kernel.unregister(spec.id);
-                        })
-                    );
-                    expect(yield* kernel.snapshot).toEqual([]);
-                })
+            const { records } = yield* collect(/** Observe rejection before its temporary scope closes. */ (snapshot) => rejectedAdmission(snapshot, events, spec, scenario)
             );
             sanitized(records);
             expect(spansFor(records, 'kernel.workflow.release')).toEqual([]);
         })
     );
 }
+
+/**
+ * Require one emitted compose root whose real preflight, install, activate and readiness spans are its direct children.
+ *
+ * @param records - The sanitized telemetry records of one compose and disposal.
+ */
+const expectComposeHierarchy = (records: ReadonlyArray<TelemetryRecord>) => {
+    const roots = spansFor(records, 'kernel.compose');
+    expect(roots).toHaveLength(1);
+    const root = roots[0];
+    expect(outcomeOf(root)).toBe('emitted');
+    expect(spansFor(records, 'kernel.register')).toEqual([]);
+    expect(spansFor(records, 'kernel.validate')).toEqual([]);
+    for (const code of ['kernel.preflight', 'kernel.install', 'kernel.activate'] as const) {
+        const children = spansFor(records, code);
+        expect(children).toHaveLength(2);
+        for (const child of children) {
+            expect(child.traceId).toBe(root?.traceId);
+            expect(child.parentSpanId).toBe(root?.spanId);
+            expect(outcomeOf(child)).toBe('succeeded');
+        }
+    }
+    expect(spansFor(records, 'kernel.ready').map(outcomeOf)).toEqual(['emitted', 'unchanged']);
+    const ready = spansFor(records, 'kernel.ready')[0];
+    expect(ready?.parentSpanId).toBe(root?.spanId);
+    expect(ready?.traceId).toBe(root?.traceId);
+    expect(spansFor(records, 'kernel.release').map(outcomeOf)).toEqual(['succeeded', 'succeeded']);
+};
 
 it.effect('traces real compose descendants without invented registration and closes every module once', /** Compose and dispose a dependent pair through public APIs. */ () =>
     Effect.gen(/** Verify actual compose child spans and exactly-once module finalization. */ function* () {
@@ -467,26 +528,7 @@ it.effect('traces real compose descendants without invented registration and clo
             expect(events.filter(/** Count explicit and repeated readiness checks independently of startup. */ (event) => event === `ready:${spec.id}:${spec.version}`)).toHaveLength(2);
         }
         sanitized(records);
-        const roots = spansFor(records, 'kernel.compose');
-        expect(roots).toHaveLength(1);
-        const root = roots[0];
-        expect(outcomeOf(root)).toBe('emitted');
-        expect(spansFor(records, 'kernel.register')).toEqual([]);
-        expect(spansFor(records, 'kernel.validate')).toEqual([]);
-        for (const code of ['kernel.preflight', 'kernel.install', 'kernel.activate'] as const) {
-            const children = spansFor(records, code);
-            expect(children).toHaveLength(2);
-            for (const child of children) {
-                expect(child.traceId).toBe(root?.traceId);
-                expect(child.parentSpanId).toBe(root?.spanId);
-                expect(outcomeOf(child)).toBe('succeeded');
-            }
-        }
-        expect(spansFor(records, 'kernel.ready').map(outcomeOf)).toEqual(['emitted', 'unchanged']);
-        const ready = spansFor(records, 'kernel.ready')[0];
-        expect(ready?.parentSpanId).toBe(root?.spanId);
-        expect(ready?.traceId).toBe(root?.traceId);
-        expect(spansFor(records, 'kernel.release').map(outcomeOf)).toEqual(['succeeded', 'succeeded']);
+        expectComposeHierarchy(records);
     })
 );
 

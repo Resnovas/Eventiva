@@ -13,6 +13,11 @@ packages:
 # Supply chain: a version is installable only once it is seven days old, the
 # same cooldown as Dependabot, and only the build scripts listed here run.
 minimumReleaseAge: 10080
+# Owner override (Jonathan, 2026-12-10): one-time exclusion for this exact version,
+# independently reviewed; it reaches the seven-day age on 2026-12-16 22:02 UTC, after
+# which this entry must be removed.
+minimumReleaseAgeExclude:
+    - '@tanstack/oracles@0.0.5'
 
 allowBuilds:
     nx: true
@@ -28,6 +33,9 @@ catalog:
 # Restrict the major override to this reviewed consumer, not every Zod user.
 overrides:
     '@expo/cli>zod': 4.6.7
+    # EVE-384: hold the tested driver until Cluster serializes shared-client queries.
+    # Remove after the two-runner CI test passes with Node deprecations fatal.
+    '@effect/sql-pg@0.53.1>pg': 8.23.1
     # EVE-265: patch affected matcher generations; retain unaffected legacy APIs.
     'glob@>=9.0.0 <14.0.2': 14.0.4
     'minimatch@>=7.0.0 <11.0.1': 11.0.7
