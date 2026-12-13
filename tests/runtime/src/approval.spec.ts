@@ -38,57 +38,95 @@ import { ExecutionPolicy, InputDigest } from '@eventiva/runtime/invocation';
 import { describe, expect, it } from '@effect/vitest';
 import { Context, Effect, Layer, Ref, Schema, TestClock } from 'effect';
 
-describe('trusted approval policy contract', /** Check public policy and calendar behavior independently of SQL persistence. */ () => {
-    it('requires explicit session policy and enforces both lifetime boundaries', /** Five minutes is a minimum window, not an invented session cap. */ () => {
-        const decode = Schema.decodeUnknownEither(ApprovalSettings);
-        // Asymmetric session/lifetime values distinguish real policy validation from a fixed one-hour assumption.
-        expect(decode({ sessionLifetimeMs: 7_200_000, lifetimeMs: 300_000 })).toMatchObject({
-            _tag: 'Right',
-            right: { retention: 'six-months' },
+/**
+ * Return a fixture value the test established, failing loudly instead of asserting it away.
+ *
+ * @param value - The possibly absent fixture value.
+ * @param label - What the value is, for the failure message.
+ * @returns The value, known to be present.
+ */
+const defined = <A>(value: A | null | undefined, label: string): A => {
+    if (value === undefined || value === null) throw new Error(`Expected ${label} to be present.`);
+    return value;
+};
+
+/** Build routed SQLite approval and identity stores with a real profile owner and a live, mutable execution policy. */
+const approvalFixture = Effect.gen(
+    /** Seed the owner's principal, session, membership and role before exposing the routed services. */ function* () {
+        const human = Schema.decodeUnknownSync(CallerIdentity)({
+            subject: '019b0000-0000-7000-8000-000000000001',
+            session: '019b0000-0000-7000-8000-000000000002',
+            tenant: '019b0000-0000-7000-8000-000000000003',
+            kind: 'human',
         });
-        expect(decode({ sessionLifetimeMs: 7_200_000, lifetimeMs: 7_200_000, retention: 90 })._tag).toBe('Right');
-        expect(decode({ sessionLifetimeMs: 7_200_000, lifetimeMs: 299_999 })._tag).toBe('Left');
-        expect(decode({ sessionLifetimeMs: 7_200_000, lifetimeMs: 7_200_001 })._tag).toBe('Left');
-        expect(decode({ lifetimeMs: 300_000 })._tag).toBe('Left');
-        expect(decode({ sessionLifetimeMs: 7_200_000, lifetimeMs: 300_000, retention: 89 })._tag).toBe('Left');
-        expect(decode({ sessionLifetimeMs: 7_200_000, lifetimeMs: 300_000, retention: 731 })._tag).toBe('Left');
-        expect(decode({ sessionLifetimeMs: 7_200_000, lifetimeMs: 300_000, retention: 'two-years' })._tag).toBe(
-            'Right'
+        const routed = yield* Layer.build(
+            Layer.merge(memory(), Layer.succeed(CurrentTenant, { id: defined(human.tenant, 'human tenant') }))
         );
-    });
+        yield* migrate(
+            'sqlite',
+            yield* load(fileURLToPath(new URL('../../../storage/migrations/sqlite', import.meta.url)))
+        ).pipe(Effect.provide(routed));
+        const stores = yield* Layer.build(
+            Layer.merge(approvalStore, identityStore).pipe(Layer.provideMerge(Layer.succeedContext(routed)))
+        );
+        const identities = Context.get(stores, IdentityStore);
+        const role = RoleId.make('019b0000-0000-7000-8000-000000000004');
+        yield* identities.put('principal', { id: human.subject, kind: 'human', active: true }, null);
+        yield* identities.put(
+            'session',
+            {
+                id: human.session,
+                subject: human.subject,
+                active: true,
+                expiresAt: 4_000_000,
+                delegation: null,
+            },
+            null
+        );
+        yield* identities.put('membership', { id: human.subject, active: true, roles: [role] }, null);
+        yield* identities.put(
+            'role',
+            {
+                id: role,
+                name: 'Profile owner',
+                grants: [{ permission: profileSet.permission, resources: [human.subject] }],
+            },
+            null
+        );
+        const security = yield* Layer.build(identitySecurity.pipe(Layer.provide(Layer.succeedContext(stores))));
+        const bound = yield* Ref.make(1);
+        const stepUp = yield* Ref.make(false);
+        const services = Context.merge(stores, security).pipe(
+            Context.add(Caller, human),
+            Context.add(InputDigest, {
+                /** Bind canonical encoded input using the actual platform digest primitive. */ digest: (text) =>
+                    Effect.sync(
+                        /** Defer hashing until the operation executes. */ () =>
+                            createHash('sha256').update(text).digest('hex')
+                    ),
+            }),
+            Context.add(ExecutionPolicy, {
+                /** Mutable fixture policy permits independent increases in live required limits. */ inspect: () =>
+                    Effect.gen(
+                        /** Read each current server-side requirement instead of retaining initial consent policy. */ function* () {
+                            return {
+                                approval: 'confirm' as const,
+                                routinePreauthorized: false,
+                                stepUp: yield* Ref.get(stepUp),
+                                bounds: { records: yield* Ref.get(bound) },
+                                dependenciesReady: true,
+                                capacityAvailable: true,
+                            };
+                        }
+                    ),
+            })
+        );
+        return { human, routed, stores, identities, role, bound, stepUp, services };
+    }
+);
 
-    it('retains six calendar months with clamped leap-day boundaries', /** Expected dates are calendar facts, not derived from the implementation. */ () => {
-        // Month-end and leap-day inputs distinguish calendar retention from a superficially similar fixed-day duration.
-        expect(approvalRetentionEnd(Date.parse('2027-08-31T12:34:56Z'), 'six-months')).toBe(
-            Date.parse('2028-02-29T12:34:56Z')
-        );
-        expect(approvalRetentionEnd(Date.parse('2026-08-31T12:34:56Z'), 'six-months')).toBe(
-            Date.parse('2027-02-28T12:34:56Z')
-        );
-        expect(approvalRetentionEnd(Date.parse('2028-02-29T12:34:56Z'), 'two-years')).toBe(
-            Date.parse('2030-02-28T12:34:56Z')
-        );
-        expect(approvalRetentionEnd(Date.parse('2027-01-01T00:00:00Z'), 90)).toBe(Date.parse('2027-04-01T00:00:00Z'));
-    });
-
-    it('requires a nonblank bounded write identity as well as canonical input digest', /** Opaque proof references do not make the key optional. */ () => {
-        const binding = {
-            tenant: '019b0000-0000-7000-8000-000000000001',
-            principal: '019b0000-0000-7000-8000-000000000002',
-            action: 'fixture.write',
-            version: 1,
-            inputHash: 'digest',
-            writeKey: 'job-17',
-        };
-        const decode = Schema.decodeUnknownEither(ApprovalBinding);
-        // Invalid wire types must fail rather than be coerced into new approval identities.
-        expect(decode(binding)._tag).toBe('Right');
-        expect(decode({ ...binding, writeKey: ' ' })._tag).toBe('Left');
-        expect(decode({ ...binding, writeKey: 'x'.repeat(513) })._tag).toBe('Left');
-        expect(decode({ ...binding, writeKey: 17 })._tag).toBe('Left');
-        expect(decode({ ...binding, version: 0 })._tag).toBe('Left');
-    });
-
+/** Register the SQLite case that binds the approval lifecycle to the current profile policy. */
+const registerApprovalLifecycle = (): void => {
     it.scoped(
         'enforces lifecycle and live policy against real profile target authority and SQLite evidence',
         /** Exercise runtime policy branches without substituting a proof map or permissive target authorizer. */ () =>
@@ -97,79 +135,7 @@ describe('trusted approval policy contract', /** Check public policy and calenda
                 function* () {
                     // Use the existing profile action grammar so target authorization itself is real, not an invented provider contract.
                     yield* TestClock.setTime(1_000_000);
-                    const human = Schema.decodeUnknownSync(CallerIdentity)({
-                        subject: '019b0000-0000-7000-8000-000000000001',
-                        session: '019b0000-0000-7000-8000-000000000002',
-                        tenant: '019b0000-0000-7000-8000-000000000003',
-                        kind: 'human',
-                    });
-                    const routed = yield* Layer.build(
-                        Layer.merge(memory(), Layer.succeed(CurrentTenant, { id: human.tenant! }))
-                    );
-                    yield* migrate(
-                        'sqlite',
-                        yield* load(fileURLToPath(new URL('../../../storage/migrations/sqlite', import.meta.url)))
-                    ).pipe(Effect.provide(routed));
-                    const stores = yield* Layer.build(
-                        Layer.merge(approvalStore, identityStore).pipe(Layer.provideMerge(Layer.succeedContext(routed)))
-                    );
-                    const identities = Context.get(stores, IdentityStore);
-                    const role = RoleId.make('019b0000-0000-7000-8000-000000000004');
-                    yield* identities.put('principal', { id: human.subject, kind: 'human', active: true }, null);
-                    yield* identities.put(
-                        'session',
-                        {
-                            id: human.session,
-                            subject: human.subject,
-                            active: true,
-                            expiresAt: 4_000_000,
-                            delegation: null,
-                        },
-                        null
-                    );
-                    yield* identities.put('membership', { id: human.subject, active: true, roles: [role] }, null);
-                    yield* identities.put(
-                        'role',
-                        {
-                            id: role,
-                            name: 'Profile owner',
-                            grants: [{ permission: profileSet.permission, resources: [human.subject] }],
-                        },
-                        null
-                    );
-                    const security = yield* Layer.build(
-                        identitySecurity.pipe(Layer.provide(Layer.succeedContext(stores)))
-                    );
-                    const bound = yield* Ref.make(1);
-                    const stepUp = yield* Ref.make(false);
-                    const services = Context.merge(stores, security).pipe(
-                        Context.add(Caller, human),
-                        Context.add(InputDigest, {
-                            /** Bind canonical encoded input using the actual platform digest primitive. */ digest: (
-                                text
-                            ) =>
-                                Effect.sync(
-                                    /** Defer hashing until the operation executes. */ () =>
-                                        createHash('sha256').update(text).digest('hex')
-                                ),
-                        }),
-                        Context.add(ExecutionPolicy, {
-                            /** Mutable fixture policy permits independent increases in live required limits. */ inspect:
-                                () =>
-                                    Effect.gen(
-                                        /** Read each current server-side requirement instead of retaining initial consent policy. */ function* () {
-                                            return {
-                                                approval: 'confirm' as const,
-                                                routinePreauthorized: false,
-                                                stepUp: yield* Ref.get(stepUp),
-                                                bounds: { records: yield* Ref.get(bound) },
-                                                dependenciesReady: true,
-                                                capacityAvailable: true,
-                                            };
-                                        }
-                                    ),
-                        })
-                    );
+                    const { human, routed, stores, identities, role, bound, stepUp, services } = yield* approvalFixture;
                     /** Provide the live routed services while preserving transaction-local SQL fiber state. */
                     const run = <A, E, R>(operation: Effect.Effect<A, E, R>) => Effect.provide(operation, services);
                     const action = implement(
@@ -177,7 +143,10 @@ describe('trusted approval policy contract', /** Check public policy and calenda
                         /** Preparation must never invoke this fixture handler to create consent. */ () =>
                             Effect.dieMessage('Consent preparation executed the handler.')
                     );
-                    const input = { value: { id: human.subject, displayName: 'Approved name' }, expectedVersion: null };
+                    const input = {
+                        value: { id: human.subject, displayName: 'Approved name' },
+                        expectedVersion: null,
+                    };
                     const settings = { sessionLifetimeMs: 7_200_000, lifetimeMs: 600_000 };
                     const first = yield* run(issueApproval(action, input, human, 'first-key', settings));
                     expect((yield* run(lookupApproval(first.id, action, input, 'first-key'))).limits).toEqual({
@@ -240,7 +209,7 @@ describe('trusted approval policy contract', /** Check public policy and calenda
                     const [decision] = yield* sql<{
                         body: string;
                     }>`SELECT body FROM approval_decision WHERE proof_id = ${delegated.id} AND revision = 1`;
-                    expect(JSON.parse(decision!.body)).toMatchObject({
+                    expect(JSON.parse(defined(decision, 'approval decision').body)).toMatchObject({
                         kind: 'used',
                         actor: { subject: agent.subject, session: agent.session, kind: 'external-agent' },
                     });
@@ -260,4 +229,74 @@ describe('trusted approval policy contract', /** Check public policy and calenda
                 }
             )
     );
-});
+};
+
+describe(
+    'trusted approval policy contract',
+    /** Check public policy and calendar behavior independently of SQL persistence. */ () => {
+        it(
+            'requires explicit session policy and enforces both lifetime boundaries',
+            /** Five minutes is a minimum window, not an invented session cap. */ () => {
+                const decode = Schema.decodeUnknownEither(ApprovalSettings);
+                // Asymmetric session/lifetime values distinguish real policy validation from a fixed one-hour assumption.
+                expect(decode({ sessionLifetimeMs: 7_200_000, lifetimeMs: 300_000 })).toMatchObject({
+                    _tag: 'Right',
+                    right: { retention: 'six-months' },
+                });
+                expect(decode({ sessionLifetimeMs: 7_200_000, lifetimeMs: 7_200_000, retention: 90 })._tag).toBe(
+                    'Right'
+                );
+                expect(decode({ sessionLifetimeMs: 7_200_000, lifetimeMs: 299_999 })._tag).toBe('Left');
+                expect(decode({ sessionLifetimeMs: 7_200_000, lifetimeMs: 7_200_001 })._tag).toBe('Left');
+                expect(decode({ lifetimeMs: 300_000 })._tag).toBe('Left');
+                expect(decode({ sessionLifetimeMs: 7_200_000, lifetimeMs: 300_000, retention: 89 })._tag).toBe('Left');
+                expect(decode({ sessionLifetimeMs: 7_200_000, lifetimeMs: 300_000, retention: 731 })._tag).toBe('Left');
+                expect(decode({ sessionLifetimeMs: 7_200_000, lifetimeMs: 300_000, retention: 'two-years' })._tag).toBe(
+                    'Right'
+                );
+            }
+        );
+
+        it(
+            'retains six calendar months with clamped leap-day boundaries',
+            /** Expected dates are calendar facts, not derived from the implementation. */ () => {
+                // Month-end and leap-day inputs distinguish calendar retention from a superficially similar fixed-day duration.
+                expect(approvalRetentionEnd(Date.parse('2027-08-31T12:34:56Z'), 'six-months')).toBe(
+                    Date.parse('2028-02-29T12:34:56Z')
+                );
+                expect(approvalRetentionEnd(Date.parse('2026-08-31T12:34:56Z'), 'six-months')).toBe(
+                    Date.parse('2027-02-28T12:34:56Z')
+                );
+                expect(approvalRetentionEnd(Date.parse('2028-02-29T12:34:56Z'), 'two-years')).toBe(
+                    Date.parse('2030-02-28T12:34:56Z')
+                );
+                expect(approvalRetentionEnd(Date.parse('2027-01-01T00:00:00Z'), 90)).toBe(
+                    Date.parse('2027-04-01T00:00:00Z')
+                );
+            }
+        );
+
+        it(
+            'requires a nonblank bounded write identity as well as canonical input digest',
+            /** Opaque proof references do not make the key optional. */ () => {
+                const binding = {
+                    tenant: '019b0000-0000-7000-8000-000000000001',
+                    principal: '019b0000-0000-7000-8000-000000000002',
+                    action: 'fixture.write',
+                    version: 1,
+                    inputHash: 'digest',
+                    writeKey: 'job-17',
+                };
+                const decode = Schema.decodeUnknownEither(ApprovalBinding);
+                // Invalid wire types must fail rather than be coerced into new approval identities.
+                expect(decode(binding)._tag).toBe('Right');
+                expect(decode({ ...binding, writeKey: ' ' })._tag).toBe('Left');
+                expect(decode({ ...binding, writeKey: 'x'.repeat(513) })._tag).toBe('Left');
+                expect(decode({ ...binding, writeKey: 17 })._tag).toBe('Left');
+                expect(decode({ ...binding, version: 0 })._tag).toBe('Left');
+            }
+        );
+
+        registerApprovalLifecycle();
+    }
+);

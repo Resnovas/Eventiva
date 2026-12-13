@@ -22,14 +22,47 @@ import { UuidV7 } from './storage.ts';
 const strict = { parseOptions: { onExcessProperty: 'error' } } as const;
 const amount = Schema.String.pipe(Schema.pattern(/^(0|[1-9][0-9]{0,29})$/));
 const text = Schema.NonEmptyTrimmedString.pipe(Schema.maxLength(200));
+const line = Schema.Struct({
+    description: text,
+    quantity: Schema.Int.pipe(Schema.between(1, 1_000_000)),
+    unitNetMinor: amount,
+    taxMinor: amount,
+}).annotations(strict);
+const lineCount = Schema.declare(
+    /**
+     * Bound decoding work by the documented line limit: only the array's length is read here, so a list past the
+     * limit is refused before any line is decoded. The element schema composed after this guard checks every line.
+     * The parameter takes its type from `Schema.declare`, which hands the guard raw input.
+     *
+     * @param input - The raw `lines` value.
+     * @returns Whether it is an array of 1 to 1000 entries.
+     */
+    (input): input is ReadonlyArray<typeof line.Encoded> =>
+        Array.isArray(input) && input.length >= 1 && input.length <= 1000,
+    {
+        identifier: 'InvoiceLineCount',
+        /**
+         * Fixed text: the refusal never repeats the submitted list, which could be large or carry amounts.
+         *
+         * @returns The refusal message.
+         */
+        message: () => 'lines must hold 1 to 1000 items',
+    }
+);
 
 /**
  * A revision's tax-inclusive total uses exact minor-unit integers; tax calculation belongs to accounting. Amounts
  * are unsigned decimal strings of at most 30 digits without leading zeros, quantities are integers from 1 to
- * 1000000, a revision has 1 to 1000 lines, `currency` is three upper-case letters, and unknown fields are rejected.
+ * 1000000, a revision has 1 to 1000 lines, `currency` is three upper-case letters, descriptions are trimmed text of 1
+ * to 200 UTF-16 code units, and unknown fields are rejected. The line count is checked, by the check named
+ * `InvoiceLineCount`, before any line is decoded.
  * Decoding checks with `BigInt` that `totalMinor` equals the sum of each line's `quantity * unitNetMinor + taxMinor`
- * and that `commissionMinor` does not exceed it, and refuses rather than corrects a mismatch. Identifiers accept any
- * UUID, not only UUIDv7, so existing provider references stay valid.
+ * and then that `commissionMinor` does not exceed it, and refuses rather than corrects a mismatch: a wrong total fails
+ * the `InvoiceTotal` check at `totalMinor` with `totalMinor must equal the exact line sum`, an excess commission fails
+ * the `InvoiceCommission` check at `commissionMinor` with `commissionMinor must not exceed totalMinor`, and neither
+ * message carries an amount. The check names appear in the failure's tree output and on its issues' schemas. Lines whose exact sum needs
+ * more than 30 digits have no writable total and are refused. Identifiers accept any UUID, not only UUIDv7, so
+ * existing provider references stay valid.
  *
  * @since 0.0.1
  * @example
@@ -41,14 +74,7 @@ export const InvoiceRevision = Schema.Struct({
     supplier: Schema.UUID,
     customer: Schema.UUID,
     currency: Schema.String.pipe(Schema.pattern(/^[A-Z]{3}$/)),
-    lines: Schema.Array(
-        Schema.Struct({
-            description: text,
-            quantity: Schema.Int.pipe(Schema.between(1, 1_000_000)),
-            unitNetMinor: amount,
-            taxMinor: amount,
-        }).annotations(strict)
-    ).pipe(Schema.minItems(1), Schema.maxItems(1000)),
+    lines: Schema.compose(lineCount, Schema.Array(line).pipe(Schema.minItems(1), Schema.maxItems(1000))),
     totalMinor: amount,
     commissionMinor: amount,
 })
@@ -56,10 +82,11 @@ export const InvoiceRevision = Schema.Struct({
     .pipe(
         Schema.filter(
             /**
-             * Reject inconsistent snapshots rather than correcting a monetary amount behind the approver's back.
+             * Reject an inconsistent snapshot rather than correct a monetary amount behind the approver's back, and
+             * name the field so a caller knows which amount to fix.
              *
              * @param value - The structurally decoded revision.
-             * @returns Whether the stated total equals the exact line sum and the commission does not exceed it.
+             * @returns True when the stated total equals the exact line sum, otherwise the issue at `totalMinor`.
              */
             (value) =>
                 value.totalMinor ===
@@ -69,14 +96,29 @@ export const InvoiceRevision = Schema.Struct({
                              * Tax is the complete line tax, not a per-unit rate; never round through a JavaScript number.
                              *
                              * @param total - The exact running total of the lines already added.
-                             * @param line - The next invoice line.
+                             * @param entry - The next invoice line.
                              * @returns The running total plus this line's net amount and its tax.
                              */
-                            (total, line) =>
-                                total + BigInt(line.quantity) * BigInt(line.unitNetMinor) + BigInt(line.taxMinor),
+                            (total, entry) =>
+                                total + BigInt(entry.quantity) * BigInt(entry.unitNetMinor) + BigInt(entry.taxMinor),
                             0n
                         )
-                        .toString() && BigInt(value.commissionMinor) <= BigInt(value.totalMinor)
+                        .toString() || { path: ['totalMinor'], message: 'totalMinor must equal the exact line sum' },
+            { identifier: 'InvoiceTotal' }
+        ),
+        Schema.filter(
+            /**
+             * Judge the commission only against a total already proven exact, and name the field at fault.
+             *
+             * @param value - A revision whose total equals its line sum.
+             * @returns True when the commission does not exceed the total, otherwise the issue at `commissionMinor`.
+             */
+            (value) =>
+                BigInt(value.commissionMinor) <= BigInt(value.totalMinor) || {
+                    path: ['commissionMinor'],
+                    message: 'commissionMinor must not exceed totalMinor',
+                },
+            { identifier: 'InvoiceCommission' }
         )
     );
 /**
@@ -90,7 +132,8 @@ export type InvoiceRevision = typeof InvoiceRevision.Type;
 
 /**
  * A provider reference maps back to a canonical invoice/revision; it never becomes the invoice's identity.
- * `connection` names the merchant connection, and `reference` is the provider's trimmed text of at most 200 characters.
+ * `connection` names the merchant connection, and `reference` is the provider's trimmed text of 1 to 200 UTF-16
+ * code units.
  *
  * @since 0.0.1
  * @example

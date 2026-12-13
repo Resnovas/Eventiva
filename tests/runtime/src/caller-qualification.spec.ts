@@ -194,7 +194,8 @@ const fixture = (
         }
     );
 
-describe('Caller public-path qualification', /** Separate production-compatible controls from synthetic identity substitution. */ () => {
+/** Register the equal and substituted resolution cases for reads and writes. */
+const registerResolutionCases = (): void => {
     // Cross reads/mutations with equal/substituted resolution: otherwise skipped handlers or a replay-only path could hide the split.
     for (const sideEffect of ['read', 'write'] as const) {
         for (const substitution of [false, true]) {
@@ -296,7 +297,10 @@ describe('Caller public-path qualification', /** Separate production-compatible 
             );
         }
     }
+};
 
+/** Register the scoped substitution and per-field identity cases. */
+const registerSubstitutionCases = (): void => {
     it.scoped(
         'rolls back canonical module-backed writes when identity changes after the handler',
         /** Contrast denied post-handler authority with recovery and once-only replay on the same public key. */ () =>
@@ -391,4 +395,12 @@ describe('Caller public-path qualification', /** Separate production-compatible 
                 )
         );
     }
-});
+};
+
+describe(
+    'Caller public-path qualification',
+    /** Separate production-compatible controls from synthetic identity substitution. */ () => {
+        registerResolutionCases();
+        registerSubstitutionCases();
+    }
+);

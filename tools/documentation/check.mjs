@@ -75,6 +75,28 @@ export const usefulDescription = (text, name = '') => {
     return words.length >= 2 && informative.length >= 1 && new Set(words).size >= 2;
 };
 
+/** The most syntax nodes one inspected file may hold; a larger tree fails rather than being inspected in part. */
+const MAX_DOCUMENTATION_NODES = 5_000_000;
+
+/** Recognizers for every callable, class and interface form that requires a contract. */
+const documentedForms = [
+    ts.isFunctionDeclaration,
+    ts.isFunctionExpression,
+    ts.isArrowFunction,
+    ts.isMethodDeclaration,
+    ts.isMethodSignature,
+    ts.isConstructorDeclaration,
+    ts.isGetAccessorDeclaration,
+    ts.isSetAccessorDeclaration,
+    ts.isClassDeclaration,
+    ts.isClassExpression,
+    ts.isInterfaceDeclaration,
+    ts.isFunctionTypeNode,
+    ts.isConstructorTypeNode,
+    ts.isCallSignatureDeclaration,
+    ts.isConstructSignatureDeclaration,
+];
+
 /**
  * Include executable and type-level callable syntax, including anonymous callbacks and accessors.
  *
@@ -82,21 +104,60 @@ export const usefulDescription = (text, name = '') => {
  * @returns {boolean} Whether the node is a callable, class or interface declaration that requires a contract.
  */
 const needsDocumentation = (node) =>
-    ts.isFunctionDeclaration(node) ||
-    ts.isFunctionExpression(node) ||
-    ts.isArrowFunction(node) ||
-    ts.isMethodDeclaration(node) ||
-    ts.isMethodSignature(node) ||
-    ts.isConstructorDeclaration(node) ||
-    ts.isGetAccessorDeclaration(node) ||
-    ts.isSetAccessorDeclaration(node) ||
-    ts.isClassDeclaration(node) ||
-    ts.isClassExpression(node) ||
-    ts.isInterfaceDeclaration(node) ||
-    ts.isFunctionTypeNode(node) ||
-    ts.isConstructorTypeNode(node) ||
-    ts.isCallSignatureDeclaration(node) ||
-    ts.isConstructSignatureDeclaration(node);
+    documentedForms.some(
+        /**
+         * Apply one form recognizer.
+         *
+         * @param {(node: ts.Node) => boolean} isForm - A TypeScript node-kind predicate.
+         * @returns {boolean} Whether the node has that form.
+         */
+        (isForm) => isForm(node)
+    );
+
+/**
+ * Climb out of parentheses, `as` and `satisfies` wrappers around a declaration.
+ *
+ * @param {ts.Node} node - A declaration selected by `needsDocumentation`.
+ * @returns {ts.Node} The outermost wrapper expression, or the node itself.
+ */
+const unwrapExpression = (node) => {
+    let owner = node;
+    while (
+        ts.isParenthesizedExpression(owner.parent) ||
+        ts.isAsExpression(owner.parent) ||
+        ts.isSatisfiesExpression(owner.parent)
+    )
+        owner = owner.parent;
+    return owner;
+};
+
+/**
+ * Find the variable statement, variable or property a declaration initializes.
+ *
+ * @param {ts.Node} owner - The unwrapped declaration.
+ * @returns {ts.Node | undefined} The single-declaration statement, the variable or the property, or undefined when the
+ * declaration initializes none of them.
+ */
+const initializedOwner = (owner) => {
+    const parent = owner.parent;
+    if (ts.isVariableDeclaration(parent) && (parent.initializer === owner || parent.type === owner))
+        return parent.parent.declarations.length === 1 ? parent.parent.parent : parent;
+    if ((ts.isPropertyAssignment(parent) || ts.isPropertyDeclaration(parent)) && parent.initializer === owner)
+        return parent;
+    return undefined;
+};
+
+/**
+ * Find the type alias, property signature or parameter whose type a declaration is.
+ *
+ * @param {ts.Node} owner - The unwrapped declaration.
+ * @returns {ts.Node} The alias, signature or parameter, or the declaration itself.
+ */
+const typedOwner = (owner) =>
+    (ts.isTypeAliasDeclaration(owner.parent) || ts.isPropertySignature(owner.parent) || ts.isParameter(owner.parent)) &&
+    owner.parent.type === owner
+        ? owner.parent
+        : owner;
 
 /**
  * A binding's doc describes its direct initializer, not arbitrary callbacks nested inside it.
@@ -105,25 +166,8 @@ const needsDocumentation = (node) =>
  * @returns {ts.Node} The statement, property, alias or parameter whose leading comment documents the node, or the node itself.
  */
 const documentationOwner = (node) => {
-    let owner = node;
-    while (
-        ts.isParenthesizedExpression(owner.parent) ||
-        ts.isAsExpression(owner.parent) ||
-        ts.isSatisfiesExpression(owner.parent)
-    )
-        owner = owner.parent;
-    if (ts.isVariableDeclaration(owner.parent) && (owner.parent.initializer === owner || owner.parent.type === owner)) {
-        owner = owner.parent;
-        if (owner.parent.declarations.length === 1) owner = owner.parent.parent;
-    } else if (
-        (ts.isPropertyAssignment(owner.parent) || ts.isPropertyDeclaration(owner.parent)) &&
-        owner.parent.initializer === owner
-    )
-        owner = owner.parent;
-    else if (ts.isTypeAliasDeclaration(owner.parent) && owner.parent.type === owner) owner = owner.parent;
-    else if (ts.isPropertySignature(owner.parent) && owner.parent.type === owner) owner = owner.parent;
-    else if (ts.isParameter(owner.parent) && owner.parent.type === owner) owner = owner.parent;
-    return owner;
+    const owner = unwrapExpression(node);
+    return initializedOwner(owner) ?? typedOwner(owner);
 };
 
 /**
@@ -169,6 +213,141 @@ const documentationRange = (node, source, text) => {
 };
 
 /**
+ * List a node's direct children with `forEachChild`, in source order.
+ *
+ * @param {ts.Node} node - The parent node.
+ * @returns {Array<ts.Node>} Its AST children.
+ */
+const astChildren = (node) => {
+    const children = [];
+    ts.forEachChild(
+        node,
+        /**
+         * Collect one child; returning nothing keeps `forEachChild` iterating.
+         *
+         * @param {ts.Node} child - One direct child.
+         * @returns {void} Nothing.
+         */
+        (child) => {
+            children.push(child);
+        }
+    );
+    return children;
+};
+
+/**
+ * Gather every declaration that needs a contract, depth first in source order, on an explicit stack capped at
+ * {@link MAX_DOCUMENTATION_NODES} nodes.
+ *
+ * @param {ts.SourceFile} source - The parsed file.
+ * @returns {Array<ts.Node>} The declarations, parents before the declarations nested in them.
+ */
+const collectDeclarations = (source) => {
+    const declarations = [];
+    const stack = [source];
+    let visited = 0;
+    for (; stack.length > 0 && visited < MAX_DOCUMENTATION_NODES; visited += 1) {
+        const node = stack.pop();
+        if (needsDocumentation(node)) declarations.push(node);
+        stack.push(...astChildren(node).reverse());
+    }
+    if (stack.length > 0)
+        throw new Error(`Documentation scan of ${source.fileName} exceeded ${MAX_DOCUMENTATION_NODES} syntax nodes`);
+    return declarations;
+};
+
+/**
+ * List the text of every non-JSDoc token below a node in source order, so editing docs keeps a finding's id stable.
+ * The walk uses an explicit stack capped at {@link MAX_DOCUMENTATION_NODES} nodes.
+ *
+ * @param {ts.Node} node - The declaration whose tokens are collected.
+ * @param {ts.SourceFile} source - The parsed file that holds the node.
+ * @returns {Array<string>} The token texts.
+ */
+const codeTokens = (node, source) => {
+    const tokens = [];
+    const stack = [node];
+    let visited = 0;
+    for (; stack.length > 0 && visited < MAX_DOCUMENTATION_NODES; visited += 1) {
+        const child = stack.pop();
+        if (child.kind === ts.SyntaxKind.JSDocComment) continue;
+        if (!ts.isToken(child)) stack.push(...child.getChildren(source).toReversed());
+        else if (child.kind !== ts.SyntaxKind.EndOfFileToken) tokens.push(child.getText(source));
+    }
+    if (stack.length > 0)
+        throw new Error(`Token fingerprint in ${source.fileName} exceeded ${MAX_DOCUMENTATION_NODES} syntax nodes`);
+    return tokens;
+};
+
+/**
+ * List the scanner tokens of a node's text, JSDoc included, as older trusted history fingerprinted them.
+ *
+ * @param {ts.Node} node - The declaration whose tokens are collected.
+ * @param {ts.SourceFile} source - The parsed file that holds the node.
+ * @returns {Array<string>} The token texts.
+ */
+const legacyTokens = (node, source) => {
+    const tokens = [];
+    const scanner = ts.createScanner(ts.ScriptTarget.Latest, true, source.languageVariant, node.getText(source));
+    while (scanner.scan() !== ts.SyntaxKind.EndOfFileToken) tokens.push(scanner.getTokenText());
+    return tokens;
+};
+
+/**
+ * Choose the node whose name a declaration borrows: a function or constructor type names itself when it types a
+ * parameter or variable, otherwise its documentation owner does.
+ *
+ * @param {ts.Node} node - A declaration that needs a contract.
+ * @returns {ts.Node} The node to read a name from.
+ */
+const namingOwner = (node) =>
+    (ts.isFunctionTypeNode(node) || ts.isConstructorTypeNode(node)) &&
+    (ts.isParameter(node.parent) || ts.isVariableDeclaration(node.parent))
+        ? node
+        : documentationOwner(node);
+
+/**
+ * Name a declaration from itself, its documentation owner, or the owner's first variable.
+ *
+ * @param {ts.Node} node - A declaration that needs a contract.
+ * @param {ts.SourceFile} source - The parsed file that holds the node.
+ * @returns {string} The declaration's name, or `<anonymous>`.
+ */
+const declarationName = (node, source) => {
+    const owner = namingOwner(node);
+    return (
+        node.name?.getText(source) ??
+        owner.name?.getText(source) ??
+        owner.declarationList?.declarations[0]?.name.getText(source) ??
+        '<anonymous>'
+    );
+};
+
+/**
+ * Record one parse-error finding per diagnostic; these carry no id.
+ *
+ * @param {string} file - The repository-relative path recorded on every finding.
+ * @param {ts.SourceFile} source - The parsed file.
+ * @returns {Array<{ file: string, line: number, kind: string, name: string, rule: string }>} The parse-error findings.
+ */
+const parseFindings = (file, source) =>
+    source.parseDiagnostics.map(
+        /**
+         * Describe one parse diagnostic as a finding.
+         *
+         * @param {ts.Diagnostic} diagnostic - One parse diagnostic.
+         * @returns {{ file: string, line: number, kind: string, name: string, rule: string }} The finding.
+         */
+        (diagnostic) => ({
+            file,
+            line: source.getLineAndCharacterOfPosition(diagnostic.start ?? 0).line + 1,
+            kind: 'Syntax',
+            name: '',
+            rule: 'parse-error',
+        })
+    );
+
+/**
  * Inspect the same declarations in both modes; the internal legacy option exists only for trusted-history reconciliation.
  *
  * @since 0.0.1
@@ -182,18 +361,7 @@ const documentationRange = (node, source, text) => {
  */
 export const inspectSource = (file, text, { internalLegacyFingerprint = false } = {}) => {
     const source = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true);
-    const findings = [];
-    const declarations = [];
-    /**
-     * Gather every declaration that needs a contract, depth first.
-     *
-     * @param {ts.Node} node - The subtree to walk.
-     */
-    const collect = (node) => {
-        if (needsDocumentation(node)) declarations.push(node);
-        ts.forEachChild(node, collect);
-    };
-    collect(source);
+    const declarations = collectDeclarations(source);
     const contracts = new Map(
         declarations.map(
             /**
@@ -205,6 +373,7 @@ export const inspectSource = (file, text, { internalLegacyFingerprint = false } 
             (node) => [node, documentationRange(node, source, text)]
         )
     );
+    const findings = parseFindings(file, source);
     const occurrences = new Map();
     /**
      * Record a finding whose id is a stable hash of the declaration's code tokens, numbered per duplicate.
@@ -212,31 +381,10 @@ export const inspectSource = (file, text, { internalLegacyFingerprint = false } 
      * @param {ts.Node} node - The declaration being reported.
      * @param {string} rule - Either `missing-jsdoc` or `review-jsdoc`.
      * @param {string} name - The declaration's name, or `<anonymous>`.
+     * @returns {void} Nothing; the finding is appended.
      */
     const report = (node, rule, name) => {
-        const tokens = [];
-        if (internalLegacyFingerprint) {
-            const scanner = ts.createScanner(
-                ts.ScriptTarget.Latest,
-                true,
-                source.languageVariant,
-                node.getText(source)
-            );
-            while (scanner.scan() !== ts.SyntaxKind.EndOfFileToken) tokens.push(scanner.getTokenText());
-        } else {
-            /**
-             * Append the text of every non-JSDoc token below a node, so editing docs keeps the id stable.
-             *
-             * @param {ts.Node} child - The node whose tokens are collected.
-             */
-            const collectTokens = (child) => {
-                if (child.kind === ts.SyntaxKind.JSDocComment) return;
-                if (ts.isToken(child)) {
-                    if (child.kind !== ts.SyntaxKind.EndOfFileToken) tokens.push(child.getText(source));
-                } else child.getChildren(source).forEach(collectTokens);
-            };
-            collectTokens(node);
-        }
+        const tokens = internalLegacyFingerprint ? legacyTokens(node, source) : codeTokens(node, source);
         const hash = createHash('sha256')
             .update(JSON.stringify([file, node.kind, name, rule, tokens]))
             .digest('hex');
@@ -251,27 +399,8 @@ export const inspectSource = (file, text, { internalLegacyFingerprint = false } 
             rule,
         });
     };
-    for (const diagnostic of source.parseDiagnostics) {
-        findings.push({
-            file,
-            line: source.getLineAndCharacterOfPosition(diagnostic.start ?? 0).line + 1,
-            kind: 'Syntax',
-            name: '',
-            rule: 'parse-error',
-        });
-    }
     for (const node of declarations) {
-        const owner = documentationOwner(node);
-        const namingOwner =
-            (ts.isFunctionTypeNode(node) || ts.isConstructorTypeNode(node)) &&
-            (ts.isParameter(node.parent) || ts.isVariableDeclaration(node.parent))
-                ? node
-                : owner;
-        const name =
-            node.name?.getText(source) ??
-            namingOwner.name?.getText(source) ??
-            namingOwner.declarationList?.declarations[0]?.name.getText(source) ??
-            '<anonymous>';
+        const name = declarationName(node, source);
         const attached = contracts.get(node);
         const doc = attached ? text.slice(attached.pos + 3, attached.end - 2) : '';
         if (!doc || /@file\b/.test(doc)) report(node, 'missing-jsdoc', name);

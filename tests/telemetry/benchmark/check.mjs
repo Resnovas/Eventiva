@@ -21,6 +21,23 @@ import { runInThisContext } from 'node:vm';
 import { build } from 'vite';
 
 /**
+ * Check one benchmark row is complete evidence: the requested timer mode, the fixed workload size, and finite,
+ * positive, ordered latency figures for both the native and the observed arm.
+ * @param {object} row - One trial's result row from the benchmark.
+ * @param {boolean} testTimer - The timer composition the trial was asked to run.
+ * @returns {void} Nothing; an incomplete or inconsistent row fails an assertion.
+ */
+const assertCompleteRow = (row, testTimer) => {
+    assert.equal(row.testTimer, testTimer);
+    assert.equal(row.total, 688800);
+    for (const arm of [row.result.native, row.result.observed]) {
+        assert.equal(arm.n, 7200);
+        for (const value of [arm.p50us, arm.p95us, arm.meanUs]) assert.ok(Number.isFinite(value) && value > 0);
+        assert.ok(arm.p95us >= arm.p50us);
+    }
+};
+
+/**
  * Qualify both compositions against their own paired native samples. Fix the trial count before sampling;
  * a noisy trial cannot trigger a discretionary retry or move the threshold.
  * @param {Function} benchmark - Executes the matched workload for one timer composition.
@@ -33,13 +50,7 @@ export async function qualify(benchmark, goal = false) {
         const ratios = [];
         for (let trial = 0; trial < 5; trial++) {
             const row = await benchmark(testTimer);
-            assert.equal(row.testTimer, testTimer);
-            assert.equal(row.total, 688800);
-            for (const arm of [row.result.native, row.result.observed]) {
-                assert.equal(arm.n, 7200);
-                for (const value of [arm.p50us, arm.p95us, arm.meanUs]) assert.ok(Number.isFinite(value) && value > 0);
-                assert.ok(arm.p95us >= arm.p50us);
-            }
+            assertCompleteRow(row, testTimer);
             const ratio = row.result.observed.p50us / row.result.native.p50us;
             ratios.push(ratio);
             console.log(JSON.stringify({ trial, ratio, ...row }));

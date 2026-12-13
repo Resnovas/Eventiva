@@ -28,6 +28,30 @@ import type { Dialect } from '@eventiva/integrations.sql/migrations';
 import { resourceRuntime } from '@eventiva/runtime/resource';
 
 /**
+ * Declare the example receipt and the annotation module's contributed field, leaving the original declaration intact.
+ */
+const declareReceipt = Effect.gen(
+    /** Declare the receipt resource, then contribute one optional annotation field to a copy of it. */ function* () {
+        const initial = yield* declareResource({
+            id: 'example.receipt',
+            owner: 'example',
+            moduleVersion: '1.0.0',
+            fields: {
+                message: { type: 'text', optional: false },
+            },
+        });
+        const annotated = yield* contributeFields(initial, {
+            owner: 'annotation',
+            moduleVersion: '1.2.3',
+            fields: {
+                annotation: { type: 'text', optional: true },
+            },
+        });
+        return { initial, annotated } as const;
+    }
+);
+
+/**
  * Prepare the contributed receipt schema on migrated, authenticated tenant storage after fencing workflow leases.
  *
  * @param dialect - Engine of the routed SQL client.
@@ -47,21 +71,7 @@ export const composeExample = (
 ) =>
     Effect.gen(
         /** Declare a contributed resource, apply the approved migration policy and expose unactivated composition helpers. */ function* () {
-            const initial = yield* declareResource({
-                id: 'example.receipt',
-                owner: 'example',
-                moduleVersion: '1.0.0',
-                fields: {
-                    message: { type: 'text', optional: false },
-                },
-            });
-            const annotated = yield* contributeFields(initial, {
-                owner: 'annotation',
-                moduleVersion: '1.2.3',
-                fields: {
-                    annotation: { type: 'text', optional: true },
-                },
-            });
+            const { initial, annotated } = yield* declareReceipt;
             const migration = yield* migrateResources(dialect, tenant, [initial, annotated], policy);
             if (migration.status === 'restart-required') return migration;
             const provider = yield* resourceHookProvider(

@@ -17,6 +17,9 @@
                 { "externalDependencies": ["typescript", "@effect/language-service"] },
                 "migrations",
                 "postgresFixture",
+                "{workspaceRoot}/tests/storage/src/hook-producer.spec.ts",
+                "{workspaceRoot}/tests/storage/src/approval.spec.ts",
+                "{workspaceRoot}/apps/server/tests/approval-consent.spec.ts",
                 { "input": "production", "projects": ["@eventiva/server"] },
                 { "input": "production", "projects": ["@eventiva/server"], "dependencies": true },
                 { "env": "CI" },
@@ -30,6 +33,21 @@
             "outputs": [],
             "options": { "command": "tsc -p tests/runtime/tsconfig.json --noEmit", "cwd": "{workspaceRoot}" },
             "dependsOn": ["^build"]
+        },
+        "oracle-gaps": {
+            "executor": "nx:run-commands",
+            "cache": true,
+            "inputs": [
+                "default",
+                "^default",
+                { "externalDependencies": ["vitest", "@tanstack/oracles", "fast-check"] },
+                { "fileset": "{workspaceRoot}/tools/verification/oracle-gate.mjs" }
+            ],
+            "outputs": ["{workspaceRoot}/dist/oracle-gaps/runtime"],
+            "options": {
+                "command": "node tools/verification/oracle-gate.mjs --source packages/contracts/src/canonical-input.ts --config tests/runtime/vitest.oracle.config.mts --seed 20261210 --out dist/oracle-gaps/runtime",
+                "cwd": "{workspaceRoot}"
+            }
         },
         "parity": {
             "executor": "nx:run-commands",

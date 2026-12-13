@@ -329,6 +329,216 @@ const preparationSignals = Function.flow(
     Effect.flatten
 );
 
+/** A prepared signal wrapper cannot add requirements or change a business value or failure. */
+type Operator = <A, E, R>(effect: Effect.Effect<A, E, R>) => Effect.Effect<A, E, R>;
+/** One flag-selected operator; selection may reject an execution through Flags. */
+type Choice = Effect.Effect<Operator, FunctionInstrumentationFailure, Flags>;
+/** Preserve the particular business channels across the vendor's higher-order application. */
+type Apply = <A, E, R>(
+    work: Effect.Effect<A, E, R>
+) => /** Apply the wrapper chosen for this execution. */ (
+    /** Observe this exact work without erasing channels. */ operator: (
+        work: Effect.Effect<A, E, R>
+    ) => Effect.Effect<A, E, R>
+) => Effect.Effect<A, E, R>;
+/** Distinguish a pure ambient read from flag admission, which can reject an execution. */
+type Select<E2, R2> = <A, E, R>(
+    /** Apply an admitted operator to the caller's work. */ use: (operator: Operator) => Effect.Effect<A, E, R>
+) => /** Propagate selection failures before entering business work. */ (
+    choice: Effect.Effect<Operator, E2, R2>
+) => Effect.Effect<A, E | E2, R | R2>;
+/** Subtract the execution-local start from the finalizer's clock reading. */
+type Elapsed = (end: bigint) => bigint;
+
+/** The per-operation signal effects every flag combination draws from, prepared once per operation. */
+interface OperationSignals {
+    readonly begin: Effect.Effect<void>;
+    readonly complete: Effect.Effect<void>;
+    readonly measureExecution: Effect.Effect<void>;
+    /**
+     * Given the start clock reading in nanoseconds, build an effect that reads the clock when it runs and records the
+     * elapsed time in the operation's duration histogram.
+     *
+     * @param start - The clock reading, in nanoseconds, taken when the profiled work began.
+     * @returns An effect that records one duration observation and never fails.
+     */
+    readonly recordSince: (start: bigint) => Effect.Effect<void>;
+    /**
+     * Compose two operators with the first one outermost: the result applies `outer` to the effect, then `inner`
+     * around that, so the start counter runs before and outside the duration finalizer.
+     *
+     * @param inner - The operator applied last, which therefore wraps everything else.
+     * @param outer - The operator applied first, directly to the profiled effect.
+     * @returns The combined operator.
+     */
+    readonly surround: (inner: Operator, outer: Operator) => Operator;
+    readonly tracingOff: Operator;
+    readonly sanitized: Operator;
+    readonly empty: Operator;
+}
+
+/**
+ * Build the operation's pretagged counters and duration histogram, and the effects that update them.
+ * Suspend pretagged metric writes with explicit empty additional labels; ambient labels must never reach these keys.
+ *
+ * @param operation - The admitted operation name.
+ * @returns The prepared signal effects for the operation.
+ */
+const operationSignals = (operation: string): OperationSignals => {
+    const started = Metric.fromMetricKey(
+        MetricKey.counter('eventiva.function.started').pipe(MetricKey.tagged('operation', operation))
+    );
+    const completed = Metric.fromMetricKey(
+        MetricKey.counter('eventiva.function.completed').pipe(MetricKey.tagged('operation', operation))
+    );
+    const executions = Metric.fromMetricKey(
+        MetricKey.counter('eventiva.function.executions').pipe(MetricKey.tagged('operation', operation))
+    );
+    const duration = Metric.fromMetricKey(
+        MetricKey.histogram('eventiva.function.duration_ms', durationMetric.keyType.boundaries).pipe(
+            MetricKey.tagged('operation', operation),
+            MetricKey.tagged('time_unit', 'milliseconds')
+        )
+    ).pipe(Metric.mapInput(Duration.toMillis));
+    /** Keep sanitation outside metric observation and business execution. */
+    const compose: (inner: Operator, outer: Operator) => Operator = Function.compose;
+    const updateDuration = Function.flow(
+        Duration.nanos,
+        Tuple.make<[Duration.Duration]>,
+        Tuple.appendElement([]),
+        Function.tupled(duration.unsafeUpdate.bind(duration))
+    );
+    /** Bind a fresh start without installing and restoring a context service. */
+    const elapsedSince: (start: bigint) => Elapsed = BigIntOps.subtract;
+    /** Read the final clock only when the all-exit metric executes. */
+    const mapClock: (
+        elapsed: Elapsed
+    ) => /** Apply the elapsed-time calculation to the current clock. */ (
+        clock: Effect.Effect<bigint>
+    ) => Effect.Effect<bigint> = Effect.map;
+    const readEnd = Function.flow(mapClock, Function.apply(Clock.currentTimeNanos));
+    return {
+        begin: Effect.sync(started.unsafeUpdate.bind(started, 1, [])),
+        complete: Effect.sync(completed.unsafeUpdate.bind(completed, 1, [])),
+        measureExecution: Effect.sync(executions.unsafeUpdate.bind(executions, 1, [])),
+        recordSince: Function.flow(elapsedSince, readEnd, Effect.map(updateDuration)),
+        surround: Function.untupled(Function.flow(Tuple.swap<Operator, Operator>, Function.tupled(compose))),
+        tracingOff: Effect.locally(FiberRef.currentTracerEnabled, false),
+        sanitized: Effect.locally(
+            FiberRef.currentTracerSpanAnnotations,
+            HashMap.make(['eventiva.function.source', 'generator'])
+        ),
+        empty: Effect.locally(FiberRef.currentTracerSpanAnnotations, HashMap.empty<string, string>()),
+    };
+};
+
+/**
+ * Build the timed operator: read the start clock, then record duration after the counters on every exit.
+ *
+ * @param signals - The operation's prepared signal effects.
+ * @param start - The start operator for this counter choice.
+ * @param end - The completion counters for this choice.
+ * @returns The operator that profiles the work it wraps.
+ */
+const timedOperator = (signals: OperationSignals, start: Operator, end: Effect.Effect<void>): Operator => {
+    const apply: Apply = Function.apply;
+    /** Count an admitted start immediately before running the guarded business effect. */
+    const following: <A, E, R>(
+        value: Effect.Effect<A, E, R>
+    ) => /** Keep the business result instead of the counter's void result. */ (
+        first: Effect.Effect<void>
+    ) => Effect.Effect<A, E, R> = Effect.zipRight;
+    /** Complete the admitted counters before recording the profiled duration. */
+    const afterCounters: (record: Effect.Effect<void>) => Effect.Effect<void> = Function.flow(
+        following,
+        Function.apply(end)
+    );
+    /** Preserve all business channels when attaching the prepared completion observer. */
+    const finalize: (effect: Effect.Effect<void>) => Operator = Effect.ensuring;
+    const withStart = signals.surround.bind(undefined, start);
+    const profiled = Clock.currentTimeNanos.pipe(
+        Effect.map(
+            Function.flow(
+                signals.recordSince,
+                afterCounters,
+                Effect.catchAllCause(Function.constant(Effect.asVoid(unavailable))),
+                finalize,
+                withStart
+            )
+        )
+    );
+    const bindTimed: Select<never, never> = Effect.flatMap;
+    return Function.flow(apply, bindTimed, Function.apply(profiled));
+};
+
+/**
+ * Build the eight leaf choices for one counter/measure combination: tracing gate, annotation and timing.
+ *
+ * @param signals - The operation's prepared signal effects.
+ * @param count - Whether start and completion counters are recorded.
+ * @param measure - Whether the execution counter is recorded.
+ * @returns The leaf choices, in tracing, annotation and timing order.
+ */
+const leafChoices = (signals: OperationSignals, count: boolean, measure: boolean): Array<Choice> => {
+    /** Apply `inner` to the effect first and wrap the result with `outer`, so each later layer governs all earlier ones. */
+    const compose: (inner: Operator, outer: Operator) => Operator = Function.compose;
+    /** Count an admitted start immediately before running the guarded business effect. */
+    const following: <A, E, R>(
+        value: Effect.Effect<A, E, R>
+    ) => /** Keep the business result instead of the counter's void result. */ (
+        first: Effect.Effect<void>
+    ) => Effect.Effect<A, E, R> = Effect.zipRight;
+    const end = Effect.zipRight(
+        count ? signals.complete : Effect.void,
+        measure ? signals.measureExecution : Effect.void
+    );
+    const plain = Effect.ensuring(end.pipe(Effect.catchAllCause(Function.constant(Effect.asVoid(unavailable)))));
+    const start: Operator = count ? Function.flow(following, Function.apply(signals.begin)) : Function.identity;
+    const timed = timedOperator(signals, start, end);
+    const choices: Array<Choice> = [];
+    for (const enabled of [false, true])
+        for (const annotate of [signals.empty, signals.sanitized])
+            for (const finish of [compose(plain, start), timed]) {
+                const local = compose(finish, annotate);
+                const disabled = Effect.succeed(compose(local, signals.tracingOff));
+                choices.push(
+                    enabled
+                        ? Effect.if(FiberRef.currentTracerEnabled, {
+                              onTrue: Function.constant(Effect.succeed(local)),
+                              onFalse: Function.constant(disabled),
+                          })
+                        : disabled
+                );
+            }
+    return choices;
+};
+
+/**
+ * Fold the leaf choices into one decision tree, one flag per level, pairing each false branch with its true branch.
+ *
+ * @param leaves - The leaf choices, ordered so the first flag selects between adjacent pairs.
+ * @param flags - The flags to branch on, innermost first.
+ * @returns The single root choice.
+ */
+const chooseByFlags = (
+    leaves: Array<Choice>,
+    flags: ReadonlyArray<Effect.Effect<boolean, FunctionInstrumentationFailure, Flags>>
+) => {
+    let choices = leaves;
+    for (const flag of flags) {
+        const parents: Choice[] = [];
+        for (let i = 0; i < choices.length; i += 2)
+            parents.push(
+                Effect.if(flag, {
+                    onFalse: Function.constant(ArrayOps.unsafeGet(choices, i)),
+                    onTrue: Function.constant(ArrayOps.unsafeGet(choices, i + 1)),
+                })
+            );
+        choices = parents;
+    }
+    return ArrayOps.unsafeGet(choices, 0);
+};
+
 /**
  * Prepare an observation pipeable for the returned Effect, not for Effect.fn's definition-time pipeable list.
  * Preparation is an explicit Effect, not business execution. Reexecuting its result acquires fresh Flags/start state.
@@ -346,132 +556,15 @@ const prepareOperation = /* @__PURE__ */ Effect.fn('telemetry.function.prepare',
     function* (catalog: FunctionCatalog, operation: string) {
         if (!catalogs.get(catalog)?.has(operation))
             return yield* new FunctionInstrumentationFailure({ reason: 'operation' });
-        const started = Metric.fromMetricKey(
-            MetricKey.counter('eventiva.function.started').pipe(MetricKey.tagged('operation', operation))
-        );
-        const completed = Metric.fromMetricKey(
-            MetricKey.counter('eventiva.function.completed').pipe(MetricKey.tagged('operation', operation))
-        );
-        const executions = Metric.fromMetricKey(
-            MetricKey.counter('eventiva.function.executions').pipe(MetricKey.tagged('operation', operation))
-        );
-        const duration = Metric.fromMetricKey(
-            MetricKey.histogram('eventiva.function.duration_ms', durationMetric.keyType.boundaries).pipe(
-                MetricKey.tagged('operation', operation),
-                MetricKey.tagged('time_unit', 'milliseconds')
-            )
-        ).pipe(Metric.mapInput(Duration.toMillis));
-        /** A prepared signal wrapper cannot add requirements or change a business value or failure. */
-        type Operator = <A, E, R>(effect: Effect.Effect<A, E, R>) => Effect.Effect<A, E, R>;
-        type Choice = Effect.Effect<Operator, FunctionInstrumentationFailure, Flags>;
-        /** Preserve the particular business channels across the vendor's higher-order application. */
-        const apply: <A, E, R>(
-            work: Effect.Effect<A, E, R>
-        ) => /** Apply the wrapper chosen for this execution. */ (
-            /** Observe this exact work without erasing channels. */ operator: (
-                work: Effect.Effect<A, E, R>
-            ) => Effect.Effect<A, E, R>
-        ) => Effect.Effect<A, E, R> = Function.apply;
-        /** Distinguish a pure ambient read from flag admission, which can reject an execution. */
-        type Select<E2, R2> = <A, E, R>(
-            /** Apply an admitted operator to the caller's work. */ use: (operator: Operator) => Effect.Effect<A, E, R>
-        ) => /** Propagate selection failures before entering business work. */ (
-            choice: Effect.Effect<Operator, E2, R2>
-        ) => Effect.Effect<A, E | E2, R | R2>;
+        const signals = operationSignals(operation);
+        const apply: Apply = Function.apply;
         const bindSignals: Select<FunctionInstrumentationFailure, Flags | Scope.Scope> = Effect.flatMap;
-        /** Keep sanitation outside metric observation and business execution. */
-        const compose: (inner: Operator, outer: Operator) => Operator = Function.compose;
-        const surround = Function.untupled(Function.flow(Tuple.swap<Operator, Operator>, Function.tupled(compose)));
-        const begin = Effect.sync(started.unsafeUpdate.bind(started, 1, []));
-        const complete = Effect.sync(completed.unsafeUpdate.bind(completed, 1, []));
-        const measureExecution = Effect.sync(executions.unsafeUpdate.bind(executions, 1, []));
-        const updateDuration = Function.flow(
-            Duration.nanos,
-            Tuple.make<[Duration.Duration]>,
-            Tuple.appendElement([]),
-            Function.tupled(duration.unsafeUpdate.bind(duration))
-        );
-        /** Subtract the execution-local start from the finalizer's clock reading. */
-        type Elapsed = (end: bigint) => bigint;
-        /** Bind a fresh start without installing and restoring a context service. */
-        const elapsedSince: (start: bigint) => Elapsed = BigIntOps.subtract;
-        /** Read the final clock only when the all-exit metric executes. */
-        const mapClock: (
-            elapsed: Elapsed
-        ) => /** Apply the elapsed-time calculation to the current clock. */ (
-            clock: Effect.Effect<bigint>
-        ) => Effect.Effect<bigint> = Effect.map;
-        const readEnd = Function.flow(mapClock, Function.apply(Clock.currentTimeNanos));
-        const recordSince = Function.flow(elapsedSince, readEnd, Effect.map(updateDuration));
-        const tracingOff = Effect.locally(FiberRef.currentTracerEnabled, false);
-        const sanitized = Effect.locally(
-            FiberRef.currentTracerSpanAnnotations,
-            HashMap.make(['eventiva.function.source', 'generator'])
-        );
-        const empty = Effect.locally(FiberRef.currentTracerSpanAnnotations, HashMap.empty<string, string>());
         const trace = Effect.zipWith(traces, spans, BooleanOps.and);
-        let choices: Choice[] = [];
+        const leaves: Array<Choice> = [];
         for (const count of [false, true])
-            for (const measure of [false, true]) {
-                const end = Effect.zipRight(count ? complete : Effect.void, measure ? measureExecution : Effect.void);
-                const plain = Effect.ensuring(
-                    end.pipe(Effect.catchAllCause(Function.constant(Effect.asVoid(unavailable))))
-                );
-                /** Count an admitted start immediately before running the guarded business effect. */
-                const following: <A, E, R>(
-                    value: Effect.Effect<A, E, R>
-                ) => /** Keep the business result instead of the counter's void result. */ (
-                    first: Effect.Effect<void>
-                ) => Effect.Effect<A, E, R> = Effect.zipRight;
-                const start: Operator = count ? Function.flow(following, Function.apply(begin)) : Function.identity;
-                /** Complete the admitted counters before recording the profiled duration. */
-                const afterCounters: (record: Effect.Effect<void>) => Effect.Effect<void> = Function.flow(
-                    following,
-                    Function.apply(end)
-                );
-                /** Preserve all business channels when attaching the prepared completion observer. */
-                const finalize: (effect: Effect.Effect<void>) => Operator = Effect.ensuring;
-                const withStart = surround.bind(undefined, start);
-                const profiled = Clock.currentTimeNanos.pipe(
-                    Effect.map(
-                        Function.flow(
-                            recordSince,
-                            afterCounters,
-                            Effect.catchAllCause(Function.constant(Effect.asVoid(unavailable))),
-                            finalize,
-                            withStart
-                        )
-                    )
-                );
-                const bindTimed: Select<never, never> = Effect.flatMap;
-                const timed: Operator = Function.flow(apply, bindTimed, Function.apply(profiled));
-                for (const enabled of [false, true])
-                    for (const annotate of [empty, sanitized])
-                        for (const finish of [compose(plain, start), timed]) {
-                            const local = compose(finish, annotate);
-                            const disabled = Effect.succeed(compose(local, tracingOff));
-                            choices.push(
-                                enabled
-                                    ? Effect.if(FiberRef.currentTracerEnabled, {
-                                          onTrue: Function.constant(Effect.succeed(local)),
-                                          onFalse: Function.constant(disabled),
-                                      })
-                                    : disabled
-                            );
-                        }
-            }
-        for (const flag of [timer, attributes, trace, metrics, counters]) {
-            const parents: Choice[] = [];
-            for (let i = 0; i < choices.length; i += 2)
-                parents.push(
-                    Effect.if(flag, {
-                        onFalse: Function.constant(ArrayOps.unsafeGet(choices, i)),
-                        onTrue: Function.constant(ArrayOps.unsafeGet(choices, i + 1)),
-                    })
-                );
-            choices = parents;
-        }
-        const select = Effect.zipLeft(ArrayOps.unsafeGet(choices, 0), Effect.scope);
+            for (const measure of [false, true]) leaves.push(...leafChoices(signals, count, measure));
+        const root = chooseByFlags(leaves, [timer, attributes, trace, metrics, counters]);
+        const select = Effect.zipLeft(root, Effect.scope);
         return Function.flow(apply, bindSignals, Function.apply(select));
     },
     preparationSignals

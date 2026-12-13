@@ -20,11 +20,14 @@ import { registerHooks } from 'node:module';
 
 // No Effect import here: child-start must precede the application's module graph.
 const seen = new Set();
-let bytes = 0;
-let available = false;
+/**
+ * The journal's mutable counters, held in one module-scoped record so the preload keeps no module-level bindings
+ * that are reassigned: bytes written so far, whether descriptor 3 is a usable pipe, and modules loaded so far.
+ */
+const journal = { bytes: 0, available: false, modules: 0 };
 try {
     const descriptor = fstatSync(3);
-    available = descriptor.isFIFO() || descriptor.isSocket();
+    journal.available = descriptor.isFIFO() || descriptor.isSocket();
 } catch (error) {
     if (!error || typeof error !== 'object' || error.code !== 'EBADF') throw error;
 }
@@ -35,7 +38,7 @@ try {
  * @param {unknown} phase - A lifecycle value from the diagnostics channel or this preload; only a known phase name of at most 64 characters is written.
  */
 const record = (phase) => {
-    if (!available || typeof phase !== 'string' || phase.length > 64 || seen.has(phase)) return;
+    if (!journal.available || typeof phase !== 'string' || phase.length > 64 || seen.has(phase)) return;
     // Reject terminal line breaks too: JavaScript's dollar anchor alone permits a final newline.
     if (
         !/^(?:child-start|module-first|module-64|module-256|module-1024|entry-source-loaded|effect-source-loaded|root-start|bootstrap-failure-logged|process-before-exit|process-exit-success|process-exit-failure|(?:main-use-exit|main-services-released|main-telemetry-released|bootstrap-use-exit|root-exit):(?:success|failure|interrupted))(?![\s\S])/.test(
@@ -44,20 +47,19 @@ const record = (phase) => {
     )
         return;
     const line = `${JSON.stringify([phase, Math.round(performance.timeOrigin + performance.now())])}\n`;
-    if (bytes + Buffer.byteLength(line) > 4096) return;
+    if (journal.bytes + Buffer.byteLength(line) > 4096) return;
     seen.add(phase);
-    bytes += Buffer.byteLength(line);
+    journal.bytes += Buffer.byteLength(line);
     try {
         writeSync(3, line);
     } catch {
         // Observability is optional even when the parent closes its journal pipe.
-        available = false;
+        journal.available = false;
     }
 };
 
 record('child-start');
 subscribe('eventiva.bootstrap.lifecycle', record);
-let modules = 0;
 registerHooks({
     /**
      * Observe source availability, not evaluation; return the loader's result untouched.
@@ -69,11 +71,11 @@ registerHooks({
      */
     load(url, context, nextLoad) {
         const source = nextLoad(url, context);
-        modules += 1;
-        if (modules === 1) record('module-first');
-        if (modules === 64) record('module-64');
-        if (modules === 256) record('module-256');
-        if (modules === 1024) record('module-1024');
+        journal.modules += 1;
+        if (journal.modules === 1) record('module-first');
+        if (journal.modules === 64) record('module-64');
+        if (journal.modules === 256) record('module-256');
+        if (journal.modules === 1024) record('module-1024');
         if (url.endsWith('/apps/server/src/main.ts')) record('entry-source-loaded');
         if (url.endsWith('/effect/dist/esm/index.js')) record('effect-source-loaded');
         return source;

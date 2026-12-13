@@ -28,7 +28,7 @@ import {
     type TelemetryExportOperation,
     type TelemetryExportPolicy,
 } from '@eventiva/contracts/telemetry-export';
-import { Cause, Clock, Effect, Layer, Option, Ref, Schema } from 'effect';
+import { Cause, Clock, type Context, Effect, Layer, Option, Ref, Schema } from 'effect';
 import { governedTelemetrySinkLayer, telemetryExportFlag } from './telemetry-export.ts';
 
 /** Separate default-off gate; neither this nor export opt-in represents user consent. */
@@ -123,6 +123,100 @@ export const correlationSession = Effect.gen(
     }
 );
 
+/** One request's detached correlation capability: its trusted binding, validated pair, opt-in and live services. */
+interface CorrelationRelease {
+    readonly trustedBinding: TelemetryExportBinding;
+    readonly token: TelemetryCorrelation;
+    readonly optIn: boolean;
+    readonly authority: Context.Tag.Service<typeof CorrelationAuthority>;
+    readonly general: Context.Tag.Service<typeof TelemetryExportAuthority>;
+    readonly flags: Context.Tag.Service<typeof Flags>;
+    readonly scope: { closed: boolean };
+}
+
+/**
+ * Reauthorize at delivery and again through the transport's final dispatch callback.
+ *
+ * @param capability - The request's detached correlation capability.
+ * @param operation - The export operation being released.
+ * @returns Success only while every gate, lease and authority still admits this request's pair.
+ */
+const releaseCorrelation = (capability: CorrelationRelease, operation: TelemetryExportOperation) =>
+    Effect.gen(
+        /** Recheck after asynchronous policy work so expiry/revocation cannot borrow an earlier result. */ function* () {
+            const { trustedBinding, token, scope } = capability;
+            // This static floor also applies when injected live policy is overly permissive.
+            if (
+                scope.closed ||
+                !capability.optIn ||
+                trustedBinding.operation !== 'ordinary' ||
+                trustedBinding.profile === 'restricted' ||
+                trustedBinding.profile === 'vault'
+            )
+                return yield* new TelemetrySinkFailure({ reason: 'unavailable' });
+            yield* currentToken(token);
+            for (const flag of [pseudonymousCorrelationFlag, telemetryExportFlag]) {
+                if (!(yield* capability.flags.evaluate(flag)).value)
+                    return yield* new TelemetrySinkFailure({ reason: 'unavailable' });
+            }
+            // All lease/binding fields are scalar; disposable views keep adapter writes out of later fences.
+            yield* capability.general.authorize({ ...trustedBinding }, operation);
+            yield* capability.authority.authorize({ ...trustedBinding }, { ...token });
+            yield* currentToken(token);
+            if (scope.closed) return yield* new TelemetrySinkFailure({ reason: 'unavailable' });
+        }
+    );
+
+/**
+ * Build one request's correlated export provider from its detached binding and validated pair.
+ *
+ * @param binding - The request's export provenance.
+ * @param request - The request's opt-in and correlation pair.
+ * @returns A scoped provider whose writes carry only this request's pair.
+ */
+const correlatedProvider = (
+    binding: TelemetryExportBinding,
+    request: { readonly optIn: boolean; readonly correlation: TelemetryCorrelation }
+) =>
+    Effect.gen(
+        /** Detach request metadata once; caller mutation cannot swap an in-flight principal. */ function* () {
+            const trustedBinding = yield* Schema.decode(TelemetryExportBinding)(binding).pipe(
+                Effect.mapError(
+                    /** Do not retain invalid provenance in a request capability. */ () =>
+                        new TelemetrySinkFailure({ reason: 'configuration' })
+                )
+            );
+            // Rotation may authorize later requests, never relabel this request's queued records with a fresh pair.
+            const token = yield* currentToken(request.correlation);
+            const optIn = request.optIn === true;
+            const authority = yield* CorrelationAuthority;
+            const general = yield* TelemetryExportAuthority;
+            const provider = yield* CorrelationProvider;
+            const flags = yield* Flags;
+            const scope = { closed: false };
+            yield* Effect.addFinalizer(
+                /** Revoke even provider-held dispatch callbacks when the request scope closes. */ () =>
+                    Effect.sync(
+                        /** Do not drain or replay optional correlation at disposal. */ () => {
+                            scope.closed = true;
+                        }
+                    )
+            );
+            const capability: CorrelationRelease = { trustedBinding, token, optIn, authority, general, flags, scope };
+            return TelemetryExportProvider.of({
+                /** Identity-free projected records receive only this request's validated pair at dispatch. */
+                write: (trusted, record) =>
+                    releaseCorrelation(capability, record.signal).pipe(
+                        Effect.zipRight(
+                            provider.write(trusted, record, { ...token }, releaseCorrelation(capability, record.signal))
+                        )
+                    ),
+                /** No provider backlog exists; a flush is only a fresh authority check. */
+                flush: () => releaseCorrelation(capability, 'flush'),
+            });
+        }
+    );
+
 /**
  * Capture one trusted request's opt-in/token outside the identity-free telemetry queue.
  * Reuse the existing catalog/minimizer and general release checks; a correlated provider is mandatory.
@@ -137,71 +231,5 @@ export const governedCorrelationSinkLayer = (
     Flags | TelemetryExportAuthority | CorrelationAuthority | CorrelationProvider
 > =>
     governedTelemetrySinkLayer(binding, policy).pipe(
-        Layer.provide(
-            Layer.scoped(
-                TelemetryExportProvider,
-                Effect.gen(
-                    /** Detach request metadata once; caller mutation cannot swap an in-flight principal. */ function* () {
-                        const trustedBinding = yield* Schema.decode(TelemetryExportBinding)(binding).pipe(
-                            Effect.mapError(
-                                /** Do not retain invalid provenance in a request capability. */ () =>
-                                    new TelemetrySinkFailure({ reason: 'configuration' })
-                            )
-                        );
-                        // Rotation may authorize later requests, never relabel this request's queued records with a fresh pair.
-                        const token = yield* currentToken(request.correlation);
-                        const optIn = request.optIn === true;
-                        const authority = yield* CorrelationAuthority;
-                        const general = yield* TelemetryExportAuthority;
-                        const provider = yield* CorrelationProvider;
-                        const flags = yield* Flags;
-                        let closed = false;
-                        yield* Effect.addFinalizer(
-                            /** Revoke even provider-held dispatch callbacks when the request scope closes. */ () =>
-                                Effect.sync(
-                                    /** Do not drain or replay optional correlation at disposal. */ () => {
-                                        closed = true;
-                                    }
-                                )
-                        );
-                        /** Reauthorize at delivery and again through the transport's final dispatch callback. */
-                        const release = (operation: TelemetryExportOperation) =>
-                            Effect.gen(
-                                /** Recheck after asynchronous policy work so expiry/revocation cannot borrow an earlier result. */ function* () {
-                                    // This static floor also applies when injected live policy is overly permissive.
-                                    if (
-                                        closed ||
-                                        !optIn ||
-                                        trustedBinding.operation !== 'ordinary' ||
-                                        trustedBinding.profile === 'restricted' ||
-                                        trustedBinding.profile === 'vault'
-                                    )
-                                        return yield* new TelemetrySinkFailure({ reason: 'unavailable' });
-                                    yield* currentToken(token);
-                                    for (const flag of [pseudonymousCorrelationFlag, telemetryExportFlag]) {
-                                        if (!(yield* flags.evaluate(flag)).value)
-                                            return yield* new TelemetrySinkFailure({ reason: 'unavailable' });
-                                    }
-                                    // All lease/binding fields are scalar; disposable views keep adapter writes out of later fences.
-                                    yield* general.authorize({ ...trustedBinding }, operation);
-                                    yield* authority.authorize({ ...trustedBinding }, { ...token });
-                                    yield* currentToken(token);
-                                    if (closed) return yield* new TelemetrySinkFailure({ reason: 'unavailable' });
-                                }
-                            );
-                        return TelemetryExportProvider.of({
-                            /** Identity-free projected records receive only this request's validated pair at dispatch. */
-                            write: (trusted, record) =>
-                                release(record.signal).pipe(
-                                    Effect.zipRight(
-                                        provider.write(trusted, record, { ...token }, release(record.signal))
-                                    )
-                                ),
-                            /** No provider backlog exists; a flush is only a fresh authority check. */
-                            flush: () => release('flush'),
-                        });
-                    }
-                )
-            )
-        )
+        Layer.provide(Layer.scoped(TelemetryExportProvider, correlatedProvider(binding, request)))
     );

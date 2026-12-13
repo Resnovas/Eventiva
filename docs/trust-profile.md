@@ -1,5 +1,7 @@
 # Concrete trust profile and marketplace parameters
 
+Canonical signing refuses sparse arrays. Both the runtime and signing encoders reject unpaired UTF-16 surrogates in values and keys. A valid surrogate pair remains intact.
+
 `eventiva.trust.v1` and `eventiva.marketplace.v1` are the concrete cryptography, custody, freshness, retention, recovery, compensation and reconciliation choices for the marketplace trust work in [EVE-251](https://linear.app/resnovas/issue/EVE-251) and [EVE-250](https://linear.app/resnovas/issue/EVE-250). Jonathan approved choosing well-established standard options on 2026-11-18. The approval was relayed through the [Puck coordination thread](https://ampcode.com/threads/T-01a1e940-37a3-7691-a5c0-e935b711c99a), and each choice and its reasons are recorded in the [decision index](planning/decisions.md#concrete-trust-and-marketplace-parameters---2026-11-18).
 
 These values are sealed floors. A tenant or module may shorten a freshness window, raise an assurance floor or lengthen a legally required retention period. It may never do the reverse.

@@ -48,7 +48,7 @@ const regressionTests = [
  * The earlier seven-stage candidate passed at two tasks in 924.58s and failed at four in 935.82s.
  * Reconciled full verification and all three selected proofs passed in 983.71s; assertions alone do not qualify it.
  */
-test('verification preserves every gate and dependency barrier without serializing independent Nx work', /** Guard the actual manifest, not a duplicated runner. @agent-optimization reviewed=2026-11-20; result=best-found; evidence=docs/core-qualification/telemetry-timeouts.md#function-optimization-review */ () => {
+await test('verification preserves every gate and dependency barrier without serializing independent Nx work', /** Guard the actual manifest, not a duplicated runner. @agent-optimization reviewed=2026-11-20; result=best-found; evidence=docs/core-qualification/telemetry-timeouts.md#function-optimization-review */ () => {
     assert.deepEqual(manifest.scripts['verify:static'].split(' && '), [
         'nx run-many -t build',
         'nx run-many -t lint typecheck',
@@ -87,7 +87,7 @@ test('verification preserves every gate and dependency barrier without serializi
     assert.deepEqual(
         nx.targetDefaults['export-android'].dependsOn,
         ['export-web'],
-        'Order Expo --clear exports through the real task graph; keep independent smoke work parallel rather than racing the shared Metro cache.'
+        'Order the two Expo exports through the real task graph; keep independent smoke work parallel rather than racing the shared Metro cache.'
     );
 });
 
@@ -122,10 +122,27 @@ const runs = (job) =>
         .join('\n');
 
 /**
+ * Assert that only the static and test jobs select the Nx Cloud write environment, and only on pushes to main, and that
+ * every job reading the Nx Cloud token reads one token name and stays local without it.
+ *
+ * @param {Record<string, object>} jobs - The parsed CI workflow's jobs, by name.
+ * @returns {void} Nothing; a mismatch fails the assertion.
+ */
+const assertCloudEnvironments = (jobs) => {
+    const write = "${{ (github.event_name == 'push' && github.ref == 'refs/heads/main') && 'nx-cloud-write' || '' }}";
+    for (const [name, job] of Object.entries(jobs)) {
+        assert.equal(job.environment, ['static', 'test'].includes(name) ? write : undefined, `${name}: only pushes to main select the write environment.`);
+        if (job.env?.NX_CLOUD_ACCESS_TOKEN === undefined) continue;
+        assert.equal(job.env.NX_CLOUD_ACCESS_TOKEN, '${{ secrets.NX_CLOUD_ACCESS_TOKEN }}', `${name} reads one token name.`);
+        assert.equal(job.env.NX_NO_CLOUD, "${{ secrets.NX_CLOUD_ACCESS_TOKEN == '' }}", `${name} stays local without a token.`);
+    }
+};
+
+/**
  * EVE-395 splits CI into parallel jobs scoped by change. Every gate the serial job ran must still run,
  * in a job the required aggregate waits for, and skip only on the scope job's docs-only order.
  */
-test('CI runs every verification gate in a job the application check requires', /** Guard the parsed workflow, never a text match a comment could satisfy. */ () => {
+await test('CI runs every verification gate in a job the application check requires', /** Guard the parsed workflow, never a text match a comment could satisfy. */ () => {
     const ci = workflow('workflows/ci.yml');
     assert.deepEqual(ci.on.push, { branches: ['main'] });
     for (const event of ['pull_request', 'merge_group']) assert.ok(event in ci.on, event);
@@ -233,13 +250,7 @@ test('CI runs every verification gate in a job the application check requires', 
 
     for (const name of ['static', 'test', 'features'])
         assert.equal(jobs[name].env.NX_SKIP_NX_CACHE, "${{ github.event_name == 'merge_group' }}", `${name}: the merge queue proves the change uncached.`);
-    const write = "${{ (github.event_name == 'push' && github.ref == 'refs/heads/main') && 'nx-cloud-write' || '' }}";
-    for (const [name, job] of Object.entries(jobs)) {
-        assert.equal(job.environment, ['static', 'test'].includes(name) ? write : undefined, `${name}: only pushes to main select the write environment.`);
-        if (job.env?.NX_CLOUD_ACCESS_TOKEN === undefined) continue;
-        assert.equal(job.env.NX_CLOUD_ACCESS_TOKEN, '${{ secrets.NX_CLOUD_ACCESS_TOKEN }}', `${name} reads one token name.`);
-        assert.equal(job.env.NX_NO_CLOUD, "${{ secrets.NX_CLOUD_ACCESS_TOKEN == '' }}", `${name} stays local without a token.`);
-    }
+    assertCloudEnvironments(jobs);
     const settings = workflow('smartcloud.yml').settings;
     assert.ok(settings.environments.names.includes('nx-cloud-write'), 'smartcloud limits the write environment to main.');
     for (const file of readdirSync(new URL('../../.github/workflows/', import.meta.url)))
@@ -266,21 +277,40 @@ test('CI runs every verification gate in a job the application check requires', 
 
     const house = workflow('workflows/smartcloud.yml').jobs['house-check'];
     assert.equal(house.name, 'house check');
-    assert.ok(
-        house.steps.some(
-            /**
-             * Find the root check with its trusted documentation base.
-             *
-             * @param {object} step - One parsed step.
-             * @returns {boolean} Whether it runs `node --run check` against the event's base.
-             */
-            (step) => step.run === 'node --run check' && /pull_request\.base\.sha/.test(step.env?.DOCUMENTATION_BASE)
-        ),
-        'The required house check runs the root check on every event.'
+    const check = house.steps.find(
+        /**
+         * Select the root check whose environment supplies the trusted comparison commit.
+         *
+         * @param {object} step - One parsed workflow step.
+         * @returns Whether the step runs the repository check.
+         */
+        (step) => step.run === 'node --run check'
+    );
+    assert.equal(
+        check?.env?.DOCUMENTATION_BASE,
+        "${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before || " +
+            "((github.event_name == 'workflow_dispatch' || github.event_name == 'schedule') && " +
+            "github.ref == format('refs/heads/{0}', github.event.repository.default_branch) && github.sha) }}",
+        'Only manual and scheduled runs on the default branch may use their own SHA as the trusted base.'
     );
 });
 
-test('Nx test hashes include every reused spec family and restore exactly without hashing unrelated docs', /** Exercise installed Nx against real configs and source bytes, never a hand-written hash approximation. */ async () => {
+await test('CI fails Node deprecations and preserves application warning logs', /** Exercise the flag inherited by child processes in both workflows. */ async () => {
+    const options = workflow('workflows/ci.yml').env.NODE_OPTIONS;
+    const house = workflow('workflows/smartcloud.yml').jobs['house-check'];
+    assert.equal(options, '--throw-deprecation');
+    assert.equal(house.env.NODE_OPTIONS, options);
+    const run = promisify(execFile);
+    const env = { NODE_OPTIONS: options };
+    const log = await run(process.execPath, ['-e', "console.warn('application log')"], { env });
+    assert.match(log.stderr, /application log/);
+    await assert.rejects(
+        run(process.execPath, ['-e', "process.emitWarning('obsolete call', 'DeprecationWarning')"], { env }),
+        { code: 1, stderr: /DeprecationWarning: obsolete call/ }
+    );
+});
+
+await test('Nx test hashes include every reused spec family and restore exactly without hashing unrelated docs', /** Exercise installed Nx against real configs and source bytes, never a hand-written hash approximation. */ async () => {
     const root = resolve(import.meta.dirname, '../..');
     const parent = join(root, '.amp/in/orb-backup/test-output/cache-input-regression');
     mkdirSync(parent, { recursive: true });
@@ -348,9 +378,10 @@ const { createTaskGraph } = req('./node_modules/nx/dist/src/tasks-runner/create-
      * Compute Nx's test-target hashes for one fixture workspace in a child process.
      *
      * @param {string} cwd - The fixture copy to hash.
+     * @param {string} nodeOptions - Node flags inherited by the test process.
      * @returns {Promise<Array<string>>} The hash of each test target.
      */
-    const hashes = async (cwd) =>
+    const hashes = async (cwd, nodeOptions = '') =>
         JSON.parse(
             (
                 await run(process.execPath, ['-e', probe], {
@@ -360,6 +391,7 @@ const { createTaskGraph } = req('./node_modules/nx/dist/src/tasks-runner/create-
                     env: {
                         PATH: process.env.PATH,
                         HOME: process.env.HOME,
+                        NODE_OPTIONS: nodeOptions,
                         NX_DAEMON: 'false',
                         NX_CACHE_PROJECT_GRAPH: 'false',
                         NX_NO_CLOUD: 'true',
@@ -368,7 +400,13 @@ const { createTaskGraph } = req('./node_modules/nx/dist/src/tasks-runner/create-
             ).stdout
         );
     const before = await hashes(fixture());
+    const runtimeOnly = [
+        'tests/storage/src/hook-producer.spec.ts',
+        'tests/storage/src/approval.spec.ts',
+        'apps/server/tests/approval-consent.spec.ts',
+    ];
     const paths = [
+        ...runtimeOnly,
         'tests/resources/src/inventory-location.spec.ts',
         'tests/telemetry/src/telemetry.spec.ts',
         'tests/ui-modules/src/declarative-module.spec.tsx',
@@ -377,7 +415,7 @@ const { createTaskGraph } = req('./node_modules/nx/dist/src/tasks-runner/create-
         'tests/runtime/src/trust.spec.ts',
     ];
     /**
-     * Mutate one reused spec in its own copy, require both affected hashes to change, then restore it.
+     * Mutate one reused spec in its own copy, require the consuming targets to change, then restore it.
      *
      * @param {string} path - A spec another project's test target reuses.
      * @returns {Promise<void>} Settles once the mutation and its restoration are checked.
@@ -390,7 +428,8 @@ const { createTaskGraph } = req('./node_modules/nx/dist/src/tasks-runner/create-
         assert.notEqual(changed, source, `Select a real public assertion in ${path}.`);
         writeFileSync(file, changed);
         const after = await hashes(cwd);
-        assert.notEqual(after[0], before[0], `Hash the reused spec ${path}; use dependency default inputs, not production.`);
+        if (runtimeOnly.includes(path)) assert.equal(after[0], before[0], `Contracts do not execute ${path}.`);
+        else assert.notEqual(after[0], before[0], `Hash the reused spec ${path}; use dependency default inputs, not production.`);
         if (!path.startsWith('tests/ui-modules/')) assert.notEqual(after[1], before[1], `Hash the runtime spec input ${path}.`);
         writeFileSync(file, source);
         assert.deepEqual(await hashes(cwd), before, `Restoring ${path} must restore both hashes.`);
@@ -407,6 +446,9 @@ const { createTaskGraph } = req('./node_modules/nx/dist/src/tasks-runner/create-
         assert.deepEqual(await hashes(cwd), before, 'Do not hash files outside these test projects and their dependency closure.');
     };
     try {
+        const strict = await hashes(fixture(), workflow('workflows/ci.yml').env.NODE_OPTIONS);
+        assert.notEqual(strict[0], before[0], 'Contracts must rerun under fatal deprecations.');
+        assert.notEqual(strict[1], before[1], 'Runtime must rerun under fatal deprecations.');
         await Promise.all([...paths.map(mutate), unrelated()]);
     } finally {
         for (const cwd of copies) rmSync(cwd, { recursive: true, force: true });

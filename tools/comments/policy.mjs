@@ -29,6 +29,96 @@ const SYNCED_MARKER = 'Synced from Resnovas/.github';
 const EFFECT_BOUNDARY = /^\s*effect-boundary:\s+\S/;
 const TS_EXPECT_ERROR = /^\s*@ts-expect-error\b/;
 
+const DIRECTIVE = '/* @__PURE__ */';
+const NO_STACK_TRACE_OPTIONS = /^\{\s*captureStackTrace\s*:\s*false\s*,?\s*\}$/;
+
+/**
+ * Report whether a statement imports the native `Effect` value binding from `effect`, unrenamed and not type-only.
+ *
+ * @param {ts.Statement} statement - One top-level statement.
+ * @returns {boolean} Whether the statement brings the native `Effect` namespace into scope.
+ */
+const importsNativeEffect = (statement) => {
+    if (!ts.isImportDeclaration(statement) || statement.moduleSpecifier.text !== 'effect') return false;
+    if (statement.importClause?.isTypeOnly) return false;
+    const imports = statement.importClause?.namedBindings;
+    if (!imports || !ts.isNamedImports(imports)) return false;
+    return imports.elements.some(
+        /**
+         * Keep the plain value import of `Effect`.
+         *
+         * @param {ts.ImportSpecifier} item - One named import.
+         * @returns {boolean} Whether it is `Effect`, unrenamed and not type-only.
+         */
+        (item) => !item.isTypeOnly && !item.propertyName && item.name.text === 'Effect'
+    );
+};
+
+/**
+ * Report whether a call is exactly `Effect.fn('name')` or `Effect.fn('name', { captureStackTrace: false })`.
+ *
+ * @param {ts.CallExpression} factory - The inner call of a curried `Effect.fn(...)(...)` definition.
+ * @param {ts.SourceFile} source - The parsed module, used to read node text.
+ * @returns {boolean} Whether the factory is a named native `Effect.fn` with no other options.
+ */
+const isNamedEffectFn = (factory, source) => {
+    const [name, options] = factory.arguments;
+    if (factory.expression.getText(source) !== 'Effect.fn' || factory.questionDotToken) return false;
+    if (!name || !ts.isStringLiteral(name) || !name.text.length) return false;
+    return (
+        factory.arguments.length === 1 ||
+        (factory.arguments.length === 2 && NO_STACK_TRACE_OPTIONS.test(options.getText(source)))
+    );
+};
+
+/**
+ * Report whether the outer call passes an unmodified generator body and, optionally, one earlier pipeable constant.
+ *
+ * @param {ts.CallExpression} outer - The outer call of a curried `Effect.fn(...)(...)` definition.
+ * @param {Set<string>} constants - Names of module-level constants initialized before this one.
+ * @returns {boolean} Whether the body and optional pipeable match the native generator shape.
+ */
+const isGeneratorBody = (outer, constants) => {
+    const [body, pipeable] = outer.arguments;
+    if (!body || !ts.isFunctionExpression(body) || !body.asteriskToken || body.modifiers?.length) return false;
+    return (
+        outer.arguments.length === 1 ||
+        (outer.arguments.length === 2 && ts.isIdentifier(pipeable) && constants.has(pipeable.text))
+    );
+};
+
+/**
+ * Find the offset of the exact outer directive on one const initializer, when it is a native Effect generator definition.
+ *
+ * @param {ts.Expression} outer - The const declaration's initializer.
+ * @param {{ text: string, source: ts.SourceFile, constants: Set<string> }} scan - Module text, parsed module and earlier constants.
+ * @returns {number | undefined} The directive's offset, or undefined when the initializer does not qualify.
+ */
+const directiveOffset = (outer, { text, source, constants }) => {
+    if (!ts.isCallExpression(outer) || outer.questionDotToken || !ts.isCallExpression(outer.expression))
+        return undefined;
+    const trivia = text.slice(outer.pos, outer.getStart(source));
+    if (trivia.trim() !== DIRECTIVE || !isNamedEffectFn(outer.expression, source)) return undefined;
+    return isGeneratorBody(outer, constants) ? outer.pos + trivia.indexOf(DIRECTIVE) : undefined;
+};
+
+/**
+ * Record qualifying directive offsets for one const statement, then remember its names as earlier constants.
+ *
+ * @param {ts.VariableStatement} statement - A module-level const statement.
+ * @param {{ text: string, source: ts.SourceFile, constants: Set<string>, offsets: Set<number> }} scan - Shared scan state.
+ * @returns {void} Nothing; the scan's offsets and constants are updated in place.
+ */
+const recordDeclarations = (statement, scan) => {
+    for (const declaration of statement.declarationList.declarations) {
+        const outer = declaration.initializer;
+        if (!outer || !ts.isIdentifier(declaration.name)) continue;
+        const offset = directiveOffset(outer, scan);
+        if (offset !== undefined) scan.offsets.add(offset);
+        scan.constants.add(declaration.name.text);
+    }
+};
+
 /**
  * Locate exact outer compiler directives on module-level native Effect generator definitions.
  * Inspect only direct const initializers and previously initialized pipeable bindings: names inside functions cannot borrow the module import.
@@ -42,56 +132,16 @@ const TS_EXPECT_ERROR = /^\s*@ts-expect-error\b/;
  */
 export const pureDefinitionOffsets = (text, filename) => {
     const offsets = new Set();
-    const directive = '/* @__PURE__ */';
-    if (!text.includes(directive)) return offsets;
+    if (!text.includes(DIRECTIVE)) return offsets;
     const source = ts.createSourceFile(filename, text, ts.ScriptTarget.Latest, true);
     if (source.parseDiagnostics.length) return offsets;
-    const constants = new Set();
+    const scan = { text, source, constants: new Set(), offsets };
     let native = false;
     for (const statement of source.statements) {
-        if (
-            ts.isImportDeclaration(statement) &&
-            statement.moduleSpecifier.text === 'effect' &&
-            !statement.importClause?.isTypeOnly
-        ) {
-            const imports = statement.importClause?.namedBindings;
-            if (imports && ts.isNamedImports(imports))
-                for (const item of imports.elements) {
-                    if (!item.isTypeOnly && !item.propertyName && item.name.text === 'Effect') native = true;
-                }
-        }
+        native = native || importsNativeEffect(statement);
         if (!native || !ts.isVariableStatement(statement) || !(statement.declarationList.flags & ts.NodeFlags.Const))
             continue;
-        for (const declaration of statement.declarationList.declarations) {
-            const outer = declaration.initializer;
-            if (!outer || !ts.isIdentifier(declaration.name)) continue;
-            if (ts.isCallExpression(outer) && !outer.questionDotToken && ts.isCallExpression(outer.expression)) {
-                const factory = outer.expression;
-                const [name, options] = factory.arguments;
-                const [body, pipeable] = outer.arguments;
-                const trivia = text.slice(outer.pos, outer.getStart(source));
-                if (
-                    trivia.trim() === directive &&
-                    factory.expression.getText(source) === 'Effect.fn' &&
-                    !factory.questionDotToken &&
-                    name &&
-                    ts.isStringLiteral(name) &&
-                    name.text.length &&
-                    (factory.arguments.length === 1 ||
-                        (factory.arguments.length === 2 &&
-                            /^\{\s*captureStackTrace\s*:\s*false\s*,?\s*\}$/.test(options.getText(source)))) &&
-                    body &&
-                    ts.isFunctionExpression(body) &&
-                    body.asteriskToken &&
-                    !body.modifiers?.length &&
-                    (outer.arguments.length === 1 ||
-                        (outer.arguments.length === 2 && ts.isIdentifier(pipeable) && constants.has(pipeable.text)))
-                ) {
-                    offsets.add(outer.pos + trivia.indexOf(directive));
-                }
-            }
-            constants.add(declaration.name.text);
-        }
+        recordDeclarations(statement, scan);
     }
     return offsets;
 };
@@ -137,6 +187,32 @@ export const isInScopeCommentFile = (relativePath) => {
 export const isHouseSyncedSource = (text) => text.split('\n', 12).join('\n').includes(SYNCED_MARKER);
 
 /**
+ * Determine whether a block comment is the licence header or a real JSDoc block.
+ *
+ * @param {string} value - The text inside the comment delimiters.
+ * @param {string | undefined} raw - The full comment source, when the caller has it.
+ * @returns {boolean} Whether the block comment is exempt.
+ */
+const isExemptBlock = (value, raw) => {
+    if (value.includes(LICENSE_MARKER)) return true;
+    const source = raw ?? `/*${value}*/`;
+    return source.startsWith('/**') && !source.startsWith('/***') && source !== '/**/';
+};
+
+/**
+ * Determine whether a line comment is an effect-boundary marker or a test-only `@ts-expect-error`.
+ *
+ * @param {string} value - The text after the `//` delimiter.
+ * @param {string} filename - The workspace-relative file path.
+ * @returns {boolean} Whether the line comment is exempt.
+ */
+const isExemptLine = (value, filename) => {
+    if (EFFECT_BOUNDARY.test(value)) return true;
+    const normalized = filename.replaceAll('\\', '/');
+    return TEST_FILE.test(normalized) && TS_EXPECT_ERROR.test(value);
+};
+
+/**
  * Determine whether a comment is exempt under Eventiva's comment policy.
  *
  * @since 0.0.1
@@ -153,17 +229,8 @@ export const isHouseSyncedSource = (text) => text.split('\n', 12).join('\n').inc
 export const isExemptComment = ({ type, value, raw }, { filename = '' } = {}) => {
     if (/[@#]__PURE__/.test(value)) return false;
     if (type === 'Shebang') return true;
-    if (type === 'Block') {
-        if (value.includes(LICENSE_MARKER)) return true;
-        const source = raw ?? `/*${value}*/`;
-        return source.startsWith('/**') && !source.startsWith('/***') && source !== '/**/';
-    }
-    if (type === 'Line') {
-        if (EFFECT_BOUNDARY.test(value)) return true;
-        const normalized = filename.replaceAll('\\', '/');
-        if (TEST_FILE.test(normalized) && TS_EXPECT_ERROR.test(value)) return true;
-    }
-    return false;
+    if (type === 'Block') return isExemptBlock(value, raw);
+    return type === 'Line' && isExemptLine(value, filename);
 };
 
 /**

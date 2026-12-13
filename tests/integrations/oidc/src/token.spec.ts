@@ -116,171 +116,200 @@ const fixture = Effect.gen(
     }
 );
 
-describe('OIDC access-token verifier', /** Signature, RFC 9068 and Eventiva client/session rules. */ () => {
-    it.live(
-        'normalizes a valid at+jwt token and derives the Eventiva session from the issuer and sid',
-        /** Accept one well-formed token. */ () =>
-            Effect.gen(
-                /** Compare every normalized field against values derived independently from the fixture. */ function* () {
-                    // Exact objects catch retained provider metadata; the second token isolates multi-audience and absent-scope normalization.
-                    const { verifier, mint, now } = yield* fixture;
-                    const result = yield* verifier.verify(Redacted.make(yield* mint()));
-                    expect(result).toEqual({
-                        issuer,
-                        subject: 'external-user',
-                        audiences: ['eventiva-api'],
-                        scopes: ['openid', 'eventiva.invoke'],
-                        session: oidcSessionId(issuer, 'provider-session'),
-                        clientId: 'eventiva-web',
-                        expiresAt: (now + 300) * 1000,
-                        notBefore: (now - 5) * 1000,
-                    });
-                    expect(verifier.issuer).toBe(issuer);
-                    const multi = yield* verifier.verify(
-                        Redacted.make(yield* mint({ aud: ['other', 'eventiva-api'], nbf: now - 1, scope: undefined }))
-                    );
-                    expect(multi.audiences).toEqual(['other', 'eventiva-api']);
-                    expect(multi.scopes).toEqual([]);
-                    expect(multi.notBefore).toBe((now - 1) * 1000);
-                }
-            )
+/** Each case changes exactly one property of an otherwise valid token. */
+const refuseInvalidTokens = () =>
+    Effect.gen(
+        /** Collect each refusal reason so a wrong classification is visible. */ function* () {
+            // Correctly signed bad claims isolate validation, while the same-kid foreign key independently probes cryptographic trust.
+            const { verifier, mint, now } = yield* fixture;
+            const other = yield* keyPair('k1');
+            /** Verify a token and return the refusal reason it fails with. */
+            const reason = (token: string) =>
+                verifier.verify(Redacted.make(token)).pipe(
+                    Effect.flip,
+                    Effect.map(/** Keep only the closed reason. */ (error) => error.reason)
+                );
+            const valid = yield* mint();
+            const [h, p] = valid.split('.');
+            const cases: ReadonlyArray<readonly [string, string]> = [
+                ['wrong key, same kid', yield* mint({}, {}, other.pair.privateKey)],
+                [
+                    'tampered payload',
+                    `${h}.${b64({ ...JSON.parse(Buffer.from(required(p, 'payload segment'), 'base64url').toString()), sub: 'admin' })}.${valid.split('.')[2]}`,
+                ],
+                ['alg none', `${b64({ alg: 'none', typ: 'at+jwt' })}.${p}.`],
+                ['generic JWT type', yield* mint({}, { typ: 'JWT' })],
+                ['algorithm outside allowlist', yield* mint({}, { alg: 'ES384' })],
+                ['other issuer', yield* mint({ iss: 'https://attacker.test/realms/eventiva' })],
+                ['issuer with trailing slash', yield* mint({ iss: `${issuer}/` })],
+                ['other audience', yield* mint({ aud: 'other-api' })],
+                ['expired one second ago', yield* mint({ exp: now - 1 })],
+                ['not yet valid', yield* mint({ nbf: now + 60 })],
+                ['missing client_id', yield* mint({ client_id: undefined })],
+                ['missing jti', yield* mint({ jti: undefined })],
+                ['malformed', 'not-a-jwt'],
+            ];
+            for (const [name, token] of cases) expect([name, yield* reason(token)]).toEqual([name, 'invalid']);
+            expect(yield* reason(yield* mint({ client_id: 'other-client' }))).toBe('unsupported-client');
+            expect(yield* reason(yield* mint({ sid: undefined }))).toBe('missing-session');
+            expect(yield* reason(yield* mint({ sid: '' }))).toBe('missing-session');
+        }
     );
 
-    it.live(
-        'refuses tokens that fail signature, type, issuer, audience, time, client or session rules',
-        /** Each case changes exactly one property of an otherwise valid token. */ () =>
-            Effect.gen(
-                /** Collect each refusal reason so a wrong classification is visible. */ function* () {
-                    // Correctly signed bad claims isolate validation, while the same-kid foreign key independently probes cryptographic trust.
-                    const { verifier, mint, now } = yield* fixture;
-                    const other = yield* keyPair('k1');
-                    /** Verify a token and return the refusal reason it fails with. */
-                    const reason = (token: string) =>
-                        verifier.verify(Redacted.make(token)).pipe(
-                            Effect.flip,
-                            Effect.map(/** Keep only the closed reason. */ (error) => error.reason)
+/**
+ * Return a value the fixture guarantees, failing the test with a clear error when it is missing.
+ *
+ * @param value - The value that must be present.
+ * @param what - What the value is, for the failure message.
+ * @returns The present value.
+ */
+const required = <T>(value: T | undefined, what: string): T => {
+    if (value === undefined) throw new Error(`Missing ${what}`);
+    return value;
+};
+
+describe(
+    'OIDC access-token verifier',
+    /** Signature, RFC 9068 and Eventiva client/session rules. */ () => {
+        it.live(
+            'normalizes a valid at+jwt token and derives the Eventiva session from the issuer and sid',
+            /** Accept one well-formed token. */ () =>
+                Effect.gen(
+                    /** Compare every normalized field against values derived independently from the fixture. */ function* () {
+                        // Exact objects catch retained provider metadata; the second token isolates multi-audience and absent-scope normalization.
+                        const { verifier, mint, now } = yield* fixture;
+                        const result = yield* verifier.verify(Redacted.make(yield* mint()));
+                        expect(result).toEqual({
+                            issuer,
+                            subject: 'external-user',
+                            audiences: ['eventiva-api'],
+                            scopes: ['openid', 'eventiva.invoke'],
+                            session: oidcSessionId(issuer, 'provider-session'),
+                            clientId: 'eventiva-web',
+                            expiresAt: (now + 300) * 1000,
+                            notBefore: (now - 5) * 1000,
+                        });
+                        expect(verifier.issuer).toBe(issuer);
+                        const multi = yield* verifier.verify(
+                            Redacted.make(
+                                yield* mint({ aud: ['other', 'eventiva-api'], nbf: now - 1, scope: undefined })
+                            )
                         );
-                    const valid = yield* mint();
-                    const [h, p] = valid.split('.');
-                    const cases: ReadonlyArray<readonly [string, string]> = [
-                        ['wrong key, same kid', yield* mint({}, {}, other.pair.privateKey)],
-                        [
-                            'tampered payload',
-                            `${h}.${b64({ ...JSON.parse(Buffer.from(p!, 'base64url').toString()), sub: 'admin' })}.${valid.split('.')[2]}`,
-                        ],
-                        ['alg none', `${b64({ alg: 'none', typ: 'at+jwt' })}.${p}.`],
-                        ['generic JWT type', yield* mint({}, { typ: 'JWT' })],
-                        ['algorithm outside allowlist', yield* mint({}, { alg: 'ES384' })],
-                        ['other issuer', yield* mint({ iss: 'https://attacker.test/realms/eventiva' })],
-                        ['issuer with trailing slash', yield* mint({ iss: `${issuer}/` })],
-                        ['other audience', yield* mint({ aud: 'other-api' })],
-                        ['expired one second ago', yield* mint({ exp: now - 1 })],
-                        ['not yet valid', yield* mint({ nbf: now + 60 })],
-                        ['missing client_id', yield* mint({ client_id: undefined })],
-                        ['missing jti', yield* mint({ jti: undefined })],
-                        ['malformed', 'not-a-jwt'],
-                    ];
-                    for (const [name, token] of cases) expect([name, yield* reason(token)]).toEqual([name, 'invalid']);
-                    expect(yield* reason(yield* mint({ client_id: 'other-client' }))).toBe('unsupported-client');
-                    expect(yield* reason(yield* mint({ sid: undefined }))).toBe('missing-session');
-                    expect(yield* reason(yield* mint({ sid: '' }))).toBe('missing-session');
-                }
-            )
-    );
+                        expect(multi.audiences).toEqual(['other', 'eventiva-api']);
+                        expect(multi.scopes).toEqual([]);
+                        expect(multi.notBefore).toBe((now - 1) * 1000);
+                    }
+                )
+        );
 
-    it.live(
-        'reports a key endpoint outage as unavailable rather than invalid',
-        /** Discovery succeeds but JWKS cannot be fetched. */ () =>
-            Effect.gen(
-                /** A verifier whose key fetch fails must refuse with the outage reason. */ function* () {
-                    // Use a valid minted token so an invalid-token error cannot conceal a key-service outage.
-                    const { mint } = yield* fixture;
-                    const verifier = yield* makeOidcVerifier(settings, { fetch: fakeIssuer({ issuer }) });
-                    const error = yield* Effect.flip(verifier.verify(Redacted.make(yield* mint())));
-                    expect(error.reason).toBe('unavailable');
-                }
-            )
-    );
+        it.live(
+            'refuses tokens that fail signature, type, issuer, audience, time, client or session rules',
+            refuseInvalidTokens
+        );
 
-    it.effect(
-        'fails construction closed for bad settings, insecure issuers and mismatched discovery',
-        /** No verifier is returned unless the issuer is safe and exactly confirmed. */ () =>
-            Effect.gen(
-                /** Collect each configuration refusal reason. */ function* () {
-                    // Explicit loopback permission is a narrow exception: it must not authorize arbitrary insecure issuers.
-                    const ok = fakeIssuer({ issuer, keys: [] });
-                    /** Build a verifier and return the configuration refusal reason. */
-                    const reason = (input: OidcVerifierInput, fetch = ok) =>
-                        makeOidcVerifier(input, { fetch }).pipe(
-                            Effect.flip,
-                            Effect.map(/** Keep only the closed reason. */ (error) => error.reason)
+        it.live(
+            'reports a key endpoint outage as unavailable rather than invalid',
+            /** Discovery succeeds but JWKS cannot be fetched. */ () =>
+                Effect.gen(
+                    /** A verifier whose key fetch fails must refuse with the outage reason. */ function* () {
+                        // Use a valid minted token so an invalid-token error cannot conceal a key-service outage.
+                        const { mint } = yield* fixture;
+                        const verifier = yield* makeOidcVerifier(settings, { fetch: fakeIssuer({ issuer }) });
+                        const error = yield* Effect.flip(verifier.verify(Redacted.make(yield* mint())));
+                        expect(error.reason).toBe('unavailable');
+                    }
+                )
+        );
+
+        it.effect(
+            'fails construction closed for bad settings, insecure issuers and mismatched discovery',
+            /** No verifier is returned unless the issuer is safe and exactly confirmed. */ () =>
+                Effect.gen(
+                    /** Collect each configuration refusal reason. */ function* () {
+                        // Explicit loopback permission is a narrow exception: it must not authorize arbitrary insecure issuers.
+                        const ok = fakeIssuer({ issuer, keys: [] });
+                        /** Build a verifier and return the configuration refusal reason. */
+                        const reason = (input: OidcVerifierInput, fetch = ok) =>
+                            makeOidcVerifier(input, { fetch }).pipe(
+                                Effect.flip,
+                                Effect.map(/** Keep only the closed reason. */ (error) => error.reason)
+                            );
+                        expect(yield* reason({ ...settings, clients: [] })).toBe('invalid-settings');
+                        expect(yield* reason({ ...settings, algorithms: ['HS256'] })).toBe('invalid-settings');
+                        expect(yield* reason({ ...settings, issuer: 'not a url' })).toBe('invalid-settings');
+                        expect(yield* reason({ ...settings, issuer: 'ftp://issuer.test/realm' })).toBe(
+                            'insecure-issuer'
                         );
-                    expect(yield* reason({ ...settings, clients: [] })).toBe('invalid-settings');
-                    expect(yield* reason({ ...settings, algorithms: ['HS256'] })).toBe('invalid-settings');
-                    expect(yield* reason({ ...settings, issuer: 'not a url' })).toBe('invalid-settings');
-                    expect(yield* reason({ ...settings, issuer: 'ftp://issuer.test/realm' })).toBe('insecure-issuer');
-                    expect(
-                        yield* reason({ ...settings, issuer: 'http://issuer.test/realm', allowInsecureLoopback: true })
-                    ).toBe('insecure-issuer');
-                    expect(yield* reason({ ...settings, issuer: 'http://127.0.0.1:8080/realms/x' })).toBe(
-                        'insecure-issuer'
-                    );
-                    expect(yield* reason(settings, fakeIssuer({ issuer: `${issuer}/other`, keys: [] }))).toBe(
-                        'discovery-failed'
-                    );
-                    expect(
-                        yield* reason(
-                            settings,
-                            /** Simulate the issuer being unreachable. */ () =>
-                                Promise.reject(new TypeError('fetch failed'))
+                        expect(
+                            yield* reason({
+                                ...settings,
+                                issuer: 'http://issuer.test/realm',
+                                allowInsecureLoopback: true,
+                            })
+                        ).toBe('insecure-issuer');
+                        expect(yield* reason({ ...settings, issuer: 'http://127.0.0.1:8080/realms/x' })).toBe(
+                            'insecure-issuer'
+                        );
+                        expect(yield* reason(settings, fakeIssuer({ issuer: `${issuer}/other`, keys: [] }))).toBe(
+                            'discovery-failed'
+                        );
+                        expect(
+                            yield* reason(
+                                settings,
+                                /** Simulate the issuer being unreachable. */ () =>
+                                    Promise.reject(new TypeError('fetch failed'))
+                            )
+                        ).toBe('discovery-failed');
+                        const loopback = 'http://127.0.0.1:8080/realms/x';
+                        const local = yield* makeOidcVerifier(
+                            { ...settings, issuer: loopback, allowInsecureLoopback: true },
+                            { fetch: fakeIssuer({ issuer: loopback, keys: [] }) }
+                        );
+                        expect(local.issuer).toBe(loopback);
+                    }
+                )
+        );
+
+        it(
+            'derives distinct, deterministic UUIDv8 session IDs per issuer and sid',
+            /** Pure derivation checks. */ () => {
+                const a = oidcSessionId(issuer, 'sid-1');
+                expect(oidcSessionId(issuer, 'sid-1')).toBe(a);
+                expect(oidcSessionId(issuer, 'sid-2')).not.toBe(a);
+                expect(oidcSessionId(`${issuer}2`, 'sid-1')).not.toBe(a);
+                // The separator prevents issuer/sid boundary shifting from producing the same input.
+                expect(oidcSessionId('ab', 'c')).not.toBe(oidcSessionId('a', 'bc'));
+                expect(a).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-8[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
+            }
+        );
+
+        it.effect(
+            'reads settings from configuration with safe defaults',
+            /** Defaults are ES256 only and no plain HTTP. */ () =>
+                Effect.gen(
+                    /** Parse a minimal configuration and check the defaults. */ function* () {
+                        // Compare the full configuration so defaults cannot silently widen algorithms or permit plaintext transport.
+                        const read = yield* oidcVerifierSettings;
+                        expect(read).toEqual({
+                            issuer,
+                            audience: 'eventiva-api',
+                            clients: ['eventiva-web', 'eventiva-cli'],
+                            algorithms: ['ES256'],
+                            allowInsecureLoopback: false,
+                        });
+                        expect(Schema.is(Schema.Array(Schema.String))(read.clients)).toBe(true);
+                    }
+                ).pipe(
+                    Effect.withConfigProvider(
+                        ConfigProvider.fromMap(
+                            new Map([
+                                ['OIDC_ISSUER', issuer],
+                                ['OIDC_AUDIENCE', 'eventiva-api'],
+                                ['OIDC_CLIENTS', 'eventiva-web,eventiva-cli'],
+                            ])
                         )
-                    ).toBe('discovery-failed');
-                    const loopback = 'http://127.0.0.1:8080/realms/x';
-                    const local = yield* makeOidcVerifier(
-                        { ...settings, issuer: loopback, allowInsecureLoopback: true },
-                        { fetch: fakeIssuer({ issuer: loopback, keys: [] }) }
-                    );
-                    expect(local.issuer).toBe(loopback);
-                }
-            )
-    );
-
-    it('derives distinct, deterministic UUIDv8 session IDs per issuer and sid', /** Pure derivation checks. */ () => {
-        const a = oidcSessionId(issuer, 'sid-1');
-        expect(oidcSessionId(issuer, 'sid-1')).toBe(a);
-        expect(oidcSessionId(issuer, 'sid-2')).not.toBe(a);
-        expect(oidcSessionId(`${issuer}2`, 'sid-1')).not.toBe(a);
-        // The separator prevents issuer/sid boundary shifting from producing the same input.
-        expect(oidcSessionId('ab', 'c')).not.toBe(oidcSessionId('a', 'bc'));
-        expect(a).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-8[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
-    });
-
-    it.effect(
-        'reads settings from configuration with safe defaults',
-        /** Defaults are ES256 only and no plain HTTP. */ () =>
-            Effect.gen(
-                /** Parse a minimal configuration and check the defaults. */ function* () {
-                    // Compare the full configuration so defaults cannot silently widen algorithms or permit plaintext transport.
-                    const read = yield* oidcVerifierSettings;
-                    expect(read).toEqual({
-                        issuer,
-                        audience: 'eventiva-api',
-                        clients: ['eventiva-web', 'eventiva-cli'],
-                        algorithms: ['ES256'],
-                        allowInsecureLoopback: false,
-                    });
-                    expect(Schema.is(Schema.Array(Schema.String))(read.clients)).toBe(true);
-                }
-            ).pipe(
-                Effect.withConfigProvider(
-                    ConfigProvider.fromMap(
-                        new Map([
-                            ['OIDC_ISSUER', issuer],
-                            ['OIDC_AUDIENCE', 'eventiva-api'],
-                            ['OIDC_CLIENTS', 'eventiva-web,eventiva-cli'],
-                        ])
                     )
                 )
-            )
-    );
-});
+        );
+    }
+);

@@ -15,10 +15,15 @@
  */
 
 import { Flags, type Flag } from '@eventiva/contracts/flags';
-import { IdentityStore, SessionRenewalSettings } from '@eventiva/contracts/identity';
+import {
+    IdentityStore,
+    SessionActivity,
+    SessionRenewalSettings,
+    type IdentityRecords,
+} from '@eventiva/contracts/identity';
 import { Receipt } from '@eventiva/contracts/receipt';
 import { CurrentTenant, EpochMillis, Json, Storage } from '@eventiva/contracts/storage';
-import type { OidcVerifier } from '@eventiva/integrations.oidc/token';
+import type { OidcAccessClaims, OidcVerifier } from '@eventiva/integrations.oidc/token';
 import { canonicalJson, IdentityResolver, InputDigest } from '@eventiva/runtime/invocation';
 import { Clock, Context, Effect, Either, Layer, Random, type Redacted, Schema } from 'effect';
 import { IdentitySessionPolicy } from './identity-session-policy.ts';
@@ -56,6 +61,203 @@ export class SessionRenewal extends Context.Tag('@eventiva/server/SessionRenewal
     }
 >() {}
 
+/** The trusted verifier, closed allowlist and tenant-bound services one renewal capability captures at construction. */
+interface RenewalServices {
+    readonly verifier: OidcVerifier;
+    readonly routes: ReadonlyArray<typeof InteractiveIngress.Type>;
+    readonly tenant: CurrentTenant['Type']['id'];
+    readonly store: IdentityStore['Type'];
+    readonly storage: Storage['Type'];
+    readonly resolver: IdentityResolver['Type'];
+    readonly policy: IdentitySessionPolicy['Type'];
+    readonly flags: Flags['Type'];
+    readonly digest: InputDigest['Type'];
+}
+
+/** A stored session read for renewal. */
+type StoredSessionRecord = IdentityRecords['session'];
+/** The subject an exact federated pair resolves to. */
+type RenewalSubject = NonNullable<Effect.Effect.Success<ReturnType<IdentityStore['Type']['lookup']>>>;
+
+/**
+ * Tell whether a stored session can no longer be renewed for this subject at this time.
+ *
+ * @param session - The stored session record.
+ * @param subject - The subject the verified token resolves to.
+ * @param now - The database-serialized current time.
+ * @returns True when the session is inactive, foreign, delegated or expired.
+ */
+const sessionDenied = (session: StoredSessionRecord, subject: RenewalSubject, now: number) =>
+    !session.active || session.subject !== subject || session.delegation !== null || session.expiresAt <= now;
+
+/**
+ * Tell whether recorded activity forbids renewal under the current idle policy.
+ *
+ * @param activity - The session's recorded real-activity anchor.
+ * @param issuer - The verified token issuer.
+ * @param now - The database-serialized current time.
+ * @param idleMs - The currently configured idle window.
+ * @returns True when the activity is in the future, past its absolute expiry, from another issuer or already idle.
+ */
+const activityDenied = (activity: typeof SessionActivity.Type, issuer: string, now: number, idleMs: number) =>
+    activity.lastRealActivityAt > now ||
+    activity.absoluteExpiresAt <= now ||
+    activity.issuer !== issuer ||
+    // A newly tightened idle policy takes effect before, not after, activity admission.
+    activity.lastRealActivityAt + idleMs <= now;
+
+/** Take the shared guard, then admit only a currently valid token under the enabled flag and this tenant's policy. */
+const renewalWindow = (services: RenewalServices, claims: OidcAccessClaims) =>
+    Effect.gen(
+        /** Serialize identity, policy observation, renewal and durable evidence with logout/revocation. */
+        function* () {
+            const { store, policy, flags, tenant } = services;
+            // First transactional statement is the shared guard; time spent waiting cannot resurrect expiry.
+            yield* store.lock;
+            const now = yield* Schema.decode(EpochMillis)(yield* Clock.currentTimeMillis);
+            if (
+                now < 0 ||
+                claims.notBefore > now ||
+                claims.expiresAt <= now ||
+                !(yield* flags.evaluate(sessionRenewalFlag)).value
+            )
+                return yield* new SessionRenewalFailure({ reason: 'denied' });
+            const configured = yield* policy.current;
+            const settings = yield* Schema.decode(SessionRenewalSettings)({
+                idleMs: configured.sessionLifetimeMs,
+                absoluteMs: 28_800_000,
+            });
+            if (configured.tenant !== tenant) return yield* new SessionRenewalFailure({ reason: 'denied' });
+            return { now, settings };
+        }
+    );
+
+/** Resolve the token's live human and read the exact session it names, refusing anything not renewable now. */
+const renewableSession = (
+    services: RenewalServices,
+    claims: OidcAccessClaims,
+    window: { readonly now: number; readonly settings: typeof SessionRenewalSettings.Type }
+) =>
+    Effect.gen(
+        /** Identity resolution precedes the session read, so a revoked subject never reaches renewal. */
+        function* () {
+            const { store, resolver, tenant } = services;
+            const { now, settings } = window;
+            const subject = yield* store.lookup({ issuer: claims.issuer, subject: claims.subject });
+            if (subject === undefined) return yield* new SessionRenewalFailure({ reason: 'denied' });
+            yield* resolver.resolve({ subject, session: claims.session, tenant, kind: 'human' });
+            const stored = yield* store.get('session', claims.session);
+            const session = stored?.value;
+            const activity = session?.activity;
+            if (stored === undefined || session === undefined || activity === undefined)
+                return yield* new SessionRenewalFailure({ reason: 'denied' });
+            if (sessionDenied(session, subject, now) || activityDenied(activity, claims.issuer, now, settings.idleMs))
+                return yield* new SessionRenewalFailure({ reason: 'denied' });
+            return { subject, version: stored.version, session, activity };
+        }
+    );
+
+/** Everything one admitted renewal writes: the session, its activity anchor and the serialized time and policy. */
+interface AdmittedRenewal {
+    readonly route: string;
+    readonly now: typeof EpochMillis.Type;
+    readonly settings: typeof SessionRenewalSettings.Type;
+    readonly subject: RenewalSubject;
+    readonly version: number;
+    readonly session: StoredSessionRecord;
+    readonly activity: typeof SessionActivity.Type;
+}
+
+/** Renew the session and write hashed, bearer-free lifecycle evidence in the same transaction. */
+const recordRenewal = (services: RenewalServices, claims: OidcAccessClaims, renewal: AdmittedRenewal) =>
+    Effect.gen(
+        /** The renewed expiry never passes the absolute anchor, and the receipt carries no bearer or external subject. */
+        function* () {
+            const { store, storage, digest, tenant } = services;
+            const { route, now, settings, subject, session, activity } = renewal;
+            const expiresAt = yield* Schema.decode(EpochMillis)(
+                Math.min(now + settings.idleMs, activity.absoluteExpiresAt)
+            );
+            yield* store.put(
+                'session',
+                {
+                    ...session,
+                    expiresAt,
+                    activity: {
+                        ...activity,
+                        lastRealActivityAt: now,
+                        idleMs: settings.idleMs,
+                    },
+                },
+                renewal.version
+            );
+            // Hash actual server classification and lifecycle evidence; never persist a bearer or external subject.
+            const canonical = canonicalJson({ route, session: claims.session, now, expiresAt });
+            if (Either.isLeft(canonical)) return yield* new SessionRenewalFailure({ reason: 'invalid' });
+            const inputHash = yield* digest.digest(canonical.right);
+            const id = `${now}-${yield* Random.nextInt}-${yield* Random.nextInt}`;
+            const receipt = yield* Schema.decode(Receipt)({
+                id,
+                caller: { subject, session: claims.session, tenant, kind: 'human' },
+                action: 'identity.session.renew',
+                version: 1,
+                inputHash,
+                outcome: 'succeeded',
+                startedAt: now,
+                durationMs: 0,
+            });
+            const body = yield* Schema.encode(Schema.parseJson(Receipt))(receipt).pipe(
+                Effect.flatMap(Schema.decodeUnknown(Json))
+            );
+            yield* storage.audit(id, body);
+            return { expiresAt };
+        }
+    );
+
+/** Reverify tokens before taking the transaction guard so provider verification never holds the identity lock. */
+const renewSession = (services: RenewalServices, route: string, token: Redacted.Redacted<string>) =>
+    Effect.gen(
+        /** Classification is an exact registration/client pair, not an HTTP method, scope or caller assertion. */
+        function* () {
+            const { verifier, routes, storage } = services;
+            // A matching server route is insufficient without a freshly verified token from its registered app.
+            const claims = yield* verifier.verify(token).pipe(
+                Effect.mapError(
+                    /** Authentication refusal does not expose provider details. */
+                    () => new SessionRenewalFailure({ reason: 'denied' })
+                )
+            );
+            if (
+                claims.issuer !== verifier.issuer ||
+                !routes.some(
+                    /** Similar route names or another first-party client do not inherit this registration. */
+                    (entry) => entry.route === route && entry.clientId === claims.clientId
+                )
+            )
+                return yield* new SessionRenewalFailure({ reason: 'denied' });
+            return yield* storage.transaction(
+                Effect.gen(
+                    /** Serialize identity, policy observation, renewal and durable evidence with logout/revocation. */
+                    function* () {
+                        const window = yield* renewalWindow(services, claims);
+                        const current = yield* renewableSession(services, claims, window);
+                        return yield* recordRenewal(services, claims, { route, ...window, ...current });
+                    }
+                )
+            );
+        }
+    ).pipe(
+        Effect.mapError(
+            /** Rollback is owned by Storage; only fixed categories leave this capability. */
+            (error) =>
+                error._tag === 'SessionRenewalFailure'
+                    ? error
+                    : new SessionRenewalFailure({
+                          reason: error._tag === 'InvocationDenied' ? 'denied' : 'unavailable',
+                      })
+        )
+    );
+
 /**
  * Build inside the authenticated tenant route with the SAME IdentityStore/Storage transaction owner. Register only
  * explicit interactive handlers after accepted human activity, never generic HTTP middleware, polling or token refresh.
@@ -88,137 +290,10 @@ export const sessionRenewal = (verifier: OidcVerifier, registrations: ReadonlyAr
                 const flags = yield* Flags;
                 const digest = yield* InputDigest;
                 if (store.tenant !== tenant) return yield* new SessionRenewalFailure({ reason: 'denied' });
+                const services = { verifier, routes, tenant, store, storage, resolver, policy, flags, digest };
                 return SessionRenewal.of({
                     /** Reverify tokens before taking the transaction guard so provider verification never holds the identity lock. */
-                    renew: (route, token) =>
-                        Effect.gen(
-                            /** Classification is an exact registration/client pair, not an HTTP method, scope or caller assertion. */
-                            function* () {
-                                // A matching server route is insufficient without a freshly verified token from its registered app.
-                                const claims = yield* verifier.verify(token).pipe(
-                                    Effect.mapError(
-                                        /** Authentication refusal does not expose provider details. */
-                                        () => new SessionRenewalFailure({ reason: 'denied' })
-                                    )
-                                );
-                                if (
-                                    claims.issuer !== verifier.issuer ||
-                                    !routes.some(
-                                        /** Similar route names or another first-party client do not inherit this registration. */
-                                        (entry) => entry.route === route && entry.clientId === claims.clientId
-                                    )
-                                )
-                                    return yield* new SessionRenewalFailure({ reason: 'denied' });
-                                return yield* storage.transaction(
-                                    Effect.gen(
-                                        /** Serialize identity, policy observation, renewal and durable evidence with logout/revocation. */
-                                        function* () {
-                                            // First transactional statement is the shared guard; time spent waiting cannot resurrect expiry.
-                                            yield* store.lock;
-                                            const now = yield* Schema.decode(EpochMillis)(
-                                                yield* Clock.currentTimeMillis
-                                            );
-                                            if (
-                                                now < 0 ||
-                                                claims.notBefore > now ||
-                                                claims.expiresAt <= now ||
-                                                !(yield* flags.evaluate(sessionRenewalFlag)).value
-                                            )
-                                                return yield* new SessionRenewalFailure({ reason: 'denied' });
-                                            const configured = yield* policy.current;
-                                            const settings = yield* Schema.decode(SessionRenewalSettings)({
-                                                idleMs: configured.sessionLifetimeMs,
-                                                absoluteMs: 28_800_000,
-                                            });
-                                            if (configured.tenant !== tenant)
-                                                return yield* new SessionRenewalFailure({ reason: 'denied' });
-                                            const subject = yield* store.lookup({
-                                                issuer: claims.issuer,
-                                                subject: claims.subject,
-                                            });
-                                            if (subject === undefined)
-                                                return yield* new SessionRenewalFailure({ reason: 'denied' });
-                                            yield* resolver.resolve({
-                                                subject,
-                                                session: claims.session,
-                                                tenant,
-                                                kind: 'human',
-                                            });
-                                            const stored = yield* store.get('session', claims.session);
-                                            const session = stored?.value;
-                                            const activity = session?.activity;
-                                            if (
-                                                stored === undefined ||
-                                                session === undefined ||
-                                                activity === undefined ||
-                                                !session.active ||
-                                                session.subject !== subject ||
-                                                session.delegation !== null ||
-                                                session.expiresAt <= now ||
-                                                activity.lastRealActivityAt > now ||
-                                                activity.absoluteExpiresAt <= now ||
-                                                activity.issuer !== claims.issuer ||
-                                                // A newly tightened idle policy takes effect before, not after, activity admission.
-                                                activity.lastRealActivityAt + settings.idleMs <= now
-                                            )
-                                                return yield* new SessionRenewalFailure({ reason: 'denied' });
-                                            const expiresAt = yield* Schema.decode(EpochMillis)(
-                                                Math.min(now + settings.idleMs, activity.absoluteExpiresAt)
-                                            );
-                                            yield* store.put(
-                                                'session',
-                                                {
-                                                    ...session,
-                                                    expiresAt,
-                                                    activity: {
-                                                        ...activity,
-                                                        lastRealActivityAt: now,
-                                                        idleMs: settings.idleMs,
-                                                    },
-                                                },
-                                                stored.version
-                                            );
-                                            // Hash actual server classification and lifecycle evidence; never persist a bearer or external subject.
-                                            const canonical = canonicalJson({
-                                                route,
-                                                session: claims.session,
-                                                now,
-                                                expiresAt,
-                                            });
-                                            if (Either.isLeft(canonical))
-                                                return yield* new SessionRenewalFailure({ reason: 'invalid' });
-                                            const inputHash = yield* digest.digest(canonical.right);
-                                            const id = `${now}-${yield* Random.nextInt}-${yield* Random.nextInt}`;
-                                            const receipt = yield* Schema.decode(Receipt)({
-                                                id,
-                                                caller: { subject, session: claims.session, tenant, kind: 'human' },
-                                                action: 'identity.session.renew',
-                                                version: 1,
-                                                inputHash,
-                                                outcome: 'succeeded',
-                                                startedAt: now,
-                                                durationMs: 0,
-                                            });
-                                            const body = yield* Schema.encode(Schema.parseJson(Receipt))(receipt).pipe(
-                                                Effect.flatMap(Schema.decodeUnknown(Json))
-                                            );
-                                            yield* storage.audit(id, body);
-                                            return { expiresAt };
-                                        }
-                                    )
-                                );
-                            }
-                        ).pipe(
-                            Effect.mapError(
-                                /** Rollback is owned by Storage; only fixed categories leave this capability. */
-                                (error) =>
-                                    error._tag === 'SessionRenewalFailure'
-                                        ? error
-                                        : new SessionRenewalFailure({
-                                              reason: error._tag === 'InvocationDenied' ? 'denied' : 'unavailable',
-                                          })
-                            )
-                        ),
+                    renew: (route, token) => renewSession(services, route, token),
                 });
             }
         )

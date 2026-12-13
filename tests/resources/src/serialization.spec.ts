@@ -35,6 +35,104 @@ const messages = {
     'resource.transaction': 'Resource transaction.',
 };
 
+/**
+ * Build the central telemetry layer over a sink that retains every emitted record, logs as well as spans.
+ *
+ * @param records - Receives every emitted record for the disclosure check.
+ * @returns The telemetry layer writing to the capturing sink.
+ */
+const capturingTelemetry = (records: Ref.Ref<ReadonlyArray<TelemetryRecord>>) =>
+    telemetryLayer({ messages, attributes: {} }).pipe(
+        Layer.provide(
+            Layer.succeed(TelemetrySink, {
+                /**
+                 * Retain every emitted record, logs as well as spans, for the disclosure check.
+                 *
+                 * @param entry - One emitted telemetry record.
+                 * @returns An Effect that appends the record to the capture list.
+                 */
+                write: (entry) =>
+                    Ref.update(
+                        records,
+                        /**
+                         * Append without altering previously captured evidence.
+                         *
+                         * @param all - The records captured so far.
+                         * @returns A new list with the record appended.
+                         */
+                        (all) => [...all, entry]
+                    ),
+                flush: Effect.void,
+            })
+        )
+    );
+
+/**
+ * Build a logger that renders each log event the way a default logger would, including its cause.
+ *
+ * @param logs - Receives each rendered log event.
+ * @returns A logger that appends one rendered string per log event.
+ */
+const capturingLogger = (logs: Array<string>) =>
+    Logger.make(
+        /**
+         * Render each log event the way a default logger would, including its cause.
+         *
+         * @param event - One log event.
+         */
+        (event) => {
+            logs.push(
+                inspect(
+                    {
+                        message: event.message,
+                        annotations: event.annotations,
+                        cause: event.cause,
+                    },
+                    { depth: 20 }
+                )
+            );
+        }
+    );
+
+/** One induced failure: its name, the corruption to apply, the failing operation and whether the cause keeps the value. */
+type FailureCase = readonly [
+    string,
+    Effect.Effect<void, ResourceFailure | Error, ResourceScope>,
+    Effect.Effect<void, ResourceFailure, ResourceScope>,
+    boolean,
+];
+
+/**
+ * Induce one failure, check its exit renderings and redacted cause, then log the full cause.
+ *
+ * @param failureCase - The case to induce.
+ * @returns The Effect that corrupts, runs, inspects and logs the failure.
+ */
+const induceAndInspect = (failureCase: FailureCase) =>
+    Effect.gen(
+        /** Apply the corruption, run the operation and require a redacted storage failure. */ function* () {
+            const [name, corrupt, operation, retainsValue] = failureCase;
+            yield* corrupt;
+            const exit = yield* Effect.exit(operation);
+            const failure = Exit.isFailure(exit) ? Cause.failureOption(exit.cause) : Option.none();
+            expect(Option.isSome(failure), name).toBe(true);
+            if (Exit.isFailure(exit) && Option.isSome(failure)) {
+                expect(failure.value, name).toBeInstanceOf(ResourceFailure);
+                expect(failure.value.reason, name).toBe('storage');
+                const hidden = failure.value.cause;
+                expect(hidden, name).toBeDefined();
+                if (hidden !== undefined) {
+                    const revealed = inspect(Redacted.value(hidden), { depth: 20 });
+                    expect(revealed.length, name).toBeGreaterThan(0);
+                    if (retainsValue) expect(revealed, name).toContain(canary);
+                }
+                for (const text of [JSON.stringify(exit), inspect(exit, { depth: 20 }), Cause.pretty(exit.cause)])
+                    expect(text, name).not.toContain(canary);
+                yield* Effect.logError('resource.fixture', exit.cause);
+            }
+        }
+    );
+
 for (const dialect of dialects)
     describe(
         `${dialect} resource failure serialization`,
@@ -62,49 +160,8 @@ for (const dialect of dialects)
                                         yield* api.create(resource, id(n), { ...data, name: canary });
                                     const records = yield* Ref.make<ReadonlyArray<TelemetryRecord>>([]);
                                     const logs: Array<string> = [];
-                                    const telemetry = telemetryLayer({ messages, attributes: {} }).pipe(
-                                        Layer.provide(
-                                            Layer.succeed(TelemetrySink, {
-                                                /**
-                                                 * Retain every emitted record, logs as well as spans, for the disclosure check.
-                                                 *
-                                                 * @param entry - One emitted telemetry record.
-                                                 * @returns An Effect that appends the record to the capture list.
-                                                 */
-                                                write: (entry) =>
-                                                    Ref.update(
-                                                        records,
-                                                        /**
-                                                         * Append without altering previously captured evidence.
-                                                         *
-                                                         * @param all - The records captured so far.
-                                                         * @returns A new list with the record appended.
-                                                         */
-                                                        (all) => [...all, entry]
-                                                    ),
-                                                flush: Effect.void,
-                                            })
-                                        )
-                                    );
-                                    const capture = Logger.make(
-                                        /**
-                                         * Render each log event the way a default logger would, including its cause.
-                                         *
-                                         * @param event - One log event.
-                                         */
-                                        (event) => {
-                                            logs.push(
-                                                inspect(
-                                                    {
-                                                        message: event.message,
-                                                        annotations: event.annotations,
-                                                        cause: event.cause,
-                                                    },
-                                                    { depth: 20 }
-                                                )
-                                            );
-                                        }
-                                    );
+                                    const telemetry = capturingTelemetry(records);
+                                    const capture = capturingLogger(logs);
                                     const corruptHistory =
                                         dialect === 'postgres'
                                             ? sql`DROP TRIGGER resource_revision_immutable ON resource_revision`
@@ -177,32 +234,7 @@ for (const dialect of dialects)
                                     ];
                                     yield* Effect.gen(
                                         /** Induce each failure, check its exit renderings and redacted cause, then log the full cause. */ function* () {
-                                            for (const [name, corrupt, operation, retainsValue] of cases) {
-                                                yield* corrupt;
-                                                const exit = yield* Effect.exit(operation);
-                                                const failure = Exit.isFailure(exit)
-                                                    ? Cause.failureOption(exit.cause)
-                                                    : Option.none();
-                                                expect(Option.isSome(failure), name).toBe(true);
-                                                if (Exit.isFailure(exit) && Option.isSome(failure)) {
-                                                    expect(failure.value, name).toBeInstanceOf(ResourceFailure);
-                                                    expect(failure.value.reason, name).toBe('storage');
-                                                    const hidden = failure.value.cause;
-                                                    expect(hidden, name).toBeDefined();
-                                                    if (hidden !== undefined) {
-                                                        const revealed = inspect(Redacted.value(hidden), { depth: 20 });
-                                                        expect(revealed.length, name).toBeGreaterThan(0);
-                                                        if (retainsValue) expect(revealed, name).toContain(canary);
-                                                    }
-                                                    for (const text of [
-                                                        JSON.stringify(exit),
-                                                        inspect(exit, { depth: 20 }),
-                                                        Cause.pretty(exit.cause),
-                                                    ])
-                                                        expect(text, name).not.toContain(canary);
-                                                    yield* Effect.logError('resource.fixture', exit.cause);
-                                                }
-                                            }
+                                            for (const entry of cases) yield* induceAndInspect(entry);
                                             yield* (yield* TelemetryControl).flush;
                                         }
                                     ).pipe(

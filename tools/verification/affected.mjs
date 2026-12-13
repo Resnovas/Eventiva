@@ -73,12 +73,12 @@ export const affectedSteps = (plan, paths, only) => [
 ];
 
 /**
- * Run the affected tests for the staged paths: both parts by default, or one with `--only=nx` or `--only=tooling`.
+ * Read the `--only=` part selector, rejecting anything but `nx` or `tooling`.
  *
  * @param {Array<string>} argv - This script's arguments.
- * @returns {void} Nothing; a failed part throws.
+ * @returns {string | undefined} `nx`, `tooling` or undefined for both parts.
  */
-const main = (argv) => {
+const onlyPart = (argv) => {
     const only = argv.find(
         /**
          * Find the part selector.
@@ -90,6 +90,35 @@ const main = (argv) => {
     )?.slice('--only='.length);
     if (only !== undefined && only !== 'nx' && only !== 'tooling')
         throw new Error(`Unknown --only=${only}; use --only=nx or --only=tooling.`);
+    return only;
+};
+
+/**
+ * Run one affected-test step and reject when it fails to start or exits unsuccessfully.
+ *
+ * @param {{ argv: Array<string>, input?: string }} step - The Node arguments, with stdin for the Nx part.
+ * @returns {void} Nothing; a failed step throws.
+ */
+const runStep = (step) => {
+    const result = spawnSync(process.execPath, step.argv, {
+        cwd: root,
+        stdio: [step.input === undefined ? 'ignore' : 'pipe', 'inherit', 'inherit'],
+        input: step.input,
+    });
+    if (result.status !== 0 || result.error)
+        throw new Error(
+            `Affected tests failed: node ${step.argv.join(' ')} (${result.error?.message ?? result.signal ?? result.status}). Fix the affected test; do not replace it with full verification or bypass it.`
+        );
+};
+
+/**
+ * Run the affected tests for the staged paths: both parts by default, or one with `--only=nx` or `--only=tooling`.
+ *
+ * @param {Array<string>} argv - This script's arguments.
+ * @returns {void} Nothing; a failed part throws.
+ */
+const main = (argv) => {
+    const only = onlyPart(argv);
     const paths = stagedPaths(root);
     if (
         paths.some(
@@ -109,17 +138,7 @@ const main = (argv) => {
     }
     const plan = affectedPlan(paths, globSync('tools/**/*.test.mjs', { cwd: root }).sort());
     if (only !== 'tooling') console.log(`Affected tests: CI runs the PostgreSQL suites (${databaseSuites.join(', ')}).`);
-    for (const step of affectedSteps(plan, paths, only)) {
-        const result = spawnSync(process.execPath, step.argv, {
-            cwd: root,
-            stdio: [step.input === undefined ? 'ignore' : 'pipe', 'inherit', 'inherit'],
-            input: step.input,
-        });
-        if (result.status !== 0 || result.error)
-            throw new Error(
-                `Affected tests failed: node ${step.argv.join(' ')} (${result.error?.message ?? result.signal ?? result.status}). Fix the affected test; do not replace it with full verification or bypass it.`
-            );
-    }
+    for (const step of affectedSteps(plan, paths, only)) runStep(step);
 };
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) main(process.argv.slice(2));

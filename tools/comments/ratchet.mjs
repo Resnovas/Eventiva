@@ -32,6 +32,80 @@ const LEDGER_REL_PATH = 'tools/comments/ratchet.json';
 const POLICY_DESCRIPTION =
     'Ban non-JSDoc inline and block comments; monotonic ratchet allows only downward reduction until zero.';
 
+const MAX_SCAN_NODES = 5_000_000;
+
+/**
+ * Choose the TypeScript script kind for a path, so JSX and TSX parse with their own grammar.
+ *
+ * @param {string} relPath - The workspace-relative path.
+ * @returns {ts.ScriptKind} JSX for JavaScript files, TSX for `.tsx`, otherwise TS.
+ */
+const scriptKind = (relPath) => {
+    if (/\.[cm]?jsx?$/.test(relPath)) return ts.ScriptKind.JSX;
+    return /\.tsx$/.test(relPath) ? ts.ScriptKind.TSX : ts.ScriptKind.TS;
+};
+
+/**
+ * Collect the comments around every token in source order, skipping JSDoc nodes, which are never banned. The walk is
+ * an explicit depth-first stack capped at {@link MAX_SCAN_NODES} nodes; a larger tree fails rather than being cut short.
+ *
+ * @param {ts.SourceFile} sourceFile - The parsed file.
+ * @param {string} text - The source text.
+ * @returns {Map<number, object>} Comment ranges keyed by start offset, so a comment reached from two tokens counts once.
+ */
+const collectCommentRanges = (sourceFile, text) => {
+    const ranges = new Map();
+    /**
+     * Record comment ranges by start offset.
+     *
+     * @param {ReadonlyArray<object> | undefined} list - Comment ranges from the TypeScript scanner.
+     * @returns {void} Nothing; the ranges map is updated in place.
+     */
+    const remember = (list) => {
+        for (const range of list ?? []) ranges.set(range.pos, range);
+    };
+    const stack = [sourceFile];
+    let visited = 0;
+    for (; stack.length > 0 && visited < MAX_SCAN_NODES; visited += 1) {
+        const node = stack.pop();
+        if (node.kind >= ts.SyntaxKind.FirstJSDocNode && node.kind <= ts.SyntaxKind.LastJSDocNode) continue;
+        const children = node.getChildren(sourceFile);
+        if (children.length === 0) {
+            remember(ts.getLeadingCommentRanges(text, node.getFullStart()));
+            remember(ts.getTrailingCommentRanges(text, node.getEnd()));
+            continue;
+        }
+        for (let index = children.length - 1; index >= 0; index -= 1) stack.push(children[index]);
+    }
+    if (stack.length > 0)
+        throw new Error(`Comment scan of ${sourceFile.fileName} exceeded ${MAX_SCAN_NODES} syntax nodes`);
+    remember(ts.getLeadingCommentRanges(text, sourceFile.endOfFileToken.getFullStart()));
+    return ranges;
+};
+
+/**
+ * Describe one comment range as a banned-comment finding, or nothing when the policy exempts it.
+ *
+ * @param {object} range - One comment range from the TypeScript scanner.
+ * @param {{ text: string, relPath: string, sourceFile: ts.SourceFile }} file - The source text, its path and its parse.
+ * @returns {object | undefined} The finding's file, kind, line range, offsets and raw text, or undefined when exempt.
+ */
+const commentFinding = (range, { text, relPath, sourceFile }) => {
+    const raw = text.slice(range.pos, range.end);
+    const type = range.kind === ts.SyntaxKind.SingleLineCommentTrivia ? 'Line' : 'Block';
+    const value = type === 'Line' ? raw.slice(2) : raw.slice(2, -2);
+    if (isExemptComment({ type, value, raw }, { filename: relPath })) return undefined;
+    return {
+        file: relPath,
+        type,
+        line: sourceFile.getLineAndCharacterOfPosition(range.pos).line + 1,
+        endLine: sourceFile.getLineAndCharacterOfPosition(range.end).line + 1,
+        start: range.pos,
+        end: range.end,
+        raw,
+    };
+};
+
 /**
  * Extract all banned inline and block comments from a parsed source, so regex and template text never count as comments.
  *
@@ -45,39 +119,8 @@ const POLICY_DESCRIPTION =
 export const scanBannedComments = (filename, text) => {
     if (isHouseSyncedSource(text)) return [];
     const relPath = normalizeRelPath(filename);
-    const kind = /\.[cm]?jsx?$/.test(relPath)
-        ? ts.ScriptKind.JSX
-        : /\.tsx$/.test(relPath)
-          ? ts.ScriptKind.TSX
-          : ts.ScriptKind.TS;
-    const sourceFile = ts.createSourceFile(relPath, text, ts.ScriptTarget.Latest, true, kind);
-    const ranges = new Map();
-    /**
-     * Record comment ranges by start offset, so a comment reached from two tokens counts once.
-     *
-     * @param {ReadonlyArray<object> | undefined} list - Comment ranges from the TypeScript scanner.
-     */
-    const remember = (list) => {
-        for (const range of list ?? []) ranges.set(range.pos, range);
-    };
-    /**
-     * Collect the comments around every token, skipping JSDoc nodes, which are never banned.
-     *
-     * @param {object} node - One TypeScript AST node.
-     */
-    const visit = (node) => {
-        if (node.kind >= ts.SyntaxKind.FirstJSDocNode && node.kind <= ts.SyntaxKind.LastJSDocNode) return;
-        const children = node.getChildren(sourceFile);
-        if (children.length === 0) {
-            remember(ts.getLeadingCommentRanges(text, node.getFullStart()));
-            remember(ts.getTrailingCommentRanges(text, node.getEnd()));
-            return;
-        }
-        for (const child of children) visit(child);
-    };
-    visit(sourceFile);
-    remember(ts.getLeadingCommentRanges(text, sourceFile.endOfFileToken.getFullStart()));
-
+    const sourceFile = ts.createSourceFile(relPath, text, ts.ScriptTarget.Latest, true, scriptKind(relPath));
+    const ranges = collectCommentRanges(sourceFile, text);
     const findings = [];
     const pure = pureDefinitionOffsets(text, relPath);
     for (const range of [...ranges.values()].sort(
@@ -90,20 +133,9 @@ export const scanBannedComments = (filename, text) => {
          */
         (left, right) => left.pos - right.pos
     )) {
-        const raw = text.slice(range.pos, range.end);
         if (pure.has(range.pos)) continue;
-        const type = range.kind === ts.SyntaxKind.SingleLineCommentTrivia ? 'Line' : 'Block';
-        const value = type === 'Line' ? raw.slice(2) : raw.slice(2, -2);
-        if (isExemptComment({ type, value, raw }, { filename: relPath })) continue;
-        findings.push({
-            file: relPath,
-            type,
-            line: sourceFile.getLineAndCharacterOfPosition(range.pos).line + 1,
-            endLine: sourceFile.getLineAndCharacterOfPosition(range.end).line + 1,
-            start: range.pos,
-            end: range.end,
-            raw,
-        });
+        const finding = commentFinding(range, { text, relPath, sourceFile });
+        if (finding) findings.push(finding);
     }
     return findings;
 };
@@ -138,6 +170,41 @@ export const stripBannedComments = (filename, text) => {
 };
 
 /**
+ * Check a ledger's header: version 1, a policy string, a non-negative integer total and a plain files object.
+ *
+ * @param {any} ledger - The parsed ledger.
+ * @returns {boolean} Whether the header is well formed.
+ */
+const isValidLedgerHeader = (ledger) => {
+    if (!ledger || typeof ledger !== 'object' || ledger.version !== 1 || typeof ledger.policy !== 'string')
+        return false;
+    if (typeof ledger.total !== 'number' || !Number.isInteger(ledger.total) || ledger.total < 0) return false;
+    return typeof ledger.files === 'object' && ledger.files !== null && !Array.isArray(ledger.files);
+};
+
+/**
+ * Check one ledger entry: an in-scope, literal, traversal-free path with a positive integer count.
+ *
+ * @param {string} file - The entry's workspace-relative path.
+ * @param {any} count - The entry's comment budget.
+ * @returns {boolean} Whether the entry is well formed.
+ */
+const isValidLedgerEntry = (file, count) =>
+    isInScopeCommentFile(file) &&
+    !file.split('/').some(
+        /**
+         * Reject traversal and empty path segments.
+         *
+         * @param {string} part - One path segment.
+         * @returns {boolean} Whether it is `.`, `..` or empty.
+         */
+        (part) => ['.', '..', ''].includes(part)
+    ) &&
+    !/[\\*?[\]]/.test(file) &&
+    Number.isInteger(count) &&
+    count >= 1;
+
+/**
  * Validate the structure and invariants of a comment ratchet ledger object.
  *
  * @since 0.0.1
@@ -147,38 +214,13 @@ export const stripBannedComments = (filename, text) => {
  * validateRatchetLedger(JSON.parse(readFileSync('tools/comments/ratchet.json', 'utf8')));
  */
 export const validateRatchetLedger = (ledger) => {
-    if (
-        !ledger ||
-        typeof ledger !== 'object' ||
-        ledger.version !== 1 ||
-        typeof ledger.policy !== 'string' ||
-        typeof ledger.total !== 'number' ||
-        !Number.isInteger(ledger.total) ||
-        ledger.total < 0 ||
-        typeof ledger.files !== 'object' ||
-        ledger.files === null ||
-        Array.isArray(ledger.files)
-    ) {
+    if (!isValidLedgerHeader(ledger)) {
         throw new Error('Invalid comment ratchet ledger header');
     }
 
     let sum = 0;
     for (const [file, count] of Object.entries(ledger.files)) {
-        if (
-            !isInScopeCommentFile(file) ||
-            file.split('/').some(
-                /**
-                 * Reject traversal and empty path segments.
-                 *
-                 * @param {string} part - One path segment.
-                 * @returns {boolean} Whether it is `.`, `..` or empty.
-                 */
-                (part) => ['.', '..', ''].includes(part)
-            ) ||
-            /[\\*?[\]]/.test(file) ||
-            !Number.isInteger(count) ||
-            count < 1
-        ) {
+        if (!isValidLedgerEntry(file, count)) {
             throw new Error(`Invalid comment ratchet ledger entry: ${file}`);
         }
         sum += count;
@@ -240,33 +282,34 @@ export const buildRatchetLedger = (counts) => {
 };
 
 /**
- * Evaluate actual banned-comment counts against the candidate ledger and optional trusted base ledger.
+ * Report every budget the candidate ledger raised above the trusted base ledger.
  *
- * @since 0.0.1
- * @param {{ actualCounts: Record<string, number>, ledger: object, previousLedger?: object | null }} input - The measured counts, the candidate ledger and the trusted base ledger.
- * @param {Record<string, number>} input.actualCounts - Each file's measured comment count.
- * @param {object} input.ledger - The candidate ledger being checked.
- * @param {object | null} [input.previousLedger] - The ledger at the trusted base commit, if any.
- * @returns {Array<string>} One message per raised budget, over-budget file, or stale budget that should be tightened.
- * @example
- * const errors = evaluateRatchet({ actualCounts, ledger, previousLedger });
+ * @param {object} ledger - The candidate ledger being checked.
+ * @param {object} previousLedger - The ledger at the trusted base commit.
+ * @returns {Array<string>} One message per raised budget.
  */
-export const evaluateRatchet = ({ actualCounts, ledger, previousLedger = null }) => {
-    validateRatchetLedger(ledger);
-    if (previousLedger) validateRatchetLedger(previousLedger);
-
+const raisedBudgetErrors = (ledger, previousLedger) => {
     const errors = [];
-    if (previousLedger) {
-        for (const [file, budget] of Object.entries(ledger.files)) {
-            const priorBudget = previousLedger.files[file] ?? 0;
-            if (budget > priorBudget) {
-                errors.push(
-                    `Ratchet budget increased for ${file} (${priorBudget} -> ${budget}); comment budgets may only decrease.`
-                );
-            }
+    for (const [file, budget] of Object.entries(ledger.files)) {
+        const priorBudget = previousLedger.files[file] ?? 0;
+        if (budget > priorBudget) {
+            errors.push(
+                `Ratchet budget increased for ${file} (${priorBudget} -> ${budget}); comment budgets may only decrease.`
+            );
         }
     }
+    return errors;
+};
 
+/**
+ * Report every file whose measured count is above or below its ledger budget, in path order.
+ *
+ * @param {Record<string, number>} actualCounts - Each file's measured comment count.
+ * @param {object} ledger - The candidate ledger being checked.
+ * @returns {Array<string>} One message per over-budget file or stale budget.
+ */
+const budgetMismatchErrors = (actualCounts, ledger) => {
+    const errors = [];
     const allFiles = new Set([...Object.keys(actualCounts), ...Object.keys(ledger.files)]);
     for (const file of [...allFiles].sort()) {
         const actual = actualCounts[file] ?? 0;
@@ -281,8 +324,26 @@ export const evaluateRatchet = ({ actualCounts, ledger, previousLedger = null })
             );
         }
     }
-
     return errors;
+};
+
+/**
+ * Evaluate actual banned-comment counts against the candidate ledger and optional trusted base ledger.
+ *
+ * @since 0.0.1
+ * @param {{ actualCounts: Record<string, number>, ledger: object, previousLedger?: object | null }} input - The measured counts, the candidate ledger and the trusted base ledger.
+ * @param {Record<string, number>} input.actualCounts - Each file's measured comment count.
+ * @param {object} input.ledger - The candidate ledger being checked.
+ * @param {object | null} [input.previousLedger] - The ledger at the trusted base commit, if any.
+ * @returns {Array<string>} One message per raised budget, over-budget file, or stale budget that should be tightened.
+ * @example
+ * const errors = evaluateRatchet({ actualCounts, ledger, previousLedger });
+ */
+export const evaluateRatchet = ({ actualCounts, ledger, previousLedger = null }) => {
+    validateRatchetLedger(ledger);
+    if (previousLedger) validateRatchetLedger(previousLedger);
+    const raised = previousLedger ? raisedBudgetErrors(ledger, previousLedger) : [];
+    return [...raised, ...budgetMismatchErrors(actualCounts, ledger)];
 };
 
 /**
@@ -378,91 +439,118 @@ const readBaseLedger = (root, baseRef) => {
 };
 
 /**
- * Run the command-line tool: `--inventory [--json]`, `--strip <paths>`, `--bootstrap`, `--update`, or the default
- * check with an optional `--base <ref>`.
+ * Print every banned comment, as JSON with `--json` or one line each with a summary.
  *
+ * @param {string[]} args - The command-line arguments.
+ * @param {{ checked: number, findings: Array<object> }} inspection - The repository inspection.
+ * @returns {number} The process exit code, always 0.
+ */
+const printInventory = (args, { checked, findings }) => {
+    if (args.includes('--json')) {
+        console.log(JSON.stringify({ checked, total: findings.length, findings }, null, 2));
+    } else {
+        for (const finding of findings) {
+            console.log(`${finding.file}:${finding.line} ${finding.type} ${finding.raw}`);
+        }
+        console.log(`Comments inventory: ${checked} files checked; ${findings.length} inline/block comments.`);
+    }
+    return 0;
+};
+
+/**
+ * Strip banned comments from every file with comments that is, or lies below, one of the path arguments.
+ *
+ * @param {string} root - The repository root.
+ * @param {string[]} args - The command-line arguments; non-flag arguments are target paths.
+ * @param {Record<string, number>} actualCounts - Each file's measured comment count.
+ * @returns {number} The process exit code, always 0.
+ */
+const stripTargets = (root, args, actualCounts) => {
+    const targets = args.filter(
+        /**
+         * Keep path arguments, not flags.
+         *
+         * @param {string} arg - One argument.
+         * @returns {boolean} Whether it is not a flag.
+         */
+        (arg) => !arg.startsWith('--')
+    );
+    let removed = 0;
+    for (const file of Object.keys(actualCounts).filter(
+        /**
+         * Keep files inside one of the target paths.
+         *
+         * @param {string} candidate - One file with comments.
+         * @returns {boolean} Whether it is a target or lies below one.
+         */
+        (candidate) =>
+            targets.some(
+                /**
+                 * Match one target path.
+                 *
+                 * @param {string} target - A file or directory argument.
+                 * @returns {boolean} Whether the file is it or inside it.
+                 */
+                (target) => candidate === target || candidate.startsWith(`${target.replace(/\/$/, '')}/`)
+            )
+    )) {
+        const fullPath = join(root, file);
+        const result = stripBannedComments(file, readFileSync(fullPath, 'utf8'));
+        writeFileSync(fullPath, result.text);
+        removed += result.removed;
+    }
+    console.log(`Comments stripped: ${removed}. Run --update to tighten the ratchet.`);
+    return 0;
+};
+
+/**
+ * Write a fresh ledger from the measured counts.
+ *
+ * @param {string} ledgerPath - The ledger's absolute path.
+ * @param {{ checked: number, actualCounts: Record<string, number> }} inspection - The repository inspection.
+ * @returns {number} The process exit code, always 0.
+ */
+const bootstrapLedger = (ledgerPath, { checked, actualCounts }) => {
+    const ledger = buildRatchetLedger(actualCounts);
+    writeFileSync(ledgerPath, `${JSON.stringify(ledger, null, 4)}\n`);
+    console.log(
+        `Comment ratchet bootstrapped: ${checked} files checked; ${ledger.total} comments across ${Object.keys(ledger.files).length} files.`
+    );
+    return 0;
+};
+
+/**
+ * Tighten the existing ledger down to the measured counts.
+ *
+ * @param {string} ledgerPath - The ledger's absolute path.
+ * @param {Record<string, number>} actualCounts - Each file's measured comment count.
+ * @returns {number} The process exit code: 0 once tightened, 1 when the ledger is missing.
+ */
+const updateLedger = (ledgerPath, actualCounts) => {
+    const priorText = readIfPresent(ledgerPath);
+    if (priorText === undefined) {
+        console.error(`Missing ${LEDGER_REL_PATH}; run with --bootstrap first.`);
+        return 1;
+    }
+    const prior = JSON.parse(priorText);
+    const next = tightenRatchetLedger(actualCounts, prior);
+    writeFileSync(ledgerPath, `${JSON.stringify(next, null, 4)}\n`);
+    console.log(
+        `Comment ratchet tightened: ${prior.total} -> ${next.total} comments across ${Object.keys(next.files).length} files.`
+    );
+    return 0;
+};
+
+/**
+ * Check the measured counts against the ledger and the optional `--base <ref>` ledger, and reject stray purity
+ * directives.
+ *
+ * @param {{ root: string, args: string[], ledgerPath: string, inspection: object }} run - The repository root, the
+ * command-line arguments, the ledger's absolute path and the repository inspection.
  * @returns {number} The process exit code: 0 on success, 1 on a violation or missing ledger.
  */
-const main = () => {
-    const root = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
-    const args = process.argv.slice(2);
-    const ledgerPath = join(root, LEDGER_REL_PATH);
-    const { checked, actualCounts, findings } = inspectRepositoryComments(root);
-
-    if (args.includes('--inventory')) {
-        if (args.includes('--json')) {
-            console.log(JSON.stringify({ checked, total: findings.length, findings }, null, 2));
-        } else {
-            for (const finding of findings) {
-                console.log(`${finding.file}:${finding.line} ${finding.type} ${finding.raw}`);
-            }
-            console.log(`Comments inventory: ${checked} files checked; ${findings.length} inline/block comments.`);
-        }
-        return 0;
-    }
-
-    if (args.includes('--strip')) {
-        const targets = args.filter(
-            /**
-             * Keep path arguments, not flags.
-             *
-             * @param {string} arg - One argument.
-             * @returns {boolean} Whether it is not a flag.
-             */
-            (arg) => !arg.startsWith('--')
-        );
-        let removed = 0;
-        for (const file of Object.keys(actualCounts).filter(
-            /**
-             * Keep files inside one of the target paths.
-             *
-             * @param {string} file - One file with comments.
-             * @returns {boolean} Whether it is a target or lies below one.
-             */
-            (file) =>
-                targets.some(
-                    /**
-                     * Match one target path.
-                     *
-                     * @param {string} target - A file or directory argument.
-                     * @returns {boolean} Whether the file is it or inside it.
-                     */
-                    (target) => file === target || file.startsWith(`${target.replace(/\/$/, '')}/`)
-                )
-        )) {
-            const fullPath = join(root, file);
-            const result = stripBannedComments(file, readFileSync(fullPath, 'utf8'));
-            writeFileSync(fullPath, result.text);
-            removed += result.removed;
-        }
-        console.log(`Comments stripped: ${removed}. Run --update to tighten the ratchet.`);
-        return 0;
-    }
-
-    if (args.includes('--bootstrap')) {
-        const ledger = buildRatchetLedger(actualCounts);
-        writeFileSync(ledgerPath, `${JSON.stringify(ledger, null, 4)}\n`);
-        console.log(
-            `Comment ratchet bootstrapped: ${checked} files checked; ${ledger.total} comments across ${Object.keys(ledger.files).length} files.`
-        );
-        return 0;
-    }
-
-    if (args.includes('--update')) {
-        const priorText = readIfPresent(ledgerPath);
-        if (priorText === undefined) {
-            console.error(`Missing ${LEDGER_REL_PATH}; run with --bootstrap first.`);
-            return 1;
-        }
-        const prior = JSON.parse(priorText);
-        const next = tightenRatchetLedger(actualCounts, prior);
-        writeFileSync(ledgerPath, `${JSON.stringify(next, null, 4)}\n`);
-        console.log(
-            `Comment ratchet tightened: ${prior.total} -> ${next.total} comments across ${Object.keys(next.files).length} files.`
-        );
-        return 0;
-    }
-
+const checkLedger = ({ root, args, ledgerPath, inspection }) => {
+    const { checked, actualCounts, findings } = inspection;
     const ledgerText = readIfPresent(ledgerPath);
     if (ledgerText === undefined) {
         console.error(`Missing ${LEDGER_REL_PATH}.`);
@@ -485,6 +573,24 @@ const main = () => {
         `Comment ratchet: ${checked} files; ${findings.length} remaining inline/block comments; ${errors.length} violations.`
     );
     return errors.length === 0 ? 0 : 1;
+};
+
+/**
+ * Run the command-line tool: `--inventory [--json]`, `--strip <paths>`, `--bootstrap`, `--update`, or the default
+ * check with an optional `--base <ref>`.
+ *
+ * @returns {number} The process exit code: 0 on success, 1 on a violation or missing ledger.
+ */
+const main = () => {
+    const root = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
+    const args = process.argv.slice(2);
+    const ledgerPath = join(root, LEDGER_REL_PATH);
+    const inspection = inspectRepositoryComments(root);
+    if (args.includes('--inventory')) return printInventory(args, inspection);
+    if (args.includes('--strip')) return stripTargets(root, args, inspection.actualCounts);
+    if (args.includes('--bootstrap')) return bootstrapLedger(ledgerPath, inspection);
+    if (args.includes('--update')) return updateLedger(ledgerPath, inspection.actualCounts);
+    return checkLedger({ root, args, ledgerPath, inspection });
 };
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {

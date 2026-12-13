@@ -115,7 +115,7 @@ function forwardMigrations(t) {
     passes(f.check());
     assert.match(f.check().stdout, /3 SQL migrations, 0 applied checksums/);
 }
-test('accepts forward-only migrations, backfills and tenant-isolated SQL without down files', forwardMigrations);
+await test('accepts forward-only migrations, backfills and tenant-isolated SQL without down files', forwardMigrations);
 
 /**
  * Distinguish appending a migration from changing even the final newline of an applied one.
@@ -133,7 +133,7 @@ function appliedBytes(t) {
     fails(f.check(), /0001.sql: applied migration checksum changed/);
     assert.deepEqual(readFileSync(join(f.root, 'applied.json')), ledger);
 }
-test('checks exact applied bytes and permits appended migrations without rewriting the ledger', appliedBytes);
+await test('checks exact applied bytes and permits appended migrations without rewriting the ledger', appliedBytes);
 
 /**
  * Require every nested ledger key to resolve to its original path in the candidate tree.
@@ -144,7 +144,7 @@ function missingMigration(t) {
     const f = fixture(t, { applied: { 'postgres/0000.sql': '0'.repeat(64) } });
     fails(f.check(), /postgres\/0000.sql: applied migration is missing \(deleted or renamed\)/);
 }
-test('rejects deleted or renamed applied migrations, including nested paths', missingMigration);
+await test('rejects deleted or renamed applied migrations, including nested paths', missingMigration);
 
 /**
  * Keep checksum validation independent of lexical permission to run a destructive statement.
@@ -159,7 +159,7 @@ function immutableAnnotation(t) {
     f.put('migrations/0001.sql', original.replace('obsolete', 'events'));
     fails(f.check(), /checksum changed/);
 }
-test('annotation cannot excuse checksum mutation of an applied destructive migration', immutableAnnotation);
+await test('annotation cannot excuse checksum mutation of an applied destructive migration', immutableAnnotation);
 
 /**
  * Attribute the rejection to the second statement until it receives its own reason.
@@ -174,7 +174,7 @@ function perStatementReason(t) {
     f.put('migrations/0001.sql', `${annotation}\nDROP TABLE old;\n${annotation}\nTRUNCATE TABLE events;`);
     passes(f.check());
 }
-test('requires a separate preceding reason for each destructive statement', perStatementReason);
+await test('requires a separate preceding reason for each destructive statement', perStatementReason);
 
 /**
  * Preserve an annotation across a Windows newline and consume it at end of input.
@@ -184,7 +184,7 @@ test('requires a separate preceding reason for each destructive statement', perS
 function unterminatedBySemicolon(t) {
     passes(fixture(t, { sql: `${annotation}\r\nDELETE FROM events` }).check());
 }
-test('accepts CRLF annotations and a final destructive statement without a semicolon', unterminatedBySemicolon);
+await test('accepts CRLF annotations and a final destructive statement without a semicolon', unterminatedBySemicolon);
 
 for (const sql of [
     'DROP TABLE events;',
@@ -219,7 +219,7 @@ for (const sql of [
         f.put('migrations/0001.sql', `${annotation}\n${sql}`);
         passes(f.check());
     }
-    test(`requires annotation for ${sql}`, reasonRequired);
+    await test(`requires annotation for ${sql}`, reasonRequired);
 }
 
 /**
@@ -237,7 +237,7 @@ ALTER TYPE event_state ADD VALUE 'archived';
 SELECT replace('x', 'x', 'y');`;
     passes(fixture(t, { sql }).check());
 }
-test('ignores keywords and semicolons in comments, strings, identifiers and dollar quotes', lexicalControls);
+await test('ignores keywords and semicolons in comments, strings, identifiers and dollar quotes', lexicalControls);
 
 for (const prefix of [
     '-- migration-policy: allow-destructive\n',
@@ -256,7 +256,7 @@ for (const prefix of [
     function misplacedReason(t) {
         fails(fixture(t, { sql: `${prefix}DROP TABLE events;` }).check(), /destructive statement requires/);
     }
-    test(`rejects missing or misplaced annotation: ${JSON.stringify(prefix)}`, misplacedReason);
+    await test(`rejects missing or misplaced annotation: ${JSON.stringify(prefix)}`, misplacedReason);
 }
 
 for (const command of [
@@ -279,7 +279,7 @@ for (const command of [
         f.put('package.json', '{}');
         fails(f.run('--command', command), /--command: schema push is prohibited/);
     }
-    test(`prohibits schema push: ${JSON.stringify(command)}`, schemaPush);
+    await test(`prohibits schema push: ${JSON.stringify(command)}`, schemaPush);
 }
 
 for (const [name, target, label] of [
@@ -326,7 +326,7 @@ for (const [name, target, label] of [
         );
         passes(f.run());
     }
-    test(`prohibits schema push in project.json ${name}`, projectPush);
+    await test(`prohibits schema push in project.json ${name}`, projectPush);
 }
 
 /**
@@ -351,7 +351,7 @@ function projectDiscovery(t) {
     passes(result);
     assert.match(result.stdout, /1 package manifests, 2 project manifests, 0 workflows, 2 commands/);
 }
-test('scans active project.json targets and reports their count', projectDiscovery);
+await test('scans active project.json targets and reports their count', projectDiscovery);
 
 for (const manifest of [
     { targets: [] },
@@ -371,7 +371,7 @@ for (const manifest of [
         f.put('apps/api/project.json', JSON.stringify(manifest));
         fails(f.run(), /Migration policy failed: Invalid/);
     }
-    test(`rejects malformed project manifest ${JSON.stringify(manifest)}`, malformedProject);
+    await test(`rejects malformed project manifest ${JSON.stringify(manifest)}`, malformedProject);
 }
 
 for (const [name, workflow, line] of [
@@ -429,7 +429,7 @@ for (const [name, workflow, line] of [
         );
         passes(f.run());
     }
-    test(`prohibits schema push in workflow ${name}`, workflowPush);
+    await test(`prohibits schema push in workflow ${name}`, workflowPush);
 }
 
 /**
@@ -452,7 +452,7 @@ function workflowDiscovery(t) {
     f.put('.github/workflows/release.yaml', 'jobs:\n  release:\n    steps:\n      - run: drizzle-kit push\n');
     fails(f.run(), /\.github\/workflows\/release\.yaml:4#run: schema push is prohibited/);
 }
-test('reads only root workflow YAML and splits literal run lines', workflowDiscovery);
+await test('reads only root workflow YAML and splits literal run lines', workflowDiscovery);
 
 /**
  * Fold plain and quoted continuation lines into one command per paragraph without absorbing a sibling step key.
@@ -469,7 +469,7 @@ function workflowContinuations(t) {
     passes(result);
     assert.match(result.stdout, /1 workflows, 4 commands/);
 }
-test('folds multi-line run values by paragraph and stops at sibling keys', workflowContinuations);
+await test('folds multi-line run values by paragraph and stops at sibling keys', workflowContinuations);
 
 for (const [name, manifest, label] of [
     [
@@ -517,7 +517,7 @@ for (const [name, manifest, label] of [
         passes(result);
         assert.match(result.stdout, /1 package manifests, 0 project manifests, 0 workflows, 1 commands/);
     }
-    test(`prohibits schema push in ${name}`, packageTargetPush);
+    await test(`prohibits schema push in ${name}`, packageTargetPush);
 }
 
 /**
@@ -533,7 +533,7 @@ function nestedPackageTargetPush(t) {
     );
     fails(f.run(), /libs\/db\/package\.json#nx\.targets\.push\.command: schema push is prohibited/);
 }
-test('prohibits schema push in a nested package.json nx target', nestedPackageTargetPush);
+await test('prohibits schema push in a nested package.json nx target', nestedPackageTargetPush);
 
 for (const [name, defaults, label] of [
     ['a named target default', { deploy: { options: { command: 'drizzle-kit push' } } }, 'deploy.options.command'],
@@ -562,7 +562,7 @@ for (const [name, defaults, label] of [
         passes(result);
         assert.match(result.stdout, /0 workflows, 0 commands/);
     }
-    test(`prohibits schema push in nx.json ${name}`, targetDefaultsPush);
+    await test(`prohibits schema push in nx.json ${name}`, targetDefaultsPush);
 }
 
 for (const [file, value] of [
@@ -586,7 +586,7 @@ for (const [file, value] of [
         f.put(file, JSON.stringify(value));
         fails(f.run(), /Migration policy failed: Invalid/);
     }
-    test(`rejects malformed ${file} ${JSON.stringify(value)}`, malformedTargets);
+    await test(`rejects malformed ${file} ${JSON.stringify(value)}`, malformedTargets);
 }
 
 /**
@@ -605,7 +605,7 @@ function workspaceConfigFile(t) {
     rmSync(join(f.root, 'nx.json'), { recursive: true });
     passes(f.run());
 }
-test('reads nx.json only as a regular file, never through a symlink or directory', workspaceConfigFile);
+await test('reads nx.json only as a regular file, never through a symlink or directory', workspaceConfigFile);
 
 /**
  * Seed ignored directories with unreadable manifests and an active directory with a prohibited command.
@@ -622,7 +622,7 @@ function packageDiscovery(t) {
     f.put('packages/storage/package.json', JSON.stringify({ scripts: { sync: 'drizzle-kit push' } }));
     fails(f.run(), /packages\/storage\/package.json#scripts.sync: schema push is prohibited/);
 }
-test('scans nested active package scripts, not archive, vendor, hidden or build output', packageDiscovery);
+await test('scans nested active package scripts, not archive, vendor, hidden or build output', packageDiscovery);
 
 for (const ledger of [
     null,
@@ -640,7 +640,7 @@ for (const ledger of [
     function malformedLedger(t) {
         fails(fixture(t, { applied: ledger }).check(), /Applied ledger|Invalid applied migration entry/);
     }
-    test(`rejects malformed ledger ${JSON.stringify(ledger)}`, malformedLedger);
+    await test(`rejects malformed ledger ${JSON.stringify(ledger)}`, malformedLedger);
 }
 
 for (const sql of ["SELECT 'unterminated", 'SELECT "unterminated', 'SELECT $$unterminated', '/* unclosed']) {
@@ -652,7 +652,7 @@ for (const sql of ["SELECT 'unterminated", 'SELECT "unterminated', 'SELECT $$unt
     function unterminatedToken(t) {
         fails(fixture(t, { sql }).check(), /Unterminated SQL/);
     }
-    test(`fails closed on unterminated SQL: ${sql}`, unterminatedToken);
+    await test(`fails closed on unterminated SQL: ${sql}`, unterminatedToken);
 }
 
 /**
@@ -676,7 +676,7 @@ function invalidInputs(t) {
     f.put('package.json', '{');
     fails(f.run(), /Migration policy failed:/);
 }
-test('rejects invalid input and missing paths instead of reporting a vacuous pass', invalidInputs);
+await test('rejects invalid input and missing paths instead of reporting a vacuous pass', invalidInputs);
 
 /**
  * Reject links inside the migration tree and at its root even when the target itself is valid.
@@ -690,7 +690,7 @@ function migrationLinks(t) {
     symlinkSync(join(f.root, 'migrations'), join(f.root, 'linked'));
     fails(f.run('--migrations', 'linked', '--applied', 'applied.json'), /must not be a symlink/);
 }
-test('rejects migration symlinks including a symlinked migration root', migrationLinks);
+await test('rejects migration symlinks including a symlinked migration root', migrationLinks);
 
 /**
  * Verify that help describes the trusted-ledger requirement and limitations without reading the root.
@@ -712,4 +712,4 @@ function offlineHelp(t) {
     assert.match(result.stdout, /tools\/storage\/policy\.mjs/);
     assert.doesNotMatch(result.stdout, /separate integration/);
 }
-test('help documents the standalone integration contract without requiring input files', offlineHelp);
+await test('help documents the standalone integration contract without requiring input files', offlineHelp);

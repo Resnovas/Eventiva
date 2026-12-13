@@ -107,6 +107,354 @@ export class HookDispatcher extends Context.Tag('@eventiva/runtime/HookDispatche
     }
 >() {}
 
+/** Trusted services one dispatcher layer captures once, with its registry map and registration lock. */
+interface HookServices {
+    readonly outbox: Context.Tag.Service<typeof HookOutbox>;
+    readonly policy: Context.Tag.Service<typeof HookReleasePolicy>;
+    readonly sink: Context.Tag.Service<typeof HookSink>;
+    readonly flags: Context.Tag.Service<typeof Flags>;
+    readonly entries: Ref.Ref<ReadonlyMap<string, Ref.Ref<boolean>>>;
+    readonly registry: Effect.Semaphore;
+}
+
+/** One pinned registration: its detached declaration, optional isolated callback, exact pin key and admission state. */
+interface HookRegistration {
+    readonly services: HookServices;
+    readonly declaration: HookDeclaration;
+    readonly callback: Callback | undefined;
+    readonly id: string;
+    readonly active: Ref.Ref<boolean>;
+    readonly permits: Effect.Semaphore;
+}
+
+/** Run an inner effect interruptibly from inside an uninterruptible region. */
+type Restore = <A, E, R>(effect: Effect.Effect<A, E, R>) => Effect.Effect<A, E, R>;
+
+/**
+ * Persist the settlement under its validated claim identity and expose only a closed telemetry outcome.
+ *
+ * @param services - The dispatcher's captured services.
+ * @param claim - The validated claim to settle.
+ * @param settlement - The delivery outcome to persist.
+ * @returns Success once the outbox records the settlement.
+ */
+const settleClaim = (services: HookServices, claim: HookClaim, settlement: HookSettlement) =>
+    workerSpan(
+        services.outbox.settle(claim, settlement),
+        'hook.settle',
+        /** Discard settlement details at the telemetry boundary. */ () => 'settled'
+    );
+
+/**
+ * Stop admission and wait for every acquired delivery permit before removing this registration.
+ *
+ * @param registration - The registration to drain.
+ * @returns An effect that closes admission and removes only this registration's ownership.
+ */
+const drainRegistration = (registration: HookRegistration) =>
+    Ref.set(registration.active, false).pipe(
+        Effect.zipRight(
+            registration.permits.withPermits(registration.declaration.concurrency)(
+                Ref.update(
+                    registration.services.entries,
+                    /** Remove only this registration's ownership, never a newer replacement with the same pin. */ (
+                        all
+                    ) =>
+                        all.get(registration.id) !== registration.active
+                            ? all
+                            : new Map(
+                                  [...all].filter(
+                                      /** Retain all registrations with a different exact pin. */ ([key]) =>
+                                          key !== registration.id
+                                  )
+                              )
+                )
+            )
+        )
+    );
+
+/**
+ * Admit at most one live registration for the exact generation pin under the registry lock.
+ *
+ * @param registration - The registration to publish.
+ * @returns Success once published, or a duplicate denial.
+ */
+const publishRegistration = (registration: HookRegistration) =>
+    registration.services.registry.withPermits(1)(
+        Effect.gen(
+            /** Admit at most one live registration for the exact generation pin under the registry lock. */ function* () {
+                // The duplicate check and publication must share one permit to prevent concurrent duplicate owners.
+                const { entries } = registration.services;
+                if ((yield* Ref.get(entries)).has(registration.id))
+                    return yield* new HookDenied({ reason: 'duplicate' });
+                yield* Ref.update(
+                    entries,
+                    /** Publish a fresh map while retaining every unrelated registration. */ (all) =>
+                        new Map([...all, [registration.id, registration.active]])
+                );
+            }
+        )
+    );
+
+/**
+ * Freeze a validated leased event and its projection so release and delivery observe one immutable fact.
+ *
+ * @param event - The decoded leased event.
+ * @returns The same event, frozen.
+ */
+const freezeEvent = (event: HookEvent): HookEvent => {
+    if ('identity' in event.projection) Object.freeze(event.projection.identity);
+    Object.freeze(event.projection);
+    return Object.freeze(event);
+};
+
+/**
+ * Decide whether a claim falls outside this registration's pin, tenant, observations, profiles or attempt budget.
+ *
+ * @param registration - The registration the claim was leased for.
+ * @param claim - The validated claim.
+ * @returns True when the claim does not belong to this registration.
+ */
+const claimInvalid = (registration: HookRegistration, claim: HookClaim) => {
+    const { declaration } = registration;
+    const event = claim.event;
+    return (
+        keyOf(claim.pin) !== registration.id ||
+        event.tenant !== declaration.pin.tenant ||
+        !declaration.observations.includes(event.projection.kind) ||
+        !declaration.profiles.includes(event.profile) ||
+        claim.attempt > declaration.maxAttempts
+    );
+};
+
+/**
+ * Decide whether a fact may never reach this registration: decrypting or emergency facts, protected facts for
+ * executable targets, and financial facts for additive capabilities.
+ *
+ * @param declaration - The registration's declaration.
+ * @param event - The leased event.
+ * @returns True when release is forbidden.
+ */
+const claimForbidden = (declaration: HookDeclaration, event: HookEvent) => {
+    const protectedEvent =
+        event.profile === 'restricted' || event.profile === 'vault' || event.operation !== 'ordinary';
+    return (
+        event.operation === 'decrypting' ||
+        event.operation === 'emergency' ||
+        (protectedEvent && declaration.target === 'executable') ||
+        (event.operation === 'financial' && declaration.capability.kind === 'additive')
+    );
+};
+
+/**
+ * Reauthorize this sanitized fact against current release policy within the registration's deadline.
+ *
+ * @param registration - The registration releasing the fact.
+ * @param restore - Restores interruptibility for the bounded external call.
+ * @param event - The leased event.
+ * @returns The release exit; a timeout succeeds with none.
+ */
+const releaseEvent = (registration: HookRegistration, restore: Restore, event: HookEvent) =>
+    restore(
+        Effect.suspend(
+            /** Reauthorize this sanitized fact against current release policy rather than reuse producer authority. */ () =>
+                registration.services.policy.authorize(registration.declaration, event, hookReleaseRequirements(event))
+        )
+    ).pipe(
+        Effect.timeoutOption(registration.declaration.timeoutMs),
+        /** Observe the bounded release result without replacing its failure or timeout semantics. */ (effect) =>
+            workerSpan(
+                effect,
+                'hook.release',
+                /** Distinguish a completed release check from its timeout without exposing policy data. */ (result) =>
+                    Option.isSome(result) ? 'succeeded' : 'timeout'
+            ),
+        Effect.exit
+    );
+
+/**
+ * Deliver a released fact to the trusted sink or the isolated callback within the registration's deadline.
+ *
+ * @param registration - The registration delivering the fact.
+ * @param restore - Restores interruptibility for the bounded external call.
+ * @param claim - The validated claim whose event and key to deliver.
+ * @returns The delivery exit; a timeout succeeds with none.
+ */
+const deliverEvent = (registration: HookRegistration, restore: Restore, claim: HookClaim) =>
+    restore(
+        Effect.suspend(
+            /** Choose the trusted sink or explicitly supplied isolated callback only after release authorization succeeds. */ () =>
+                registration.callback === undefined
+                    ? registration.services.sink.deliver(registration.declaration, claim.event, claim.idempotencyKey)
+                    : registration.callback(claim.event, claim.idempotencyKey)
+        )
+    ).pipe(
+        Effect.timeoutOption(registration.declaration.timeoutMs),
+        /** Trace bounded delivery while preserving its Exit for durable retry/dead-letter settlement. */ (effect) =>
+            workerSpan(
+                effect,
+                'hook.deliver',
+                /** Expose only whether delivery completed within its configured deadline. */ (result) =>
+                    Option.isSome(result) ? 'succeeded' : 'timeout'
+            ),
+        Effect.exit
+    );
+
+/**
+ * Settle an undelivered claim: dead-letter once attempts are exhausted, otherwise schedule a retry.
+ *
+ * @param registration - The registration that attempted delivery.
+ * @param claim - The validated claim.
+ * @returns The settled state.
+ */
+const settleUndelivered = (registration: HookRegistration, claim: HookClaim) =>
+    Effect.gen(
+        /** Delivery may already have occurred before a failure/timeout; retries reuse its deduplication key. */ function* () {
+            const { declaration } = registration;
+            const settlement =
+                claim.attempt >= declaration.maxAttempts
+                    ? {
+                          state: 'dead-letter' as const,
+                          reason: 'exhausted' as const,
+                      }
+                    : {
+                          state: 'retry' as const,
+                          availableAt: (yield* Clock.currentTimeMillis) + declaration.retryDelayMs,
+                      };
+            yield* settleClaim(registration.services, claim, settlement);
+            return settlement.state;
+        }
+    );
+
+/**
+ * Validate the leased fact, authorize its release, then settle the observed delivery outcome.
+ *
+ * @param registration - The registration whose work to claim.
+ * @param restore - Restores interruptibility for bounded external release and delivery.
+ * @returns The dispatch result.
+ */
+const processClaim = (registration: HookRegistration, restore: Restore) =>
+    Effect.gen(
+        /** Validate the leased fact, authorize its release, then settle the observed delivery outcome. */ function* () {
+            const { services, declaration } = registration;
+            const now = yield* Clock.currentTimeMillis;
+            const leased = yield* workerSpan(
+                services.outbox.claim(declaration, now),
+                'hook.claim',
+                /** Report lease presence only; never attach the claim or event to a span. */ (lease) =>
+                    lease === undefined ? 'empty' : 'claimed'
+            );
+            if (leased === undefined) return 'empty' as const;
+            const decoded = yield* Schema.decodeUnknown(HookClaim)(leased).pipe(Effect.either);
+            // No validated lease identity exists: fail closed, never settle an invalid envelope.
+            if (decoded._tag === 'Left') {
+                return yield* new HookOutboxFailure({ reason: 'invalid' });
+            }
+            const claim = decoded.right;
+            const event = freezeEvent(claim.event);
+            const invalid = claimInvalid(registration, claim);
+            if (invalid || claimForbidden(declaration, event)) {
+                yield* settleClaim(services, claim, {
+                    state: 'dead-letter',
+                    reason: invalid ? 'invalid' : 'denied',
+                });
+                return 'dead-letter' as const;
+            }
+            const released = yield* releaseEvent(registration, restore, event);
+            if (Exit.isFailure(released) || Option.isNone(released.value)) {
+                yield* settleClaim(services, claim, {
+                    state: 'dead-letter',
+                    reason: 'denied',
+                });
+                return 'dead-letter' as const;
+            }
+            const delivered = yield* deliverEvent(registration, restore, claim);
+            if (Exit.isSuccess(delivered) && Option.isSome(delivered.value)) {
+                yield* settleClaim(services, claim, { state: 'delivered' });
+                return 'delivered' as const;
+            }
+            return yield* settleUndelivered(registration, claim);
+        }
+    );
+
+/**
+ * Recheck live admission and the safe-default flag before obtaining durable work.
+ *
+ * @param registration - The registration to dispatch for.
+ * @returns The dispatch result, holding one delivery permit throughout.
+ */
+const dispatchOnce = (registration: HookRegistration) =>
+    registration.permits.withPermits(1)(
+        Effect.gen(
+            /** Recheck live admission and the safe-default flag before obtaining durable work. */ function* () {
+                // Disabled or drained registrations must not claim a row and consume its delivery attempt.
+                if (!(yield* Ref.get(registration.active))) return 'unloaded' as const;
+                if (
+                    !(yield* registration.services.flags.evaluate(hookFlag, {
+                        targetingKey: registration.declaration.pin.tenant,
+                    })).value
+                )
+                    return 'disabled' as const;
+                return yield* Effect.uninterruptibleMask(
+                    /** Keep claim/settlement atomic to interruption while allowing bounded external release and delivery to cancel. */ (
+                        restore
+                    ) => processClaim(registration, restore)
+                );
+            }
+        )
+    );
+
+/**
+ * Validate and pin one registration; its scope owns admission and drains in-flight delivery on release.
+ *
+ * @param services - The dispatcher's captured services.
+ * @param raw - The caller's declaration, detached by decoding.
+ * @param callback - The isolated callback for an executable target.
+ * @returns The scoped dispatch and drain capabilities.
+ */
+const registerHook = (services: HookServices, raw: HookDeclaration, callback?: Callback) =>
+    Effect.gen(
+        /** Detach caller declarations before publishing the scoped dispatch capability. */ function* () {
+            // Decoding copies the declaration: callers cannot change pins/policy after registration.
+            const declaration = yield* Schema.decodeUnknown(HookDeclaration)(raw).pipe(
+                Effect.mapError(
+                    /** Hide invalid declaration contents behind the bounded registration denial. */ () =>
+                        new HookDenied({ reason: 'invalid' })
+                )
+            );
+            Object.freeze(declaration.pin.owner);
+            Object.freeze(declaration.pin);
+            Object.freeze(declaration.capability);
+            Object.freeze(declaration.observations);
+            Object.freeze(declaration.profiles);
+            Object.freeze(declaration);
+            if ((declaration.target === 'executable') !== (callback !== undefined))
+                return yield* new HookDenied({ reason: 'invalid' });
+            const registration: HookRegistration = {
+                services,
+                declaration,
+                callback,
+                id: keyOf(declaration.pin),
+                active: yield* Ref.make(true),
+                permits: yield* Effect.makeSemaphore(declaration.concurrency),
+            };
+            const drain = drainRegistration(registration);
+            yield* Effect.acquireRelease(
+                publishRegistration(registration),
+                /** Stop admission and wait for every acquired delivery permit before removing this registration. */ () =>
+                    drain
+            );
+            return {
+                dispatch: workerSpan(
+                    dispatchOnce(registration),
+                    'hook.dispatch',
+                    /** Dispatch results already use the closed telemetry vocabulary. */ (result) => result
+                ),
+                drain,
+            };
+        }
+    );
+
 /** Dispatch-only: deliberately accepts no originating operation, transaction, raw inputs, results or key handles.
  * Nothing here runs in the decrypting/emergency path. Core stages sanitized facts after that path commits.
  * No lifecycle guards, veto, before hooks, or policy-extension registry exists.
@@ -116,233 +464,18 @@ export const HookDispatcherLive = Layer.effect(
     Effect.gen(
         /** Capture trusted services once and share the registration lock within this layer instance. */ function* () {
             // Registry ownership is local to this dispatcher; durable delivery ownership remains with the outbox lease.
-            const outbox = yield* HookOutbox;
-            const policy = yield* HookReleasePolicy;
-            const sink = yield* HookSink;
-            const flags = yield* Flags;
-            const entries = yield* Ref.make<ReadonlyMap<string, Ref.Ref<boolean>>>(new Map());
-            const registry = yield* Effect.makeSemaphore(1);
-            /** Persist the settlement under its validated claim identity and expose only a closed telemetry outcome. */
-            const settle = (claim: HookClaim, settlement: HookSettlement) =>
-                workerSpan(
-                    outbox.settle(claim, settlement),
-                    'hook.settle',
-                    /** Discard settlement details at the telemetry boundary. */ () => 'settled'
-                );
-            /** Validate and pin one registration; its scope owns admission and drains in-flight delivery on release. */
-            const register = (raw: HookDeclaration, callback?: Callback) =>
-                Effect.gen(
-                    /** Detach caller declarations before publishing the scoped dispatch capability. */ function* () {
-                        // Decoding copies the declaration: callers cannot change pins/policy after registration.
-                        const declaration = yield* Schema.decodeUnknown(HookDeclaration)(raw).pipe(
-                            Effect.mapError(
-                                /** Hide invalid declaration contents behind the bounded registration denial. */ () =>
-                                    new HookDenied({ reason: 'invalid' })
-                            )
-                        );
-                        Object.freeze(declaration.pin.owner);
-                        Object.freeze(declaration.pin);
-                        Object.freeze(declaration.capability);
-                        Object.freeze(declaration.observations);
-                        Object.freeze(declaration.profiles);
-                        Object.freeze(declaration);
-                        if ((declaration.target === 'executable') !== (callback !== undefined))
-                            return yield* new HookDenied({ reason: 'invalid' });
-                        const id = keyOf(declaration.pin);
-                        const active = yield* Ref.make(true);
-                        const permits = yield* Effect.makeSemaphore(declaration.concurrency);
-                        const drain = Ref.set(active, false).pipe(
-                            Effect.zipRight(
-                                permits.withPermits(declaration.concurrency)(
-                                    Ref.update(
-                                        entries,
-                                        /** Remove only this registration's ownership, never a newer replacement with the same pin. */ (
-                                            all
-                                        ) =>
-                                            all.get(id) !== active
-                                                ? all
-                                                : new Map(
-                                                      [...all].filter(
-                                                          /** Retain all registrations with a different exact pin. */ ([
-                                                              key
-                                                          ]) => key !== id
-                                                      )
-                                                  )
-                                    )
-                                )
-                            )
-                        );
-                        yield* Effect.acquireRelease(
-                            registry.withPermits(1)(
-                                Effect.gen(
-                                    /** Admit at most one live registration for the exact generation pin under the registry lock. */ function* () {
-                                        // The duplicate check and publication must share one permit to prevent concurrent duplicate owners.
-                                        if ((yield* Ref.get(entries)).has(id))
-                                            return yield* new HookDenied({ reason: 'duplicate' });
-                                        yield* Ref.update(
-                                            entries,
-                                            /** Publish a fresh map while retaining every unrelated registration. */ (
-                                                all
-                                            ) => new Map([...all, [id, active]])
-                                        );
-                                    }
-                                )
-                            ),
-                            /** Stop admission and wait for every acquired delivery permit before removing this registration. */ () =>
-                                drain
-                        );
-                        const dispatch = permits.withPermits(1)(
-                            Effect.gen(
-                                /** Recheck live admission and the safe-default flag before obtaining durable work. */ function* () {
-                                    // Disabled or drained registrations must not claim a row and consume its delivery attempt.
-                                    if (!(yield* Ref.get(active))) return 'unloaded' as const;
-                                    if (
-                                        !(yield* flags.evaluate(hookFlag, { targetingKey: declaration.pin.tenant }))
-                                            .value
-                                    )
-                                        return 'disabled' as const;
-                                    return yield* Effect.uninterruptibleMask(
-                                        /** Keep claim/settlement atomic to interruption while allowing bounded external release and delivery to cancel. */ (
-                                            restore
-                                        ) =>
-                                            Effect.gen(
-                                                /** Validate the leased fact, authorize its release, then settle the observed delivery outcome. */ function* () {
-                                                    const now = yield* Clock.currentTimeMillis;
-                                                    const leased = yield* workerSpan(
-                                                        outbox.claim(declaration, now),
-                                                        'hook.claim',
-                                                        /** Report lease presence only; never attach the claim or event to a span. */ (
-                                                            lease
-                                                        ) => (lease === undefined ? 'empty' : 'claimed')
-                                                    );
-                                                    if (leased === undefined) return 'empty' as const;
-                                                    const decoded = yield* Schema.decodeUnknown(HookClaim)(leased).pipe(
-                                                        Effect.either
-                                                    );
-                                                    // No validated lease identity exists: fail closed, never settle an invalid envelope.
-                                                    if (decoded._tag === 'Left') {
-                                                        return yield* new HookOutboxFailure({ reason: 'invalid' });
-                                                    }
-                                                    const claim = decoded.right;
-                                                    const event = claim.event;
-                                                    if ('identity' in event.projection)
-                                                        Object.freeze(event.projection.identity);
-                                                    Object.freeze(event.projection);
-                                                    Object.freeze(event);
-                                                    const protectedEvent =
-                                                        event.profile === 'restricted' ||
-                                                        event.profile === 'vault' ||
-                                                        event.operation !== 'ordinary';
-                                                    const invalid =
-                                                        keyOf(claim.pin) !== id ||
-                                                        event.tenant !== declaration.pin.tenant ||
-                                                        !declaration.observations.includes(event.projection.kind) ||
-                                                        !declaration.profiles.includes(event.profile) ||
-                                                        claim.attempt > declaration.maxAttempts;
-                                                    const forbidden =
-                                                        event.operation === 'decrypting' ||
-                                                        event.operation === 'emergency' ||
-                                                        (protectedEvent && declaration.target === 'executable') ||
-                                                        (event.operation === 'financial' &&
-                                                            declaration.capability.kind === 'additive');
-                                                    if (invalid || forbidden) {
-                                                        yield* settle(claim, {
-                                                            state: 'dead-letter',
-                                                            reason: invalid ? 'invalid' : 'denied',
-                                                        });
-                                                        return 'dead-letter' as const;
-                                                    }
-                                                    const released = yield* restore(
-                                                        Effect.suspend(
-                                                            /** Reauthorize this sanitized fact against current release policy rather than reuse producer authority. */ () =>
-                                                                policy.authorize(
-                                                                    declaration,
-                                                                    event,
-                                                                    hookReleaseRequirements(event)
-                                                                )
-                                                        )
-                                                    ).pipe(
-                                                        Effect.timeoutOption(declaration.timeoutMs),
-                                                        /** Observe the bounded release result without replacing its failure or timeout semantics. */ (
-                                                            effect
-                                                        ) =>
-                                                            workerSpan(
-                                                                effect,
-                                                                'hook.release',
-                                                                /** Distinguish a completed release check from its timeout without exposing policy data. */ (
-                                                                    result
-                                                                ) => Option.isSome(result) ? 'succeeded' : 'timeout'
-                                                            ),
-                                                        Effect.exit
-                                                    );
-                                                    if (Exit.isFailure(released) || Option.isNone(released.value)) {
-                                                        yield* settle(claim, {
-                                                            state: 'dead-letter',
-                                                            reason: 'denied'
-                                                        });
-                                                        return 'dead-letter' as const;
-                                                    }
-                                                    const delivered = yield* restore(
-                                                        Effect.suspend(
-                                                            /** Choose the trusted sink or explicitly supplied isolated callback only after release authorization succeeds. */ () =>
-                                                                callback === undefined
-                                                                    ? sink.deliver(
-                                                                          declaration,
-                                                                          event,
-                                                                          claim.idempotencyKey
-                                                                      )
-                                                                    : callback(event, claim.idempotencyKey)
-                                                        )
-                                                    ).pipe(
-                                                        Effect.timeoutOption(declaration.timeoutMs),
-                                                        /** Trace bounded delivery while preserving its Exit for durable retry/dead-letter settlement. */ (
-                                                            effect
-                                                        ) =>
-                                                            workerSpan(
-                                                                effect,
-                                                                'hook.deliver',
-                                                                /** Expose only whether delivery completed within its configured deadline. */ (
-                                                                    result
-                                                                ) => Option.isSome(result) ? 'succeeded' : 'timeout'
-                                                            ),
-                                                        Effect.exit
-                                                    );
-                                                    if (Exit.isSuccess(delivered) && Option.isSome(delivered.value)) {
-                                                        yield* settle(claim, { state: 'delivered' });
-                                                        return 'delivered' as const;
-                                                    }
-                                                    // Delivery may already have occurred before a failure/timeout; retries reuse its deduplication key.
-                                                    const settlement =
-                                                        claim.attempt >= declaration.maxAttempts
-                                                            ? {
-                                                                  state: 'dead-letter' as const,
-                                                                  reason: 'exhausted' as const
-                                                              }
-                                                            : {
-                                                                  state: 'retry' as const,
-                                                                  availableAt:
-                                                                      (yield* Clock.currentTimeMillis) +
-                                                                      declaration.retryDelayMs,
-                                                              };
-                                                    yield* settle(claim, settlement);
-                                                    return settlement.state;
-                                                }
-                                            )
-                                    );
-                                }
-                            )
-                        );
-                        return {
-                            dispatch: workerSpan(
-                                dispatch,
-                                'hook.dispatch',
-                                /** Dispatch results already use the closed telemetry vocabulary. */ (result) => result
-                            ),
-                            drain
-                        };
-                    }
-                );
-            return HookDispatcher.of({ register });
+            const services: HookServices = {
+                outbox: yield* HookOutbox,
+                policy: yield* HookReleasePolicy,
+                sink: yield* HookSink,
+                flags: yield* Flags,
+                entries: yield* Ref.make<ReadonlyMap<string, Ref.Ref<boolean>>>(new Map()),
+                registry: yield* Effect.makeSemaphore(1),
+            };
+            return HookDispatcher.of({
+                /** Validate and pin one registration; its scope owns admission and drains in-flight delivery on release. */
+                register: (raw, callback) => registerHook(services, raw, callback),
+            });
         }
     )
 );

@@ -248,455 +248,581 @@ const database = (dialect: Dialect) =>
         }
     );
 
+/** One synthetic fault injected at the product guard write. */
+type ProductFault =
+    'none' | 'conflict' | 'storage' | 'revoke-on-conflict' | 'flag-after-guard' | 'permission-after-guard';
+
+/** Create the live controls one product scenario flips; they stay outside SQL so a retried attempt keeps a revoked grant. */
+const productControls = Effect.gen(
+    /** Start enabled, permitted and unfaulted, with the first-guard race barrier still closed. */ function* () {
+        const enabled = yield* Ref.make(true);
+        const permitted = yield* Ref.make(true);
+        const rollback = yield* Ref.make(false);
+        const waiting = yield* Ref.make(0);
+        const guardWrites = yield* Ref.make(0);
+        const fault = yield* Ref.make<ProductFault>('none');
+        const barrier = yield* Deferred.make<void>();
+        return { enabled, permitted, rollback, waiting, guardWrites, fault, barrier };
+    }
+);
+/** Live product scenario controls shared by every adapter of one fixture. */
+type ProductControls = Effect.Effect.Success<typeof productControls>;
+/** The declared product and guard resources. */
+type ProductDeclarations = Effect.Effect.Success<typeof productResources>;
+
+/** Enable the product feature from the live control, retaining exact flag metadata. */
+const productFlags = ({ enabled }: ProductControls) =>
+    Layer.succeed(Flags, {
+        /** Live fixture control is not a production enablement. */
+        evaluate: (flag) =>
+            Ref.get(enabled).pipe(
+                Effect.map(
+                    /** Retain exact flag metadata. */ (value) => ({
+                        ...safeDefault(flag),
+                        value,
+                        fallback: false,
+                    })
+                )
+            ),
+    });
+
+/** Consult the current synthetic grant and let a hostile observer mutate only an independently asserted canary. */
+const productAuthority = ({ permitted }: ProductControls) =>
+    Layer.succeed(Authorizer, {
+        /** Consult the current synthetic grant rather than a session snapshot. */
+        canInvoke: (_who, action) =>
+            Ref.get(permitted).pipe(
+                Effect.flatMap(
+                    /** Revoke coarse permission without replacing the host/session. */ (value) =>
+                        value ? Effect.void : Effect.fail(new Forbidden({ action: action.name, reason: 'permission' }))
+                )
+            ),
+        /** A policy observer must not be able to rewrite the handler's private input by retaining its target. */
+        check: (_who, _action, target) =>
+            Effect.sync(
+                /** Simulate a mutating adapter only for an independently asserted canary. */ () => {
+                    // This catches nested handler aliases even if the common host isolates its earlier policy checks.
+                    if (Schema.is(CreateProduct.input)(target) && target.product.sku === 'ISOLATED')
+                        Reflect.set(target.product, 'sku', 'MUTATED');
+                }
+            ),
+    });
+
+/**
+ * Hold the first two PostgreSQL guard readers at one barrier so both observe absence before either initializes it.
+ *
+ * @param c - The live scenario controls.
+ * @returns An effect that counts this reader and waits for its partner when it is one of the first two.
+ */
+const raceGuardRead = (c: ProductControls) =>
+    Effect.gen(
+        /** SQLite BEGIN IMMEDIATE precludes this barrier and already serializes the two fibers. */ function* () {
+            const n = yield* Ref.updateAndGet(
+                c.waiting,
+                /** Count guard reads across both independently registered hosts. */ (value) => value + 1
+            );
+            if (n === 2) yield* Deferred.succeed(c.barrier, undefined);
+            if (n <= 2) yield* Deferred.await(c.barrier);
+        }
+    );
+
+/**
+ * Before the real guard write, count the attempt and inject any retry fault that precedes CAS.
+ *
+ * @param c - The live scenario controls.
+ * @param mode - The fault selected for this attempt.
+ * @returns An effect that fails with the synthetic guard failure for conflict and storage faults.
+ */
+const beforeGuardWrite = (c: ProductControls, mode: ProductFault) =>
+    Effect.gen(
+        /** Count the observable retry budget, then revoke or fail exactly as the selected fault requires. */ function* () {
+            yield* Ref.update(
+                c.guardWrites,
+                /** Count the observable retry budget, not implementation helper calls. */ (n) => n + 1
+            );
+            if (mode === 'revoke-on-conflict') yield* Ref.set(c.permitted, false);
+            if (mode === 'conflict' || mode === 'revoke-on-conflict' || mode === 'storage')
+                return yield* Effect.fail(
+                    new ResourceFailure({
+                        reason: mode === 'storage' ? 'storage' : 'conflict',
+                        detail: 'Synthetic guard failure',
+                    })
+                );
+        }
+    );
+
+/**
+ * After the real guard write, apply the selected live revocation so rollback, not refusal, is exercised.
+ *
+ * @param c - The live scenario controls.
+ * @param mode - The fault selected for this attempt.
+ * @returns An effect that flips the matching control.
+ */
+const afterGuardWrite = (c: ProductControls, mode: ProductFault) =>
+    Effect.gen(
+        /** Revoke only after the guard row is really written. */ function* () {
+            if (mode === 'flag-after-guard') yield* Ref.set(c.enabled, false);
+            if (mode === 'permission-after-guard') yield* Ref.set(c.permitted, false);
+        }
+    );
+
+/**
+ * Wrap the real SQL provider with race coordination and fault injection, keeping every real read and write.
+ *
+ * @param base - The real resource provider.
+ * @param declarations - The declared product resources whose guard and products are targeted.
+ * @param c - The live scenario controls.
+ * @param race - Whether this host takes part in the PostgreSQL first-guard race.
+ * @returns A provider whose driver still performs every real read and write.
+ */
+const faultingProvider = (
+    base: ResourceProvider,
+    declarations: ProductDeclarations,
+    c: ProductControls,
+    race: boolean
+): ResourceProvider => ({
+    ...base,
+    driver: {
+        ...base.driver,
+        /** Preserve real database reads while coordinating first initialization only. */
+        get: (resource: string, key: string) =>
+            base.driver.get(resource, key).pipe(
+                Effect.tap(
+                    /** Force two first-guard reads to see absence before either PostgreSQL transaction initializes it. */ () =>
+                        Effect.gen(
+                            /** Coordinate only the racing PostgreSQL guard reads. */ function* () {
+                                // Coordinate absent reads explicitly; a timer-dependent race could miss unsafe initialization.
+                                if (!race || resource !== declarations.guard.id) return;
+                                yield* raceGuardRead(c);
+                            }
+                        )
+                )
+            ),
+        /** Write real retained state before optional synthetic post-write failure. */
+        write: (resource, key, revision, value) =>
+            Effect.gen(
+                /** Inject only at the provider port; all successful writes and transaction rollback remain real SQL. */ function* () {
+                    // Retry faults precede CAS; rollback faults follow actual product/history writes.
+                    const mode = yield* Ref.get(c.fault);
+                    if (resource.id === declarations.guard.id) yield* beforeGuardWrite(c, mode);
+                    const written = yield* base.driver.write(resource, key, revision, value);
+                    if (resource.id === declarations.guard.id) yield* afterGuardWrite(c, mode);
+                    if (resource.id === declarations.products.id && (yield* Ref.get(c.rollback)))
+                        return yield* Effect.fail(
+                            new ResourceFailure({
+                                reason: 'storage',
+                                detail: 'Synthetic post-write outage',
+                            })
+                        );
+                    return written;
+                }
+            ),
+    },
+});
+
+/** Unlike the test harness's readable digest, durable receipts must not retain raw private input. */
+const privateDigest = Layer.succeed(InputDigest, {
+    /** Use a deterministic one-way digest for this real-persistence fixture. */
+    digest: (canonical) =>
+        Effect.sync(
+            /** Use a deterministic one-way digest for this real-persistence fixture. */ () =>
+                createHash('sha256').update(canonical).digest('hex')
+        ),
+});
+
+/**
+ * Collect what every independently registered host of one scenario shares.
+ *
+ * @param dialect - The SQL dialect under test.
+ * @param declarations - The declared product resources.
+ * @param c - The live scenario controls.
+ * @returns The shared host environment, with one flag and authority layer for every host.
+ */
+const productEnv = (dialect: Dialect, declarations: ProductDeclarations, c: ProductControls) => ({
+    dialect,
+    declarations,
+    definitions: [declarations.products, declarations.guard],
+    c,
+    flags: productFlags(c),
+    authority: productAuthority(c),
+});
+/** The shared host environment of one product scenario. */
+type ProductEnv = ReturnType<typeof productEnv>;
+
+/**
+ * Build an independently registered host on one routed provider; PostgreSQL connections may race, SQLite's one client serializes.
+ *
+ * @param env - The shared host environment.
+ * @param sql - The SQL client of this tenant's private database.
+ * @param who - The synthetic caller whose tenant the host serves.
+ * @param inject - Whether this host takes part in the PostgreSQL first-guard race.
+ * @returns An effect producing the registered host and its Resources service.
+ */
+const productHost = (env: ProductEnv, sql: typeof SqlClient.SqlClient.Service, who = caller, inject = false) =>
+    Effect.gen(
+        /** Install the exact same product definitions in each synthetic tenant's private database. */ function* () {
+            // Independent hosts share durable state, not an in-memory product map or runtime lock.
+            const { dialect, declarations, definitions, c, flags, authority } = env;
+            yield* migrateResources(dialect, who.tenant, definitions, {
+                kind: 'additive',
+                restartRequired: false,
+                retainedGenerations: 0,
+            }).pipe(Effect.provideService(SqlClient.SqlClient, sql));
+            const base = yield* resourceProvider(
+                dialect,
+                who.tenant,
+                { key: { module: 'inventory.sql', instance: 'primary' }, version: '1.0.0' },
+                definitions
+            ).pipe(Effect.provideService(SqlClient.SqlClient, sql));
+            const provider = faultingProvider(base, declarations, c, inject && dialect === 'postgres');
+            const resources = Context.get(
+                yield* Layer.build(
+                    resourceRuntime(
+                        provider,
+                        /** Fixture policy leaves built-in tenant checks intact. */ () => Effect.void
+                    )
+                ),
+                Resources
+            );
+            const fixture = yield* makeTestOnlyHarness(who);
+            const persistence = durable.pipe(
+                Layer.provide(Layer.succeed(Storage, provider.storage)),
+                Layer.provide(Layer.succeed(CurrentTenant, { id: who.tenant }))
+            );
+            const services = Layer.mergeAll(
+                fixture.TestOnly,
+                persistence,
+                flags,
+                authority,
+                privateDigest,
+                Layer.succeed(IdentityResolver, {
+                    /** Preserve synthetic presented identities so the product's routed-tenant guard, not harness substitution, decides isolation. */
+                    resolve: (presented) => Effect.succeed(presented),
+                })
+            );
+            const context = yield* Layer.build(services);
+            const module = yield* productModule.pipe(
+                Effect.provide(context),
+                Effect.provideService(Resources, resources),
+                Effect.provideService(CurrentTenant, { id: who.tenant })
+            );
+            const host = Context.get(yield* Layer.build(ActionHostLive.pipe(Layer.provide(services))), ActionHost);
+            yield* host.register(module);
+            return { host, resources };
+        }
+    );
+
+/** Supply trusted fixture scope for retained-state assertions, not product requests. */
+const scope = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+    effect.pipe(Effect.provideService(Caller, caller), Effect.provideService(CurrentTenant, { id: caller.tenant }));
+
+/** Base product fields every scenario varies from. */
+const fields = {
+    name: 'Synthetic product',
+    sku: 'AV-1',
+    category: 'cables',
+    tracking: 'bulk',
+    unit: 'each',
+};
+
+/**
+ * Build one scenario's database, controls and two racing hosts over the same durable state.
+ *
+ * @param dialect - The SQL dialect under test.
+ * @returns An effect producing the scenario fixture.
+ */
+const productSetup = (dialect: Dialect) =>
+    Effect.gen(
+        /** Build fresh controls and two independently registered hosts over one database. */ function* () {
+            // Fault controls live outside SQL rollback so a revoked grant stays revoked when an attempt retries.
+            const db = yield* database(dialect);
+            const declarations = yield* productResources;
+            const c = yield* productControls;
+            const env = productEnv(dialect, declarations, c);
+            const first = yield* productHost(env, db.sql, caller, true);
+            const second = yield* productHost(env, db.sql, caller, true);
+            let key = 100;
+            /** Mutations use unique idempotency keys so application conflicts cannot be concealed by receipt replay. */
+            const invoke = (host: typeof ActionHost.Service, action: string, input: JsonValue, who = caller) =>
+                host.invoke(action, input, { idempotencyKey: id(key++) }).pipe(Effect.provideService(Caller, who));
+            return { dialect, db, declarations, c, env, first, second, invoke };
+        }
+    );
+/** The full product fixture one scenario drives. */
+type ProductFixture = Effect.Effect.Success<ReturnType<typeof productSetup>>;
+
+/**
+ * Race two first creations, then revise, archive and page the surviving products.
+ *
+ * @param f - The scenario fixture.
+ * @returns An effect producing the race winner.
+ */
+const raceReviseAndList = (f: ProductFixture) =>
+    Effect.gen(
+        /** Exactly one case-insensitively duplicate SKU wins; later revisions follow optimistic concurrency. */ function* () {
+            const { dialect, c, first, second, invoke } = f;
+            const raced = yield* Effect.all(
+                [
+                    Effect.either(invoke(first.host, CreateProduct.name, { id: id(20), product: fields })),
+                    Effect.either(
+                        invoke(second.host, CreateProduct.name, {
+                            id: id(21),
+                            product: { ...fields, sku: 'av-1' },
+                        })
+                    ),
+                ],
+                { concurrency: 2 }
+            );
+            const successes = raced.filter(Either.isRight);
+            expect(successes).toHaveLength(1);
+            expect(yield* Ref.get(c.guardWrites)).toBe(dialect === 'postgres' ? 3 : 2);
+            expect(
+                raced
+                    .filter(Either.isLeft)
+                    .map(/** Public failures expose no competing private SKU or identity. */ (result) => result.left)
+            ).toMatchObject([{ _tag: 'ActionFailed', error: { _tag: 'DuplicateSku' } }]);
+            const winner = yield* Schema.decodeUnknown(Product)(successes[0]?.right);
+            expect(winner.revision).toBe(1);
+            const renamed = yield* invoke(first.host, UpdateProduct.name, {
+                id: winner.id,
+                revision: 1,
+                product: { ...fields, sku: 'NEW-2' },
+            });
+            expect(renamed).toMatchObject({ revision: 2, sku: 'NEW-2' });
+            expect(yield* invoke(first.host, CreateProduct.name, { id: id(22), product: fields })).toMatchObject({
+                revision: 1,
+                sku: 'AV-1',
+            });
+            expect(
+                yield* Effect.flip(
+                    invoke(first.host, UpdateProduct.name, {
+                        id: id(22),
+                        revision: 1,
+                        product: { ...fields, sku: 'new-2' },
+                    })
+                )
+            ).toMatchObject({ _tag: 'ActionFailed', error: { _tag: 'DuplicateSku' } });
+            expect(yield* invoke(first.host, GetProduct.name, { id: id(22) })).toMatchObject({
+                revision: 1,
+                sku: 'AV-1',
+            });
+            expect(
+                yield* Effect.flip(
+                    invoke(first.host, UpdateProduct.name, { id: winner.id, revision: 1, product: fields })
+                )
+            ).toMatchObject({ error: { _tag: 'RevisionConflict' } });
+            expect(yield* invoke(first.host, ArchiveProduct.name, { id: winner.id, revision: 2 })).toMatchObject({
+                revision: 3,
+                archived: true,
+            });
+            expect(
+                yield* Effect.flip(
+                    invoke(first.host, CreateProduct.name, { id: id(23), product: { ...fields, sku: 'new-2' } })
+                )
+            ).toMatchObject({ error: { _tag: 'DuplicateSku' } });
+            expect(
+                yield* Effect.flip(
+                    invoke(first.host, UpdateProduct.name, { id: winner.id, revision: 3, product: fields })
+                )
+            ).toMatchObject({ error: { _tag: 'ProductArchived' } });
+            expect(yield* invoke(first.host, ListProducts.name, { limit: 100, includeArchived: false })).toMatchObject({
+                products: [{ id: id(22) }],
+                next: null,
+            });
+            expect(yield* invoke(first.host, ListProducts.name, { limit: 1, includeArchived: false })).toEqual({
+                products: [],
+                next: winner.id,
+            });
+            expect(
+                yield* invoke(first.host, ListProducts.name, {
+                    limit: 1,
+                    includeArchived: false,
+                    after: winner.id,
+                    category: 'cables',
+                })
+            ).toMatchObject({ products: [{ id: id(22) }], next: id(22) });
+            expect(
+                yield* invoke(first.host, ListProducts.name, {
+                    limit: 1,
+                    includeArchived: false,
+                    after: id(22),
+                    category: 'cables',
+                })
+            ).toEqual({ products: [], next: null });
+            expect(
+                yield* invoke(first.host, ListProducts.name, {
+                    limit: 100,
+                    includeArchived: true,
+                    category: 'missing',
+                })
+            ).toEqual({ products: [], next: null });
+            return winner;
+        }
+    );
+
+/**
+ * Prove post-write outages and every guard fault roll back atomically, live policy still refuses, and state survives a reopen.
+ *
+ * @param f - The scenario fixture.
+ * @param winner - The archived race winner.
+ * @returns An effect running the assertions.
+ */
+const rollbackFaultsAndReopen = (f: ProductFixture, winner: Product) =>
+    Effect.gen(
+        /** Each fault leaves the guard unchanged and the candidate absent. */ function* () {
+            const { db, declarations, c, env, first, invoke } = f;
+            const guardBefore = yield* scope(first.resources.query(declarations.guard, { limit: 1 }));
+            yield* Ref.set(c.rollback, true);
+            expect(
+                yield* Effect.flip(
+                    invoke(first.host, CreateProduct.name, {
+                        id: id(24),
+                        product: { ...fields, sku: 'ROLLBACK' },
+                    })
+                )
+            ).toMatchObject({ error: { _tag: 'ProductUnavailable' } });
+            yield* Ref.set(c.rollback, false);
+            expect(yield* scope(first.resources.query(declarations.guard, { limit: 1 }))).toEqual(guardBefore);
+            expect(yield* Effect.flip(invoke(first.host, GetProduct.name, { id: id(24) }))).toMatchObject({
+                error: { _tag: 'ProductNotFound' },
+            });
+            let failedId = 30;
+            for (const [mode, attempts] of [
+                ['conflict', 4],
+                ['storage', 1],
+                ['revoke-on-conflict', 1],
+                ['flag-after-guard', 1],
+                ['permission-after-guard', 1],
+            ] as const) {
+                const candidate = id(failedId++);
+                const before = yield* Ref.get(c.guardWrites);
+                yield* Ref.set(c.fault, mode);
+                expect(
+                    yield* Effect.flip(
+                        invoke(first.host, CreateProduct.name, {
+                            id: candidate,
+                            product: { ...fields, sku: `FAIL-${mode}` },
+                        })
+                    )
+                ).toMatchObject({ error: { _tag: 'ProductUnavailable' } });
+                expect((yield* Ref.get(c.guardWrites)) - before).toBe(attempts);
+                yield* Ref.set(c.fault, 'none');
+                yield* Ref.set(c.enabled, true);
+                yield* Ref.set(c.permitted, true);
+                expect(yield* scope(first.resources.query(declarations.guard, { limit: 1 }))).toEqual(guardBefore);
+                expect(yield* Effect.flip(invoke(first.host, GetProduct.name, { id: candidate }))).toMatchObject({
+                    error: { _tag: 'ProductNotFound' },
+                });
+            }
+            expect(
+                yield* invoke(first.host, CreateProduct.name, {
+                    id: id(40),
+                    product: { ...fields, sku: 'ISOLATED' },
+                })
+            ).toMatchObject({ sku: 'ISOLATED' });
+            yield* Ref.set(c.enabled, false);
+            expect(yield* Effect.flip(invoke(first.host, GetProduct.name, { id: winner.id }))).toMatchObject({
+                _tag: 'Unavailable',
+            });
+            yield* Ref.set(c.enabled, true);
+            yield* Ref.set(c.permitted, false);
+            expect(yield* Effect.flip(invoke(first.host, GetProduct.name, { id: winner.id }))).toMatchObject({
+                _tag: 'Forbidden',
+            });
+            yield* Ref.set(c.permitted, true);
+            const reopened = yield* productHost(env, Context.get(yield* Layer.build(db.open()), SqlClient.SqlClient));
+            expect(yield* invoke(reopened.host, GetProduct.name, { id: winner.id })).toMatchObject({
+                revision: 3,
+                archived: true,
+                sku: 'NEW-2',
+            });
+        }
+    );
+
+/**
+ * Prove another tenant's database and caller can neither see nor overwrite this tenant's products, and receipts stay private.
+ *
+ * @param f - The scenario fixture.
+ * @param winner - The archived race winner.
+ * @returns An effect running the assertions.
+ */
+const foreignTenantAndReceipts = (f: ProductFixture, winner: Product) =>
+    Effect.gen(
+        /** A routed foreign caller is refused on this tenant's host and isolated on its own. */ function* () {
+            const { dialect, db, env, first, invoke } = f;
+            const otherDb = yield* database(dialect);
+            const other = { ...caller, tenant: TenantId.make(id(99)) };
+            const otherHost = yield* productHost(env, otherDb.sql, other);
+            expect(yield* Effect.flip(invoke(otherHost.host, GetProduct.name, { id: winner.id }, other))).toMatchObject(
+                { error: { _tag: 'ProductNotFound' } }
+            );
+            expect(
+                yield* invoke(otherHost.host, ListProducts.name, { limit: 100, includeArchived: true }, other)
+            ).toEqual({ products: [], next: null });
+            expect(
+                yield* Effect.flip(
+                    invoke(
+                        otherHost.host,
+                        UpdateProduct.name,
+                        {
+                            id: id(22),
+                            revision: 1,
+                            product: fields,
+                        },
+                        other
+                    )
+                )
+            ).toMatchObject({ error: { _tag: 'ProductNotFound' } });
+            expect(
+                yield* invoke(
+                    otherHost.host,
+                    CreateProduct.name,
+                    {
+                        id: id(22),
+                        product: { ...fields, name: 'Other tenant product' },
+                    },
+                    other
+                )
+            ).toMatchObject({ sku: 'AV-1', revision: 1, name: 'Other tenant product' });
+            expect(yield* invoke(first.host, GetProduct.name, { id: id(22) })).toMatchObject({
+                name: 'Synthetic product',
+                revision: 1,
+            });
+            expect((yield* Effect.either(invoke(first.host, GetProduct.name, { id: winner.id }, other)))._tag).toBe(
+                'Left'
+            );
+            expect(
+                (yield* Effect.either(
+                    invoke(
+                        first.host,
+                        UpdateProduct.name,
+                        { id: id(22), revision: 1, product: { ...fields, name: 'Foreign overwrite' } },
+                        other
+                    )
+                ))._tag
+            ).toBe('Left');
+            expect(yield* invoke(first.host, GetProduct.name, { id: id(22) })).toMatchObject({
+                name: 'Synthetic product',
+                revision: 1,
+            });
+            const receipts = yield* db.sql`SELECT receipt FROM action_receipt`;
+            expect(receipts.length).toBeGreaterThan(0);
+            const auditText = JSON.stringify(receipts);
+            for (const privateValue of ['Synthetic product', 'ISOLATED', 'NEW-2', 'AV-1'])
+                expect(auditText).not.toContain(privateValue);
+        }
+    );
+
 for (const dialect of ['sqlite', 'postgres'] as const) {
     it.scopedLive(
         `private product actions persist atomically with tenant isolation and current policy: ${dialect}`,
         /** Exercise actual common-host invocation over real providers, never handlers invoked directly. */ () =>
             Effect.gen(
                 /** Keep failures observable through the public wire result while inspecting retained resource state for atomicity. */ function* () {
-                    // Fault controls live outside SQL rollback so a revoked grant stays revoked when an attempt retries.
-                    const db = yield* database(dialect);
-                    const declarations = yield* productResources;
-                    const definitions = [declarations.products, declarations.guard];
-                    const enabled = yield* Ref.make(true);
-                    const permitted = yield* Ref.make(true);
-                    const rollback = yield* Ref.make(false);
-                    const waiting = yield* Ref.make(0);
-                    const guardWrites = yield* Ref.make(0);
-                    const fault = yield* Ref.make<
-                        | 'none'
-                        | 'conflict'
-                        | 'storage'
-                        | 'revoke-on-conflict'
-                        | 'flag-after-guard'
-                        | 'permission-after-guard'
-                    >('none');
-                    const barrier = yield* Deferred.make<void>();
-                    const flags = Layer.succeed(Flags, {
-                        /** Live fixture control is not a production enablement. */
-                        evaluate: (flag) =>
-                            Ref.get(enabled).pipe(
-                                Effect.map(
-                                    /** Retain exact flag metadata. */ (value) => ({
-                                        ...safeDefault(flag),
-                                        value,
-                                        fallback: false,
-                                    })
-                                )
-                            ),
-                    });
-                    const authority = Layer.succeed(Authorizer, {
-                        /** Consult the current synthetic grant rather than a session snapshot. */
-                        canInvoke: (_who, action) =>
-                            Ref.get(permitted).pipe(
-                                Effect.flatMap(
-                                    /** Revoke coarse permission without replacing the host/session. */ (value) =>
-                                        value
-                                            ? Effect.void
-                                            : Effect.fail(new Forbidden({ action: action.name, reason: 'permission' }))
-                                )
-                            ),
-                        /** A policy observer must not be able to rewrite the handler's private input by retaining its target. */
-                        check: (_who, _action, target) =>
-                            Effect.sync(
-                                /** Simulate a mutating adapter only for an independently asserted canary. */ () => {
-                                    // This catches nested handler aliases even if the common host isolates its earlier policy checks.
-                                    if (Schema.is(CreateProduct.input)(target) && target.product.sku === 'ISOLATED')
-                                        Reflect.set(target.product, 'sku', 'MUTATED');
-                                }
-                            ),
-                    });
-                    /** Build independently registered hosts on one routed provider; PostgreSQL connections may race, SQLite's one client serializes. */
-                    const hostFor = (sql: typeof SqlClient.SqlClient.Service, who = caller, inject = false) =>
-                        Effect.gen(
-                            /** Install the exact same product definitions in each synthetic tenant's private database. */ function* () {
-                                // Independent hosts share durable state, not an in-memory product map or runtime lock.
-                                yield* migrateResources(dialect, who.tenant, definitions, {
-                                    kind: 'additive',
-                                    restartRequired: false,
-                                    retainedGenerations: 0,
-                                }).pipe(Effect.provideService(SqlClient.SqlClient, sql));
-                                const base = yield* resourceProvider(
-                                    dialect,
-                                    who.tenant,
-                                    { key: { module: 'inventory.sql', instance: 'primary' }, version: '1.0.0' },
-                                    definitions
-                                ).pipe(Effect.provideService(SqlClient.SqlClient, sql));
-                                const provider: ResourceProvider = {
-                                    ...base,
-                                    driver: {
-                                        ...base.driver,
-                                        /** Preserve real database reads while coordinating first initialization only. */
-                                        get: (resource: string, key: string) =>
-                                            base.driver.get(resource, key).pipe(
-                                                Effect.tap(
-                                                    /** Force two first-guard reads to see absence before either PostgreSQL transaction initializes it. */ () =>
-                                                        Effect.gen(
-                                                            /** SQLite BEGIN IMMEDIATE precludes this barrier and already serializes the two fibers. */ function* () {
-                                                                // Coordinate absent reads explicitly; a timer-dependent race could miss unsafe initialization.
-                                                                if (
-                                                                    !inject ||
-                                                                    dialect !== 'postgres' ||
-                                                                    resource !== declarations.guard.id
-                                                                )
-                                                                    return;
-                                                                const n = yield* Ref.updateAndGet(
-                                                                    waiting,
-                                                                    /** Count guard reads across both independently registered hosts. */ (
-                                                                        value
-                                                                    ) => value + 1
-                                                                );
-                                                                if (n === 2)
-                                                                    yield* Deferred.succeed(barrier, undefined);
-                                                                if (n <= 2) yield* Deferred.await(barrier);
-                                                            }
-                                                        )
-                                                )
-                                            ),
-                                        /** Write real retained state before optional synthetic post-write failure. */
-                                        write: (resource, key, revision, value) =>
-                                            Effect.gen(
-                                                /** Inject only at the provider port; all successful writes and transaction rollback remain real SQL. */ function* () {
-                                                    // Retry faults precede CAS; rollback faults follow actual product/history writes.
-                                                    const mode = yield* Ref.get(fault);
-                                                    if (resource.id === declarations.guard.id) {
-                                                        yield* Ref.update(
-                                                            guardWrites,
-                                                            /** Count the observable retry budget, not implementation helper calls. */ (
-                                                                n
-                                                            ) => n + 1
-                                                        );
-                                                        if (mode === 'revoke-on-conflict')
-                                                            yield* Ref.set(permitted, false);
-                                                        if (
-                                                            mode === 'conflict' ||
-                                                            mode === 'revoke-on-conflict' ||
-                                                            mode === 'storage'
-                                                        )
-                                                            return yield* Effect.fail(
-                                                                new ResourceFailure({
-                                                                    reason: mode === 'storage' ? 'storage' : 'conflict',
-                                                                    detail: 'Synthetic guard failure',
-                                                                })
-                                                            );
-                                                    }
-                                                    const written = yield* base.driver.write(
-                                                        resource,
-                                                        key,
-                                                        revision,
-                                                        value
-                                                    );
-                                                    if (resource.id === declarations.guard.id) {
-                                                        if (mode === 'flag-after-guard') yield* Ref.set(enabled, false);
-                                                        if (mode === 'permission-after-guard')
-                                                            yield* Ref.set(permitted, false);
-                                                    }
-                                                    if (
-                                                        resource.id === declarations.products.id &&
-                                                        (yield* Ref.get(rollback))
-                                                    )
-                                                        return yield* Effect.fail(
-                                                            new ResourceFailure({
-                                                                reason: 'storage',
-                                                                detail: 'Synthetic post-write outage',
-                                                            })
-                                                        );
-                                                    return written;
-                                                }
-                                            ),
-                                    },
-                                };
-                                const resources = Context.get(
-                                    yield* Layer.build(
-                                        resourceRuntime(
-                                            provider,
-                                            /** Fixture policy leaves built-in tenant checks intact. */ () =>
-                                                Effect.void
-                                        )
-                                    ),
-                                    Resources
-                                );
-                                const fixture = yield* makeTestOnlyHarness(who);
-                                const persistence = durable.pipe(
-                                    Layer.provide(Layer.succeed(Storage, provider.storage)),
-                                    Layer.provide(Layer.succeed(CurrentTenant, { id: who.tenant }))
-                                );
-                                const digest = Layer.succeed(InputDigest, {
-                                    /** Unlike the test harness's readable digest, durable receipts must not retain raw private input. */
-                                    digest: (canonical) =>
-                                        Effect.sync(
-                                            /** Use a deterministic one-way digest for this real-persistence fixture. */ () =>
-                                                createHash('sha256').update(canonical).digest('hex')
-                                        ),
-                                });
-                                const services = Layer.mergeAll(
-                                    fixture.TestOnly,
-                                    persistence,
-                                    flags,
-                                    authority,
-                                    digest,
-                                    Layer.succeed(IdentityResolver, {
-                                        /** Preserve synthetic presented identities so the product's routed-tenant guard, not harness substitution, decides isolation. */
-                                        resolve: (presented) => Effect.succeed(presented),
-                                    })
-                                );
-                                const context = yield* Layer.build(services);
-                                const module = yield* productModule.pipe(
-                                    Effect.provide(context),
-                                    Effect.provideService(Resources, resources),
-                                    Effect.provideService(CurrentTenant, { id: who.tenant })
-                                );
-                                const host = Context.get(
-                                    yield* Layer.build(ActionHostLive.pipe(Layer.provide(services))),
-                                    ActionHost
-                                );
-                                yield* host.register(module);
-                                return { host, resources };
-                            }
-                        );
-                    const first = yield* hostFor(db.sql, caller, true);
-                    const second = yield* hostFor(db.sql, caller, true);
-                    let key = 100;
-                    /** Mutations use unique idempotency keys so application conflicts cannot be concealed by receipt replay. */
-                    const invoke = (host: typeof ActionHost.Service, action: string, input: JsonValue, who = caller) =>
-                        host
-                            .invoke(action, input, { idempotencyKey: id(key++) })
-                            .pipe(Effect.provideService(Caller, who));
-                    const fields = {
-                        name: 'Synthetic product',
-                        sku: 'AV-1',
-                        category: 'cables',
-                        tracking: 'bulk',
-                        unit: 'each',
-                    };
-                    const raced = yield* Effect.all(
-                        [
-                            Effect.either(invoke(first.host, CreateProduct.name, { id: id(20), product: fields })),
-                            Effect.either(
-                                invoke(second.host, CreateProduct.name, {
-                                    id: id(21),
-                                    product: { ...fields, sku: 'av-1' },
-                                })
-                            ),
-                        ],
-                        { concurrency: 2 }
-                    );
-                    const successes = raced.filter(Either.isRight);
-                    expect(successes).toHaveLength(1);
-                    expect(yield* Ref.get(guardWrites)).toBe(dialect === 'postgres' ? 3 : 2);
-                    expect(
-                        raced
-                            .filter(Either.isLeft)
-                            .map(
-                                /** Public failures expose no competing private SKU or identity. */ (result) =>
-                                    result.left
-                            )
-                    ).toMatchObject([{ _tag: 'ActionFailed', error: { _tag: 'DuplicateSku' } }]);
-                    const winner = yield* Schema.decodeUnknown(Product)(successes[0]?.right);
-                    expect(winner.revision).toBe(1);
-                    const renamed = yield* invoke(first.host, UpdateProduct.name, {
-                        id: winner.id,
-                        revision: 1,
-                        product: { ...fields, sku: 'NEW-2' },
-                    });
-                    expect(renamed).toMatchObject({ revision: 2, sku: 'NEW-2' });
-                    expect(
-                        yield* invoke(first.host, CreateProduct.name, { id: id(22), product: fields })
-                    ).toMatchObject({ revision: 1, sku: 'AV-1' });
-                    expect(
-                        yield* Effect.flip(
-                            invoke(first.host, UpdateProduct.name, {
-                                id: id(22),
-                                revision: 1,
-                                product: { ...fields, sku: 'new-2' },
-                            })
-                        )
-                    ).toMatchObject({ _tag: 'ActionFailed', error: { _tag: 'DuplicateSku' } });
-                    expect(yield* invoke(first.host, GetProduct.name, { id: id(22) })).toMatchObject({
-                        revision: 1,
-                        sku: 'AV-1',
-                    });
-                    expect(
-                        yield* Effect.flip(
-                            invoke(first.host, UpdateProduct.name, { id: winner.id, revision: 1, product: fields })
-                        )
-                    ).toMatchObject({ error: { _tag: 'RevisionConflict' } });
-                    expect(
-                        yield* invoke(first.host, ArchiveProduct.name, { id: winner.id, revision: 2 })
-                    ).toMatchObject({ revision: 3, archived: true });
-                    expect(
-                        yield* Effect.flip(
-                            invoke(first.host, CreateProduct.name, { id: id(23), product: { ...fields, sku: 'new-2' } })
-                        )
-                    ).toMatchObject({ error: { _tag: 'DuplicateSku' } });
-                    expect(
-                        yield* Effect.flip(
-                            invoke(first.host, UpdateProduct.name, { id: winner.id, revision: 3, product: fields })
-                        )
-                    ).toMatchObject({ error: { _tag: 'ProductArchived' } });
-                    expect(
-                        yield* invoke(first.host, ListProducts.name, { limit: 100, includeArchived: false })
-                    ).toMatchObject({ products: [{ id: id(22) }], next: null });
-                    expect(yield* invoke(first.host, ListProducts.name, { limit: 1, includeArchived: false })).toEqual({
-                        products: [],
-                        next: winner.id,
-                    });
-                    expect(
-                        yield* invoke(first.host, ListProducts.name, {
-                            limit: 1,
-                            includeArchived: false,
-                            after: winner.id,
-                            category: 'cables',
-                        })
-                    ).toMatchObject({ products: [{ id: id(22) }], next: id(22) });
-                    expect(
-                        yield* invoke(first.host, ListProducts.name, {
-                            limit: 1,
-                            includeArchived: false,
-                            after: id(22),
-                            category: 'cables',
-                        })
-                    ).toEqual({ products: [], next: null });
-                    expect(
-                        yield* invoke(first.host, ListProducts.name, {
-                            limit: 100,
-                            includeArchived: true,
-                            category: 'missing',
-                        })
-                    ).toEqual({ products: [], next: null });
-                    /** Supply trusted fixture scope for retained-state assertions, not product requests. */
-                    const scope = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
-                        effect.pipe(
-                            Effect.provideService(Caller, caller),
-                            Effect.provideService(CurrentTenant, { id: caller.tenant })
-                        );
-                    const guardBefore = yield* scope(first.resources.query(declarations.guard, { limit: 1 }));
-                    yield* Ref.set(rollback, true);
-                    expect(
-                        yield* Effect.flip(
-                            invoke(first.host, CreateProduct.name, {
-                                id: id(24),
-                                product: { ...fields, sku: 'ROLLBACK' },
-                            })
-                        )
-                    ).toMatchObject({ error: { _tag: 'ProductUnavailable' } });
-                    yield* Ref.set(rollback, false);
-                    expect(yield* scope(first.resources.query(declarations.guard, { limit: 1 }))).toEqual(guardBefore);
-                    expect(yield* Effect.flip(invoke(first.host, GetProduct.name, { id: id(24) }))).toMatchObject({
-                        error: { _tag: 'ProductNotFound' },
-                    });
-                    let failedId = 30;
-                    for (const [mode, attempts] of [
-                        ['conflict', 4],
-                        ['storage', 1],
-                        ['revoke-on-conflict', 1],
-                        ['flag-after-guard', 1],
-                        ['permission-after-guard', 1],
-                    ] as const) {
-                        const candidate = id(failedId++);
-                        const before = yield* Ref.get(guardWrites);
-                        yield* Ref.set(fault, mode);
-                        expect(
-                            yield* Effect.flip(
-                                invoke(first.host, CreateProduct.name, {
-                                    id: candidate,
-                                    product: { ...fields, sku: `FAIL-${mode}` },
-                                })
-                            )
-                        ).toMatchObject({ error: { _tag: 'ProductUnavailable' } });
-                        expect((yield* Ref.get(guardWrites)) - before).toBe(attempts);
-                        yield* Ref.set(fault, 'none');
-                        yield* Ref.set(enabled, true);
-                        yield* Ref.set(permitted, true);
-                        expect(yield* scope(first.resources.query(declarations.guard, { limit: 1 }))).toEqual(
-                            guardBefore
-                        );
-                        expect(
-                            yield* Effect.flip(invoke(first.host, GetProduct.name, { id: candidate }))
-                        ).toMatchObject({ error: { _tag: 'ProductNotFound' } });
-                    }
-                    expect(
-                        yield* invoke(first.host, CreateProduct.name, {
-                            id: id(40),
-                            product: { ...fields, sku: 'ISOLATED' },
-                        })
-                    ).toMatchObject({ sku: 'ISOLATED' });
-                    yield* Ref.set(enabled, false);
-                    expect(yield* Effect.flip(invoke(first.host, GetProduct.name, { id: winner.id }))).toMatchObject({
-                        _tag: 'Unavailable',
-                    });
-                    yield* Ref.set(enabled, true);
-                    yield* Ref.set(permitted, false);
-                    expect(yield* Effect.flip(invoke(first.host, GetProduct.name, { id: winner.id }))).toMatchObject({
-                        _tag: 'Forbidden',
-                    });
-                    yield* Ref.set(permitted, true);
-                    const reopened = yield* hostFor(Context.get(yield* Layer.build(db.open()), SqlClient.SqlClient));
-                    expect(yield* invoke(reopened.host, GetProduct.name, { id: winner.id })).toMatchObject({
-                        revision: 3,
-                        archived: true,
-                        sku: 'NEW-2',
-                    });
-                    const otherDb = yield* database(dialect);
-                    const other = { ...caller, tenant: TenantId.make(id(99)) };
-                    const otherHost = yield* hostFor(otherDb.sql, other);
-                    expect(
-                        yield* Effect.flip(invoke(otherHost.host, GetProduct.name, { id: winner.id }, other))
-                    ).toMatchObject({ error: { _tag: 'ProductNotFound' } });
-                    expect(
-                        yield* invoke(otherHost.host, ListProducts.name, { limit: 100, includeArchived: true }, other)
-                    ).toEqual({ products: [], next: null });
-                    expect(
-                        yield* Effect.flip(
-                            invoke(
-                                otherHost.host,
-                                UpdateProduct.name,
-                                {
-                                    id: id(22),
-                                    revision: 1,
-                                    product: fields,
-                                },
-                                other
-                            )
-                        )
-                    ).toMatchObject({ error: { _tag: 'ProductNotFound' } });
-                    expect(
-                        yield* invoke(
-                            otherHost.host,
-                            CreateProduct.name,
-                            {
-                                id: id(22),
-                                product: { ...fields, name: 'Other tenant product' },
-                            },
-                            other
-                        )
-                    ).toMatchObject({ sku: 'AV-1', revision: 1, name: 'Other tenant product' });
-                    expect(yield* invoke(first.host, GetProduct.name, { id: id(22) })).toMatchObject({
-                        name: 'Synthetic product',
-                        revision: 1,
-                    });
-                    expect(
-                        (yield* Effect.either(invoke(first.host, GetProduct.name, { id: winner.id }, other)))._tag
-                    ).toBe('Left');
-                    expect(
-                        (yield* Effect.either(
-                            invoke(
-                                first.host,
-                                UpdateProduct.name,
-                                { id: id(22), revision: 1, product: { ...fields, name: 'Foreign overwrite' } },
-                                other
-                            )
-                        ))._tag
-                    ).toBe('Left');
-                    expect(yield* invoke(first.host, GetProduct.name, { id: id(22) })).toMatchObject({
-                        name: 'Synthetic product',
-                        revision: 1,
-                    });
-                    const receipts = yield* db.sql`SELECT receipt FROM action_receipt`;
-                    expect(receipts.length).toBeGreaterThan(0);
-                    const auditText = JSON.stringify(receipts);
-                    for (const privateValue of ['Synthetic product', 'ISOLATED', 'NEW-2', 'AV-1'])
-                        expect(auditText).not.toContain(privateValue);
+                    const f = yield* productSetup(dialect);
+                    const winner = yield* raceReviseAndList(f);
+                    yield* rollbackFaultsAndReopen(f, winner);
+                    yield* foreignTenantAndReceipts(f, winner);
                 }
             ),
         60000

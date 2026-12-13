@@ -32,24 +32,30 @@ import {
 } from '@eventiva/contracts/trust';
 import { Cause, Effect, Option, Schema } from 'effect';
 
+/** Compare every scope component of two requests. */
+const sameScope = (a: TrustRequest['scope'], b: TrustRequest['scope']): boolean =>
+    a.tenant === b.tenant &&
+    a.subject === b.subject &&
+    a.audience === b.audience &&
+    a.resource === b.resource &&
+    a.resourceId === b.resourceId &&
+    a.purpose === b.purpose &&
+    a.profile === b.profile &&
+    a.operation === b.operation;
+
+/** Compare every key-version component of two requests. */
+const sameKeys = (a: TrustRequest['keys'], b: TrustRequest['keys']): boolean =>
+    a.root === b.root &&
+    a.signingAuthority === b.signingAuthority &&
+    a.encryptionAuthority === b.encryptionAuthority &&
+    a.kek === b.kek &&
+    a.kekVersion === b.kekVersion &&
+    a.dek === b.dek &&
+    a.dekVersion === b.dekVersion;
+
 /** Bind evidence to every nonce, scope and key-version component, not just a resource or principal identifier. */
 const sameRequest = (a: TrustRequest, b: TrustRequest): boolean =>
-    a.nonce === b.nonce &&
-    a.scope.tenant === b.scope.tenant &&
-    a.scope.subject === b.scope.subject &&
-    a.scope.audience === b.scope.audience &&
-    a.scope.resource === b.scope.resource &&
-    a.scope.resourceId === b.scope.resourceId &&
-    a.scope.purpose === b.scope.purpose &&
-    a.scope.profile === b.scope.profile &&
-    a.scope.operation === b.scope.operation &&
-    a.keys.root === b.keys.root &&
-    a.keys.signingAuthority === b.keys.signingAuthority &&
-    a.keys.encryptionAuthority === b.keys.encryptionAuthority &&
-    a.keys.kek === b.keys.kek &&
-    a.keys.kekVersion === b.keys.kekVersion &&
-    a.keys.dek === b.keys.dek &&
-    a.keys.dekVersion === b.keys.dekVersion;
+    a.nonce === b.nonce && sameScope(a.scope, b.scope) && sameKeys(a.keys, b.keys);
 
 /** Preserve pure interruption but sanitize adapter failures/defects into this gate's closed failure vocabulary. */
 const observe = <A>(
@@ -121,60 +127,61 @@ const verify = (
         }
     );
 
-/** Preflight only. Four live independent gates plus atomic replay are necessary but NOT
- * sufficient for release. Concrete custody/client-release policy is deliberately unresolved.
- * No hook policy, crypto implementation, decryption or broker release is called here.
+/**
+ * Decode the caller request and detach every admitted record from caller aliases.
+ *
+ * @param input - The caller's trust request.
+ * @returns The frozen, detached request, or a preflight invalid failure.
  */
-export const trustPreflight = (
-    input: TrustRequest,
-    trustedPolicy: TrustPolicy
-): Effect.Effect<TrustPreflight, TrustFailure> =>
+const admitRequest = (input: TrustRequest) =>
+    Schema.decodeUnknown(TrustRequest)(input).pipe(
+        Effect.mapError(
+            /** Reject malformed requests without exposing their scope or key material in diagnostics. */ () =>
+                new TrustFailure({ gate: 'preflight', reason: 'invalid' })
+        ),
+        Effect.map(
+            /** Detach every admitted record from caller aliases and prevent adapters from substituting the binding. */ (
+                value
+            ) =>
+                Object.freeze({
+                    ...value,
+                    scope: Object.freeze({ ...value.scope }),
+                    keys: Object.freeze({ ...value.keys }),
+                })
+        )
+    );
+
+/**
+ * Decode trusted policy and detach its freshness floors so adapters cannot change them.
+ *
+ * @param trustedPolicy - The host-owned trust policy.
+ * @returns The frozen, detached policy, or a preflight invalid failure.
+ */
+const admitPolicy = (trustedPolicy: TrustPolicy) =>
+    Schema.decodeUnknown(TrustPolicy)(trustedPolicy).pipe(
+        Effect.mapError(
+            /** Treat malformed trusted policy as preflight failure, not permission to use weaker defaults. */ () =>
+                new TrustFailure({ gate: 'preflight', reason: 'invalid' })
+        ),
+        Effect.map(
+            /** Keep assurance and freshness host-owned even across suspended or reference-retaining adapters. */ (
+                value
+            ) =>
+                Object.freeze({
+                    ...value,
+                    freshAfter: Object.freeze({ ...value.freshAfter }),
+                })
+        )
+    );
+
+/**
+ * Resolve every gate port, failing on the first one this host does not provide.
+ *
+ * @returns The four verifier ports and the replay port, in their fixed gate order.
+ */
+const requirePorts = () =>
     Effect.gen(
-        /** Collect four live gate proofs and consume replay protection, while explicitly denying any custody or data release. */ function* () {
-            // Policy is trusted input but still shape-checked; impossible freshness windows and vault server-decryption fail before adapters run.
-            const request = yield* Schema.decodeUnknown(TrustRequest)(input).pipe(
-                Effect.mapError(
-                    /** Reject malformed requests without exposing their scope or key material in diagnostics. */ () =>
-                        new TrustFailure({ gate: 'preflight', reason: 'invalid' })
-                ),
-                Effect.map(
-                    /** Detach every admitted record from caller aliases and prevent adapters from substituting the binding. */ (
-                        value
-                    ) =>
-                        Object.freeze({
-                            ...value,
-                            scope: Object.freeze({ ...value.scope }),
-                            keys: Object.freeze({ ...value.keys }),
-                        })
-                )
-            );
-            const policy = yield* Schema.decodeUnknown(TrustPolicy)(trustedPolicy).pipe(
-                Effect.mapError(
-                    /** Treat malformed trusted policy as preflight failure, not permission to use weaker defaults. */ () =>
-                        new TrustFailure({ gate: 'preflight', reason: 'invalid' })
-                ),
-                Effect.map(
-                    /** Keep assurance and freshness host-owned even across suspended or reference-retaining adapters. */ (
-                        value
-                    ) =>
-                        Object.freeze({
-                            ...value,
-                            freshAfter: Object.freeze({ ...value.freshAfter }),
-                        })
-                )
-            );
-            // Decoding may preserve input identity; only detached, immutable records may cross an adapter boundary.
-            if (
-                Object.values(policy.freshAfter).some(
-                    /** Reject gate freshness floors that lie beyond the trusted evaluation instant. */ (time) =>
-                        time > policy.now
-                )
-            ) {
-                return yield* Effect.fail(new TrustFailure({ gate: 'preflight', reason: 'invalid' }));
-            }
-            if (request.scope.profile === 'vault' && request.scope.operation === 'server-decrypt') {
-                return yield* Effect.fail(new TrustFailure({ gate: 'preflight', reason: 'vault' }));
-            }
+        /** Look up every port before checking availability, then fail in fixed gate order. */ function* () {
             const identityPort = yield* Effect.serviceOption(IdentityGate);
             const resourcePort = yield* Effect.serviceOption(ResourceGate);
             const workloadPort = yield* Effect.serviceOption(WorkloadGate);
@@ -190,18 +197,61 @@ export const trustPreflight = (
                 return yield* Effect.fail(new TrustFailure({ gate: 'broker', reason: 'unavailable' }));
             if (Option.isNone(replayPort))
                 return yield* Effect.fail(new TrustFailure({ gate: 'replay', reason: 'unavailable' }));
-            const identity = yield* verify('identity', identityPort.value, request, policy);
-            const resource = yield* verify('resource', resourcePort.value, request, policy);
-            const workload = yield* verify('workload', workloadPort.value, request, policy);
-            const broker = yield* verify('broker', brokerPort.value, request, policy);
-            /** Compare only validated assurance literals in their declared increasing-strength order. */
-            const rank = (value: Assurance): number => Assurance.literals.indexOf(value);
-            const mandatory =
-                request.scope.profile === 'restricted' && request.scope.operation === 'server-decrypt'
-                    ? 'A4'
-                    : request.scope.profile === 'baseline'
-                      ? 'A1'
-                      : 'A2';
+            return {
+                identity: identityPort.value,
+                resource: resourcePort.value,
+                workload: workloadPort.value,
+                broker: brokerPort.value,
+                replay: replayPort.value,
+            };
+        }
+    );
+
+/** Compare only validated assurance literals in their declared increasing-strength order. */
+const rank = (value: Assurance): number => Assurance.literals.indexOf(value);
+
+/**
+ * Select the assurance floor the request's profile and operation mandate before policy can raise it.
+ *
+ * @param scope - The admitted request scope.
+ * @returns The mandatory assurance literal.
+ */
+const mandatoryAssurance = (scope: TrustRequest['scope']): Assurance => {
+    if (scope.profile === 'restricted' && scope.operation === 'server-decrypt') return 'A4';
+    return scope.profile === 'baseline' ? 'A1' : 'A2';
+};
+
+/** Preflight only. Four live independent gates plus atomic replay are necessary but NOT
+ * sufficient for release. Concrete custody/client-release policy is deliberately unresolved.
+ * No hook policy, crypto implementation, decryption or broker release is called here.
+ */
+export const trustPreflight = (
+    input: TrustRequest,
+    trustedPolicy: TrustPolicy
+): Effect.Effect<TrustPreflight, TrustFailure> =>
+    Effect.gen(
+        /** Collect four live gate proofs and consume replay protection, while explicitly denying any custody or data release. */ function* () {
+            // Policy is trusted input but still shape-checked; impossible freshness windows and vault server-decryption fail before adapters run.
+            const request = yield* admitRequest(input);
+            const policy = yield* admitPolicy(trustedPolicy);
+            // Decoding may preserve input identity; only detached, immutable records may cross an adapter boundary.
+            if (
+                Object.values(policy.freshAfter).some(
+                    /** Reject gate freshness floors that lie beyond the trusted evaluation instant. */ (time) =>
+                        time > policy.now
+                )
+            ) {
+                return yield* Effect.fail(new TrustFailure({ gate: 'preflight', reason: 'invalid' }));
+            }
+            if (request.scope.profile === 'vault' && request.scope.operation === 'server-decrypt') {
+                return yield* Effect.fail(new TrustFailure({ gate: 'preflight', reason: 'vault' }));
+            }
+            const ports = yield* requirePorts();
+            const identity = yield* verify('identity', ports.identity, request, policy);
+            const resource = yield* verify('resource', ports.resource, request, policy);
+            const workload = yield* verify('workload', ports.workload, request, policy);
+            const broker = yield* verify('broker', ports.broker, request, policy);
+            const mandatory = mandatoryAssurance(request.scope);
             if (rank(workload.assurance) < Math.max(rank(mandatory), rank(policy.minimumAssurance))) {
                 return yield* Effect.fail(new TrustFailure({ gate: 'workload', reason: 'assurance' }));
             }
@@ -209,7 +259,7 @@ export const trustPreflight = (
             const replay = yield* observe(
                 'replay',
                 /** Consume through the replay boundary so provider failures cannot escape as arbitrary causes. */ () =>
-                    replayPort.value.consume(request, policy)
+                    ports.replay.consume(request, policy)
             );
             return yield* Schema.decodeUnknown(TrustPreflight)({
                 decision: 'metadata-preflight-only',

@@ -24,7 +24,7 @@ import { createProjectGraphAsync } from '@nx/devkit';
 import { ESLint } from 'eslint';
 import tseslint from 'typescript-eslint';
 import { build } from 'vite';
-import { houseSyncedSources, jsdocAdoptedFiles } from '../../../eslint.config.mjs';
+import { escalateWarnings, houseSyncedSources, jsdocAdoptedFiles } from '../../../eslint.config.mjs';
 
 // The boundary rules in eslint.config.mjs, checked against fixtures that break
 // them on purpose. Each fixture project carries the tags of the role it plays.
@@ -62,6 +62,27 @@ const rulesIn = async (file: string) => {
          * @returns Its rule id.
          */
         (message) => message.ruleId
+    );
+};
+
+/**
+ * Lint synthetic source as a real project path so Nx uses the repository's actual dependency graph.
+ *
+ * @param file - The workspace path the source is linted as.
+ * @param code - The source text.
+ * @returns Each non-JSDoc diagnostic's rule id and message.
+ */
+const rulesInText = async (file: string, code: string) => {
+    // The supplied workspace path determines Nx ownership even though the violating import stays in memory.
+    const [result] = await untypedEslint.lintText(code, { filePath: join(root, file) });
+    return (result?.messages ?? []).filter(isArchitectureDiagnostic).map(
+        /**
+         * Preserve message wording where the assertion must distinguish a cycle from a generic forbidden edge.
+         *
+         * @param message - One ESLint diagnostic.
+         * @returns Its rule id and message.
+         */
+        (message) => [message.ruleId, message.message] as const
     );
 };
 
@@ -127,28 +148,13 @@ describe(
                 expect(await rulesIn('shared-library/src/cluster.ts')).toEqual(['@nx/enforce-module-boundaries']);
             }
         );
+    }
+);
 
-        /**
-         * Lint synthetic source as a real project path so Nx uses the repository's actual dependency graph.
-         *
-         * @param file - The workspace path the source is linted as.
-         * @param code - The source text.
-         * @returns Each non-JSDoc diagnostic's rule id and message.
-         */
-        const rulesInText = async (file: string, code: string) => {
-            // The supplied workspace path determines Nx ownership even though the violating import stays in memory.
-            const [result] = await untypedEslint.lintText(code, { filePath: join(root, file) });
-            return (result?.messages ?? []).filter(isArchitectureDiagnostic).map(
-                /**
-                 * Preserve message wording where the assertion must distinguish a cycle from a generic forbidden edge.
-                 *
-                 * @param message - One ESLint diagnostic.
-                 * @returns Its rule id and message.
-                 */
-                (message) => [message.ruleId, message.message] as const
-            );
-        };
-
+describe(
+    'module boundaries: package graph and runtime imports',
+    { timeout: 60_000 },
+    /** Check graph direction, runtime built-ins and vendor telemetry against the real project graph. */ () => {
         // Real packages, so the check follows the actual graph: runtime -> schema -> contracts.
         it(
             'F7 refuses any import that points back down the package graph',
@@ -265,7 +271,13 @@ describe(
                     ).toEqual([]);
             }
         );
+    }
+);
 
+describe(
+    'module boundaries: action execution, client strings and barrels',
+    { timeout: 60_000 },
+    /** Check the executor gate, JSX strings and barrels with an accepted form beside each rejection. */ () => {
         it(
             'EVE-275 blocks direct .handler() and prepared.run calls in production source outside execution.ts while allowing unit tests',
             /** Verify single-path action execution lint enforcement across production files, wrappers and tests. */ async () => {
@@ -357,7 +369,13 @@ describe(
                 ).toEqual(['no-restricted-syntax']);
             }
         );
+    }
+);
 
+describe(
+    'module boundaries: React lifecycle and timers',
+    { timeout: 60_000 },
+    /** Route lifecycle work and timers to their owners while keeping real delays. */ () => {
         it(
             'routes React lifecycle work to bootstrap or event owners in every active scope',
             /** Exercise import policy through ESLint, including aliases and alternate loading forms. */ async () => {
@@ -459,7 +477,389 @@ describe(
                 ).toEqual([]);
             }
         );
+    }
+);
 
+describe(
+    'adapted Power of Ten: control flow, eval and directives',
+    { timeout: 60_000 },
+    /** Exercise R1, R8 and R10 on every linted file kind, each beside an accepted form. */ () => {
+        it(
+            'rejects labels, with, eval forms, throws in Effect callbacks and unused directives on every linted file kind',
+            /** Exercise the adapted Power of Ten rules on production, test and tool paths, each beside an accepted form. */ async () => {
+                const throwMessage =
+                    'Do not throw inside a callback passed to Effect.sync: the throw becomes an untyped defect that no caller can handle as a failure. Return the failure as a value with Effect.fail, or Effect.die for a defect.';
+                const impliedEval = "export const later = () => setTimeout('run()', 10);";
+                const commentBan =
+                    'Do not add inline or block comments. Delete tautologies and stale notes, fix hacky code instead of excusing it, move non-obvious decisions to docs/adr/, or document callable contracts in attached JSDoc (/** ... */). Run /delete-comment to process existing comments.';
+                for (const file of [
+                    'packages/contracts/src/p10-probe.ts',
+                    'tests/storage/src/p10-probe.spec.ts',
+                    'tools/dev/p10-probe.mjs',
+                ]) {
+                    for (const [code, expected] of [
+                        [
+                            'export const first = (rows) => { outer: for (const row of rows) { for (const cell of row) { if (cell > 0) break outer; } } return rows; };',
+                            [
+                                ['no-labels', 'Unexpected labeled statement.'],
+                                ['no-labels', 'Unexpected label in break statement.'],
+                            ],
+                        ],
+                        ['export const run = (code) => eval(code);', [['no-eval', '`eval` can be harmful.']]],
+                        [
+                            'export const make = (body) => new Function(body);',
+                            [['no-new-func', 'The Function constructor is eval.']],
+                        ],
+                        [
+                            "import { Effect } from 'effect';\nexport const parse = (text) => Effect.sync(() => { if (text === '') throw new Error('empty'); return text; });",
+                            [['eventiva/no-throw-in-effect-callback', throwMessage]],
+                        ],
+                        [
+                            "import { Effect } from 'effect';\nexport const parse = (text) => Effect.gen(function* () { yield* Effect.void; throw new Error(text); });",
+                            [
+                                [
+                                    'eventiva/no-throw-in-effect-callback',
+                                    throwMessage.replace('Effect.sync', 'Effect.gen'),
+                                ],
+                            ],
+                        ],
+                        [
+                            '/* eslint-disable-next-line no-labels */\nexport const value = 1;',
+                            [
+                                ['eventiva/no-inline-comments', commentBan],
+                                [null, "Unused eslint-disable directive (no problems were reported from 'no-labels')."],
+                            ],
+                        ],
+                        [
+                            "/* eslint no-labels: 'error' */\nexport const value = 1;",
+                            [
+                                [null, "Unused inline config ('no-labels' is already configured to 'error')."],
+                                ['eventiva/no-inline-comments', commentBan],
+                            ],
+                        ],
+                    ] as const) {
+                        expect(await rulesInText(file, code)).toEqual(expected);
+                    }
+                    for (const code of [
+                        'export const first = (rows) => rows.find((row) => row.some((cell) => cell > 0));',
+                        'export const later = (run) => setTimeout(run, 10);',
+                        "import { Effect } from 'effect';\nexport const parse = (text) => (text === '' ? Effect.fail(new Error('empty')) : Effect.succeed(text));",
+                        "import { Effect } from 'effect';\nexport const stub = Effect.sync(() => (url) => { if (url === '') throw new Error('stub'); return url; });",
+                        "export const port = { verify: () => { throw new Error('vendor'); } };",
+                        "import { Effect } from 'effect';\nexport const parse = (text) => Effect.try({ try: () => JSON.parse(text), catch: () => 'invalid' });",
+                    ]) {
+                        expect(await rulesInText(file, code)).toEqual([]);
+                    }
+                }
+                for (const file of ['tests/storage/src/p10-probe.spec.ts', 'tools/dev/p10-probe.mjs']) {
+                    expect(await rulesInText(file, impliedEval)).toEqual([
+                        ['no-implied-eval', 'Implied eval. Consider passing a function instead of a string.'],
+                    ]);
+                }
+                expect(
+                    (
+                        await eslint.lintText(impliedEval, {
+                            filePath: join(root, 'packages/contracts/src/invoice.ts'),
+                        })
+                    )[0]?.messages.map(
+                        /**
+                         * Keep each diagnostic's rule; the typed production preset carries the implied-eval check there.
+                         *
+                         * @param message - One ESLint diagnostic.
+                         * @returns Its rule id.
+                         */
+                        (message) => message.ruleId
+                    )
+                ).toContain('@typescript-eslint/no-implied-eval');
+                for (const file of ['tools/dev/p10-probe.cjs', 'tests/storage/src/p10-probe.spec.ts']) {
+                    expect(
+                        (await rulesInText(file, 'const point = { x: 1 };\nwith (point) { x; }\n')).filter(
+                            /**
+                             * Keep the with ban; a script-mode probe also meets the unused-expression rule.
+                             *
+                             * @param entry - One rule id and message pair.
+                             * @returns Whether it is the with ban.
+                             */
+                            (entry) => entry[0] === 'no-with'
+                        )
+                    ).toEqual([['no-with', "Unexpected use of 'with' statement."]]);
+                }
+                expect(
+                    await rulesInText(
+                        'tests/telemetry/src/p10-probe.spec.ts',
+                        'export const read = (run: () => void) => { try { run(); } catch {} };'
+                    )
+                ).toContainEqual([
+                    'no-restricted-syntax',
+                    'Do not swallow errors in an empty catch block. Handle the specific expected error code (for example ENOENT or EBADF) and rethrow all other errors.',
+                ]);
+            }
+        );
+    }
+);
+
+const recursionAdvice =
+    'Recursion has no bound a tool can prove (Power of Ten R1). Rewrite it as a loop over an explicit stack or queue with a stated depth or size cap.';
+const powerOfTenProbeFiles = [
+    'packages/contracts/src/p10-probe.ts',
+    'tests/storage/src/p10-probe.spec.ts',
+    'tools/dev/p10-probe.mjs',
+] as const;
+
+/**
+ * The finding one Power of Ten `no-restricted-syntax` entry reports.
+ *
+ * @param rule - The adapted rule number, such as `R2`.
+ * @param message - The entry's message after its `Power of Ten Rn: ` prefix.
+ * @returns The expected rule and message pairs for one finding.
+ */
+const restricted = (rule: string, message: string) => [['no-restricted-syntax', `Power of Ten ${rule}: ${message}`]];
+
+/**
+ * The finding the `eventiva/no-recursion` rule reports for one function.
+ *
+ * @param name - The function that refers to itself.
+ * @returns The expected rule and message pairs for one finding.
+ */
+const selfRecursion = (name: string) => [['eventiva/no-recursion', `'${name}' refers to itself. ${recursionAdvice}`]];
+
+/**
+ * Build an exported arrow whose cyclomatic complexity is `count + 1`, one `if` per branch.
+ *
+ * @param count - The number of `if` statements.
+ * @returns The source text.
+ */
+const branchingFunction = (count: number) =>
+    `export const pick = (a) => { ${Array.from(
+        { length: count },
+        /**
+         * Write one early-return branch.
+         *
+         * @param _ - Unused slot value.
+         * @param index - The branch's position.
+         * @returns One `if` statement.
+         */
+        (_, index) => `if (a === ${index}) return ${index};`
+    ).join(' ')} return -1; };`;
+
+/**
+ * Build an exported arrow function spanning exactly `lines` lines, for the R4 length limits.
+ *
+ * @param lines - The number of lines the function occupies, from its header to its closing brace.
+ * @returns The source text.
+ */
+const functionOfLines = (lines: number) =>
+    [
+        'export const sum = () => {',
+        '    let total = 0;',
+        ...Array.from(
+            { length: lines - 4 },
+            /**
+             * Add one counted statement line.
+             *
+             * @param _ - Unused slot value.
+             * @param index - The statement's position.
+             * @returns One statement line.
+             */
+            (_, index) => `    total += ${index};`
+        ),
+        '    return total;',
+        '};',
+    ].join('\n');
+
+/**
+ * The finding `max-lines-per-function` reports for an arrow function.
+ *
+ * @param lines - The function's counted lines.
+ * @param max - The limit that applies to the file.
+ * @returns The expected rule and message pairs for one finding.
+ */
+const tooLong = (lines: number, max: number) => [
+    ['max-lines-per-function', `Arrow function has too many lines (${lines}). Maximum allowed is ${max}.`],
+];
+
+/**
+ * Whether a resolved rule entry would let its findings through CI as warnings.
+ *
+ * @param entry - A rule name and its resolved severity or `[severity, ...options]` entry.
+ * @returns Whether the severity is `1` or `'warn'`.
+ */
+const isWarning = (entry: [string, unknown]) => {
+    const setting = entry[1];
+    const severity = Array.isArray(setting) ? setting[0] : setting;
+    return severity === 1 || severity === 'warn';
+};
+
+describe(
+    'adapted Power of Ten: recursion, loops, size, scope and calls',
+    { timeout: 60_000 },
+    /** Exercise R1, R2, R4, R6, R8 and R9 on production, test and tool paths, each beside an accepted form. */ () => {
+        it(
+            'rejects recursion, unbounded loops, oversized functions, shared state, computed imports and runtime-key calls',
+            /** Each probe breaks one rule; the accepted forms prove the rules do not reject ordinary bounded code. */ async () => {
+                const rejected = [
+                    ['export const walk = (node) => (node.next ? walk(node.next) : node);', selfRecursion('walk')],
+                    ['export const tick = () => { setTimeout(tick, 10); };', selfRecursion('tick')],
+                    [
+                        "import { Effect } from 'effect';\nexport const loop = Effect.suspend(() => loop);",
+                        selfRecursion('loop'),
+                    ],
+                    ['export class Tree { size() { return this.size(); } }', selfRecursion('size')],
+                    [
+                        'const even = (n) => (n === 0 ? true : odd(n - 1));\nconst odd = (n) => (n === 0 ? false : even(n - 1));\nexport { even, odd };',
+                        [
+                            [
+                                'eventiva/no-recursion',
+                                `'even' is part of a recursion cycle with 'odd'. ${recursionAdvice}`,
+                            ],
+                            [
+                                'eventiva/no-recursion',
+                                `'odd' is part of a recursion cycle with 'even'. ${recursionAdvice}`,
+                            ],
+                        ],
+                    ],
+                    [
+                        'export const spin = (step) => { do { step(); } while (step()); };',
+                        restricted(
+                            'R2',
+                            'a do-while loop has no bound a tool can prove. Use a for loop over a finite collection or with a stated maximum count.'
+                        ),
+                    ],
+                    [
+                        'export const spin = (step) => { for (;;) { if (step()) return; } };',
+                        restricted(
+                            'R2',
+                            'for (;;) never ends by itself. State the maximum iteration count in the loop condition.'
+                        ),
+                    ],
+                    [
+                        'export const spin = (step) => { while (true) { if (step()) return; } };',
+                        [['no-constant-condition', 'Unexpected constant condition.']],
+                    ],
+                    [
+                        branchingFunction(10),
+                        [['complexity', 'Arrow function has a complexity of 11. Maximum allowed is 10.']],
+                    ],
+                    [
+                        'export const deep = (a) => { if (a) { if (a.b) { if (a.b.c) { if (a.b.c.d) { if (a.b.c.d.e) { return 1; } } } } } return 0; };',
+                        [['max-depth', 'Blocks are nested too deeply (5). Maximum allowed is 4.']],
+                    ],
+                    [
+                        'export const five = (a, b, c, d, e) => [a, b, c, d, e];',
+                        [['max-params', 'Arrow function has too many parameters (5). Maximum allowed is 4.']],
+                    ],
+                    [
+                        'export const nest = (f) => f(() => f(() => f(() => f(() => f(() => 1)))));',
+                        [['max-nested-callbacks', 'Too many nested callbacks (5). Maximum allowed is 4.']],
+                    ],
+                    [
+                        'let counter = 0;\nexport const next = () => { counter += 1; return counter; };',
+                        restricted(
+                            'R6',
+                            'module-level let is shared mutable state. Keep the value in the function, service or Ref that owns it.'
+                        ),
+                    ],
+                    [
+                        'const value = 1;\nexport const read = (value) => value + 1;\nexport const base = value;',
+                        [
+                            [
+                                '@typescript-eslint/no-shadow',
+                                "'value' is already declared in the upper scope on line 1 column 7.",
+                            ],
+                        ],
+                    ],
+                    [
+                        'export const load = (name) => import(name);',
+                        restricted(
+                            'R8',
+                            'a computed import() hides which module runs. Import a fixed specifier, or choose between fixed imports.'
+                        ),
+                    ],
+                    [
+                        'export const load = (name) => import(`./${name}.mjs`);',
+                        restricted(
+                            'R8',
+                            'a computed import() hides which module runs. Import a fixed specifier, or choose between fixed imports.'
+                        ),
+                    ],
+                    [
+                        'export const call = (api, name) => api[name]();',
+                        restricted(
+                            'R9',
+                            'calling through a runtime key hides which function runs. Call the function by name, or switch over a closed set of keys.'
+                        ),
+                    ],
+                    [
+                        'export const bump = (n) => { n += 1; return n; };',
+                        [['no-param-reassign', "Assignment to function parameter 'n'."]],
+                    ],
+                ] as const;
+                const accepted = [
+                    'export const count = (root) => { const stack = [root]; let seen = 0; for (let node = stack.pop(); node !== undefined && seen < 1000; node = stack.pop()) { seen += 1; stack.push(...node.children); } return seen; };',
+                    "export const watch = (child) => { const exited = () => { child.off('exit', exited); }; child.once('exit', exited); };",
+                    'export const wait = (done) => { const timer = setTimeout(() => { clearTimeout(timer); done(); }, 10); return timer; };',
+                    'export const spin = (step) => { for (let index = 0; index < 10; index += 1) { if (step()) return; } };',
+                    branchingFunction(9),
+                    'export const nest = (f) => f(() => f(() => f(() => f(() => 1))));',
+                    'export const next = () => { let counter = 0; counter += 1; return counter; };',
+                    "export const load = () => import('effect');\nexport const again = () => import(`effect`);",
+                    'export const call = (api) => api.run();',
+                ];
+                for (const file of powerOfTenProbeFiles) {
+                    for (const [code, expected] of rejected)
+                        expect(await rulesInText(file, code), code).toEqual(expected);
+                    for (const code of accepted) expect(await rulesInText(file, code), code).toEqual([]);
+                }
+            }
+        );
+    }
+);
+
+describe(
+    'adapted Power of Ten: function length and zero warnings',
+    { timeout: 60_000 },
+    /** Pin both R4 length limits at their edges, the R10 non-null assertion, and that no configured rule is a warning. */ () => {
+        it(
+            'limits functions to 60 lines and test files to 150',
+            /** Each limit accepts a function at the limit and rejects one a line over it. */ async () => {
+                for (const file of ['packages/contracts/src/p10-probe.ts', 'tools/dev/p10-probe.mjs']) {
+                    expect(await rulesInText(file, functionOfLines(60))).toEqual([]);
+                    expect(await rulesInText(file, functionOfLines(61))).toEqual(tooLong(61, 60));
+                }
+                expect(await rulesInText('tests/storage/src/p10-probe.spec.ts', functionOfLines(150))).toEqual([]);
+                expect(await rulesInText('tests/storage/src/p10-probe.spec.ts', functionOfLines(151))).toEqual(
+                    tooLong(151, 150)
+                );
+            }
+        );
+
+        it(
+            'fails on non-null assertions and on any rule left at warning severity',
+            /** R10: a warning would pass CI, so the escalation must leave none, and a non-null assertion is an error. */ async () => {
+                for (const file of ['packages/contracts/src/p10-probe.ts', 'tests/storage/src/p10-probe.spec.ts']) {
+                    expect(await rulesInText(file, 'export const first = (rows: number[]) => rows[0]!;')).toEqual([
+                        ['@typescript-eslint/no-non-null-assertion', 'Forbidden non-null assertion.'],
+                    ]);
+                    expect(await rulesInText(file, 'export const first = (rows: number[]) => rows[0] ?? 0;')).toEqual(
+                        []
+                    );
+                }
+                expect(
+                    escalateWarnings([{ rules: { a: 'warn', b: ['warn', { max: 1 }], c: 1, d: 'off', e: ['error'] } }])
+                ).toEqual([{ rules: { a: 'error', b: ['error', { max: 1 }], c: 'error', d: 'off', e: ['error'] } }]);
+                for (const file of [...powerOfTenProbeFiles, 'apps/client/src/p10-probe.tsx', 'eslint.config.mjs']) {
+                    const config = await eslint.calculateConfigForFile(join(root, file));
+                    expect(Object.entries(config?.rules ?? {}).filter(isWarning), file).toEqual([]);
+                }
+            }
+        );
+    }
+);
+
+describe(
+    'module boundaries: clocks and JSDoc contracts',
+    { timeout: 60_000 },
+    /** Keep fixture time on the TestClock timeline and hold adopted files to the JSDoc contract. */ () => {
         it(
             'rejects wall-clock reads in TestClock files while keeping the Effect Clock, explicit instants and other files',
             /** Exercise the real configuration on test paths, pairing each rejected read with a nearby legitimate time read. */ async () => {
@@ -529,13 +929,14 @@ describe(
                         '',
                     ].join('\n');
                 /**
-                 * Lint source as an adopted formatjs file and keep each rule with its message.
+                 * Lint an adopted source or example and keep each rule with its message.
                  *
                  * @param code - The probe source text.
+                 * @param path - The adopted source or documentation example whose rules apply.
                  * @returns Each diagnostic's rule id and message.
                  */
-                const lint = async (code: string) =>
-                    (await untypedEslint.lintText(code, { filePath }))[0]?.messages.map(
+                const lint = async (code: string, path = filePath) =>
+                    (await untypedEslint.lintText(code, { filePath: path }))[0]?.messages.map(
                         /**
                          * Keep the rule and its corrective message, not positions.
                          *
@@ -554,6 +955,13 @@ describe(
                         )
                     )
                 ).toEqual([]);
+                for (const path of [filePath, join(root, 'ai-docs/src/18_resources/01_resource.ts')]) {
+                    const example = documented(' * @comment A key role in the catalogue.');
+                    expect(await lint(example, path)).toEqual([]);
+                    expect(await lint(example.replace('@comment', '@commment'), path)).toContainEqual(
+                        expect.objectContaining({ rule: 'jsdoc/check-tag-names' })
+                    );
+                }
                 for (const [tag, correction] of [
                     [' * @throws {Error} Never.', /@fails/],
                     [' * @exception {Error} Never.', /@fails/],
@@ -590,10 +998,16 @@ describe(
                 );
             }
         );
+    }
+);
 
+describe(
+    'module boundaries: typed lint scope',
+    { timeout: 60_000 },
+    /** Pin where type-aware lint runs. */ () => {
         it(
-            'enforces typed ESLint only on production src and keeps the telemetry boundary narrow',
-            /** Verify projectService runs on production src, skips tests and tools, and keeps typed rules active in telemetry.ts. */ async () => {
+            'enforces promise checks across source, tests and tools',
+            /** Check both refused and handled promises using real workspace paths. */ async () => {
                 const floatingPromise = 'export const run = (): void => { Promise.resolve(1); };\n';
                 /**
                  * Lint synthetic code against an existing workspace path with the real production ESLint configuration.
@@ -623,15 +1037,20 @@ describe(
                 expect(await typedRuleIds('packages/runtime/src/telemetry.ts', floatingPromise)).toContain(
                     '@typescript-eslint/no-floating-promises'
                 );
-                expect(await typedRuleIds('apps/client/src/bootstrap.spec.ts', floatingPromise)).not.toContain(
-                    '@typescript-eslint/no-floating-promises'
-                );
-                expect(await typedRuleIds('tests/runtime/src/execution.spec.ts', floatingPromise)).not.toContain(
-                    '@typescript-eslint/no-floating-promises'
-                );
-                expect(await typedRuleIds('tools/lint/security.mjs', floatingPromise)).not.toContain(
-                    '@typescript-eslint/no-floating-promises'
-                );
+                for (const file of [
+                    'apps/client/src/bootstrap.spec.ts',
+                    'tests/runtime/src/execution.spec.ts',
+                    'tools/lint/eventiva/plugin.mjs',
+                ]) {
+                    expect(await typedRuleIds(file, 'Promise.resolve(1);')).toContain(
+                        '@typescript-eslint/no-floating-promises'
+                    );
+                    expect(await typedRuleIds(file, 'await Promise.resolve(1);')).toEqual([]);
+                    expect(await typedRuleIds(file, 'await 1;')).toContain('@typescript-eslint/await-thenable');
+                    expect(await typedRuleIds(file, 'if (Promise.resolve(false)) console.log(1);')).toContain(
+                        '@typescript-eslint/no-misused-promises'
+                    );
+                }
             }
         );
     }
@@ -780,13 +1199,13 @@ const measureLintCoverage = async (): Promise<LintCoverage> => {
     return { tracked, lintable, misrouted, lintedBy };
 };
 
-let coverage: Promise<LintCoverage> | undefined;
+const coverageMemo: { measured?: Promise<LintCoverage> } = {};
 /**
  * Share one graph and ignore scan between the coverage cases; each takes several seconds.
  *
  * @returns The memoized coverage measurement.
  */
-const lintCoverage = () => (coverage ??= measureLintCoverage());
+const lintCoverage = () => (coverageMemo.measured ??= measureLintCoverage());
 
 describe(
     'lint coverage',
@@ -862,7 +1281,7 @@ describe(
         it(
             'reports a missing contract on an Eventiva-owned root tool',
             /** The root target's files get the same contract as package sources, with a passing control. */ async () => {
-                const filePath = join(root, 'tools/verification/contract-probe.mjs');
+                const filePath = join(root, 'tools/verification/affected.mjs');
                 expect(await discovered.isPathIgnored(filePath)).toBe(false);
                 /**
                  * Lint source as a root tool and keep each rule with its message.
@@ -941,27 +1360,30 @@ describe(
     }
 );
 
+const maxWalkDepth = 32;
+
 /**
- * Enumerate source/manifests recursively while excluding generated bundles, compiler output and installed dependencies.
+ * Enumerate source and manifests while excluding generated bundles, compiler output and installed dependencies. The
+ * walk keeps an explicit stack and refuses a tree deeper than `maxWalkDepth`, so its work is bounded (Power of Ten R1).
  *
  * @param dir - The directory to walk.
  * @returns Every owned file path below it.
  */
-const filesUnder = (dir: string): ReadonlyArray<string> =>
-    readdirSync(dir, { withFileTypes: true }).flatMap(
-        /**
-         * Descend only editable directory entries so generated dependencies cannot affect hygiene expectations.
-         *
-         * @param entry - One directory entry.
-         * @returns The files it contributes; dependency and output directories contribute none.
-         */
-        (entry) => {
+const filesUnder = (dir: string): ReadonlyArray<string> => {
+    const files: string[] = [];
+    const pending = [{ path: dir, depth: 0 }];
+    for (let next = pending.pop(); next !== undefined; next = pending.pop()) {
+        if (next.depth > maxWalkDepth) throw new Error(`${next.path} is deeper than ${maxWalkDepth} directories`);
+        for (const entry of readdirSync(next.path, { withFileTypes: true })) {
             // Outputs can contain manifests and imports that are not owned package source.
-            if (['node_modules', 'dist', 'test-output', '.expo', 'out-tsc'].includes(entry.name)) return [];
-            const path = join(dir, entry.name);
-            return entry.isDirectory() ? filesUnder(path) : [path];
+            if (['node_modules', 'dist', 'test-output', '.expo', 'out-tsc'].includes(entry.name)) continue;
+            const path = join(next.path, entry.name);
+            if (entry.isDirectory()) pending.push({ path, depth: next.depth + 1 });
+            else files.push(path);
         }
-    );
+    }
+    return files.sort();
+};
 
 describe(
     'package hygiene',
@@ -1103,6 +1525,23 @@ describe(
 // Portability beyond lint: bundle every portable subpath for the browser, as
 // Metro and the web export do, and compile the bundle with React Native's own
 // Hermes compiler.
+/**
+ * Find the manifest Node would load for a dependency, walking up from the manifest that names it.
+ *
+ * @param name - The package to resolve.
+ * @param from - The manifest that depends on it.
+ * @returns The real path of the dependency's manifest.
+ */
+const manifestOf = (name: string, from: string) => {
+    // Node's lookup, by hand: some packages do not export their package.json.
+    let dir = dirname(realpathSync(from));
+    while (!existsSync(join(dir, 'node_modules', name, 'package.json'))) {
+        if (dirname(dir) === dir) throw new Error(`cannot find ${name} from ${from}`);
+        dir = dirname(dir);
+    }
+    return realpathSync(join(dir, 'node_modules', name, 'package.json'));
+};
+
 describe(
     'portable bundle',
     { timeout: 120_000 },
@@ -1232,26 +1671,16 @@ describe(
                 );
                 // effect and everything it depends on; nothing else from node_modules.
                 const closure = new Set<string>();
-                /**
-                 * Resolve transitive runtime dependencies from their owning manifest and deduplicate cycles.
-                 *
-                 * @param name - The package to resolve.
-                 * @param from - The manifest that depends on it.
-                 */
-                const visit = (name: string, from: string) => {
-                    if (closure.has(name)) return;
+                const queue = [{ name: 'effect', from: join(root, 'packages/contracts/package.json') }];
+                for (let index = 0; index < queue.length; index += 1) {
+                    const { name, from } = queue[index] ?? { name: '', from: '' };
+                    if (closure.has(name)) continue;
                     closure.add(name);
-                    // Node's lookup, by hand: some packages do not export their package.json.
-                    let dir = dirname(realpathSync(from));
-                    while (!existsSync(join(dir, 'node_modules', name, 'package.json'))) {
-                        if (dirname(dir) === dir) throw new Error(`cannot find ${name} from ${from}`);
-                        dir = dirname(dir);
-                    }
-                    const manifest = realpathSync(join(dir, 'node_modules', name, 'package.json'));
+                    const manifest = manifestOf(name, from);
                     const { dependencies = {} } = JSON.parse(readFileSync(manifest, 'utf8'));
-                    for (const dependency of Object.keys(dependencies)) visit(dependency, manifest);
-                };
-                visit('effect', join(root, 'packages/contracts/package.json'));
+                    for (const dependency of Object.keys(dependencies))
+                        queue.push({ name: dependency, from: manifest });
+                }
                 expect([...closure]).toEqual(expect.arrayContaining(['effect', 'fast-check']));
                 /**
                  * Accept only portable source, generated entry/helpers and packages reachable from Effect.
@@ -1357,5 +1786,30 @@ describe(
                 expect(readFileSync(bytecode).readBigUInt64LE(0)).toBe(0x1f1903c103bc1fc6n);
             }
         );
+    }
+);
+
+it(
+    'ignores local editor and build trees without hiding adjacent source',
+    /** Check the real ESLint file selection at root and nested project level. */ async () => {
+        const selection = new ESLint({ cwd: root });
+        for (const folder of [
+            '.nx',
+            '.amp',
+            '.claude',
+            '.agents',
+            '.codex',
+            '.cursor',
+            '.opencode',
+            '.run',
+            '.vscode',
+            '.zed',
+            'dist',
+            'node_modules',
+        ]) {
+            expect(await selection.isPathIgnored(folder + '/cache.mjs'), folder).toBe(true);
+            expect(await selection.isPathIgnored('apps/client/' + folder + '/cache.mjs'), folder).toBe(true);
+        }
+        expect(await selection.isPathIgnored('apps/client/src/bootstrap.spec.ts')).toBe(false);
     }
 );

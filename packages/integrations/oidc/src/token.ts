@@ -289,6 +289,52 @@ const normalize = (
 };
 
 /**
+ * Fetch the issuer's discovery document and pin the authorization server whose issuer equals the configured one
+ * exactly.
+ *
+ * @param issuer - The configured issuer identifier.
+ * @param transport - The request options, including any loopback allowance and test fetch.
+ * @returns An Effect yielding the pinned authorization server.
+ * @fails {OidcConfigurationError} With `discovery-failed` for a network failure, an issuer mismatch or malformed metadata.
+ */
+const discoverServer = (issuer: URL, transport: DiscoveryRequestOptions) =>
+    Effect.gen(
+        /** Discover, then let the library check the document's issuer before anything is trusted. */ function* () {
+            const discovery = yield* Effect.tryPromise({
+                // effect-boundary: oauth4webapi exposes discovery only as a Promise-returning fetch.
+                /**
+                 * Fetch the issuer's discovery document.
+                 *
+                 * @returns The discovery response promise.
+                 */
+                try: () => discoveryRequest(issuer, transport),
+                /**
+                 * Network failure during discovery.
+                 *
+                 * @returns The `discovery-failed` failure.
+                 */
+                catch: () => new OidcConfigurationError({ reason: 'discovery-failed' }),
+            });
+            const server: AuthorizationServer = yield* Effect.tryPromise({
+                // effect-boundary: the library checks the discovery document's issuer equals the configured one exactly.
+                /**
+                 * Parse discovery and pin the exact issuer.
+                 *
+                 * @returns The promise of the pinned authorization server.
+                 */
+                try: () => processDiscoveryResponse(issuer, discovery),
+                /**
+                 * Issuer mismatch or malformed metadata.
+                 *
+                 * @returns The `discovery-failed` failure.
+                 */
+                catch: () => new OidcConfigurationError({ reason: 'discovery-failed' }),
+            });
+            return server;
+        }
+    );
+
+/**
  * Discover one issuer and return a verifier for RFC 9068 JWT access tokens. Discovery must return exactly the
  * configured issuer. Validation uses oauth4webapi with an explicit algorithm allowlist and zero clock tolerance.
  * Plain HTTP would let anyone on the path swap keys, so it is allowed only for an explicit loopback fixture.
@@ -339,36 +385,7 @@ export const makeOidcVerifier = (
                 return yield* new OidcConfigurationError({ reason: 'insecure-issuer' });
             const transport: DiscoveryRequestOptions = { [allowInsecureRequests]: insecure };
             if (options.fetch !== undefined) transport[customFetch] = options.fetch;
-            const discovery = yield* Effect.tryPromise({
-                // effect-boundary: oauth4webapi exposes discovery only as a Promise-returning fetch.
-                /**
-                 * Fetch the issuer's discovery document.
-                 *
-                 * @returns The discovery response promise.
-                 */
-                try: () => discoveryRequest(issuer, transport),
-                /**
-                 * Network failure during discovery.
-                 *
-                 * @returns The `discovery-failed` failure.
-                 */
-                catch: () => new OidcConfigurationError({ reason: 'discovery-failed' }),
-            });
-            const server: AuthorizationServer = yield* Effect.tryPromise({
-                // effect-boundary: the library checks the discovery document's issuer equals the configured one exactly.
-                /**
-                 * Parse discovery and pin the exact issuer.
-                 *
-                 * @returns The promise of the pinned authorization server.
-                 */
-                try: () => processDiscoveryResponse(issuer, discovery),
-                /**
-                 * Issuer mismatch or malformed metadata.
-                 *
-                 * @returns The `discovery-failed` failure.
-                 */
-                catch: () => new OidcConfigurationError({ reason: 'discovery-failed' }),
-            });
+            const server = yield* discoverServer(issuer, transport);
             const validation: ValidateJWTAccessTokenOptions = {
                 ...transport,
                 signingAlgorithms: [...settings.algorithms],

@@ -76,6 +76,76 @@ const payloadJson = (payload: typeof OutputPayload.Type) =>
     );
 
 /**
+ * Check the run fence inside the output transaction. Output deliberately owns an independent transaction, so the
+ * fence is checked here, not in its caller. Without a fence, a run recorded as a pinned module run is refused, so
+ * omitting the token can never downgrade it, while scripted output remains compatible.
+ *
+ * @param sql - The routed tenant's SQL client, inside the output transaction.
+ * @param tenant - The authenticated tenant.
+ * @param runId - The run the output belongs to.
+ * @returns An Effect that succeeds when output may be appended for the run.
+ * @fails {AgentOutputFailure} With `unavailable` for a foreign or stale fence, or an unfenced pinned module run.
+ */
+const checkOutputFence = (sql: SqlClient.SqlClient, tenant: TenantId, runId: string) =>
+    Effect.gen(
+        /** Match the fence to this tenant and run before checking it is current. */ function* () {
+            const fence = yield* Effect.serviceOption(CurrentRunFence);
+            if (Option.isSome(fence)) {
+                if (fence.value.tenant !== tenant || fence.value.runId !== runId) return yield* unavailable();
+                yield* checkRunFence(sql, fence.value).pipe(Effect.mapError(unavailable));
+            } else {
+                const pinned =
+                    yield* sql`SELECT run_id FROM module_run_snapshot WHERE tenant_id = ${tenant} AND run_id = ${runId}`;
+                // Scripted output remains compatible; omitting the token can never downgrade a recorded module run.
+                if (pinned.length !== 0) return yield* unavailable();
+            }
+        }
+    );
+
+/**
+ * Serialize the tenant/run allocator, deduplicate before incrementing and insert the event, all in the caller's
+ * output transaction.
+ *
+ * @param sql - The routed tenant's SQL client, inside the output transaction.
+ * @param tenant - The authenticated tenant.
+ * @param value - The decoded append request.
+ * @param payload - The canonical payload JSON.
+ * @returns An Effect yielding the stored event; a matching retry returns the original offset.
+ * @fails {AgentOutputFailure} With `conflict` for a changed retry, `invalid` for a corrupt row, or `unavailable`.
+ */
+const appendEvent = (sql: SqlClient.SqlClient, tenant: TenantId, value: typeof OutputAppend.Type, payload: string) =>
+    Effect.gen(
+        /** The no-op UPSERT takes a row write lock on PostgreSQL and a writer lock on SQLite. */ function* () {
+            // Output deliberately owns an independent transaction: the fence must be checked HERE, not in its caller.
+            yield* checkOutputFence(sql, tenant, value.runId);
+            yield* sql`INSERT INTO agent_output_run (tenant_id, run_id, next_offset) VALUES (${tenant}, ${value.runId}, 0)
+                        ON CONFLICT (tenant_id, run_id) DO UPDATE SET next_offset = agent_output_run.next_offset`;
+            const [prior] = yield* sql`SELECT event_id, "offset", payload FROM agent_output_event
+                        WHERE tenant_id = ${tenant} AND run_id = ${value.runId} AND event_id = ${value.eventId}`;
+            if (prior !== undefined) {
+                const row = yield* decode(Stored, prior);
+                if (row.payload !== payload) return yield* new AgentOutputFailure({ reason: 'conflict' });
+                return {
+                    ...value,
+                    tenant,
+                    offset: yield* decode(OutputOffset, Number(row.offset)),
+                };
+            }
+            // Allocation and insert share the transaction; a failed insert cannot leave a cursor gap.
+            const [allocation] = yield* sql<{
+                offset: number | string;
+            }>`UPDATE agent_output_run SET next_offset = next_offset + 1
+                        WHERE tenant_id = ${tenant} AND run_id = ${value.runId} AND next_offset < 9007199254740991
+                        RETURNING next_offset - 1 AS "offset"`;
+            if (allocation === undefined) return yield* unavailable();
+            const offset = yield* decode(OutputOffset, Number(allocation.offset));
+            yield* sql`INSERT INTO agent_output_event (tenant_id, run_id, "offset", event_id, payload)
+                        VALUES (${tenant}, ${value.runId}, ${offset}, ${value.eventId}, ${payload})`;
+            return { ...value, tenant, offset };
+        }
+    );
+
+/**
  * Resolve tenant clients from trusted composition only; no database URL or tenant selector is accepted in event input.
  *
  * @param resolve - Trusted composition's lookup from tenant id to that tenant's SQL client.
@@ -106,50 +176,7 @@ export const agentOutputLog = (
                         const tenant = yield* CurrentTenant;
                         const sql = yield* resolve(tenant.id);
                         const payload = payloadJson(value.payload);
-                        return yield* sql.withTransaction(
-                            Effect.gen(
-                                /** The no-op UPSERT takes a row write lock on PostgreSQL and a writer lock on SQLite. */ function* () {
-                                    // Output deliberately owns an independent transaction: the fence must be checked HERE, not in its caller.
-                                    const fence = yield* Effect.serviceOption(CurrentRunFence);
-                                    if (Option.isSome(fence)) {
-                                        if (fence.value.tenant !== tenant.id || fence.value.runId !== value.runId)
-                                            return yield* unavailable();
-                                        yield* checkRunFence(sql, fence.value).pipe(Effect.mapError(unavailable));
-                                    } else {
-                                        const pinned =
-                                            yield* sql`SELECT run_id FROM module_run_snapshot WHERE tenant_id = ${tenant.id} AND run_id = ${value.runId}`;
-                                        // Scripted output remains compatible; omitting the token can never downgrade a recorded module run.
-                                        if (pinned.length !== 0) return yield* unavailable();
-                                    }
-                                    yield* sql`INSERT INTO agent_output_run (tenant_id, run_id, next_offset) VALUES (${tenant.id}, ${value.runId}, 0)
-                        ON CONFLICT (tenant_id, run_id) DO UPDATE SET next_offset = agent_output_run.next_offset`;
-                                    const [prior] =
-                                        yield* sql`SELECT event_id, "offset", payload FROM agent_output_event
-                        WHERE tenant_id = ${tenant.id} AND run_id = ${value.runId} AND event_id = ${value.eventId}`;
-                                    if (prior !== undefined) {
-                                        const row = yield* decode(Stored, prior);
-                                        if (row.payload !== payload)
-                                            return yield* new AgentOutputFailure({ reason: 'conflict' });
-                                        return {
-                                            ...value,
-                                            tenant: tenant.id,
-                                            offset: yield* decode(OutputOffset, Number(row.offset)),
-                                        };
-                                    }
-                                    // Allocation and insert share the transaction; a failed insert cannot leave a cursor gap.
-                                    const [allocation] = yield* sql<{
-                                        offset: number | string;
-                                    }>`UPDATE agent_output_run SET next_offset = next_offset + 1
-                        WHERE tenant_id = ${tenant.id} AND run_id = ${value.runId} AND next_offset < 9007199254740991
-                        RETURNING next_offset - 1 AS "offset"`;
-                                    if (allocation === undefined) return yield* unavailable();
-                                    const offset = yield* decode(OutputOffset, Number(allocation.offset));
-                                    yield* sql`INSERT INTO agent_output_event (tenant_id, run_id, "offset", event_id, payload)
-                        VALUES (${tenant.id}, ${value.runId}, ${offset}, ${value.eventId}, ${payload})`;
-                                    return { ...value, tenant: tenant.id, offset };
-                                }
-                            )
-                        );
+                        return yield* sql.withTransaction(appendEvent(sql, tenant.id, value, payload));
                     }
                 ).pipe(
                     Effect.mapInputContext(

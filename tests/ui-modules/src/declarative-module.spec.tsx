@@ -63,7 +63,7 @@ const binding: UiActionBinding = { action: 'sample.open', version: 1, input: { t
  * @param children - Ids of child nodes, empty for a leaf.
  * @returns A schema-valid node.
  */
-const node = (id: string, kind: UiNode['kind'], children: ReadonlyArray<string> = []): UiNode => ({
+const sampleNode = (id: string, kind: UiNode['kind'], children: ReadonlyArray<string> = []): UiNode => ({
     id,
     kind,
     component: { id: 'approved.content', version: '1.0.0' },
@@ -76,6 +76,23 @@ const node = (id: string, kind: UiNode['kind'], children: ReadonlyArray<string> 
     ...(kind === 'field' ? { field: 'sample.total' } : {}),
 });
 /**
+ * Build an identity predicate that keeps every value except the released one, so a scope's finalizer clears only the
+ * capability it mounted and leaves a replacement untouched.
+ *
+ * @param released - The capability this scope is releasing.
+ * @returns A predicate matching by capability identity, not projection contents.
+ */
+const differentFrom =
+    <A,>(released: A) =>
+    /**
+     * Match by capability identity, not projection contents.
+     *
+     * @param value - Active screen capability.
+     * @returns Whether it differs from the released capability.
+     */
+    (value: A): boolean =>
+        value !== released;
+/**
  * Fresh admitted tree with one masked canary, one field and one canonical control for projection comparisons.
  *
  * @returns A new admitted definition that callers may modify freely.
@@ -87,10 +104,10 @@ const fixture = (): UiModuleDefinition => ({
     flag: 'sample.enabled',
     root: 'screen',
     nodes: [
-        node('screen', 'view', ['summary', 'open', 'private']),
-        node('summary', 'field'),
-        node('open', 'action'),
-        node('private', 'text'),
+        sampleNode('screen', 'view', ['summary', 'open', 'private']),
+        sampleNode('summary', 'field'),
+        sampleNode('open', 'action'),
+        sampleNode('private', 'text'),
     ],
     messages: {
         'sample.screen': 'Module summary',
@@ -330,6 +347,38 @@ const reason = <A, R>(effect: Effect.Effect<A, UiModuleFailure, R>) =>
             (result) => (Either.isLeft(result) ? result.left.reason : 'success')
         )
     );
+
+it.effect(
+    'omits unpublished subtrees for a caller without a tenant',
+    /**
+     * Exercise the personal registration slot and prune the hidden subtree before projection.
+     *
+     * @returns A scoped registration without a tenant.
+     */
+    () => {
+        const { layer } = testServices();
+        const personal = Schema.decodeUnknownSync(CallerIdentity)({ ...caller, tenant: undefined });
+        return Effect.scoped(
+            Effect.gen(
+                /** Verify discovery and projected children agree on the personal screen. */ function* () {
+                    const registry = yield* DeclarativeRegistry;
+                    const definition = {
+                        ...fixture(),
+                        nodes: [
+                            sampleNode('screen', 'view', ['summary']),
+                            { ...sampleNode('summary', 'layout', ['private']), project: false },
+                            sampleNode('private', 'text'),
+                        ],
+                    };
+                    const screen = yield* registry.register(JSON.stringify(definition));
+                    expect(yield* registry.modules).toEqual(['sample']);
+                    expect((yield* screen.project).nodes).toMatchObject([{ id: 'screen', children: [] }]);
+                    expect(yield* registry.modules.pipe(Effect.provideService(Caller, caller))).toEqual([]);
+                }
+            )
+        ).pipe(Effect.provide(layer), Effect.provideService(Caller, personal));
+    }
+);
 
 it.effect(
     'publishes one masked UI/agent projection and invokes the canonical binding',
@@ -696,17 +745,7 @@ it.effect(
                                          * @param current - Screen currently held in the active slot.
                                          * @returns The current screen, or none when it is the one being released.
                                          */
-                                        (current) =>
-                                            Option.filter(
-                                                current,
-                                                /**
-                                                 * Match by capability identity, not projection contents.
-                                                 *
-                                                 * @param value - Active screen capability.
-                                                 * @returns Whether it differs from the released capability.
-                                                 */
-                                                (value) => value !== screen
-                                            )
+                                        (current) => Option.filter(current, differentFrom(screen))
                                     )
                             ),
                     });
@@ -886,6 +925,28 @@ const invalid: ReadonlyArray<{
     readonly reason: UiModuleFailure['reason'];
 }> = [
     {
+        name: 'non-view root',
+        /**
+         * Keep a rooted tree but refuse to use a layout as a top-level view.
+         *
+         * @param d - Valid screen definition.
+         * @returns A layout in the root slot.
+         */
+        edit: (d) => ({ ...d, nodes: [sampleNode('screen', 'layout')] }),
+        reason: 'invalid-definition',
+    },
+    {
+        name: 'action binding attached to a view',
+        /**
+         * Ensure that the registry only accepts bindings on controls.
+         *
+         * @param d - Valid screen definition.
+         * @returns A view carrying a valid action in an invalid position.
+         */
+        edit: (d) => ({ ...d, nodes: [{ ...sampleNode('screen', 'view'), binding }] }),
+        reason: 'invalid-definition',
+    },
+    {
         name: 'unknown component',
         /**
          * Select an uninstalled adapter while preserving the valid tree and config.
@@ -1032,7 +1093,7 @@ const invalid: ReadonlyArray<{
          * @param d - Valid baseline definition to copy.
          * @returns A wire candidate that differs from the baseline only in the tested invariant.
          */
-        edit: (d) => ({ ...d, nodes: [...d.nodes, node('screen', 'view')] }),
+        edit: (d) => ({ ...d, nodes: [...d.nodes, sampleNode('screen', 'view')] }),
         reason: 'invalid-definition',
     },
     {
@@ -1043,7 +1104,7 @@ const invalid: ReadonlyArray<{
          * @param d - Valid baseline definition to copy.
          * @returns A wire candidate that differs from the baseline only in the tested invariant.
          */
-        edit: (d) => ({ ...d, nodes: [...d.nodes, node('orphan', 'text')] }),
+        edit: (d) => ({ ...d, nodes: [...d.nodes, sampleNode('orphan', 'text')] }),
         reason: 'invalid-definition',
     },
     {
@@ -1425,7 +1486,7 @@ it.effect(
         // The custom tree uses only reachable nodes so container/menu validation is the behavior under test.
         const { layer } = testServices();
         const definition = fixture();
-        const slot = node('tools', 'slot', ['open']);
+        const slot = sampleNode('tools', 'slot', ['open']);
         return Effect.scoped(
             Effect.gen(
                 /** Publish the slot/menu tree and compare projected order, localized label and action metadata. */ function* () {
@@ -1436,9 +1497,9 @@ it.effect(
                             ...definition,
                             messages: { ...definition.messages, 'sample.tools': 'Tools' },
                             nodes: [
-                                node('screen', 'view', ['tools']),
+                                sampleNode('screen', 'view', ['tools']),
                                 slot,
-                                { ...node('open', 'menu'), terminology: 'sample.summary' },
+                                { ...sampleNode('open', 'menu'), terminology: 'sample.summary' },
                             ],
                         })
                     );
@@ -1808,113 +1869,200 @@ it.effect(
     }
 );
 
-it('keeps concrete input/output/error/environment types with negative assignability fixtures', /** Pin public Effect channels and reject executable config, version ranges and erased failure/environment types. */ () => {
-    // Positive equalities prevent widening; negative controls ensure the API has not collapsed to permissive types.
-    /** Signature of the registry's register operation, pinned by the assertions below. */
-    type Register = Context.Tag.Service<DeclarativeRegistry>['register'];
-    expectTypeOf<Parameters<Register>>().toEqualTypeOf<[json: string, replace?: boolean | undefined]>();
-    expectTypeOf<Effect.Effect.Success<ReturnType<Register>>>().toEqualTypeOf<UiRegistration>();
-    expectTypeOf<Effect.Effect.Error<ReturnType<Register>>>().toEqualTypeOf<UiModuleFailure>();
-    expectTypeOf<Effect.Effect.Context<ReturnType<Register>>>().toEqualTypeOf<Caller | Scope.Scope>();
-    expectTypeOf<Effect.Effect.Success<ReturnType<UiRegistration['invoke']>>>().toEqualTypeOf<void>();
-    expectTypeOf<Effect.Effect.Error<ReturnType<UiRegistration['invoke']>>>().toEqualTypeOf<UiModuleFailure>();
-    expectTypeOf<Effect.Effect.Context<ReturnType<UiRegistration['invoke']>>>().toEqualTypeOf<Caller>();
-    expectTypeOf<UiRegistration['mount']>().toEqualTypeOf<
-        Effect.Effect<void, UiModuleFailure, Caller | Scope.Scope | UiScreenContext>
-    >();
-    expectTypeOf<Parameters<Context.Tag.Service<UiScreenContext>['mount']>[0]>().toEqualTypeOf<{
-        readonly read: Effect.Effect<UiProjection, UiModuleFailure, Caller>;
-        /** Expected screen capability requires the executing Caller and retains typed module failures. */
-        readonly invoke: (node: string) => Effect.Effect<void, UiModuleFailure, Caller>;
-    }>();
-    expectTypeOf<UiRegistration['mount']>().not.toExtend<Effect.Effect<void, UiModuleFailure, Caller>>();
-    expectTypeOf<UiRegistration['mount']>().not.toExtend<
-        Effect.Effect<void, never, Caller | Scope.Scope | UiScreenContext>
-    >();
-    expectTypeOf<Context.Tag.Service<DeclarativeRegistry>['modules']>().toEqualTypeOf<
-        Effect.Effect<ReadonlyArray<string>, never, Caller>
-    >();
-    expectTypeOf<typeof UiModuleDefinition.Type>().toEqualTypeOf<typeof UiModuleDefinition.Encoded>();
-    expectTypeOf<typeof UiProjection.Type>().toEqualTypeOf<typeof UiProjection.Encoded>();
-    expectTypeOf<UiActionBinding['input']>().toEqualTypeOf<UiConfig>();
-    expectTypeOf<Context.Tag.Service<UiPlatform>['value']>().toEqualTypeOf<
-        /** Expected platform value reads are caller-scoped and return only portable scalar values. */
-        (module: string, field: string) => Effect.Effect<UiValue, UiModuleFailure, Caller>
-    >();
-    expectTypeOf<Context.Tag.Service<UiPlatform>['invoke']>().toEqualTypeOf<
-        /** Expected platform dispatch accepts the canonical binding and preserves authorization requirements. */
-        (binding: UiActionBinding) => Effect.Effect<void, UiModuleFailure, Caller>
-    >();
-    expectTypeOf<ReturnType<Context.Tag.Service<UiScreenContext>['mount']>>().toEqualTypeOf<
-        Effect.Effect<void, UiModuleFailure, Caller | Scope.Scope>
-    >();
-    expectTypeOf<UiRenderer['config']>().toEqualTypeOf<Schema.Schema<UiConfig, UiConfig, never>>();
-    expectTypeOf<Effect.Effect.Success<UiRegistration['project']>>().toEqualTypeOf<UiProjection>();
-    expectTypeOf<Effect.Effect.Error<UiRegistration['project']>>().toEqualTypeOf<UiModuleFailure>();
-    expectTypeOf<Effect.Effect.Context<UiRegistration['project']>>().toEqualTypeOf<Caller>();
-    expectTypeOf<ReturnType<typeof declarativeRegistry>>().toEqualTypeOf<
-        Layer.Layer<DeclarativeRegistry, never, UiPlatform | Flags | I18n | ActionInventory>
-    >();
-    expectTypeOf<{ action: string; version: string; input: UiConfig }>().not.toExtend<UiActionBinding>();
-    expectTypeOf<{
-        /** Deliberately executable type used to prove config rejects callable values. */ callback: () => void;
-    }>().not.toExtend<UiConfig>();
-    expectTypeOf<{ nested: { secret: string } }>().not.toExtend<UiConfig>();
-    expectTypeOf<{ format: 2 }>().not.toExtend<UiModuleDefinition>();
-    expectTypeOf<Effect.Effect<UiProjection, UiModuleFailure, Caller>>().not.toExtend<
-        Effect.Effect<UiProjection, never, never>
-    >();
-    expectTypeOf<Effect.Effect<UiProjection, UiModuleFailure, Caller>>().not.toExtend<
-        Effect.Effect<string, UiModuleFailure, Caller>
-    >();
-});
+it(
+    'keeps concrete input/output/error/environment types with negative assignability fixtures',
+    /** Pin public Effect channels and reject executable config, version ranges and erased failure/environment types. */ () => {
+        // Positive equalities prevent widening; negative controls ensure the API has not collapsed to permissive types.
+        /** Signature of the registry's register operation, pinned by the assertions below. */
+        type Register = Context.Tag.Service<DeclarativeRegistry>['register'];
+        expectTypeOf<Parameters<Register>>().toEqualTypeOf<[json: string, replace?: boolean | undefined]>();
+        expectTypeOf<Effect.Effect.Success<ReturnType<Register>>>().toEqualTypeOf<UiRegistration>();
+        expectTypeOf<Effect.Effect.Error<ReturnType<Register>>>().toEqualTypeOf<UiModuleFailure>();
+        expectTypeOf<Effect.Effect.Context<ReturnType<Register>>>().toEqualTypeOf<Caller | Scope.Scope>();
+        expectTypeOf<Effect.Effect.Success<ReturnType<UiRegistration['invoke']>>>().toEqualTypeOf<void>();
+        expectTypeOf<Effect.Effect.Error<ReturnType<UiRegistration['invoke']>>>().toEqualTypeOf<UiModuleFailure>();
+        expectTypeOf<Effect.Effect.Context<ReturnType<UiRegistration['invoke']>>>().toEqualTypeOf<Caller>();
+        expectTypeOf<UiRegistration['mount']>().toEqualTypeOf<
+            Effect.Effect<void, UiModuleFailure, Caller | Scope.Scope | UiScreenContext>
+        >();
+        expectTypeOf<Parameters<Context.Tag.Service<UiScreenContext>['mount']>[0]>().toEqualTypeOf<{
+            readonly read: Effect.Effect<UiProjection, UiModuleFailure, Caller>;
+            /** Expected screen capability requires the executing Caller and retains typed module failures. */
+            readonly invoke: (node: string) => Effect.Effect<void, UiModuleFailure, Caller>;
+        }>();
+        expectTypeOf<UiRegistration['mount']>().not.toExtend<Effect.Effect<void, UiModuleFailure, Caller>>();
+        expectTypeOf<UiRegistration['mount']>().not.toExtend<
+            Effect.Effect<void, never, Caller | Scope.Scope | UiScreenContext>
+        >();
+        expectTypeOf<Context.Tag.Service<DeclarativeRegistry>['modules']>().toEqualTypeOf<
+            Effect.Effect<ReadonlyArray<string>, never, Caller>
+        >();
+        expectTypeOf<typeof UiModuleDefinition.Type>().toEqualTypeOf<typeof UiModuleDefinition.Encoded>();
+        expectTypeOf<typeof UiProjection.Type>().toEqualTypeOf<typeof UiProjection.Encoded>();
+        expectTypeOf<UiActionBinding['input']>().toEqualTypeOf<UiConfig>();
+        expectTypeOf<Context.Tag.Service<UiPlatform>['value']>().toEqualTypeOf<
+            /** Expected platform value reads are caller-scoped and return only portable scalar values. */
+            (module: string, field: string) => Effect.Effect<UiValue, UiModuleFailure, Caller>
+        >();
+        expectTypeOf<Context.Tag.Service<UiPlatform>['invoke']>().toEqualTypeOf<
+            /** Expected platform dispatch accepts the canonical binding and preserves authorization requirements. */
+            (binding: UiActionBinding) => Effect.Effect<void, UiModuleFailure, Caller>
+        >();
+        expectTypeOf<ReturnType<Context.Tag.Service<UiScreenContext>['mount']>>().toEqualTypeOf<
+            Effect.Effect<void, UiModuleFailure, Caller | Scope.Scope>
+        >();
+        expectTypeOf<UiRenderer['config']>().toEqualTypeOf<Schema.Schema<UiConfig, UiConfig, never>>();
+        expectTypeOf<Effect.Effect.Success<UiRegistration['project']>>().toEqualTypeOf<UiProjection>();
+        expectTypeOf<Effect.Effect.Error<UiRegistration['project']>>().toEqualTypeOf<UiModuleFailure>();
+        expectTypeOf<Effect.Effect.Context<UiRegistration['project']>>().toEqualTypeOf<Caller>();
+        expectTypeOf<ReturnType<typeof declarativeRegistry>>().toEqualTypeOf<
+            Layer.Layer<DeclarativeRegistry, never, UiPlatform | Flags | I18n | ActionInventory>
+        >();
+        expectTypeOf<{ action: string; version: string; input: UiConfig }>().not.toExtend<UiActionBinding>();
+        expectTypeOf<{
+            /** Deliberately executable type used to prove config rejects callable values. */ callback: () => void;
+        }>().not.toExtend<UiConfig>();
+        expectTypeOf<{ nested: { secret: string } }>().not.toExtend<UiConfig>();
+        expectTypeOf<{ format: 2 }>().not.toExtend<UiModuleDefinition>();
+        expectTypeOf<Effect.Effect<UiProjection, UiModuleFailure, Caller>>().not.toExtend<
+            Effect.Effect<UiProjection, never, never>
+        >();
+        expectTypeOf<Effect.Effect<UiProjection, UiModuleFailure, Caller>>().not.toExtend<
+            Effect.Effect<string, UiModuleFailure, Caller>
+        >();
+    }
+);
 
-it('interprets exact installed components and uses injected unavailable rendering', /** Compare installed rendering, host-owned fallbacks and the empty available projection without mounting a DOM. */ () => {
-    // React element equality establishes interpreter selection only, not browser accessibility or focus behavior.
-    const projection: UiProjection = {
-        format: 1,
-        module: 'sample',
-        version: '1.0.0',
-        state: 'available',
-        message: '',
-        nodes: [
-            {
-                id: 'screen',
-                kind: 'view',
-                component: { id: 'approved.content', version: '1.0.0' },
-                label: 'Module summary',
-                config: {},
-                children: [],
-            },
-        ],
-    };
-    const props = {
-        projection,
-        renderers: [renderer],
-        /**
-         * Supply an inert lazy capability; element construction must not need authenticated execution.
-         *
-         * @returns An effect that completes without side effects.
-         */
-        invoke: () => Effect.void,
-        /**
-         * Make fallback selection and message propagation observable in the returned element.
-         *
-         * @param message - Fallback message chosen by the interpreter.
-         * @returns A status paragraph showing the message.
-         */
-        unavailable: (message: string) => createElement('p', { role: 'status' }, message),
-    };
-    expect(isValidElement(DeclarativeModule(props))).toBe(true);
-    expect(
-        DeclarativeModule({ ...props, projection: { ...projection, state: 'offline', message: 'Offline' } })
-    ).toEqual(createElement('p', { role: 'status' }, 'Offline'));
-    expect(DeclarativeModule({ ...props, renderers: [] })).toEqual(createElement('p', { role: 'status' }, ''));
-    expect(DeclarativeModule({ ...props, projection: { ...projection, nodes: [] } })).toBeNull();
-});
+it(
+    'interprets exact installed components and uses injected unavailable rendering',
+    /** Compare installed rendering, host-owned fallbacks and the empty available projection without mounting a DOM. */ () => {
+        // React element equality establishes interpreter selection only, not browser accessibility or focus behavior.
+        const projection: UiProjection = {
+            format: 1,
+            module: 'sample',
+            version: '1.0.0',
+            state: 'available',
+            message: '',
+            nodes: [
+                {
+                    id: 'screen',
+                    kind: 'view',
+                    component: { id: 'approved.content', version: '1.0.0' },
+                    label: 'Module summary',
+                    config: {},
+                    children: [],
+                },
+            ],
+        };
+        const props = {
+            projection,
+            renderers: [renderer],
+            /**
+             * Supply an inert lazy capability; element construction must not need authenticated execution.
+             *
+             * @returns An effect that completes without side effects.
+             */
+            invoke: () => Effect.void,
+            /**
+             * Make fallback selection and message propagation observable in the returned element.
+             *
+             * @param message - Fallback message chosen by the interpreter.
+             * @returns A status paragraph showing the message.
+             */
+            unavailable: (message: string) => createElement('p', { role: 'status' }, message),
+        };
+        expect(isValidElement(DeclarativeModule(props))).toBe(true);
+        expect(
+            DeclarativeModule({ ...props, projection: { ...projection, state: 'offline', message: 'Offline' } })
+        ).toEqual(createElement('p', { role: 'status' }, 'Offline'));
+        expect(DeclarativeModule({ ...props, renderers: [] })).toEqual(createElement('p', { role: 'status' }, ''));
+        expect(DeclarativeModule({ ...props, projection: { ...projection, nodes: [] } })).toBeNull();
+        const root = projection.nodes[0];
+        if (root === undefined) throw new Error('Expected the screen fixture');
+        const dangling = { ...projection, nodes: [{ ...root, children: ['missing'] }] };
+        expect(DeclarativeModule({ ...props, projection: dangling })).toMatchObject({ props: { children: [null] } });
+        const cyclic = { ...projection, message: 'Unavailable', nodes: [{ ...root, children: ['screen'] }] };
+        expect(DeclarativeModule({ ...props, projection: cyclic })).toEqual(props.unavailable('Unavailable'));
+    }
+);
+
+/** Upper bound on source files one audit may enter; a larger closure fails loudly instead of being truncated. */
+const MAX_AUDIT_FILES = 10_000;
+/** Upper bound on AST nodes scanned in one source file; a larger file fails loudly instead of being truncated. */
+const MAX_AUDIT_NODES_PER_FILE = 1_000_000;
 
 /**
- * Audit resolved local source edges for DFS back-edges, including type-only and dynamic literal imports.
+ * Return the module specifier of an import or export declaration, or of an import type with a literal argument.
+ *
+ * @param node - AST node to inspect.
+ * @returns The specifier node, or undefined when the node is not such a declaration or type.
+ */
+const declarationSpecifier = (node: ts.Node): ts.Node | undefined => {
+    // Type-only edges still constrain architecture even though emit removes them.
+    if (ts.isImportDeclaration(node) || ts.isExportDeclaration(node)) return node.moduleSpecifier;
+    if (ts.isImportTypeNode(node) && ts.isLiteralTypeNode(node.argument)) return node.argument.literal;
+    return undefined;
+};
+
+/**
+ * Return the first argument of a dynamic `import(...)` or `require(...)` call.
+ *
+ * @param node - AST node to inspect.
+ * @returns The specifier argument, or undefined when the node is not such a call or has no argument.
+ */
+const callSpecifier = (node: ts.Node): ts.Node | undefined => {
+    if (!ts.isCallExpression(node)) return undefined;
+    const callee = node.expression;
+    const loads = callee.kind === ts.SyntaxKind.ImportKeyword || (ts.isIdentifier(callee) && callee.text === 'require');
+    return loads ? node.arguments[0] : undefined;
+};
+
+/**
+ * Recognize import/export declarations, import types and literal dynamic import/require calls in one file, in the
+ * same pre-order a depth-first walk of the tree visits them. The walk keeps an explicit stack and fails with an Error
+ * when the file holds more than {@link MAX_AUDIT_NODES_PER_FILE} nodes.
+ *
+ * @param source - Parsed source file to scan.
+ * @returns The module specifier nodes, in source order.
+ */
+const moduleSpecifiers = (source: ts.SourceFile): Array<ts.Node> => {
+    const specifiers: Array<ts.Node> = [];
+    const pending: Array<ts.Node> = [source];
+    for (let current = pending.pop(), scanned = 0; current !== undefined; current = pending.pop(), scanned += 1) {
+        if (scanned >= MAX_AUDIT_NODES_PER_FILE) {
+            throw new Error(`${source.fileName} has more than ${MAX_AUDIT_NODES_PER_FILE} AST nodes`);
+        }
+        const specifier = declarationSpecifier(current) ?? callSpecifier(current);
+        if (specifier !== undefined) specifiers.push(specifier);
+        const children: Array<ts.Node> = [];
+        ts.forEachChild(
+            current,
+            /**
+             * Collect one child without stopping the iteration.
+             *
+             * @param child - A direct child of the current node.
+             */
+            (child) => {
+                children.push(child);
+            }
+        );
+        pending.push(...children.reverse());
+    }
+    return specifiers;
+};
+
+/** One file on the active DFS path: its parsed source, its module specifiers and the next specifier to follow. */
+interface AuditFrame {
+    readonly file: string;
+    readonly source: ts.SourceFile;
+    readonly specifiers: ReadonlyArray<ts.Node>;
+    next: number;
+}
+
+/**
+ * Audit resolved local source edges for DFS back-edges, including type-only and dynamic literal imports. The walk
+ * keeps the active path on an explicit stack and fails with an Error when it would enter more than
+ * {@link MAX_AUDIT_FILES} files.
  *
  * @param entry - Absolute path of the first source file to visit.
  * @param read - Returns the source text of a file, so cycle fixtures can use an in-memory graph instead of disk.
@@ -1934,203 +2082,201 @@ const auditSources = (
     const done = new Set<string>();
     const visited: Array<string> = [];
     const failures: Array<string> = [];
+    const frames: Array<AuditFrame> = [];
     /**
-     * Traverse each resolved file once while keeping the active DFS path distinct from completed files.
+     * Enter each resolved file once while keeping the active DFS path distinct from completed files.
      *
      * @param file - Resolved source file to visit.
      */
-    const visit = (file: string): void => {
+    const enter = (file: string): void => {
         // Completed shared dependencies are legal; only an edge into the active path proves a cycle.
         if (done.has(file)) return;
+        if (visited.length >= MAX_AUDIT_FILES)
+            throw new Error(`source audit entered more than ${MAX_AUDIT_FILES} files`);
         active.add(file);
         visited.push(file);
         const source = ts.createSourceFile(file, read(file), ts.ScriptTarget.Latest, true);
-        /**
-         * Follow literal module edges and record the importing source line for active-path cycles.
-         *
-         * @param specifier - Module specifier node of an import, export, import type or call.
-         */
-        const edge = (specifier: ts.Node): void => {
-            // Dynamic computed specifiers cannot be resolved statically and are outside this literal-edge audit.
-            if (!ts.isStringLiteral(specifier)) return;
-            const target = resolveImport(specifier.text, file);
-            if (target === undefined) return;
-            const line = source.getLineAndCharacterOfPosition(specifier.getStart(source)).line + 1;
-            if (active.has(target)) failures.push(`${file}:${line} -> ${target}`);
-            else visit(target);
-        };
-        /**
-         * Recognize import/export declarations, import types and literal dynamic import/require calls.
-         *
-         * @param node - AST node to inspect before visiting its children.
-         */
-        const walk = (node: ts.Node): void => {
-            // Type-only edges still constrain architecture even though emit removes them.
-            if (ts.isImportDeclaration(node) || ts.isExportDeclaration(node)) {
-                if (node.moduleSpecifier !== undefined) edge(node.moduleSpecifier);
-            } else if (ts.isImportTypeNode(node) && ts.isLiteralTypeNode(node.argument)) {
-                edge(node.argument.literal);
-            } else if (
-                ts.isCallExpression(node) &&
-                (node.expression.kind === ts.SyntaxKind.ImportKeyword ||
-                    (ts.isIdentifier(node.expression) && node.expression.text === 'require')) &&
-                node.arguments[0] !== undefined
-            ) {
-                edge(node.arguments[0]);
-            }
-            ts.forEachChild(node, walk);
-        };
-        walk(source);
-        active.delete(file);
-        done.add(file);
+        frames.push({ file, source, specifiers: moduleSpecifiers(source), next: 0 });
     };
-    visit(entry);
+    /**
+     * Follow one literal module edge and record the importing source line for active-path cycles.
+     *
+     * @param frame - The file whose specifier is followed.
+     * @param specifier - Module specifier node of an import, export, import type or call.
+     */
+    const edge = (frame: AuditFrame, specifier: ts.Node): void => {
+        // Dynamic computed specifiers cannot be resolved statically and are outside this literal-edge audit.
+        if (!ts.isStringLiteral(specifier)) return;
+        const target = resolveImport(specifier.text, frame.file);
+        if (target === undefined) return;
+        const line = frame.source.getLineAndCharacterOfPosition(specifier.getStart(frame.source)).line + 1;
+        if (active.has(target)) failures.push(`${frame.file}:${line} -> ${target}`);
+        else enter(target);
+    };
+    enter(entry);
+    for (let top = frames.at(-1); top !== undefined; top = frames.at(-1)) {
+        const specifier = top.specifiers[top.next];
+        if (specifier === undefined) {
+            frames.pop();
+            active.delete(top.file);
+            done.add(top.file);
+        } else {
+            top.next += 1;
+            edge(top, specifier);
+        }
+    }
     return { failures, visited };
 };
 
-it('audits transitive source edges including type-only imports, aliases and reexports without cycles', /** Check the real registry's resolved dependency closure reaches contracts but never backend runtime or extensions. */ () => {
-    // Use the test compiler configuration so aliases and source conditions match the compilation being checked.
-    const root = resolve(import.meta.dirname, '../../..');
-    const configPath = resolve(root, 'tests/ui-modules/tsconfig.json');
-    const diagnostics: Array<ts.Diagnostic> = [];
-    const config = ts.getParsedCommandLineOfConfigFile(
-        configPath,
-        {},
-        {
-            ...ts.sys,
+it(
+    'audits transitive source edges including type-only imports, aliases and reexports without cycles',
+    /** Check the real registry's resolved dependency closure reaches contracts but never backend runtime or extensions. */ () => {
+        // Use the test compiler configuration so aliases and source conditions match the compilation being checked.
+        const root = resolve(import.meta.dirname, '../../..');
+        const configPath = resolve(root, 'tests/ui-modules/tsconfig.json');
+        const diagnostics: Array<ts.Diagnostic> = [];
+        const config = ts.getParsedCommandLineOfConfigFile(
+            configPath,
+            {},
+            {
+                ...ts.sys,
+                /**
+                 * Preserve configuration failures so a broken resolver cannot masquerade as an empty successful graph.
+                 *
+                 * @param diagnostic - Unrecoverable configuration diagnostic from the compiler.
+                 */
+                onUnRecoverableConfigFileDiagnostic: (diagnostic) => {
+                    diagnostics.push(diagnostic);
+                },
+            }
+        );
+        expect(diagnostics).toEqual([]);
+        expect(config).toBeDefined();
+        if (config === undefined) return;
+        const { failures, visited } = auditSources(
+            resolve(root, 'packages/ui-modules/src/declarative-registry.ts'),
             /**
-             * Preserve configuration failures so a broken resolver cannot masquerade as an empty successful graph.
+             * Inspect authored source rather than emitted JavaScript, retaining type-only dependency edges.
              *
-             * @param diagnostic - Unrecoverable configuration diagnostic from the compiler.
+             * @param file - Source file to read.
+             * @returns Its UTF-8 text.
              */
-            onUnRecoverableConfigFileDiagnostic: (diagnostic) => {
-                diagnostics.push(diagnostic);
-            },
-        }
-    );
-    expect(diagnostics).toEqual([]);
-    expect(config).toBeDefined();
-    if (config === undefined) return;
-    const { failures, visited } = auditSources(
-        resolve(root, 'packages/ui-modules/src/declarative-registry.ts'),
-        /**
-         * Inspect authored source rather than emitted JavaScript, retaining type-only dependency edges.
-         *
-         * @param file - Source file to read.
-         * @returns Its UTF-8 text.
-         */
-        (file) => readFileSync(file, 'utf8'),
-        /**
-         * Follow compiler-resolved workspace files but stop at installed dependencies.
-         *
-         * @param name - Module specifier to resolve.
-         * @param file - File that contains the specifier.
-         * @returns The resolved workspace file, or undefined for installed or unresolved modules.
-         */
-        (name, file) => {
-            // Stop at installed dependencies to measure authored workspace coupling without traversing vendor internals.
-            const options = config.options;
-            const target = ts.resolveModuleName(name, file, options, ts.sys).resolvedModule?.resolvedFileName;
-            return target !== undefined && target.startsWith(root) && !target.includes('/node_modules/')
-                ? target
-                : undefined;
-        }
-    );
-    expect(failures).toEqual([]);
-    expect(
-        visited.some(
+            (file) => readFileSync(file, 'utf8'),
             /**
-             * Positive traversal control: the registry must actually reach its UI contract dependency.
-             *
-             * @param file - Visited file path.
-             * @returns Whether it is the UI module contract.
-             */
-            (file) => file.endsWith('/contracts/src/ui-module.ts')
-        )
-    ).toBe(true);
-    expect(
-        visited.some(
-            /**
-             * Detect forbidden reverse-layer imports anywhere in the transitive closure.
-             *
-             * @param file - Visited file path.
-             * @returns Whether it lies in a runtime or extensions package.
-             */
-            (file) => file.includes('/runtime/') || file.includes('/extensions/')
-        )
-    ).toBe(false);
-});
-
-it('detects aliased type-only/reexport cycles with exact source lines and accepts A -> C <- B', /** Calibrate cycle detection across import forms and distinguish shared dependencies from active-path back-edges. */ () => {
-    // Reuse the same graph while changing C's edge syntax, then remove its back-edge as a negative control.
-    const files = new Map([
-        ['/a.ts', 'import type { B } from "@lane/b";\nexport type A = B;'],
-        ['/b.ts', 'export type { C as B } from "./c.ts";'],
-        ['/c.ts', 'export type { A as C } from "./a.ts";'],
-    ]);
-    const options: ts.CompilerOptions = {
-        moduleResolution: ts.ModuleResolutionKind.Bundler,
-        paths: { '@lane/*': ['/*.ts'] },
-    };
-    const host: ts.ModuleResolutionHost = {
-        /**
-         * Restrict compiler lookup to the in-memory fixture graph.
-         *
-         * @param file - Path the compiler asks about.
-         * @returns Whether the in-memory graph holds that file.
-         */
-        fileExists: (file) => files.has(file),
-        /**
-         * Supply current fixture edits to compiler resolution.
-         *
-         * @param file - Path the compiler asks about.
-         * @returns The fixture source, or undefined when absent.
-         */
-        readFile: (file) => files.get(file),
-        /**
-         * Keep fixture paths deterministic and independent of the checkout location.
-         *
-         * @returns The fixture root directory.
-         */
-        getCurrentDirectory: () => '/',
-    };
-    /**
-     * Reaudit the edited graph with fresh traversal state after each edge mutation.
-     *
-     * @returns The audit result for the current fixture graph.
-     */
-    const run = () =>
-        auditSources(
-            '/a.ts',
-            /**
-             * Supply the currently selected source spelling for the import-form controls.
-             *
-             * @param file - Fixture file path.
-             * @returns Its current source, or an empty string when absent.
-             */
-            (file) => files.get(file) ?? '',
-            /**
-             * Exercise TypeScript alias resolution rather than hand-coded fixture edge mapping.
+             * Follow compiler-resolved workspace files but stop at installed dependencies.
              *
              * @param name - Module specifier to resolve.
              * @param file - File that contains the specifier.
-             * @returns The resolved fixture file, or undefined when resolution fails.
+             * @returns The resolved workspace file, or undefined for installed or unresolved modules.
              */
-            (name, file) => ts.resolveModuleName(name, file, options, host).resolvedModule?.resolvedFileName
+            (name, file) => {
+                // Stop at installed dependencies to measure authored workspace coupling without traversing vendor internals.
+                const options = config.options;
+                const target = ts.resolveModuleName(name, file, options, ts.sys).resolvedModule?.resolvedFileName;
+                return target !== undefined && target.startsWith(root) && !target.includes('/node_modules/')
+                    ? target
+                    : undefined;
+            }
         );
-    expect(run().failures).toEqual(['/c.ts:1 -> /a.ts']);
-    files.set('/c.ts', 'export type C = import("./a.ts").A;');
-    expect(run().failures).toEqual(['/c.ts:1 -> /a.ts']);
-    files.set('/c.ts', 'import("./a.ts");');
-    expect(run().failures).toEqual(['/c.ts:1 -> /a.ts']);
-    files.set('/c.ts', 'require("./a.ts");');
-    expect(run().failures).toEqual(['/c.ts:1 -> /a.ts']);
-    files.set('/c.ts', 'export type { C } from "./c.ts";');
-    expect(run().failures).toEqual(['/c.ts:1 -> /c.ts']);
-    files.set('/c.ts', 'export type C = string;');
-    expect(run().failures).toEqual([]);
-    expect(run().visited.sort()).toEqual(['/a.ts', '/b.ts', '/c.ts']);
-    files.set('/a.ts', 'import type { C } from "./c.ts"; import type { B } from "@lane/b";');
-    expect(run().failures).toEqual([]);
-    expect(run().visited.sort()).toEqual(['/a.ts', '/b.ts', '/c.ts']);
-});
+        expect(failures).toEqual([]);
+        expect(
+            visited.some(
+                /**
+                 * Positive traversal control: the registry must actually reach its UI contract dependency.
+                 *
+                 * @param file - Visited file path.
+                 * @returns Whether it is the UI module contract.
+                 */
+                (file) => file.endsWith('/contracts/src/ui-module.ts')
+            )
+        ).toBe(true);
+        expect(
+            visited.some(
+                /**
+                 * Detect forbidden reverse-layer imports anywhere in the transitive closure.
+                 *
+                 * @param file - Visited file path.
+                 * @returns Whether it lies in a runtime or extensions package.
+                 */
+                (file) => file.includes('/runtime/') || file.includes('/extensions/')
+            )
+        ).toBe(false);
+    }
+);
+
+it(
+    'detects aliased type-only/reexport cycles with exact source lines and accepts A -> C <- B',
+    /** Calibrate cycle detection across import forms and distinguish shared dependencies from active-path back-edges. */ () => {
+        // Reuse the same graph while changing C's edge syntax, then remove its back-edge as a negative control.
+        const files = new Map([
+            ['/a.ts', 'import type { B } from "@lane/b";\nexport type A = B;'],
+            ['/b.ts', 'export type { C as B } from "./c.ts";'],
+            ['/c.ts', 'export type { A as C } from "./a.ts";'],
+        ]);
+        const options: ts.CompilerOptions = {
+            moduleResolution: ts.ModuleResolutionKind.Bundler,
+            paths: { '@lane/*': ['/*.ts'] },
+        };
+        const host: ts.ModuleResolutionHost = {
+            /**
+             * Restrict compiler lookup to the in-memory fixture graph.
+             *
+             * @param file - Path the compiler asks about.
+             * @returns Whether the in-memory graph holds that file.
+             */
+            fileExists: (file) => files.has(file),
+            /**
+             * Supply current fixture edits to compiler resolution.
+             *
+             * @param file - Path the compiler asks about.
+             * @returns The fixture source, or undefined when absent.
+             */
+            readFile: (file) => files.get(file),
+            /**
+             * Keep fixture paths deterministic and independent of the checkout location.
+             *
+             * @returns The fixture root directory.
+             */
+            getCurrentDirectory: () => '/',
+        };
+        /**
+         * Reaudit the edited graph with fresh traversal state after each edge mutation.
+         *
+         * @returns The audit result for the current fixture graph.
+         */
+        const run = () =>
+            auditSources(
+                '/a.ts',
+                /**
+                 * Supply the currently selected source spelling for the import-form controls.
+                 *
+                 * @param file - Fixture file path.
+                 * @returns Its current source, or an empty string when absent.
+                 */
+                (file) => files.get(file) ?? '',
+                /**
+                 * Exercise TypeScript alias resolution rather than hand-coded fixture edge mapping.
+                 *
+                 * @param name - Module specifier to resolve.
+                 * @param file - File that contains the specifier.
+                 * @returns The resolved fixture file, or undefined when resolution fails.
+                 */
+                (name, file) => ts.resolveModuleName(name, file, options, host).resolvedModule?.resolvedFileName
+            );
+        expect(run().failures).toEqual(['/c.ts:1 -> /a.ts']);
+        files.set('/c.ts', 'export type C = import("./a.ts").A;');
+        expect(run().failures).toEqual(['/c.ts:1 -> /a.ts']);
+        files.set('/c.ts', 'import("./a.ts");');
+        expect(run().failures).toEqual(['/c.ts:1 -> /a.ts']);
+        files.set('/c.ts', 'require("./a.ts");');
+        expect(run().failures).toEqual(['/c.ts:1 -> /a.ts']);
+        files.set('/c.ts', 'export type { C } from "./c.ts";');
+        expect(run().failures).toEqual(['/c.ts:1 -> /c.ts']);
+        files.set('/c.ts', 'export type C = string;');
+        expect(run().failures).toEqual([]);
+        expect(run().visited.sort()).toEqual(['/a.ts', '/b.ts', '/c.ts']);
+        files.set('/a.ts', 'import type { C } from "./c.ts"; import type { B } from "@lane/b";');
+        expect(run().failures).toEqual([]);
+        expect(run().visited.sort()).toEqual(['/a.ts', '/b.ts', '/c.ts']);
+    }
+);

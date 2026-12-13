@@ -18,6 +18,7 @@ import * as FetchHttpClient from '@effect/platform/FetchHttpClient';
 import * as HttpBody from '@effect/platform/HttpBody';
 import * as HttpClient from '@effect/platform/HttpClient';
 import * as HttpClientRequest from '@effect/platform/HttpClientRequest';
+import type * as HttpClientResponse from '@effect/platform/HttpClientResponse';
 import { TelemetryRecord, TelemetrySinkFailure } from '@eventiva/contracts/observability';
 import {
     CorrelationProvider,
@@ -121,6 +122,533 @@ const ExportResponse = Schema.parseJson(
     })
 );
 
+/** Trusted endpoint, headers and binding prepared once an enabled export passes validation. */
+interface PreparedExport {
+    /** Host-supplied binding every provider call must match. */
+    readonly trusted: TelemetryExportBinding;
+    /** Parsed collector endpoint. */
+    readonly endpoint: URL;
+    /** Decoded collector request headers. */
+    readonly headers: typeof HeaderValues.Type;
+}
+
+/** Scope lifecycle flag flipped by the finalizer so retained handles stop exporting. */
+interface ExportLifecycle {
+    /** Whether the owning scope has started closing. */
+    closed: boolean;
+}
+
+/** Everything one enabled exporter retains for its scope: no record queue and no retry state. */
+interface Exporter extends PreparedExport {
+    /** Collector acknowledgement deadline in milliseconds. */
+    readonly timeoutMs: number;
+    /** Status-filtered HTTP client used for every dispatch. */
+    readonly client: HttpClient.HttpClient;
+    /** Single permit; contention fails rather than queueing. */
+    readonly mutex: Effect.Semaphore;
+    /** Scope lifecycle flag. */
+    readonly lifecycle: ExportLifecycle;
+}
+
+/** One export call's caller-supplied values. */
+interface ExportRequest {
+    /** The binding a caller presents; it must match the trusted binding. */
+    readonly candidate: TelemetryExportBinding;
+    /** The record to export. */
+    readonly input: TelemetryRecord;
+    /** Optional pseudonyms attached as span attributes. */
+    readonly correlation: TelemetryCorrelation | undefined;
+    /** Fresh release check run immediately before dispatch. */
+    readonly release: Effect.Effect<void, TelemetrySinkFailure>;
+}
+
+/**
+ * Build providers for disabled export, which deliberately does nothing.
+ *
+ * @returns A context holding no-op identity-free and correlated export providers.
+ */
+const disabledProviders = () => {
+    const disabled = TelemetryExportProvider.of({
+        /**
+         * Disabled export deliberately performs no validation, serialization or network work.
+         *
+         * @returns An effect that completes immediately.
+         */
+        write: () => Effect.void,
+        /**
+         * A disabled exporter has no retained payloads to drain.
+         *
+         * @returns An effect that completes immediately.
+         */
+        flush: () => Effect.void,
+    });
+    return Context.make(TelemetryExportProvider, disabled).pipe(
+        Context.add(CorrelationProvider, { write: disabled.write })
+    );
+};
+
+/**
+ * Accept plain HTTP only toward a loopback collector.
+ *
+ * @param endpoint - Parsed collector endpoint.
+ * @returns Whether the endpoint is HTTP on a loopback host name.
+ */
+const isLoopbackHttp = (endpoint: URL) =>
+    endpoint.protocol === 'http:' && ['127.0.0.1', 'localhost', '[::1]'].includes(endpoint.hostname);
+
+/**
+ * Refuse a non-HTTPS remote endpoint or one carrying credentials, a query or a fragment.
+ *
+ * @param endpoint - Parsed collector endpoint.
+ * @returns Whether the endpoint could leak data off-host or embed secrets in the URL.
+ */
+const hasUnsafeEndpoint = (endpoint: URL) =>
+    (endpoint.protocol !== 'https:' && !isLoopbackHttp(endpoint)) ||
+    endpoint.username !== '' ||
+    endpoint.password !== '' ||
+    endpoint.search !== '' ||
+    endpoint.hash !== '';
+
+/**
+ * Refuse protected bindings, non-HTTPS remote endpoints, embedded credentials, query or fragment, and unbounded timeouts.
+ *
+ * @param trusted - Decoded host binding.
+ * @param endpoint - Parsed collector endpoint.
+ * @param timeoutMs - Configured acknowledgement deadline in milliseconds.
+ * @returns Whether enabled export must be refused as misconfigured.
+ */
+const isRefusedExport = (trusted: TelemetryExportBinding, endpoint: URL, timeoutMs: number) =>
+    trusted.operation !== 'ordinary' ||
+    trusted.profile === 'restricted' ||
+    trusted.profile === 'vault' ||
+    hasUnsafeEndpoint(endpoint) ||
+    !Number.isInteger(timeoutMs) ||
+    timeoutMs < 1 ||
+    timeoutMs > 10000;
+
+/**
+ * Decode the binding, endpoint and headers of an enabled exporter, refusing any unsafe value.
+ *
+ * @param binding - The trusted host export binding.
+ * @param settings - Enabled OTLP settings.
+ * @returns An Effect yielding the prepared export values.
+ * @fails {TelemetrySinkFailure} With `configuration` when the binding, endpoint, timeout or headers are unsafe.
+ */
+const prepareExport = (binding: TelemetryExportBinding, settings: OtlpOptions) =>
+    Effect.gen(
+        /** Validate in the order binding, endpoint, policy, headers so credentials are parsed only for an admissible export. */ function* () {
+            // Decode host settings only after opt-in; no process environment/resource attributes are copied.
+            const trusted = yield* Schema.decode(TelemetryExportBinding)(binding).pipe(
+                Effect.mapError(
+                    /**
+                     * Rejected provenance must not appear in configuration diagnostics.
+                     *
+                     * @returns The bounded `configuration` failure.
+                     */
+                    () => new TelemetrySinkFailure({ reason: 'configuration' })
+                )
+            );
+            const endpoint = yield* Effect.try({
+                /**
+                 * Parse the trusted endpoint without retaining malformed URLs in failures.
+                 *
+                 * @returns The parsed endpoint URL.
+                 */
+                // effect-boundary: URL parsing can throw; keep destination values within this adapter.
+                try: () => new URL(Redacted.value(settings.endpoint)),
+                /**
+                 * Never expose destination credentials or malformed URL text.
+                 *
+                 * @returns The bounded `configuration` failure.
+                 */
+                catch: () => new TelemetrySinkFailure({ reason: 'configuration' }),
+            });
+            if (isRefusedExport(trusted, endpoint, settings.timeoutMs))
+                return yield* new TelemetrySinkFailure({ reason: 'configuration' });
+            const headers = yield* Schema.decode(Schema.parseJson(HeaderValues))(Redacted.value(settings.headers)).pipe(
+                Effect.mapError(
+                    /**
+                     * Parsing errors can include credentials; report only the closed safe reason.
+                     *
+                     * @returns The bounded `configuration` failure.
+                     */
+                    () => new TelemetrySinkFailure({ reason: 'configuration' })
+                )
+            );
+            return { trusted, endpoint, headers } satisfies PreparedExport;
+        }
+    );
+
+/**
+ * Compare every authority-bearing binding field.
+ *
+ * @param trusted - The binding captured at acquisition.
+ * @param decoded - The binding a caller presents, already decoded.
+ * @returns Whether any bound field differs.
+ */
+const bindingDiffers = (trusted: TelemetryExportBinding, decoded: TelemetryExportBinding) =>
+    trusted.tenantId !== decoded.tenantId ||
+    trusted.moduleId !== decoded.moduleId ||
+    trusted.moduleVersion !== decoded.moduleVersion ||
+    trusted.generation !== decoded.generation ||
+    trusted.profile !== decoded.profile ||
+    trusted.operation !== decoded.operation ||
+    trusted.purpose !== decoded.purpose ||
+    trusted.destinationId !== decoded.destinationId;
+
+/**
+ * Match all authority-bearing fields on every provider call, including a payload-free flush.
+ *
+ * @param exporter - The enabled exporter holding the trusted binding and lifecycle.
+ * @param candidate - The binding a caller presents.
+ * @returns An effect that succeeds only when the candidate matches the trusted binding and the scope is open.
+ * @fails {TelemetrySinkFailure} With `unavailable` when the binding is invalid or differs, or the scope is closed.
+ */
+const checkBinding = (exporter: Exporter, candidate: TelemetryExportBinding) =>
+    Effect.gen(
+        /** Reject cross-tenant, stale-generation and protected reuse before serialization. */ function* () {
+            // Decoding establishes shape only; retained provider authority still has to match every bound field.
+            const decoded = yield* Schema.decode(TelemetryExportBinding)(candidate).pipe(
+                Effect.mapError(
+                    /**
+                     * Invalid binding details cannot escape through a provider handle.
+                     *
+                     * @returns The bounded `unavailable` failure.
+                     */
+                    () => new TelemetrySinkFailure({ reason: 'unavailable' })
+                )
+            );
+            if (exporter.lifecycle.closed || bindingDiffers(exporter.trusted, decoded))
+                return yield* new TelemetrySinkFailure({ reason: 'unavailable' });
+        }
+    );
+
+/**
+ * Reject span timestamps and identifiers an OTLP collector cannot represent.
+ *
+ * @param record - The decoded span record.
+ * @param endMs - The record timestamp parsed as Unix milliseconds.
+ * @returns Whether the timestamp is not canonical or an identifier is all zeros.
+ */
+const isInvalidSpan = (record: TelemetryRecord, endMs: number) =>
+    !Number.isSafeInteger(endMs) ||
+    endMs < 0 ||
+    new Date(endMs).toISOString() !== record.timestamp ||
+    !/[1-9a-f]/.test(record.traceId) ||
+    !/[1-9a-f]/.test(record.spanId) ||
+    (record.parentSpanId !== '' && !/[1-9a-f]/.test(record.parentSpanId));
+
+/**
+ * Convert the span end and duration to unsigned 64-bit nanoseconds.
+ *
+ * @param record - The decoded span record.
+ * @returns An Effect yielding the end instant and duration in nanoseconds.
+ * @fails {TelemetrySinkFailure} With `invalid-record` when the span cannot be represented.
+ */
+const spanTimes = (record: TelemetryRecord) =>
+    Effect.gen(
+        /** Validate the canonical timestamp before computing nanosecond bounds. */ function* () {
+            const endMs = Date.parse(record.timestamp);
+            if (isInvalidSpan(record, endMs)) return yield* new TelemetrySinkFailure({ reason: 'invalid-record' });
+            const end = BigInt(endMs) * 1000000n;
+            const duration =
+                BigInt(Math.trunc(record.durationMs)) * 1000000n +
+                BigInt(Math.round((record.durationMs % 1) * 1000000));
+            if (duration > end || end > 18446744073709551615n)
+                return yield* new TelemetrySinkFailure({ reason: 'invalid-record' });
+            return { end, duration };
+        }
+    );
+
+/**
+ * Map a record outcome to the OTLP span status code.
+ *
+ * @param outcome - The record outcome.
+ * @returns The code 2 for failed, 1 for succeeded, otherwise 0 (unset).
+ */
+const statusCode = (outcome: TelemetryRecord['outcome']) =>
+    outcome === 'failed' ? 2 : outcome === 'succeeded' ? 1 : 0;
+
+/**
+ * Attach correlation pseudonyms as the only span attributes.
+ *
+ * @param pair - Decoded correlation pseudonyms, or undefined for identity-free export.
+ * @returns The session and distinct-id attributes, or none.
+ */
+const correlationAttributes = (pair: TelemetryCorrelation | undefined) =>
+    pair === undefined
+        ? []
+        : [
+              { key: '$session_id', value: { stringValue: pair.session } },
+              { key: 'posthog.distinct_id', value: { stringValue: pair.person } },
+          ];
+
+/**
+ * Encode one span as an OTLP JSON body without text, arbitrary attributes or identity.
+ *
+ * @param record - The decoded span record.
+ * @param pair - Decoded correlation pseudonyms, or undefined.
+ * @param times - The span end and duration in nanoseconds.
+ * @param times.end - The span end instant in nanoseconds.
+ * @param times.duration - The span duration in nanoseconds.
+ * @returns The JSON request body.
+ */
+const spanBody = (
+    record: TelemetryRecord,
+    pair: TelemetryCorrelation | undefined,
+    times: { readonly end: bigint; readonly duration: bigint }
+) =>
+    HttpBody.unsafeJson({
+        resourceSpans: [
+            {
+                resource: { attributes: [{ key: 'service.name', value: { stringValue: 'eventiva' } }] },
+                scopeSpans: [
+                    {
+                        scope: { name: '@eventiva/integrations.telemetry.server' },
+                        spans: [
+                            {
+                                traceId: record.traceId,
+                                spanId: record.spanId,
+                                ...(record.parentSpanId === '' ? {} : { parentSpanId: record.parentSpanId }),
+                                name: record.code,
+                                kind: 1,
+                                startTimeUnixNano: String(times.end - times.duration),
+                                endTimeUnixNano: String(times.end),
+                                attributes: correlationAttributes(pair),
+                                events: [],
+                                links: [],
+                                status: { code: statusCode(record.outcome) },
+                            },
+                        ],
+                    },
+                ],
+            },
+        ],
+    });
+
+/**
+ * Refuse a correlation whose epoch is not current or whose expiry passed or exceeds its epoch.
+ *
+ * @param pair - Decoded correlation pseudonyms, or undefined.
+ * @param now - Current Unix timestamp in milliseconds.
+ * @returns Whether a present correlation is stale.
+ */
+const isStaleCorrelation = (pair: TelemetryCorrelation | undefined, now: number) =>
+    pair !== undefined &&
+    (pair.epoch !== Math.floor(now / correlationEpochMs) ||
+        pair.expiresAt <= now ||
+        pair.expiresAt > (pair.epoch + 1) * correlationEpochMs);
+
+/**
+ * Validate the bounded collector acknowledgement, including OTLP partial failures.
+ *
+ * @param response - The collector's HTTP response.
+ * @returns The acknowledgement text, capped at 16384 bytes.
+ */
+const readAcknowledgement = (response: HttpClientResponse.HttpClientResponse) => {
+    // Fetch response.text ignores Platform's MaxBodySize; cap streamed bytes before decoding.
+    let received = 0;
+    return response.stream.pipe(
+        Stream.mapEffect(
+            /**
+             * Reject oversized acknowledgements without retaining the collector's error body.
+             *
+             * @param chunk - The next response body bytes.
+             * @returns The chunk unchanged, or a `write` failure once the cumulative budget is exceeded.
+             */
+            (chunk) => {
+                // Enforce the cumulative byte budget before text decoding can retain an oversized response.
+                received += chunk.byteLength;
+                return received > 16384
+                    ? Effect.fail(new TelemetrySinkFailure({ reason: 'write' }))
+                    : Effect.succeed(chunk);
+            }
+        ),
+        Stream.decodeText(),
+        Stream.runFold(
+            '',
+            /**
+             * Join only the already bounded UTF-8 acknowledgement.
+             *
+             * @param text - The text accumulated so far.
+             * @param chunk - The next decoded text chunk.
+             * @returns The text accumulated so far followed by the chunk.
+             */
+            (text, chunk) => text + chunk
+        )
+    );
+};
+
+/**
+ * Send one request without redirects or HTTP tracing and require a clean, bounded OTLP acknowledgement.
+ *
+ * @param exporter - The enabled exporter holding the client and timeout.
+ * @param request - The prepared collector request.
+ * @returns An effect that completes once the collector acknowledges the span.
+ * @fails {TelemetrySinkFailure} With `write` or `timeout`; caller interruption is preserved.
+ */
+const dispatch = (exporter: Exporter, request: HttpClientRequest.HttpClientRequest) =>
+    exporter.client.execute(request).pipe(
+        Effect.flatMap(readAcknowledgement),
+        Effect.flatMap(
+            /**
+             * Empty acknowledgements carry no rejection; nonempty responses must be valid OTLP JSON.
+             *
+             * @param text - The bounded acknowledgement text.
+             * @returns The decoded OTLP export response.
+             */
+            (text) => Schema.decode(ExportResponse)(text === '' ? '{}' : text)
+        ),
+        Effect.flatMap(
+            /**
+             * Fail closed on rejected spans or collector warnings without retaining their text.
+             *
+             * @param response - The decoded OTLP export response.
+             * @returns Success only when no span was rejected and no warning was given; otherwise a `write` failure.
+             */
+            (response) =>
+                Number(response.partialSuccess?.rejectedSpans ?? 0) !== 0 ||
+                (response.partialSuccess?.errorMessage ?? '') !== ''
+                    ? Effect.fail(new TelemetrySinkFailure({ reason: 'write' }))
+                    : Effect.void
+        ),
+        Effect.provideService(FetchHttpClient.RequestInit, { redirect: 'manual' }),
+        Effect.withTracerEnabled(false),
+        Effect.timeoutFail({
+            duration: exporter.timeoutMs,
+            /**
+             * Timeout acknowledgement is bounded and never includes endpoint or request headers.
+             *
+             * @returns The bounded `timeout` failure.
+             */
+            onTimeout: () => new TelemetrySinkFailure({ reason: 'timeout' }),
+        }),
+        Effect.catchAllCause(
+            /**
+             * Strip HTTP/schema diagnostics but preserve caller cancellation and its ownership semantics.
+             *
+             * @param cause - The full failure cause of the request.
+             * @returns The interruption without failures, or the bounded `write` failure.
+             */
+            (cause) =>
+                Cause.isInterruptedOnly(cause)
+                    ? Effect.failCause(Cause.stripFailures(cause))
+                    : Effect.fail(new TelemetrySinkFailure({ reason: 'write' }))
+        )
+    );
+
+/**
+ * Decode optional correlation pseudonyms for a span.
+ *
+ * @param correlation - Caller-supplied pseudonyms, or undefined.
+ * @returns An Effect yielding the decoded pair, or undefined.
+ * @fails {TelemetrySinkFailure} With `invalid-record` when the pseudonyms are malformed.
+ */
+const decodeCorrelation = (correlation: TelemetryCorrelation | undefined) =>
+    correlation === undefined
+        ? Effect.succeed(undefined)
+        : Schema.decode(TelemetryCorrelation)(correlation).pipe(
+              Effect.mapError(
+                  /**
+                   * Rejected pseudonyms must not be retained in decoder diagnostics.
+                   *
+                   * @returns The bounded `invalid-record` failure.
+                   */
+                  () => new TelemetrySinkFailure({ reason: 'invalid-record' })
+              )
+          );
+
+/**
+ * Validate, serialize and dispatch one record; the caller holds the exporter permit.
+ *
+ * @param exporter - The enabled exporter.
+ * @param request - The caller's binding, record, correlation and release check.
+ * @returns An effect that completes once the collector acknowledges the span; non-span records are dropped.
+ */
+const exportRecord = (exporter: Exporter, request: ExportRequest) =>
+    Effect.gen(
+        /** Preserve original correlation/timing while dropping text, arbitrary attributes and identity. */ function* () {
+            yield* checkBinding(exporter, request.candidate);
+            const record = yield* Schema.decode(TelemetryRecord)(request.input, {
+                onExcessProperty: 'error',
+            }).pipe(
+                Effect.mapError(
+                    /**
+                     * Never retain the rejected diagnostic payload.
+                     *
+                     * @returns The bounded `invalid-record` failure.
+                     */
+                    () => new TelemetrySinkFailure({ reason: 'invalid-record' })
+                )
+            );
+            if (record.profile !== exporter.trusted.profile)
+                return yield* new TelemetrySinkFailure({ reason: 'unavailable' });
+            // Correlated logs must not be silently acknowledged by a trace-only collector.
+            if (record.signal !== 'span') {
+                if (request.correlation) return yield* new TelemetrySinkFailure({ reason: 'unavailable' });
+                return;
+            }
+            const pair = yield* decodeCorrelation(request.correlation);
+            const body = spanBody(record, pair, yield* spanTimes(record));
+            // Disable HTTP instrumentation and redirects so endpoint/header secrets never become spans or move hosts.
+            const post = HttpClientRequest.post(exporter.endpoint, { headers: exporter.headers }).pipe(
+                HttpClientRequest.setBody(body)
+            );
+            // Nothing asynchronous except the fresh release check may precede this epoch fence and dispatch.
+            yield* request.release;
+            const now = yield* Clock.currentTimeMillis;
+            if (exporter.lifecycle.closed || isStaleCorrelation(pair, now))
+                return yield* new TelemetrySinkFailure({ reason: 'unavailable' });
+            yield* dispatch(exporter, post);
+        }
+    );
+
+/**
+ * Build the shared span writer used by both provider ports.
+ *
+ * @param exporter - The enabled exporter.
+ * @returns The provider write function.
+ */
+const writer = (exporter: Exporter) => {
+    /**
+     * Share one serializer/transport while exposing distinct identity-free and correlated provider ports.
+     *
+     * @param candidate - The binding a caller presents; it must match the trusted binding.
+     * @param input - The record to export; only spans are sent, without text or arbitrary attributes.
+     * @param correlation - Optional pseudonyms attached as session and distinct-id span attributes.
+     * @param release - The fresh release check run immediately before dispatch; defaults to no check.
+     * @returns An effect that completes once the collector acknowledges the single span; non-span records are dropped.
+     * @fails {TelemetrySinkFailure} With `unavailable`, `invalid-record`, `write` or `timeout`; contention fails rather than queueing.
+     */
+    const write = (
+        candidate: TelemetryExportBinding,
+        input: TelemetryRecord,
+        correlation?: TelemetryCorrelation,
+        release: Effect.Effect<void, TelemetrySinkFailure> = Effect.void
+    ) =>
+        exporter.mutex
+            .withPermitsIfAvailable(1)(exportRecord(exporter, { candidate, input, correlation, release }))
+            .pipe(
+                Effect.flatMap(
+                    Option.match({
+                        /**
+                         * Refuse contention rather than retaining a span whose release grant can expire.
+                         *
+                         * @returns The bounded `unavailable` failure.
+                         */
+                        onNone: () => Effect.fail(new TelemetrySinkFailure({ reason: 'unavailable' })),
+                        /**
+                         * Completion means the single request was acknowledged, not durable ingestion.
+                         *
+                         * @returns An effect that completes immediately.
+                         */
+                        onSome: () => Effect.void,
+                    })
+                )
+            );
+    return write;
+};
+
 /**
  * Export authorized spans below governedTelemetrySinkLayer, never directly from features.
  * Encode the OTLP JSON body directly with Effect's HTTP body helper, without an SDK
@@ -152,84 +680,11 @@ export const otlpTelemetryLayer = (
                         () => new TelemetrySinkFailure({ reason: 'configuration' })
                     )
                 );
-                if (!settings.enabled) {
-                    const disabled = TelemetryExportProvider.of({
-                        /**
-                         * Disabled export deliberately performs no validation, serialization or network work.
-                         *
-                         * @returns An effect that completes immediately.
-                         */
-                        write: () => Effect.void,
-                        /**
-                         * A disabled exporter has no retained payloads to drain.
-                         *
-                         * @returns An effect that completes immediately.
-                         */
-                        flush: () => Effect.void,
-                    });
-                    return Context.make(TelemetryExportProvider, disabled).pipe(
-                        Context.add(CorrelationProvider, { write: disabled.write })
-                    );
-                }
-                // Decode host settings only after opt-in; no process environment/resource attributes are copied.
-                const trusted = yield* Schema.decode(TelemetryExportBinding)(binding).pipe(
-                    Effect.mapError(
-                        /**
-                         * Rejected provenance must not appear in configuration diagnostics.
-                         *
-                         * @returns The bounded `configuration` failure.
-                         */
-                        () => new TelemetrySinkFailure({ reason: 'configuration' })
-                    )
-                );
-                const endpoint = yield* Effect.try({
-                    /**
-                     * Parse the trusted endpoint without retaining malformed URLs in failures.
-                     *
-                     * @returns The parsed endpoint URL.
-                     */
-                    // effect-boundary: URL parsing can throw; keep destination values within this adapter.
-                    try: () => new URL(Redacted.value(settings.endpoint)),
-                    /**
-                     * Never expose destination credentials or malformed URL text.
-                     *
-                     * @returns The bounded `configuration` failure.
-                     */
-                    catch: () => new TelemetrySinkFailure({ reason: 'configuration' }),
-                });
-                if (
-                    trusted.operation !== 'ordinary' ||
-                    trusted.profile === 'restricted' ||
-                    trusted.profile === 'vault' ||
-                    (endpoint.protocol !== 'https:' &&
-                        !(
-                            endpoint.protocol === 'http:' &&
-                            ['127.0.0.1', 'localhost', '[::1]'].includes(endpoint.hostname)
-                        )) ||
-                    endpoint.username !== '' ||
-                    endpoint.password !== '' ||
-                    endpoint.search !== '' ||
-                    endpoint.hash !== '' ||
-                    !Number.isInteger(settings.timeoutMs) ||
-                    settings.timeoutMs < 1 ||
-                    settings.timeoutMs > 10000
-                )
-                    return yield* new TelemetrySinkFailure({ reason: 'configuration' });
-                const headers = yield* Schema.decode(Schema.parseJson(HeaderValues))(
-                    Redacted.value(settings.headers)
-                ).pipe(
-                    Effect.mapError(
-                        /**
-                         * Parsing errors can include credentials; report only the closed safe reason.
-                         *
-                         * @returns The bounded `configuration` failure.
-                         */
-                        () => new TelemetrySinkFailure({ reason: 'configuration' })
-                    )
-                );
+                if (!settings.enabled) return disabledProviders();
+                const prepared = yield* prepareExport(binding, settings);
                 const client = HttpClient.filterStatusOk(yield* HttpClient.HttpClient);
                 const mutex = yield* Effect.makeSemaphore(1);
-                let closed = false;
+                const lifecycle: ExportLifecycle = { closed: false };
                 yield* Effect.addFinalizer(
                     /**
                      * Revoke retained handles before waiting for the bounded in-flight request to finish.
@@ -239,293 +694,12 @@ export const otlpTelemetryLayer = (
                     () =>
                         Effect.sync(
                             /** Scope closure cannot trigger a payload replay or a network flush. */ () => {
-                                closed = true;
+                                lifecycle.closed = true;
                             }
                         ).pipe(Effect.zipRight(mutex.withPermits(1)(Effect.void)))
                 );
-                /**
-                 * Match all authority-bearing fields on every provider call, including a payload-free flush.
-                 *
-                 * @param candidate - The binding a caller presents.
-                 * @returns An effect that succeeds only when the candidate matches the trusted binding and the scope is open.
-                 * @fails {TelemetrySinkFailure} With `unavailable` when the binding is invalid or differs, or the scope is closed.
-                 */
-                const check = (candidate: TelemetryExportBinding) =>
-                    Effect.gen(
-                        /** Reject cross-tenant, stale-generation and protected reuse before serialization. */ function* () {
-                            // Decoding establishes shape only; retained provider authority still has to match every bound field.
-                            const decoded = yield* Schema.decode(TelemetryExportBinding)(candidate).pipe(
-                                Effect.mapError(
-                                    /**
-                                     * Invalid binding details cannot escape through a provider handle.
-                                     *
-                                     * @returns The bounded `unavailable` failure.
-                                     */
-                                    () => new TelemetrySinkFailure({ reason: 'unavailable' })
-                                )
-                            );
-                            if (
-                                closed ||
-                                trusted.tenantId !== decoded.tenantId ||
-                                trusted.moduleId !== decoded.moduleId ||
-                                trusted.moduleVersion !== decoded.moduleVersion ||
-                                trusted.generation !== decoded.generation ||
-                                trusted.profile !== decoded.profile ||
-                                trusted.operation !== decoded.operation ||
-                                trusted.purpose !== decoded.purpose ||
-                                trusted.destinationId !== decoded.destinationId
-                            )
-                                return yield* new TelemetrySinkFailure({ reason: 'unavailable' });
-                        }
-                    );
-                /**
-                 * Share one serializer/transport while exposing distinct identity-free and correlated provider ports.
-                 *
-                 * @param candidate - The binding a caller presents; it must match the trusted binding.
-                 * @param input - The record to export; only spans are sent, without text or arbitrary attributes.
-                 * @param correlation - Optional pseudonyms attached as session and distinct-id span attributes.
-                 * @param release - The fresh release check run immediately before dispatch; defaults to no check.
-                 * @returns An effect that completes once the collector acknowledges the single span; non-span records are dropped.
-                 * @fails {TelemetrySinkFailure} With `unavailable`, `invalid-record`, `write` or `timeout`; contention fails rather than queueing.
-                 */
-                const write = (
-                    candidate: TelemetryExportBinding,
-                    input: TelemetryRecord,
-                    correlation?: TelemetryCorrelation,
-                    release: Effect.Effect<void, TelemetrySinkFailure> = Effect.void
-                ) =>
-                    mutex
-                        .withPermitsIfAvailable(1)(
-                            Effect.gen(
-                                /** Preserve original correlation/timing while dropping text, arbitrary attributes and identity. */ function* () {
-                                    yield* check(candidate);
-                                    const record = yield* Schema.decode(TelemetryRecord)(input, {
-                                        onExcessProperty: 'error',
-                                    }).pipe(
-                                        Effect.mapError(
-                                            /**
-                                             * Never retain the rejected diagnostic payload.
-                                             *
-                                             * @returns The bounded `invalid-record` failure.
-                                             */
-                                            () => new TelemetrySinkFailure({ reason: 'invalid-record' })
-                                        )
-                                    );
-                                    if (record.profile !== trusted.profile)
-                                        return yield* new TelemetrySinkFailure({ reason: 'unavailable' });
-                                    // Correlated logs must not be silently acknowledged by a trace-only collector.
-                                    if (record.signal !== 'span') {
-                                        if (correlation)
-                                            return yield* new TelemetrySinkFailure({ reason: 'unavailable' });
-                                        return;
-                                    }
-                                    const pair =
-                                        correlation === undefined
-                                            ? undefined
-                                            : yield* Schema.decode(TelemetryCorrelation)(correlation).pipe(
-                                                  Effect.mapError(
-                                                      /**
-                                                       * Rejected pseudonyms must not be retained in decoder diagnostics.
-                                                       *
-                                                       * @returns The bounded `invalid-record` failure.
-                                                       */
-                                                      () => new TelemetrySinkFailure({ reason: 'invalid-record' })
-                                                  )
-                                              );
-                                    const endMs = Date.parse(record.timestamp);
-                                    if (
-                                        !Number.isSafeInteger(endMs) ||
-                                        endMs < 0 ||
-                                        new Date(endMs).toISOString() !== record.timestamp ||
-                                        !/[1-9a-f]/.test(record.traceId) ||
-                                        !/[1-9a-f]/.test(record.spanId) ||
-                                        (record.parentSpanId !== '' && !/[1-9a-f]/.test(record.parentSpanId))
-                                    )
-                                        return yield* new TelemetrySinkFailure({ reason: 'invalid-record' });
-                                    const end = BigInt(endMs) * 1000000n;
-                                    const duration =
-                                        BigInt(Math.trunc(record.durationMs)) * 1000000n +
-                                        BigInt(Math.round((record.durationMs % 1) * 1000000));
-                                    if (duration > end || end > 18446744073709551615n)
-                                        return yield* new TelemetrySinkFailure({ reason: 'invalid-record' });
-                                    const body = HttpBody.unsafeJson({
-                                        resourceSpans: [
-                                            {
-                                                resource: {
-                                                    attributes: [
-                                                        { key: 'service.name', value: { stringValue: 'eventiva' } },
-                                                    ],
-                                                },
-                                                scopeSpans: [
-                                                    {
-                                                        scope: { name: '@eventiva/integrations.telemetry.server' },
-                                                        spans: [
-                                                            {
-                                                                traceId: record.traceId,
-                                                                spanId: record.spanId,
-                                                                ...(record.parentSpanId === ''
-                                                                    ? {}
-                                                                    : { parentSpanId: record.parentSpanId }),
-                                                                name: record.code,
-                                                                kind: 1,
-                                                                startTimeUnixNano: String(end - duration),
-                                                                endTimeUnixNano: String(end),
-                                                                attributes:
-                                                                    pair === undefined
-                                                                        ? []
-                                                                        : [
-                                                                              {
-                                                                                  key: '$session_id',
-                                                                                  value: { stringValue: pair.session },
-                                                                              },
-                                                                              {
-                                                                                  key: 'posthog.distinct_id',
-                                                                                  value: { stringValue: pair.person },
-                                                                              },
-                                                                          ],
-                                                                events: [],
-                                                                links: [],
-                                                                status: {
-                                                                    code:
-                                                                        record.outcome === 'failed'
-                                                                            ? 2
-                                                                            : record.outcome === 'succeeded'
-                                                                              ? 1
-                                                                              : 0,
-                                                                },
-                                                            },
-                                                        ],
-                                                    },
-                                                ],
-                                            },
-                                        ],
-                                    });
-                                    // Disable HTTP instrumentation and redirects so endpoint/header secrets never become spans or move hosts.
-                                    const request = HttpClientRequest.post(endpoint, { headers }).pipe(
-                                        HttpClientRequest.setBody(body)
-                                    );
-                                    // Nothing asynchronous except the fresh release check may precede this epoch fence and dispatch.
-                                    yield* release;
-                                    const now = yield* Clock.currentTimeMillis;
-                                    if (
-                                        closed ||
-                                        (pair !== undefined &&
-                                            (pair.epoch !== Math.floor(now / correlationEpochMs) ||
-                                                pair.expiresAt <= now ||
-                                                pair.expiresAt > (pair.epoch + 1) * correlationEpochMs))
-                                    )
-                                        return yield* new TelemetrySinkFailure({ reason: 'unavailable' });
-                                    yield* client.execute(request).pipe(
-                                        Effect.flatMap(
-                                            /**
-                                             * Validate the bounded collector acknowledgement, including OTLP partial failures.
-                                             *
-                                             * @param response - The collector's HTTP response.
-                                             * @returns The acknowledgement text, capped at 16384 bytes.
-                                             */
-                                            (response) => {
-                                                // Fetch response.text ignores Platform's MaxBodySize; cap streamed bytes before decoding.
-                                                let received = 0;
-                                                return response.stream.pipe(
-                                                    Stream.mapEffect(
-                                                        /**
-                                                         * Reject oversized acknowledgements without retaining the collector's error body.
-                                                         *
-                                                         * @param chunk - The next response body bytes.
-                                                         * @returns The chunk unchanged, or a `write` failure once the cumulative budget is exceeded.
-                                                         */
-                                                        (chunk) => {
-                                                            // Enforce the cumulative byte budget before text decoding can retain an oversized response.
-                                                            received += chunk.byteLength;
-                                                            return received > 16384
-                                                                ? Effect.fail(
-                                                                      new TelemetrySinkFailure({ reason: 'write' })
-                                                                  )
-                                                                : Effect.succeed(chunk);
-                                                        }
-                                                    ),
-                                                    Stream.decodeText(),
-                                                    Stream.runFold(
-                                                        '',
-                                                        /**
-                                                         * Join only the already bounded UTF-8 acknowledgement.
-                                                         *
-                                                         * @param text - The text accumulated so far.
-                                                         * @param chunk - The next decoded text chunk.
-                                                         * @returns The text accumulated so far followed by the chunk.
-                                                         */
-                                                        (text, chunk) => text + chunk
-                                                    )
-                                                );
-                                            }
-                                        ),
-                                        Effect.flatMap(
-                                            /**
-                                             * Empty acknowledgements carry no rejection; nonempty responses must be valid OTLP JSON.
-                                             *
-                                             * @param text - The bounded acknowledgement text.
-                                             * @returns The decoded OTLP export response.
-                                             */
-                                            (text) => Schema.decode(ExportResponse)(text === '' ? '{}' : text)
-                                        ),
-                                        Effect.flatMap(
-                                            /**
-                                             * Fail closed on rejected spans or collector warnings without retaining their text.
-                                             *
-                                             * @param response - The decoded OTLP export response.
-                                             * @returns Success only when no span was rejected and no warning was given; otherwise a `write` failure.
-                                             */
-                                            (response) =>
-                                                Number(response.partialSuccess?.rejectedSpans ?? 0) !== 0 ||
-                                                (response.partialSuccess?.errorMessage ?? '') !== ''
-                                                    ? Effect.fail(new TelemetrySinkFailure({ reason: 'write' }))
-                                                    : Effect.void
-                                        ),
-                                        Effect.provideService(FetchHttpClient.RequestInit, { redirect: 'manual' }),
-                                        Effect.withTracerEnabled(false),
-                                        Effect.timeoutFail({
-                                            duration: settings.timeoutMs,
-                                            /**
-                                             * Timeout acknowledgement is bounded and never includes endpoint or request headers.
-                                             *
-                                             * @returns The bounded `timeout` failure.
-                                             */
-                                            onTimeout: () => new TelemetrySinkFailure({ reason: 'timeout' }),
-                                        }),
-                                        Effect.catchAllCause(
-                                            /**
-                                             * Strip HTTP/schema diagnostics but preserve caller cancellation and its ownership semantics.
-                                             *
-                                             * @param cause - The full failure cause of the request.
-                                             * @returns The interruption without failures, or the bounded `write` failure.
-                                             */
-                                            (cause) =>
-                                                Cause.isInterruptedOnly(cause)
-                                                    ? Effect.failCause(Cause.stripFailures(cause))
-                                                    : Effect.fail(new TelemetrySinkFailure({ reason: 'write' }))
-                                        )
-                                    );
-                                }
-                            )
-                        )
-                        .pipe(
-                            Effect.flatMap(
-                                Option.match({
-                                    /**
-                                     * Refuse contention rather than retaining a span whose release grant can expire.
-                                     *
-                                     * @returns The bounded `unavailable` failure.
-                                     */
-                                    onNone: () => Effect.fail(new TelemetrySinkFailure({ reason: 'unavailable' })),
-                                    /**
-                                     * Completion means the single request was acknowledged, not durable ingestion.
-                                     *
-                                     * @returns An effect that completes immediately.
-                                     */
-                                    onSome: () => Effect.void,
-                                })
-                            )
-                        );
+                const exporter: Exporter = { ...prepared, timeoutMs: settings.timeoutMs, client, mutex, lifecycle };
+                const write = writer(exporter);
                 return Context.make(TelemetryExportProvider, {
                     write,
                     /**
@@ -535,7 +709,7 @@ export const otlpTelemetryLayer = (
                      * @returns An effect that waits for in-flight export, then checks the binding.
                      * @fails {TelemetrySinkFailure} With `unavailable` when the binding differs or the scope is closed.
                      */
-                    flush: (candidate) => mutex.withPermits(1)(check(candidate)),
+                    flush: (candidate) => mutex.withPermits(1)(checkBinding(exporter, candidate)),
                 }).pipe(Context.add(CorrelationProvider, { write }));
             }
         )

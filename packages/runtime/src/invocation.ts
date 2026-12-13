@@ -15,6 +15,7 @@
  */
 
 import type { ActionSpec, ApprovalPolicy, Input } from '@eventiva/contracts/action';
+import { canonicalSlots, isCanonicalText } from '@eventiva/contracts/canonical-input';
 import type { Authorizer, Caller, CallerIdentity } from '@eventiva/contracts/caller';
 import type { ActionFailed, Forbidden, InvalidInput, PlatformError } from '@eventiva/contracts/errors';
 import type { Receipt } from '@eventiva/contracts/receipt';
@@ -234,44 +235,164 @@ export class Integrity extends Context.Tag('@eventiva/runtime/Integrity')<
     }
 >() {}
 
+/** Deepest container nesting canonicalization walks; deeper input fails visibly instead of exhausting the call stack. */
+const maxJsonDepth = 1024;
+
+/** One open array or plain object on the explicit canonicalization stack, with its ordered keys and encoded children. */
+interface JsonFrame {
+    readonly item: object;
+    readonly array: boolean;
+    readonly keys: ReadonlyArray<string>;
+    readonly parts: Array<string>;
+    readonly key: string | undefined;
+    next: number;
+}
+
+/** The explicit canonicalization stack, innermost frame last, and the containers on the active traversal path. */
+interface JsonWalk {
+    readonly stack: Array<JsonFrame>;
+    readonly ancestors: Set<object>;
+}
+
+/**
+ * Tell a container to traverse apart from a scalar to encode directly.
+ *
+ * @template Item - The candidate's type.
+ * @param item - The value to classify.
+ * @returns True for any non-null object, including arrays.
+ */
+const isJsonContainer = <Item>(item: Item): item is Item & object => typeof item === 'object' && item !== null;
+
+/**
+ * Encode a JSON scalar or reject a non-JSON value.
+ *
+ * @template Item - The candidate's type.
+ * @param item - A value that is not a container.
+ * @returns The encoded scalar, or a rejection.
+ */
+const scalarJson = <Item>(item: Item): Either.Either<string, string> => {
+    if (item === null) return Either.right('null');
+    if (typeof item === 'string' && !isCanonicalText(item)) return Either.left('non-json-input');
+    if (typeof item === 'string' || typeof item === 'boolean') return Either.right(JSON.stringify(item));
+    if (typeof item === 'number')
+        return Number.isFinite(item) ? Either.right(JSON.stringify(item)) : Either.left('non-json-input');
+    return Either.left('non-json-input');
+};
+
+/**
+ * Open an array or plain object for traversal, rejecting ancestor cycles and non-plain prototypes.
+ *
+ * @param item - The container to open.
+ * @param ancestors - Containers on the active traversal path.
+ * @param key - The parent key the container is stored under, or undefined at the root.
+ * @returns The new stack frame, or a rejection.
+ */
+const openJsonFrame = (
+    item: object,
+    ancestors: Set<object>,
+    key: string | undefined
+): Either.Either<JsonFrame, string> => {
+    if (ancestors.has(item)) return Either.left('non-json-input');
+    if (!Array.isArray(item) && Object.getPrototypeOf(item) !== Object.prototype) return Either.left('non-json-input');
+    ancestors.add(item);
+    const array = Array.isArray(item);
+    const keys = array ? canonicalSlots(item) : Object.keys(item).sort();
+    if (keys === undefined) return Either.left('non-json-input');
+    return Either.right({ item, array, keys, parts: [], key, next: 0 });
+};
+
+/**
+ * Record one encoded child in its parent frame, keyed for objects and positional for arrays.
+ *
+ * @param frame - The parent frame.
+ * @param key - The child's key.
+ * @param encoded - The child's canonical JSON.
+ * @returns Nothing; the parent's parts grow by one entry.
+ */
+const appendJsonPart = (frame: JsonFrame, key: string, encoded: string): void => {
+    frame.parts.push(frame.array ? encoded : `${JSON.stringify(key)}:${encoded}`);
+};
+
+/**
+ * Close a finished frame, handing its encoding to the parent or returning it as the root result.
+ *
+ * @param walk - The traversal stack and active path; the finished frame is on top.
+ * @param frame - The finished frame.
+ * @returns The root encoding when the stack empties, otherwise undefined.
+ */
+const closeJsonFrame = (walk: JsonWalk, frame: JsonFrame): Either.Either<string, string> | undefined => {
+    walk.stack.pop();
+    walk.ancestors.delete(frame.item);
+    const encoded = frame.array ? `[${frame.parts.join(',')}]` : `{${frame.parts.join(',')}}`;
+    const parent = walk.stack.at(-1);
+    if (parent === undefined) return Either.right(encoded);
+    appendJsonPart(parent, frame.key ?? '', encoded);
+    return undefined;
+};
+
+/**
+ * Encode a scalar child into its parent, or open a nested container within the depth bound.
+ *
+ * @template Child - The child's type.
+ * @param walk - The traversal stack and active path.
+ * @param frame - The parent frame.
+ * @param key - The child's key.
+ * @param child - The child value read from its own data property.
+ * @returns A rejection, or undefined while traversal continues.
+ */
+const visitJsonChild = <Child>(
+    walk: JsonWalk,
+    frame: JsonFrame,
+    key: string,
+    child: Child
+): Either.Either<string, string> | undefined => {
+    if (!isJsonContainer(child)) {
+        const scalar = scalarJson(child);
+        if (Either.isLeft(scalar)) return scalar;
+        appendJsonPart(frame, key, scalar.right);
+        return undefined;
+    }
+    if (walk.stack.length >= maxJsonDepth) return Either.left('json-depth-exceeded');
+    const nested = openJsonFrame(child, walk.ancestors, key);
+    if (Either.isLeft(nested)) return Either.left(nested.left);
+    walk.stack.push(nested.right);
+    return undefined;
+};
+
+/**
+ * Advance the traversal by one step: close a finished frame, or read and visit its next own data property.
+ *
+ * @param walk - The traversal stack and active path.
+ * @returns The finished root encoding, a rejection, or undefined while traversal continues.
+ */
+const stepJson = (walk: JsonWalk): Either.Either<string, string> | undefined => {
+    const frame = walk.stack.at(-1);
+    if (frame === undefined) return Either.left('non-json-input');
+    if (frame.next >= frame.keys.length) return closeJsonFrame(walk, frame);
+    const key = frame.keys[frame.next] ?? '';
+    if (!isCanonicalText(key)) return Either.left('non-json-input');
+    frame.next += 1;
+    const descriptor = Object.getOwnPropertyDescriptor(frame.item, key);
+    if (descriptor === undefined || !('value' in descriptor)) return Either.left('non-json-input');
+    // Private reflection ingress: validate lib.es5's descriptor value immediately.
+    // Do not read item[key]: that would execute getters or Proxy get traps.
+    const child: unknown = descriptor.value;
+    return visitJsonChild(walk, frame, key, child);
+};
+
 /** JSON canonicalization rejects non-JSON values rather than hashing ambiguous coercions. */
 export const canonicalJson = <Value>(value: Value): Either.Either<string, string> => {
+    if (!isJsonContainer(value)) return scalarJson(value);
     // Track only the active traversal path: shared acyclic children are valid, while an ancestor reference is a cycle.
     const ancestors = new Set<object>();
-    /** Encode finite JSON primitives, ordered array slots or sorted plain-object data properties; reject ancestor cycles and accessors. */
-    const visit = <Item>(item: Item): Either.Either<string, string> => {
-        if (item === null) return Either.right('null');
-        if (typeof item === 'string' || typeof item === 'boolean') return Either.right(JSON.stringify(item));
-        if (typeof item === 'number')
-            return Number.isFinite(item) ? Either.right(JSON.stringify(item)) : Either.left('non-json-input');
-        if (typeof item !== 'object' || ancestors.has(item)) return Either.left('non-json-input');
-        if (!Array.isArray(item) && Object.getPrototypeOf(item) !== Object.prototype)
-            return Either.left('non-json-input');
-        ancestors.add(item);
-        const parts: Array<string> = [];
-        const keys = Array.isArray(item)
-            ? Array.from(
-                  { length: item.length },
-                  /** Name array slots in numeric order so traversal validates holes instead of skipping them. */ (
-                      _,
-                      index
-                  ) => String(index)
-              )
-            : Object.keys(item).sort();
-        for (const key of keys) {
-            const descriptor = Object.getOwnPropertyDescriptor(item, key);
-            if (descriptor === undefined || !('value' in descriptor)) return Either.left('non-json-input');
-            // Owner-approved private ingress: recursively validate lib.es5's descriptor value immediately.
-            // Do not read item[key]: that would execute getters or Proxy get traps.
-            const child: unknown = descriptor.value;
-            const encoded = visit(child);
-            if (Either.isLeft(encoded)) return encoded;
-            parts.push(Array.isArray(item) ? encoded.right : `${JSON.stringify(key)}:${encoded.right}`);
-        }
-        ancestors.delete(item);
-        return Either.right(Array.isArray(item) ? `[${parts.join(',')}]` : `{${parts.join(',')}}`);
-    };
-    return visit(value);
+    const root = openJsonFrame(value, ancestors, undefined);
+    if (Either.isLeft(root)) return Either.left(root.left);
+    const walk: JsonWalk = { stack: [root.right], ancestors };
+    while (walk.stack.length > 0) {
+        const result = stepJson(walk);
+        if (result !== undefined) return result;
+    }
+    return Either.left('non-json-input');
 };
 
 /** Safe server defaults until trusted identity/policy and durable adapters are wired. */

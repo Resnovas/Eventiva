@@ -25,7 +25,7 @@ import { stagedPaths, stagedStatic, staticParallelism } from './static-affected.
 
 const manifest = JSON.parse(readFileSync(new URL('../../package.json', import.meta.url), 'utf8'));
 
-test('the commit gate keeps every verify:static command and narrows only lint and typecheck', /** A gate added to verify:static must reach the hook unchanged. */ () => {
+await test('the commit gate keeps every verify:static command and narrows only lint and typecheck', /** A gate added to verify:static must reach the hook unchanged. */ () => {
     const full = manifest.scripts['verify:static'].split(' && ');
     const staged = stagedStatic(manifest.scripts['verify:static']);
     assert.equal(staged.length, full.length, 'No verify:static command is dropped from the hook.');
@@ -48,7 +48,7 @@ test('the commit gate keeps every verify:static command and narrows only lint an
     );
 });
 
-test('the commit gate builds first and gives only Nx commands the wider parallelism', /** Later commands read the build's output, and only Nx accepts --parallel. */ () => {
+await test('the commit gate builds first and gives only Nx commands the wider parallelism', /** Later commands read the build's output, and only Nx accepts --parallel. */ () => {
     const script = manifest.scripts['verify:static'];
     const [first, ...rest] = script.split(' && ');
     assert.equal(first, 'nx run-many -t build', 'The hook runs the first command alone, so it must be the build every later command reads.');
@@ -65,7 +65,7 @@ test('the commit gate builds first and gives only Nx commands the wider parallel
     assert.equal(staticParallelism(3), 2, 'Never below the nx.json default.');
 });
 
-test('the commit gate reads more than 1 MiB of staged path names', /** A commit removing a large tree once overflowed the default buffer. */ () => {
+await test('the commit gate reads more than 1 MiB of staged path names', /** A commit removing a large tree once overflowed the default buffer. */ () => {
     const root = mkdtempSync(join(tmpdir(), 'staged-paths-'));
     try {
         execFileSync('git', ['init', '--quiet'], { cwd: root });
@@ -100,7 +100,7 @@ test('the commit gate reads more than 1 MiB of staged path names', /** A commit 
     }
 });
 
-test('every verification script reads staged paths through stagedPaths', /** A second reader with the default buffer broke the same commit. */ () => {
+await test('every verification script reads staged paths through stagedPaths', /** A second reader with the default buffer broke the same commit. */ () => {
     const directory = new URL('.', import.meta.url);
     const readers = readdirSync(directory)
         .filter(
@@ -124,7 +124,7 @@ test('every verification script reads staged paths through stagedPaths', /** A s
     assert.deepEqual(readers, [], 'Import stagedPaths from static-affected.mjs instead.');
 });
 
-test('affected tests give the staged paths only to Nx, never to node --test', /** The test runner exits without reading stdin, so a large list failed with EPIPE. */ () => {
+await test('affected tests give the staged paths only to Nx, never to node --test', /** The test runner exits without reading stdin, so a large list failed with EPIPE. */ () => {
     const paths = ['package.json', 'tools/verification/affected.mjs'];
     const plan = affectedPlan(paths, ['tools/verification/static-affected.test.mjs']);
     const [nx, tooling] = affectedSteps(plan, paths, undefined);

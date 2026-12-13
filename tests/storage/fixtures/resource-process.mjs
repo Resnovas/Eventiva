@@ -258,8 +258,8 @@ if (role === 'migration-worker') {
             // No alternate migration implementation: intercept only the boundary
             // that the real migrator owns, preserving its actual SQL connection.
             const observed = new Proxy(sql, {
-                get(target, key) {
-                    if (key !== 'withTransaction') return Reflect.get(target, key);
+                get(connection, key) {
+                    if (key !== 'withTransaction') return Reflect.get(connection, key);
                     return (effect) =>
                         sql.withTransaction(
                             effect.pipe(
@@ -402,13 +402,13 @@ if (role === 'migration-worker') {
         return child;
     };
     const requestWorker = (child, command) => {
-        const id = ++sequence;
-        const response = waitFor(child, (value) => value.id === id).then((reply) => {
+        const requestId = ++sequence;
+        const response = waitFor(child, (value) => value.id === requestId).then((reply) => {
             assert.equal(reply.error, undefined, reply.error);
             return reply.value;
         });
-        child.send({ id, ...command });
-        return { id, response };
+        child.send({ id: requestId, ...command });
+        return { id: requestId, response };
     };
     const kill = (child) =>
         new Promise((resolve, reject) => {

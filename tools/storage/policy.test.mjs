@@ -153,7 +153,7 @@ function appended(t) {
     passes(f.run(f.baseline), '3 SQL migrations, 2 applied checksums');
     passes(f.run(), '3 SQL migrations, 3 applied checksums');
 }
-test('accepts an appended migration against the Git baseline', appended);
+await test('accepts an appended migration against the Git baseline', appended);
 
 /**
  * Reject a working-tree edit to a committed migration, even by one trailing byte.
@@ -165,7 +165,7 @@ function edited(t) {
     f.put('storage/migrations/postgres/0001.sql', 'CREATE TABLE events (id uuid PRIMARY KEY);\n\n');
     fails(f.run(), /postgres\/0001\.sql: applied migration checksum changed/);
 }
-test('rejects an edited applied migration', edited);
+await test('rejects an edited applied migration', edited);
 
 /**
  * Reject a deleted committed migration.
@@ -177,7 +177,7 @@ function deleted(t) {
     unlinkSync(join(f.root, 'storage/migrations/sqlite/0001.sql'));
     fails(f.run(), /sqlite\/0001\.sql: applied migration is missing \(deleted or renamed\)/);
 }
-test('rejects a deleted applied migration', deleted);
+await test('rejects a deleted applied migration', deleted);
 
 /**
  * Committing an edit moves HEAD, so only the trusted base commit still exposes it; both deletion and edit are refused.
@@ -194,7 +194,7 @@ function trustedBase(t) {
     assert.match(result.stderr, /sqlite\/0001\.sql: applied migration is missing/);
     passes(f.run(), '1 SQL migrations, 1 applied checksums');
 }
-test('rejects a committed rewrite when given the trusted base commit', trustedBase);
+await test('rejects a committed rewrite when given the trusted base commit', trustedBase);
 
 for (const base of ['main', 'HEAD~1', 'abc123', `${'a'.repeat(40)}\n`]) {
     /**
@@ -205,5 +205,5 @@ for (const base of ['main', 'HEAD~1', 'abc123', `${'a'.repeat(40)}\n`]) {
     function invalidBase(t) {
         fails(repository(t).run(base), /Migration base must be HEAD or a full trusted commit SHA/);
     }
-    test(`rejects migration base ${JSON.stringify(base)}`, invalidBase);
+    await test(`rejects migration base ${JSON.stringify(base)}`, invalidBase);
 }

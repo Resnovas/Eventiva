@@ -22,6 +22,13 @@ export default defineConfig({
     ...config,
     test: {
         ...config.test,
-        include: ['src/**/*.spec.ts', '../resources/src/**/*.spec.ts', '../telemetry/src/**/*.spec.ts'],
+        include: [
+            'src/**/*.spec.ts',
+            '../resources/src/**/*.spec.ts',
+            '../telemetry/src/**/*.spec.ts',
+            '../storage/src/hook-producer.spec.ts',
+            '../storage/src/approval.spec.ts',
+            '../../apps/server/tests/approval-consent.spec.ts',
+        ],
     },
 });

@@ -24,7 +24,7 @@ import * as OpenApi from '@effect/platform/OpenApi';
 import type { CallerIdentity } from '@eventiva/contracts/caller';
 import { Flags, type Flag } from '@eventiva/contracts/flags';
 import { ActionInventory, type ActionMetadata } from '@eventiva/contracts/inventory';
-import { CurrentTenant, JsonValue } from '@eventiva/contracts/storage';
+import { CurrentTenant, JsonDocument, type JsonValue } from '@eventiva/contracts/storage';
 import { authenticateTokenSession, type TokenPolicy } from '@eventiva/runtime/identity';
 import { Effect, Option, Redacted, Schema } from 'effect';
 import { ClusterActions } from './cluster-actions.ts';
@@ -39,7 +39,7 @@ export const httpActionsFlag: Flag = {
 };
 
 const Envelope = Schema.Struct({
-    input: JsonValue,
+    input: JsonDocument,
     idempotencyKey: Schema.String.pipe(Schema.pattern(/^[A-Za-z0-9._:-]{1,128}$/)),
 });
 
@@ -55,13 +55,13 @@ const endpoint = (action: ActionMetadata, path: `/${string}`) =>
     HttpApiEndpoint.post(action.id, path)
         .setPayload(
             Schema.Struct({
-                input: JsonValue.annotations({ jsonSchema: action.providerSchemas.anthropic.input }),
+                input: JsonDocument.annotations({ jsonSchema: action.providerSchemas.anthropic.input }),
                 idempotencyKey: Envelope.fields.idempotencyKey,
             })
         )
         .addSuccess(
             Schema.Struct({
-                output: JsonValue.annotations({ jsonSchema: action.providerSchemas.anthropic.output }),
+                output: JsonDocument.annotations({ jsonSchema: action.providerSchemas.anthropic.output }),
                 receiptId: Schema.String,
             })
         )
@@ -136,15 +136,10 @@ const invoke = (action: ActionMetadata, caller: CallerIdentity, cluster: Cluster
         }
     );
 
-/**
- * Local transport for a composition-root-selected tenant and exact trusted token policy.
- * Every request reauthenticates against live identity, then derives routes and OpenAPI from the same filtered inventory.
- * Sensitive actions are excluded from BOTH surfaces. No shell resolver, local executor, credential issuance or caching.
- */
-export const httpActions = (policy: TokenPolicy) =>
+/** Authenticate the bearer credential against live identity; every refusal reason is deliberately indistinguishable. */
+const authenticate = (request: HttpServerRequest.HttpServerRequest, policy: TokenPolicy) =>
     Effect.gen(
-        /** Authenticate before discovery and build only the caller's current non-sensitive route projection. */ function* () {
-            const request = yield* HttpServerRequest.HttpServerRequest;
+        /** Decode the bounded Authorization header, then verify the token session against live identity. */ function* () {
             const authorization = yield* Schema.decodeUnknown(BearerAuthorization)(request.headers.authorization).pipe(
                 Effect.mapError(
                     /** An absent, oversized or malformed credential is indistinguishable from a refused one. */ () =>
@@ -157,6 +152,54 @@ export const httpActions = (policy: TokenPolicy) =>
                         new HttpActionFailure({ status: 401, code: 'unauthenticated' })
                 )
             );
+            return caller;
+        }
+    );
+
+/** Project one documented route per visible non-sensitive action, sharing the same filtered inventory as OpenAPI. */
+const singleRoutes = (
+    visible: ReadonlyArray<ActionMetadata>,
+    prefix: `/${string}`,
+    caller: CallerIdentity,
+    cluster: ClusterActions['Type']
+) => {
+    let group: HttpApiGroup.HttpApiGroup<'actions', ReturnType<typeof endpoint>, never> = HttpApiGroup.make('actions');
+    let routes: HttpRouter.HttpRouter<HttpActionFailure> = HttpRouter.empty;
+    for (const action of visible) {
+        // A private action must not be discoverable via an undocumented HTTP endpoint either.
+        if (action.sensitive) continue;
+        const path = `${prefix}/actions/${action.id}` as const;
+        group = group.add(endpoint(action, path));
+        routes = HttpRouter.post(routes, path, invoke(action, caller, cluster));
+    }
+    return { group, routes };
+};
+
+/** Render a fresh, request-local OpenAPI document from the caller's projected group. */
+const openApiDocument = <Endpoint extends HttpApiEndpoint.HttpApiEndpoint.Any>(
+    group: HttpApiGroup.HttpApiGroup<'actions', Endpoint, never>,
+    prefix: `/${string}`
+) => {
+    const api = HttpApi.make('eventiva-local')
+        .add(group)
+        .annotate(OpenApi.Title, 'Eventiva local actions')
+        .annotate(OpenApi.Version, '1')
+        .annotate(OpenApi.Override, {
+            components: { securitySchemes: { bearerAuth: { type: 'http', scheme: 'bearer' } } },
+        });
+    return literalBatchPath(OpenApi.fromApi(api), prefix);
+};
+
+/**
+ * Local transport for a composition-root-selected tenant and exact trusted token policy.
+ * Every request reauthenticates against live identity, then derives routes and OpenAPI from the same filtered inventory.
+ * Sensitive actions are excluded from BOTH surfaces. No shell resolver, local executor, credential issuance or caching.
+ */
+export const httpActions = (policy: TokenPolicy) =>
+    Effect.gen(
+        /** Authenticate before discovery and build only the caller's current non-sensitive route projection. */ function* () {
+            const request = yield* HttpServerRequest.HttpServerRequest;
+            const caller = yield* authenticate(request, policy);
             const flags = yield* Flags;
             if (!(yield* flags.evaluate(httpActionsFlag)).value)
                 return yield* new HttpActionFailure({ status: 404, code: 'unavailable' });
@@ -178,35 +221,14 @@ export const httpActions = (policy: TokenPolicy) =>
                     )
                 );
             const cluster = yield* ClusterActions;
-            let group: HttpApiGroup.HttpApiGroup<'actions', ReturnType<typeof endpoint>, never> = HttpApiGroup.make(
-                'actions'
-            );
-            let routes: HttpRouter.HttpRouter<HttpActionFailure> = HttpRouter.empty;
-            for (const action of visible) {
-                // A private action must not be discoverable via an undocumented HTTP endpoint either.
-                if (action.sensitive) continue;
-                const path = `${prefix}/actions/${action.id}` as const;
-                group = group.add(endpoint(action, path));
-                routes = HttpRouter.post(routes, path, invoke(action, caller, cluster));
-            }
-            const projection = yield* projectBatch(
-                group,
-                routes,
-                prefix,
+            const projection = yield* projectBatch(singleRoutes(visible, prefix, caller, cluster), prefix, {
                 visible,
                 caller,
                 cluster,
                 flags,
-                httpActionsFlag
-            );
-            const api = HttpApi.make('eventiva-local')
-                .add(projection.group)
-                .annotate(OpenApi.Title, 'Eventiva local actions')
-                .annotate(OpenApi.Version, '1')
-                .annotate(OpenApi.Override, {
-                    components: { securitySchemes: { bearerAuth: { type: 'http', scheme: 'bearer' } } },
-                });
-            const document = literalBatchPath(OpenApi.fromApi(api), prefix);
+                transportFlag: httpActionsFlag,
+            });
+            const document = openApiDocument(projection.group, prefix);
             // The document is private and refreshed like invocation, not a startup snapshot that survives revocation.
             return yield* HttpRouter.get(
                 projection.routes,

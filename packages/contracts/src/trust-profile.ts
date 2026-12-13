@@ -15,6 +15,7 @@
  */
 
 import { type Cause, Context, Data, Effect, Layer, Schema } from 'effect';
+import { canonicalSlots, isCanonicalText } from './canonical-input.ts';
 import { TenantId } from './ids.ts';
 import { SecurityProfile } from './security.ts';
 import { type Assurance, TrustEvidence, type TrustPolicy } from './trust.ts';
@@ -426,45 +427,55 @@ export type CanonicalValue =
     string | number | boolean | null | ReadonlyArray<CanonicalValue> | { readonly [key: string]: CanonicalValue };
 
 /**
- * Reject lone surrogates, which RFC 8785 (I-JSON) forbids and which would serialize ambiguously.
- *
- * @param value - A string value or object key about to be serialized.
- * @returns `true` unless the text holds a high surrogate without a following low one, or the reverse.
+ * The deepest nesting of arrays and objects `canonicalize` serializes. A deeper document, including a cyclic one, is
+ * refused as a whole like any other refused value, instead of exhausting the call stack.
  */
-const wellFormed = (value: string): boolean =>
-    !/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/.test(value);
+const maxCanonicalDepth = 128;
+
+/** One member of an open array or object: the text written before it and its value. */
+type Member = { readonly prefix: string; readonly value: CanonicalValue };
 
 /**
- * RFC 8785 serialization of the admitted subset. ECMAScript number serialization is exactly what
- * RFC 8785 specifies, so finite numbers use `JSON.stringify` as is; non-finite numbers have no JSON
- * form and are refused. Strings and keys must be well formed. Arrays and objects whose prototype is
- * `Object.prototype` recurse; anything else, such as `undefined`, a function, a bigint or a class
- * instance, is refused. One refused member refuses the whole document.
- *
- * @param value - The document, or one member of it.
- * @returns The canonical JSON text, or `undefined` when a refused value is found.
+ * An array or object whose members are being serialized. `parts` holds one finished text per member already taken,
+ * in output order, and `prefix` is written before the container's own text inside its parent.
  */
-const jcs = (value: CanonicalValue): string | undefined => {
-    if (value === null || typeof value === 'boolean') return JSON.stringify(value);
-    if (typeof value === 'number') return Number.isFinite(value) ? JSON.stringify(value) : undefined;
-    if (typeof value === 'string') return wellFormed(value) ? JSON.stringify(value) : undefined;
-    if (Array.isArray(value)) {
-        const items = value.map(jcs);
-        return items.every(
-            /**
-             * Propagate any unsupported member as a whole-document refusal.
-             *
-             * @param item - One member's canonical text, or `undefined` when it was refused.
-             * @returns `true` when the member was serialized.
-             */
-            (item) => item !== undefined
-        )
-            ? `[${items.join(',')}]`
-            : undefined;
+interface Container {
+    readonly prefix: string;
+    readonly open: '[' | '{';
+    readonly close: ']' | '}';
+    readonly members: ReadonlyArray<Member>;
+    readonly parts: Array<string>;
+}
+
+/**
+ * Refuse holes before reading an inherited index. A missing element has no canonical JSON representation.
+ *
+ * @param value - The array being serialized.
+ * @param prefix - The text written before the array inside its parent.
+ * @returns The open container, or undefined for a sparse array.
+ */
+const openArray = (value: ReadonlyArray<CanonicalValue>, prefix: string): Container | undefined => {
+    const members: Array<Member> = [];
+    const slots = canonicalSlots(value);
+    if (slots === undefined) return undefined;
+    for (const slot of slots) {
+        const item = value[Number(slot)];
+        if (item === undefined) return undefined;
+        members.push({ prefix: '', value: item });
     }
-    if (typeof value !== 'object' || Object.getPrototypeOf(value) !== Object.prototype) return undefined;
-    const parts: Array<string> = [];
-    const entries = Object.entries(value).sort(
+    return { prefix, open: '[', close: ']', members, parts: [] };
+};
+
+/**
+ * Open a plain object from its own enumerable properties, sorted here by key, each written as its JSON key and a colon.
+ * A key that is not well formed refuses the object, as it refuses the whole document.
+ *
+ * @param properties - The object's `Object.entries` pairs, a fresh array this function sorts in place.
+ * @param prefix - The text written before the object inside its parent.
+ * @returns The open container, or `undefined` when a key is refused.
+ */
+const openObject = (properties: Array<[string, CanonicalValue]>, prefix: string): Container | undefined => {
+    const entries = properties.sort(
         /**
          * RFC 8785 orders properties by UTF-16 code units, which is JavaScript's `<` on strings.
          * Keys are unique, so equality never occurs.
@@ -477,16 +488,83 @@ const jcs = (value: CanonicalValue): string | undefined => {
          */
         ([a], [b]) => (a < b ? -1 : 1)
     );
+    const members: Array<Member> = [];
     for (const [key, item] of entries) {
-        const member = jcs(item);
-        if (member === undefined || !wellFormed(key)) return undefined;
-        parts.push(`${JSON.stringify(key)}:${member}`);
+        if (!isCanonicalText(key)) return undefined;
+        members.push({ prefix: `${JSON.stringify(key)}:`, value: item });
     }
-    return `{${parts.join(',')}}`;
+    return { prefix, open: '{', close: '}', members, parts: [] };
 };
 
 /**
- * Canonicalize a document with RFC 8785, failing `invalid` for non-plain objects, lone surrogates or non-finite numbers.
+ * Serialize a scalar, or open an array or plain object for its members. ECMAScript number serialization is exactly
+ * what RFC 8785 specifies, so finite numbers use `JSON.stringify` as is; non-finite numbers have no JSON form and are
+ * refused. Strings must be well formed. Anything else, such as `undefined`, a function, a bigint or a class instance,
+ * is refused.
+ *
+ * @param value - The document, or one member of it.
+ * @param prefix - The text written before the value inside its parent.
+ * @returns The scalar's canonical text, the open container, or `undefined` when the value is refused.
+ */
+const openValue = (value: CanonicalValue, prefix: string): string | Container | undefined => {
+    if (value === null || typeof value === 'boolean') return JSON.stringify(value);
+    if (typeof value === 'number') return Number.isFinite(value) ? JSON.stringify(value) : undefined;
+    if (typeof value === 'string') return isCanonicalText(value) ? JSON.stringify(value) : undefined;
+    if (Array.isArray(value)) return openArray(value, prefix);
+    if (typeof value !== 'object' || Object.getPrototypeOf(value) !== Object.prototype) return undefined;
+    return openObject(Object.entries(value), prefix);
+};
+
+/**
+ * Take the next member of the innermost open container: a scalar adds its text and a nested
+ * array or object is opened above it, unless that would exceed `maxCanonicalDepth`.
+ *
+ * @param stack - The open containers, innermost last.
+ * @param top - The innermost open container.
+ * @param member - The member of `top` whose turn it is.
+ * @returns `false` when the member is refused, which refuses the whole document; otherwise `true`.
+ */
+const takeMember = (stack: Array<Container>, top: Container, member: Member): boolean => {
+    const opened = openValue(member.value, member.prefix);
+    if (opened === undefined) return false;
+    if (typeof opened === 'string') {
+        top.parts.push(`${member.prefix}${opened}`);
+        return true;
+    }
+    if (stack.length >= maxCanonicalDepth) return false;
+    stack.push(opened);
+    return true;
+};
+
+/**
+ * RFC 8785 serialization of the admitted subset, depth first over an explicit stack of open containers instead of
+ * recursion. A container closes once each of its members has text, and its text joins its parent's parts. One
+ * refused member refuses the whole document.
+ *
+ * @param document - The document to serialize.
+ * @returns The canonical JSON text, or `undefined` when a refused value is found.
+ */
+const jcs = (document: CanonicalValue): string | undefined => {
+    const root = openValue(document, '');
+    if (root === undefined || typeof root === 'string') return root;
+    const stack: Array<Container> = [root];
+    for (let top = stack.at(-1); top !== undefined; top = stack.at(-1)) {
+        if (top.parts.length < top.members.length) {
+            const member = top.members[top.parts.length];
+            if (member === undefined || !takeMember(stack, top, member)) return undefined;
+            continue;
+        }
+        stack.pop();
+        const text = `${top.prefix}${top.open}${top.parts.join(',')}${top.close}`;
+        const parent = stack.at(-1);
+        if (parent === undefined) return text;
+        parent.parts.push(text);
+    }
+    return undefined;
+};
+
+/**
+ * Canonicalize a document with RFC 8785, failing `invalid` for sparse arrays, non-plain objects, lone surrogates or non-finite numbers.
  * The value is read when the Effect runs, not when it is built.
  *
  * @since 0.0.1

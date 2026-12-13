@@ -10,11 +10,13 @@
             "{workspaceRoot}/eslint.config.mjs",
             "{workspaceRoot}/vitest.shared.ts",
             "{workspaceRoot}/.node-version",
+            { "env": "NODE_OPTIONS" },
             { "runtime": "node --version" }
         ],
         "migrations": ["{workspaceRoot}/storage/migrations/**/*"],
         "postgresFixture": ["{workspaceRoot}/.github/actions/postgres/action.yml"],
         "lintTooling": [
+            "{workspaceRoot}/tsconfig.lint.json",
             "{workspaceRoot}/eslint.config.mjs",
             "{workspaceRoot}/tools/lint/**/*",
             "{workspaceRoot}/tools/comments/**/*"
@@ -62,7 +64,8 @@
                         "@nx/eslint-plugin"
                     ]
                 }
-            ]
+            ],
+            "options": { "max-warnings": 0 }
         }
     },
     "nxCloudId": "6b0b555e63e0c9c562b7cc69"

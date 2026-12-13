@@ -214,6 +214,252 @@ const database = (dialect: Dialect) =>
         }
     );
 
+/** Real SQL resource provider the fixture wraps. */
+type Provider = Effect.Effect.Success<ReturnType<typeof resourceProvider>>;
+/** Invoice draft resource definition. */
+type Drafts = Effect.Effect.Success<typeof invoiceDraftResources>;
+/** Live identity-backed authorizer service. */
+type Policy = Context.Tag.Service<typeof Authorizer>;
+/** Resource authorization callback accepted by the resource runtime. */
+type ResourceAuthorize = Parameters<typeof resourceRuntime>[1];
+/** Fault the fixture applies after a real draft write. */
+type WriteMode = 'none' | 'fail' | 'hold' | 'flag' | 'permission';
+/** Live switches the fixture write wrapper consults around every real draft write. */
+interface WriteControls {
+    readonly beforeWrite: Ref.Ref<Effect.Effect<void>>;
+    readonly mode: Ref.Ref<WriteMode>;
+    readonly enabled: Ref.Ref<boolean | null>;
+    readonly allowed: Ref.Ref<boolean>;
+    readonly entered: Deferred.Deferred<void>;
+    readonly release: Deferred.Deferred<void>;
+}
+/**
+ * Wrap the real driver write with the fixture's externally controlled draft faults.
+ *
+ * @param provider - Real SQL resource provider whose driver performs the write.
+ * @param drafts - Invoice draft resource definition that selects which writes a fault targets.
+ * @param controls - Live switches the scenario toggles to pause, revoke or fail draft writes.
+ * @returns The wrapped driver write operation.
+ */
+const faultyWrite = (provider: Provider, drafts: Drafts, controls: WriteControls): Provider['driver']['write'] => {
+    const { beforeWrite, mode, enabled, allowed, entered, release } = controls;
+    /**
+     * Faults happen after an actual domain SQL write/history append, never as vacuous preflight failures.
+     *
+     * @param resource - Resource definition being written.
+     * @param key - Record key being written.
+     * @param revision - Expected revision for the optimistic write.
+     * @param value - Encoded record value to persist.
+     * @returns An effect yielding the real write result unless the configured fault fails it.
+     */
+    const write: Provider['driver']['write'] = (resource, key, revision, value) =>
+        Effect.gen(
+            /** Preserve the real transaction owner while injecting bounded, externally controlled failures. */ function* () {
+                // Control state intentionally lives outside SQL rollback so revocation remains visible.
+                if (resource.id === drafts.id) yield* yield* Ref.get(beforeWrite);
+                const result = yield* provider.driver.write(resource, key, revision, value);
+                if (resource.id === drafts.id) {
+                    const fault = yield* Ref.get(mode);
+                    if (fault === 'fail')
+                        return yield* new ResourceFailure({
+                            reason: 'storage',
+                            detail: canary,
+                        });
+                    if (fault === 'flag') yield* Ref.set(enabled, false);
+                    if (fault === 'permission') yield* Ref.set(allowed, false);
+                    if (fault === 'hold') {
+                        yield* Deferred.succeed(entered, undefined);
+                        yield* Deferred.await(release);
+                    }
+                }
+                return result;
+            }
+        );
+    return write;
+};
+/**
+ * Build the fixture authorizer that refreshes resource permission independently of action grants.
+ *
+ * @param policy - Live identity-backed authorizer.
+ * @param resourceAllowed - Live resource access level the scenario toggles.
+ * @returns The resource authorization callback.
+ */
+const fixtureAuthorize = (policy: Policy, resourceAllowed: Ref.Ref<'all' | 'no-party' | 'none'>): ResourceAuthorize => {
+    /**
+     * Refresh resource permission independently of action grants on every access.
+     *
+     * @param c - Caller identity requesting resource access.
+     * @param resource - Identifier of the resource being accessed.
+     * @param operation - Whether the access is a read or a write.
+     * @returns An effect that succeeds when the configured access level and live grant allow the access.
+     */
+    const authorize: ResourceAuthorize = (c, resource, operation) =>
+        Effect.gen(
+            /** CRM reference denial must not become fabricated absence or permissive invoice access. */ function* () {
+                // The same fixture policy applies to history and transactions, not just current rows.
+                const access = yield* Ref.get(resourceAllowed);
+                if (access === 'none' || (access === 'no-party' && resource.startsWith('crm.')))
+                    return yield* new ResourceFailure({ reason: 'denied', detail: canary });
+                yield* policy
+                    .canInvoke(
+                        c,
+                        resource.startsWith('crm.')
+                            ? operation === 'write'
+                                ? organisationCreate
+                                : organisationGet
+                            : operation === 'write'
+                              ? invoiceDraft
+                              : invoiceGet
+                    )
+                    .pipe(
+                        Effect.mapError(
+                            /**
+                             * Never expose policy internals through resource failures.
+                             *
+                             * @returns A bounded denied resource failure without the underlying authorization detail.
+                             */
+                            () =>
+                                new ResourceFailure({
+                                    reason: 'denied',
+                                    detail: 'Fixture access denied',
+                                })
+                        )
+                    );
+            }
+        );
+    return authorize;
+};
+/**
+ * Provide live flags, real input digests, an always-denying approval port and a revocable, observer-mutating authorizer.
+ *
+ * @param policy - Live identity-backed authorizer.
+ * @param enabled - Live flag override; null falls back to the safe default.
+ * @param allowed - Switch that revokes action permission while false.
+ * @param mutate - Switch that makes target checks corrupt their observer copy.
+ * @returns The platform layer the host and modules are built on.
+ */
+const fixturePlatform = (
+    policy: Policy,
+    enabled: Ref.Ref<boolean | null>,
+    allowed: Ref.Ref<boolean>,
+    mutate: Ref.Ref<boolean>
+) =>
+    Layer.mergeAll(
+        Layer.succeed(Flags, {
+            /**
+             * Null verifies the declared false fallback rather than an activated external flag.
+             *
+             * @param flag - Feature flag declaration being evaluated.
+             * @returns An effect yielding the flag evaluation, with CRM always on and other flags following the test override.
+             */
+            evaluate: (flag) =>
+                Ref.get(enabled).pipe(
+                    Effect.map(
+                        /**
+                         * CRM setup is independently enabled in this synthetic fixture only.
+                         *
+                         * @param value - Test override for the flag; null means fall back to the safe default.
+                         * @returns The flag evaluation envelope with its value and fallback marker.
+                         */
+                        (value) => ({
+                            ...safeDefault(flag),
+                            value: flag.key === 'crm.enabled' ? true : (value ?? flag.safeDefault),
+                            fallback: value === null,
+                        })
+                    )
+                ),
+        }),
+        Layer.succeed(InputDigest, {
+            /**
+             * Keep original invoice amounts and descriptions out of receipt digests.
+             *
+             * @param text - Canonical invocation input to digest.
+             * @returns An effect yielding the hex SHA-256 digest of the input.
+             */
+            digest: (text) =>
+                Effect.sync(
+                    /**
+                     * Hash canonical text without retaining its private original.
+                     *
+                     * @returns The hex SHA-256 digest of the input.
+                     */
+                    () => createHash('sha256').update(text).digest('hex')
+                ),
+        }),
+        Layer.succeed(Approvals, {
+            /**
+             * Draft preparation has no approval; no future issue/payment authority is supplied.
+             *
+             * @returns An effect that always fails with a missing approval denial.
+             */
+            get: () => Effect.fail(new InvocationDenied({ action: '<approval>', reason: 'missing' })),
+            /**
+             * Draft tests cannot confer a future accepting proof-use capability.
+             *
+             * @returns An effect that always fails with a missing approval denial.
+             */
+            use: () => Effect.fail(new InvocationDenied({ action: '<approval>', reason: 'missing' })),
+            /**
+             * Refuse protected read callbacks when no authoritative proof transaction exists.
+             *
+             * @returns An effect that always fails with a missing approval denial.
+             */
+            transaction: () => Effect.fail(new InvocationDenied({ action: '<approval>', reason: 'missing' })),
+        }),
+        Layer.succeed(Authorizer, {
+            /**
+             * Support revocation exactly after tentative SQL persistence.
+             *
+             * @param c - Caller identity requesting the action.
+             * @param spec - Action declaration being authorized.
+             * @returns An effect that succeeds when the action is still allowed and the live grant permits it.
+             */
+            canInvoke: (c, spec) =>
+                Ref.get(allowed).pipe(
+                    Effect.flatMap(
+                        /**
+                         * A revoked action is not reusable admission.
+                         *
+                         * @param ok - Whether the test still allows actions.
+                         * @returns The live grant check when allowed, otherwise a forbidden failure.
+                         */
+                        (ok) =>
+                            ok
+                                ? policy.canInvoke(c, spec)
+                                : Effect.fail(new Forbidden({ action: spec.name, reason: 'permission' }))
+                    )
+                ),
+            /**
+             * A hostile observer may mutate only disposable views, never persisted snapshots or caller authority.
+             *
+             * @param c - Caller identity requesting the target action.
+             * @param spec - Action declaration being authorized.
+             * @param target - Observer copy of the action target, which may be mutated when configured.
+             * @returns An effect that grants through the live policy and then optionally corrupts the observer copy.
+             */
+            check: (c, spec, target) =>
+                Effect.gen(
+                    /** Mutate nested observer references to detect shallow cloning. */ function* () {
+                        // Grant first; corruption then tries to redirect the accepted handler without authority to do so.
+                        yield* policy.canInvoke(c, spec);
+                        if (yield* Ref.get(mutate)) {
+                            if (
+                                typeof target === 'object' &&
+                                target !== null &&
+                                'snapshot' in target &&
+                                typeof target.snapshot === 'object' &&
+                                target.snapshot !== null
+                            ) {
+                                Reflect.set(target.snapshot, 'supplier', id(999));
+                                Reflect.set(target.snapshot, 'commissionMinor', '0');
+                                if ('lines' in target.snapshot && Array.isArray(target.snapshot.lines))
+                                    Reflect.set(target.snapshot.lines[0], 'description', 'Corrupted observer');
+                            }
+                        }
+                    }
+                ),
+        })
+    );
 /**
  * Compose real SQL identity, Resources and durable host on one exact Storage transaction owner.
  *
@@ -299,202 +545,22 @@ const fixture = <E>(dialect: Dialect, connection: Layer.Layer<SqlClient.SqlClien
                             ...provider,
                             driver: {
                                 ...provider.driver,
-                                /**
-                                 * Faults happen after an actual domain SQL write/history append, never as vacuous preflight failures.
-                                 *
-                                 * @param resource - Resource definition being written.
-                                 * @param key - Record key being written.
-                                 * @param revision - Expected revision for the optimistic write.
-                                 * @param value - Encoded record value to persist.
-                                 * @returns An effect yielding the real write result unless the configured fault fails it.
-                                 */
-                                write: (resource, key, revision, value) =>
-                                    Effect.gen(
-                                        /** Preserve the real transaction owner while injecting bounded, externally controlled failures. */ function* () {
-                                            // Control state intentionally lives outside SQL rollback so revocation remains visible.
-                                            if (resource.id === drafts.id) yield* yield* Ref.get(beforeWrite);
-                                            const result = yield* provider.driver.write(resource, key, revision, value);
-                                            if (resource.id === drafts.id) {
-                                                const fault = yield* Ref.get(mode);
-                                                if (fault === 'fail')
-                                                    return yield* new ResourceFailure({
-                                                        reason: 'storage',
-                                                        detail: canary,
-                                                    });
-                                                if (fault === 'flag') yield* Ref.set(enabled, false);
-                                                if (fault === 'permission') yield* Ref.set(allowed, false);
-                                                if (fault === 'hold') {
-                                                    yield* Deferred.succeed(entered, undefined);
-                                                    yield* Deferred.await(release);
-                                                }
-                                            }
-                                            return result;
-                                        }
-                                    ),
+                                write: faultyWrite(provider, drafts, {
+                                    beforeWrite,
+                                    mode,
+                                    enabled,
+                                    allowed,
+                                    entered,
+                                    release,
+                                }),
                             },
                         },
-                        /**
-                         * Refresh resource permission independently of action grants on every access.
-                         *
-                         * @param c - Caller identity requesting resource access.
-                         * @param resource - Identifier of the resource being accessed.
-                         * @param operation - Whether the access is a read or a write.
-                         * @returns An effect that succeeds when the configured access level and live grant allow the access.
-                         */
-                        (c, resource, operation) =>
-                            Effect.gen(
-                                /** CRM reference denial must not become fabricated absence or permissive invoice access. */ function* () {
-                                    // The same fixture policy applies to history and transactions, not just current rows.
-                                    const access = yield* Ref.get(resourceAllowed);
-                                    if (access === 'none' || (access === 'no-party' && resource.startsWith('crm.')))
-                                        return yield* new ResourceFailure({ reason: 'denied', detail: canary });
-                                    yield* policy
-                                        .canInvoke(
-                                            c,
-                                            resource.startsWith('crm.')
-                                                ? operation === 'write'
-                                                    ? organisationCreate
-                                                    : organisationGet
-                                                : operation === 'write'
-                                                  ? invoiceDraft
-                                                  : invoiceGet
-                                        )
-                                        .pipe(
-                                            Effect.mapError(
-                                                /**
-                                                 * Never expose policy internals through resource failures.
-                                                 *
-                                                 * @returns A bounded denied resource failure without the underlying authorization detail.
-                                                 */
-                                                () =>
-                                                    new ResourceFailure({
-                                                        reason: 'denied',
-                                                        detail: 'Fixture access denied',
-                                                    })
-                                            )
-                                        );
-                                }
-                            )
+                        fixtureAuthorize(policy, resourceAllowed)
                     )
                 ),
                 Resources
             );
-            const platform = Layer.mergeAll(
-                Layer.succeed(Flags, {
-                    /**
-                     * Null verifies the declared false fallback rather than an activated external flag.
-                     *
-                     * @param flag - Feature flag declaration being evaluated.
-                     * @returns An effect yielding the flag evaluation, with CRM always on and other flags following the test override.
-                     */
-                    evaluate: (flag) =>
-                        Ref.get(enabled).pipe(
-                            Effect.map(
-                                /**
-                                 * CRM setup is independently enabled in this synthetic fixture only.
-                                 *
-                                 * @param value - Test override for the flag; null means fall back to the safe default.
-                                 * @returns The flag evaluation envelope with its value and fallback marker.
-                                 */
-                                (value) => ({
-                                    ...safeDefault(flag),
-                                    value: flag.key === 'crm.enabled' ? true : (value ?? flag.safeDefault),
-                                    fallback: value === null,
-                                })
-                            )
-                        ),
-                }),
-                Layer.succeed(InputDigest, {
-                    /**
-                     * Keep original invoice amounts and descriptions out of receipt digests.
-                     *
-                     * @param text - Canonical invocation input to digest.
-                     * @returns An effect yielding the hex SHA-256 digest of the input.
-                     */
-                    digest: (text) =>
-                        Effect.sync(
-                            /**
-                             * Hash canonical text without retaining its private original.
-                             *
-                             * @returns The hex SHA-256 digest of the input.
-                             */
-                            () => createHash('sha256').update(text).digest('hex')
-                        ),
-                }),
-                Layer.succeed(Approvals, {
-                    /**
-                     * Draft preparation has no approval; no future issue/payment authority is supplied.
-                     *
-                     * @returns An effect that always fails with a missing approval denial.
-                     */
-                    get: () => Effect.fail(new InvocationDenied({ action: '<approval>', reason: 'missing' })),
-                    /**
-                     * Draft tests cannot confer a future accepting proof-use capability.
-                     *
-                     * @returns An effect that always fails with a missing approval denial.
-                     */
-                    use: () => Effect.fail(new InvocationDenied({ action: '<approval>', reason: 'missing' })),
-                    /**
-                     * Refuse protected read callbacks when no authoritative proof transaction exists.
-                     *
-                     * @returns An effect that always fails with a missing approval denial.
-                     */
-                    transaction: () => Effect.fail(new InvocationDenied({ action: '<approval>', reason: 'missing' })),
-                }),
-                Layer.succeed(Authorizer, {
-                    /**
-                     * Support revocation exactly after tentative SQL persistence.
-                     *
-                     * @param c - Caller identity requesting the action.
-                     * @param spec - Action declaration being authorized.
-                     * @returns An effect that succeeds when the action is still allowed and the live grant permits it.
-                     */
-                    canInvoke: (c, spec) =>
-                        Ref.get(allowed).pipe(
-                            Effect.flatMap(
-                                /**
-                                 * A revoked action is not reusable admission.
-                                 *
-                                 * @param ok - Whether the test still allows actions.
-                                 * @returns The live grant check when allowed, otherwise a forbidden failure.
-                                 */
-                                (ok) =>
-                                    ok
-                                        ? policy.canInvoke(c, spec)
-                                        : Effect.fail(new Forbidden({ action: spec.name, reason: 'permission' }))
-                            )
-                        ),
-                    /**
-                     * A hostile observer may mutate only disposable views, never persisted snapshots or caller authority.
-                     *
-                     * @param c - Caller identity requesting the target action.
-                     * @param spec - Action declaration being authorized.
-                     * @param target - Observer copy of the action target, which may be mutated when configured.
-                     * @returns An effect that grants through the live policy and then optionally corrupts the observer copy.
-                     */
-                    check: (c, spec, target) =>
-                        Effect.gen(
-                            /** Mutate nested observer references to detect shallow cloning. */ function* () {
-                                // Grant first; corruption then tries to redirect the accepted handler without authority to do so.
-                                yield* policy.canInvoke(c, spec);
-                                if (yield* Ref.get(mutate)) {
-                                    if (
-                                        typeof target === 'object' &&
-                                        target !== null &&
-                                        'snapshot' in target &&
-                                        typeof target.snapshot === 'object' &&
-                                        target.snapshot !== null
-                                    ) {
-                                        Reflect.set(target.snapshot, 'supplier', id(999));
-                                        Reflect.set(target.snapshot, 'commissionMinor', '0');
-                                        if ('lines' in target.snapshot && Array.isArray(target.snapshot.lines))
-                                            Reflect.set(target.snapshot.lines[0], 'description', 'Corrupted observer');
-                                    }
-                                }
-                            }
-                        ),
-                })
-            );
+            const platform = fixturePlatform(policy, enabled, allowed, mutate);
             const services = Layer.mergeAll(
                 Layer.succeedContext(security),
                 platform,
@@ -562,548 +628,588 @@ const fixture = <E>(dialect: Dialect, connection: Layer.Layer<SqlClient.SqlClien
         }
     );
 
-for (const dialect of ['sqlite', 'postgres'] as const)
-    describe(`${dialect} canonical invoice drafts`, /** Apply the same public contract to both real persistence adapters, without a feature-specific database. */ () => {
-        it.scoped(
-            'enforces actual 1MiB UTF-8 snapshots, strict stored codec and no truncation',
-            /**
-             * Test exact acceptance and the first refused byte using independently encoded valid canonical documents.
-             *
-             * @returns The scoped test effect that runs the scenario.
-             */
-            () =>
-                Effect.gen(
-                    /** A rejected replacement leaves its original financial content, revision and history intact. */ function* () {
-                        // UTF-16 counts would accept the over-limit multibyte/escaped document; Buffer measures actual wire bytes independently.
-                        const f = yield* fixture(dialect, yield* database(dialect));
-                        yield* f.parents;
-                        const exact = sizedSnapshot(1048576, 10);
-                        const over = sizedSnapshot(1048577, 11);
-                        expect(Buffer.byteLength(JSON.stringify({ format: 1, snapshot: exact }), 'utf8')).toBe(1048576);
-                        expect(Buffer.byteLength(JSON.stringify({ format: 1, snapshot: over }), 'utf8')).toBe(1048577);
-                        expect(JSON.stringify(over).length).toBeLessThan(1048576);
-                        expect(yield* f.invoke('draft', { snapshot: exact })).toHaveProperty('snapshot', exact);
-                        expect(yield* Effect.either(f.invoke('draft', { snapshot: over }))).toMatchObject({
-                            left: { error: { reason: 'limit' } },
-                        });
-                        expect(yield* scoped(f.api.get(f.drafts, id(11)))).toBeUndefined();
-                        expect(
-                            yield* Effect.either(
-                                f.invoke('update', {
-                                    expectedRevision: 1,
-                                    snapshot: { ...sizedSnapshot(1048577, 10), revision: 2 },
-                                })
-                            )
-                        ).toMatchObject({ left: { error: { reason: 'limit' } } });
-                        expect(yield* Effect.either(f.invoke('draft', { snapshot: exact }))).toMatchObject({
-                            left: { error: { reason: 'conflict' } },
-                        });
-                        expect(yield* f.invoke('get', { id: id(10) })).toHaveProperty('snapshot', exact);
-                        expect(yield* scoped(f.api.history(f.drafts, id(10)))).toHaveLength(1);
-                        for (const [index, text] of [
-                            '{invalid',
-                            JSON.stringify({ format: 2, snapshot: snapshot(20) }),
-                            JSON.stringify({ format: 1, snapshot: { ...snapshot(20), revision: 9 } }),
-                            JSON.stringify({ format: 1, snapshot: { ...snapshot(20), invoice: id(999) } }),
-                            JSON.stringify({ format: 1, snapshot: snapshot(20), issued: true }),
-                            '\u754c'.repeat(349526),
-                        ].entries()) {
-                            yield* scoped(
-                                f.api.create(f.drafts, id(20 + index), {
-                                    snapshot: text,
-                                    state: 'draft',
-                                    owner: caller.subject,
-                                    createdBy: caller.subject,
-                                })
-                            );
-                            expect((yield* Effect.either(f.invoke('get', { id: id(20 + index) })))._tag).toBe('Left');
-                        }
-                        expect((yield* Effect.either(f.invoke('list', { after: id(19) })))._tag).toBe('Left');
-                    }
-                ),
-            60000
-        );
+/**
+ * Test exact acceptance and the first refused byte using independently encoded valid canonical documents.
+ *
+ * @param dialect - SQL dialect the scenario runs on.
+ * @returns The scoped test effect that runs the scenario.
+ */
+const enforcesSnapshotLimits = (dialect: Dialect) =>
+    Effect.gen(
+        /** A rejected replacement leaves its original financial content, revision and history intact. */ function* () {
+            // UTF-16 counts would accept the over-limit multibyte/escaped document; Buffer measures actual wire bytes independently.
+            const f = yield* fixture(dialect, yield* database(dialect));
+            yield* f.parents;
+            const exact = sizedSnapshot(1048576, 10);
+            const over = sizedSnapshot(1048577, 11);
+            expect(Buffer.byteLength(JSON.stringify({ format: 1, snapshot: exact }), 'utf8')).toBe(1048576);
+            expect(Buffer.byteLength(JSON.stringify({ format: 1, snapshot: over }), 'utf8')).toBe(1048577);
+            expect(JSON.stringify(over).length).toBeLessThan(1048576);
+            expect(yield* f.invoke('draft', { snapshot: exact })).toHaveProperty('snapshot', exact);
+            expect(yield* Effect.either(f.invoke('draft', { snapshot: over }))).toMatchObject({
+                left: { error: { reason: 'limit' } },
+            });
+            expect(yield* scoped(f.api.get(f.drafts, id(11)))).toBeUndefined();
+            expect(
+                yield* Effect.either(
+                    f.invoke('update', {
+                        expectedRevision: 1,
+                        snapshot: { ...sizedSnapshot(1048577, 10), revision: 2 },
+                    })
+                )
+            ).toMatchObject({ left: { error: { reason: 'limit' } } });
+            expect(yield* Effect.either(f.invoke('draft', { snapshot: exact }))).toMatchObject({
+                left: { error: { reason: 'conflict' } },
+            });
+            expect(yield* f.invoke('get', { id: id(10) })).toHaveProperty('snapshot', exact);
+            expect(yield* scoped(f.api.history(f.drafts, id(10)))).toHaveLength(1);
+            for (const [index, text] of [
+                '{invalid',
+                JSON.stringify({ format: 2, snapshot: snapshot(20) }),
+                JSON.stringify({ format: 1, snapshot: { ...snapshot(20), revision: 9 } }),
+                JSON.stringify({ format: 1, snapshot: { ...snapshot(20), invoice: id(999) } }),
+                JSON.stringify({ format: 1, snapshot: snapshot(20), issued: true }),
+                '\u754c'.repeat(349526),
+            ].entries()) {
+                yield* scoped(
+                    f.api.create(f.drafts, id(20 + index), {
+                        snapshot: text,
+                        state: 'draft',
+                        owner: caller.subject,
+                        createdBy: caller.subject,
+                    })
+                );
+                expect((yield* Effect.either(f.invoke('get', { id: id(20 + index) })))._tag).toBe('Left');
+            }
+            expect((yield* Effect.either(f.invoke('list', { after: id(19) })))._tag).toBe('Left');
+        }
+    );
 
-        it.scoped(
-            'actual action/resource spans, logs, receipts and typed errors exclude private monetary canaries',
-            /**
-             * Exercise real minimizing telemetry rather than asserting an empty exporter contains no secrets.
-             *
-             * @returns The scoped test effect that runs the scenario.
-             */
-            () =>
-                Effect.gen(
-                    /** Keep amounts/party contents confined to authorized output and persisted snapshots. */ function* () {
-                        // The external observer receives only minimized records; input and storage errors deliberately contain canaries.
-                        const f = yield* fixture(dialect, yield* database(dialect));
-                        yield* f.parents;
-                        const records = yield* Ref.make<ReadonlyArray<TelemetryRecord>>([]);
-                        const logs: string[] = [];
-                        const telemetry = telemetryLayer(
-                            { messages: {}, attributes: {} },
-                            Config.succeed({ enabled: true, capacity: 1024, timeoutMs: 1000 })
-                        ).pipe(
-                            Layer.provide(
-                                Layer.succeed(TelemetrySink, {
-                                    /**
-                                     * Capture exactly what the real minimizing sink receives.
-                                     *
-                                     * @param entry - Minimized telemetry record emitted by the sink.
-                                     * @returns An effect that appends the record to the captured list.
-                                     */
-                                    write: (entry) =>
-                                        Ref.update(
-                                            records,
-                                            /**
-                                             * Retain local test evidence only.
-                                             *
-                                             * @param all - Records captured so far.
-                                             * @returns The captured records with the new entry appended.
-                                             */
-                                            (all) => [...all, entry]
-                                        ),
-                                    flush: Effect.void,
-                                })
-                            )
-                        );
-                        const logger = Logger.make(
-                            /**
-                             * Retain diagnostics locally to check raw error and input leakage.
-                             *
-                             * @param event - Log event emitted by the test logger.
-                             */
-                            (event) => {
-                                // Structured causes matter: string-message-only checks can miss private parser diagnostics.
-                                logs.push(
-                                    inspect({
-                                        message: event.message,
-                                        cause: event.cause,
-                                        annotations: event.annotations,
-                                    })
-                                );
-                            }
-                        );
-                        yield* Effect.gen(
-                            /** Include success, decode refusal and actual post-write failure in one observed scope. */ function* () {
-                                // A real success guarantees emitted action/resource spans even if failures exit early.
-                                yield* f.invoke('draft', { snapshot: snapshot() });
-                                for (const value of [
-                                    { ...snapshot(11), totalMinor: canary },
-                                    { ...snapshot(11), issued: canary },
-                                ])
-                                    expect(
-                                        inspect(yield* Effect.either(f.invoke('draft', { snapshot: value })))
-                                    ).not.toContain(canary);
-                                yield* Ref.set(f.mode, 'fail');
-                                expect(
-                                    inspect(yield* Effect.either(f.invoke('draft', { snapshot: snapshot(11) })))
-                                ).not.toContain(canary);
-                                yield* (yield* TelemetryControl).flush;
-                            }
-                        ).pipe(Effect.provide(Layer.merge(telemetry, Logger.replace(Logger.defaultLogger, logger))));
-                        const emitted = yield* Ref.get(records);
-                        expect(
-                            emitted.some(
+/**
+ * Exercise real minimizing telemetry rather than asserting an empty exporter contains no secrets.
+ *
+ * @param dialect - SQL dialect the scenario runs on.
+ * @returns The scoped test effect that runs the scenario.
+ */
+const excludesPrivateCanaries = (dialect: Dialect) =>
+    Effect.gen(
+        /** Keep amounts/party contents confined to authorized output and persisted snapshots. */ function* () {
+            // The external observer receives only minimized records; input and storage errors deliberately contain canaries.
+            const f = yield* fixture(dialect, yield* database(dialect));
+            yield* f.parents;
+            const records = yield* Ref.make<ReadonlyArray<TelemetryRecord>>([]);
+            const logs: string[] = [];
+            const telemetry = telemetryLayer(
+                { messages: {}, attributes: {} },
+                Config.succeed({ enabled: true, capacity: 1024, timeoutMs: 1000 })
+            ).pipe(
+                Layer.provide(
+                    Layer.succeed(TelemetrySink, {
+                        /**
+                         * Capture exactly what the real minimizing sink receives.
+                         *
+                         * @param entry - Minimized telemetry record emitted by the sink.
+                         * @returns An effect that appends the record to the captured list.
+                         */
+                        write: (entry) =>
+                            Ref.update(
+                                records,
                                 /**
-                                 * Make redaction evidence nonvacuous by requiring actual spans.
+                                 * Retain local test evidence only.
                                  *
-                                 * @param record - One captured telemetry record.
-                                 * @returns True when the record is a span.
+                                 * @param all - Records captured so far.
+                                 * @returns The captured records with the new entry appended.
                                  */
-                                (record) => record.signal === 'span'
-                            )
-                        ).toBe(true);
-                        const observed =
-                            JSON.stringify(emitted) +
-                            logs.join('\n') +
-                            JSON.stringify(yield* f.sql`SELECT receipt FROM action_receipt`);
-                        for (const secret of [
-                            canary,
-                            large,
-                            '27021597764223013',
-                            '9007199254740994',
-                            'Synthetic 1 Ltd',
-                        ])
-                            expect(observed).not.toContain(secret);
-                    }
-                ),
-            60000
-        );
+                                (all) => [...all, entry]
+                            ),
+                        flush: Effect.void,
+                    })
+                )
+            );
+            const logger = Logger.make(
+                /**
+                 * Retain diagnostics locally to check raw error and input leakage.
+                 *
+                 * @param event - Log event emitted by the test logger.
+                 */
+                (event) => {
+                    // Structured causes matter: string-message-only checks can miss private parser diagnostics.
+                    logs.push(
+                        inspect({
+                            message: event.message,
+                            cause: event.cause,
+                            annotations: event.annotations,
+                        })
+                    );
+                }
+            );
+            yield* Effect.gen(
+                /** Include success, decode refusal and actual post-write failure in one observed scope. */ function* () {
+                    // A real success guarantees emitted action/resource spans even if failures exit early.
+                    yield* f.invoke('draft', { snapshot: snapshot() });
+                    for (const value of [
+                        { ...snapshot(11), totalMinor: canary },
+                        { ...snapshot(11), issued: canary },
+                    ])
+                        expect(inspect(yield* Effect.either(f.invoke('draft', { snapshot: value })))).not.toContain(
+                            canary
+                        );
+                    yield* Ref.set(f.mode, 'fail');
+                    expect(inspect(yield* Effect.either(f.invoke('draft', { snapshot: snapshot(11) })))).not.toContain(
+                        canary
+                    );
+                    yield* (yield* TelemetryControl).flush;
+                }
+            ).pipe(Effect.provide(Layer.merge(telemetry, Logger.replace(Logger.defaultLogger, logger))));
+            const emitted = yield* Ref.get(records);
+            expect(
+                emitted.some(
+                    /**
+                     * Make redaction evidence nonvacuous by requiring actual spans.
+                     *
+                     * @param record - One captured telemetry record.
+                     * @returns True when the record is a span.
+                     */
+                    (record) => record.signal === 'span'
+                )
+            ).toBe(true);
+            const observed =
+                JSON.stringify(emitted) +
+                logs.join('\n') +
+                JSON.stringify(yield* f.sql`SELECT receipt FROM action_receipt`);
+            for (const secret of [canary, large, '27021597764223013', '9007199254740994', 'Synthetic 1 Ltd'])
+                expect(observed).not.toContain(secret);
+        }
+    );
 
-        it.scoped(
-            'persists exact snapshots, original receipts/history, exclusive pages and genuine client reopen',
-            /**
-             * Close all original clients/services before recovering the same database and replay key.
-             *
-             * @returns The scoped test effect that runs the scenario.
-             */
-            () =>
+/**
+ * Close all original clients/services before recovering the same database and replay key.
+ *
+ * @param dialect - SQL dialect the scenario runs on.
+ * @returns The scoped test effect that runs the scenario.
+ */
+const persistsExactSnapshots = (dialect: Dialect) =>
+    Effect.gen(
+        /** Independent expected strings detect financial rounding and silent snapshot replacement. */ function* () {
+            // The connection Layer is built in separate scopes, so process-local feature state cannot satisfy reads.
+            const db = yield* database(dialect);
+            const key = randomUUID();
+            let original: JsonValue = null;
+            let storedReceipt: ReadonlyArray<{ readonly result: string }> = [];
+            yield* Effect.scoped(
                 Effect.gen(
-                    /** Independent expected strings detect financial rounding and silent snapshot replacement. */ function* () {
-                        // The connection Layer is built in separate scopes, so process-local feature state cannot satisfy reads.
-                        const db = yield* database(dialect);
-                        const key = randomUUID();
-                        let original: JsonValue = null;
-                        let storedReceipt: ReadonlyArray<{ readonly result: string }> = [];
-                        yield* Effect.scoped(
-                            Effect.gen(
-                                /** Deliberately insert unsorted IDs and revise only one draft. */ function* () {
-                                    // Paging cannot accidentally pass by using insertion order or mutable request arrays.
-                                    const f = yield* fixture(dialect, db);
-                                    yield* f.parents;
-                                    original = yield* f.invoke('draft', { snapshot: snapshot() }, key);
-                                    expect(original).toEqual({
-                                        id: id(10),
-                                        revision: 1,
-                                        state: 'draft',
-                                        createdBy: caller.subject,
-                                        owner: caller.subject,
-                                        snapshot: snapshot(),
-                                    });
-                                    storedReceipt = yield* f.sql<{
-                                        readonly result: string;
-                                    }>`SELECT result FROM action_commit WHERE key LIKE ${'%' + key + '%'}`;
-                                    expect(storedReceipt).toHaveLength(1);
-                                    expect(yield* f.invoke('draft', { snapshot: snapshot() }, key)).toEqual(original);
-                                    expect(
-                                        (yield* Effect.either(
-                                            f.invoke(
-                                                'draft',
-                                                { snapshot: { ...snapshot(), commissionMinor: '9' } },
-                                                key
-                                            )
-                                        ))._tag
-                                    ).toBe('Left');
-                                    for (const n of [12, 11]) yield* f.invoke('draft', { snapshot: snapshot(n) });
-                                    expect(yield* f.invoke('list', { limit: 2 })).toMatchObject({
-                                        items: [{ id: id(10) }, { id: id(11) }],
-                                        after: id(11),
-                                    });
-                                    expect(yield* f.invoke('list', { after: id(11), limit: 2 })).toMatchObject({
-                                        items: [{ id: id(12) }],
-                                        after: id(12),
-                                    });
-                                    expect(yield* f.invoke('list', { after: id(12) })).toEqual({ items: [] });
-                                    yield* f.invoke('update', {
-                                        expectedRevision: 1,
-                                        snapshot: { ...snapshot(10, 2), commissionMinor: '9' },
-                                    });
-                                    const history = yield* scoped(f.api.history(f.drafts, id(10)));
-                                    expect(
-                                        history.map(
-                                            /**
-                                             * Compare immutable canonical contents, not just count.
-                                             *
-                                             * @param r - One retained history record.
-                                             * @returns The canonical snapshot parsed from that record.
-                                             */
-                                            (r) => JSON.parse(String(r.value['snapshot']))
-                                        )
-                                    ).toEqual([
-                                        { format: 1, snapshot: snapshot() },
-                                        { format: 1, snapshot: { ...snapshot(10, 2), commissionMinor: '9' } },
-                                    ]);
-                                    expect(
-                                        history.map(
-                                            /**
-                                             * Canonical and resource revisions must advance together.
-                                             *
-                                             * @param r - One retained history record.
-                                             * @returns The resource revision of that record.
-                                             */
-                                            (r) => r.revision
-                                        )
-                                    ).toEqual([1, 2]);
-                                }
-                            )
-                        );
-                        yield* Effect.scoped(
-                            Effect.gen(
-                                /** Recreate identity policy, host and Resource driver after every original client closes. */ function* () {
-                                    // Replay returns the original revision even when current state has advanced.
-                                    const f = yield* fixture(dialect, db, caller, false);
-                                    expect(yield* f.invoke('get', { id: id(10) })).toMatchObject({
-                                        revision: 2,
-                                        snapshot: { ...snapshot(10, 2), commissionMinor: '9' },
-                                    });
-                                    expect(yield* f.invoke('draft', { snapshot: snapshot() }, key)).toEqual(original);
-                                    expect(
-                                        yield* f.sql`SELECT result FROM action_commit WHERE key LIKE ${'%' + key + '%'}`
-                                    ).toEqual(storedReceipt);
-                                    expect(yield* scoped(f.api.history(f.drafts, id(10)))).toHaveLength(2);
-                                    expect(yield* f.sql`SELECT * FROM command_outbox`).toHaveLength(0);
-                                    expect(yield* f.sql`SELECT * FROM payment_ledger`).toHaveLength(0);
-                                }
-                            )
-                        );
-                    }
-                ),
-            60000
-        );
-
-        it.scoped(
-            'CAS races, post-write failures, interruption and revocation roll back history and success commits',
-            /**
-             * Inject only after actual SQL writes, then inspect rows, history and durable successful commits.
-             *
-             * @returns The scoped test effect that runs the scenario.
-             */
-            () =>
-                Effect.gen(
-                    /** No retry hides infrastructure errors, and only one same-revision replacement may win. */ function* () {
-                        // Shared-owner concurrency is meaningful on both adapters; independent SQLite pools may busy-refuse.
-                        const f = yield* fixture(dialect, yield* database(dialect));
-                        yield* f.parents;
-                        const before = (yield* f.sql`SELECT * FROM action_commit`).length;
-                        for (const mode of ['fail', 'flag', 'permission'] as const) {
-                            yield* Ref.set(f.mode, mode);
-                            expect((yield* Effect.either(f.invoke('draft', { snapshot: snapshot() })))._tag).toBe(
-                                'Left'
-                            );
-                            yield* Ref.set(f.enabled, true);
-                            yield* Ref.set(f.allowed, true);
-                            expect(yield* scoped(f.api.get(f.drafts, id(10)))).toBeUndefined();
-                            expect(yield* scoped(f.api.history(f.drafts, id(10)))).toHaveLength(0);
-                            expect(yield* f.sql`SELECT * FROM action_commit`).toHaveLength(before);
-                        }
-                        yield* Ref.set(f.mode, 'hold');
-                        const pending = yield* f.invoke('draft', { snapshot: snapshot() }).pipe(Effect.fork);
-                        yield* Deferred.await(f.entered);
-                        yield* Fiber.interrupt(pending);
-                        expect(yield* scoped(f.api.get(f.drafts, id(10)))).toBeUndefined();
-                        expect(yield* scoped(f.api.history(f.drafts, id(10)))).toHaveLength(0);
-                        expect(yield* f.sql`SELECT * FROM action_commit`).toHaveLength(before);
-                        yield* Ref.set(f.mode, 'none');
-                        yield* f.invoke('draft', { snapshot: snapshot() });
-                        const results = yield* Effect.all(
-                            [
-                                f
-                                    .invoke('update', {
-                                        expectedRevision: 1,
-                                        snapshot: { ...snapshot(10, 2), commissionMinor: '13' },
-                                    })
-                                    .pipe(Effect.either),
-                                f
-                                    .invoke('update', {
-                                        expectedRevision: 1,
-                                        snapshot: { ...snapshot(10, 2), commissionMinor: '17' },
-                                    })
-                                    .pipe(Effect.either),
-                            ],
-                            { concurrency: 'unbounded' }
-                        );
-                        expect(results.filter(Either.isRight)).toHaveLength(1);
-                        expect(results.filter(Either.isLeft)).toHaveLength(1);
-                        const current = yield* Schema.decodeUnknown(InvoiceDraft)(
-                            yield* f.invoke('get', { id: id(10) })
-                        );
-                        expect(['13', '17']).toContain(current.snapshot.commissionMinor);
-                        expect(current.revision).toBe(2);
-                        expect(current.snapshot.revision).toBe(2);
-                        expect(yield* scoped(f.api.history(f.drafts, id(10)))).toHaveLength(2);
-                        expect(yield* f.sql`SELECT * FROM action_commit`).toHaveLength(before + 2);
-                    }
-                ),
-            60000
-        );
-
-        it.scoped(
-            'refuses foreign, missing, archived, denied or malformed references and financial state without writes',
-            /**
-             * Same tenant-private IDs must resolve only on the captured route and remain stable across updates.
-             *
-             * @returns The scoped test effect that runs the scenario.
-             */
-            () =>
-                Effect.gen(
-                    /** Keep all failed snapshots absent, including valid canonical documents with invalid durable identities. */ function* () {
-                        // A successful original establishes the exact prior value that failures must preserve.
-                        const db = yield* database(dialect);
+                    /** Deliberately insert unsorted IDs and revise only one draft. */ function* () {
+                        // Paging cannot accidentally pass by using insertion order or mutable request arrays.
                         const f = yield* fixture(dialect, db);
                         yield* f.parents;
-                        yield* f.invoke('draft', { snapshot: snapshot() });
-                        for (const patch of [
-                            { supplier: id(999) },
-                            { customer: id(999) },
-                            { invoice: '00000000-0000-4000-8000-000000000001' },
-                            { revision: 2 },
-                            { totalMinor: '1' },
-                            { commissionMinor: '999999999999999999999999999999' },
-                            { state: 'issued' },
-                            { supplier: id(900) },
-                        ])
-                            expect(
-                                (yield* Effect.either(f.invoke('draft', { snapshot: { ...snapshot(11), ...patch } })))
-                                    ._tag
-                            ).toBe('Left');
-                        for (const patch of [{ supplier: id(3) }, { customer: id(3) }, { revision: 3 }])
-                            expect(
-                                (yield* Effect.either(
-                                    f.invoke('update', {
-                                        expectedRevision: 1,
-                                        snapshot: { ...snapshot(10, 2), ...patch },
-                                    })
-                                ))._tag
-                            ).toBe('Left');
-                        yield* Ref.set(f.resourceAllowed, 'no-party');
-                        expect((yield* Effect.either(f.invoke('draft', { snapshot: snapshot(11) })))._tag).toBe('Left');
-                        yield* Ref.set(f.resourceAllowed, 'all');
-                        yield* scoped(
-                            f.host.invoke(
-                                'crm.organisation.archive',
-                                { id: id(2), expectedRevision: 1 },
-                                { idempotencyKey: randomUUID() }
-                            )
-                        );
-                        expect((yield* Effect.either(f.invoke('draft', { snapshot: snapshot(11) })))._tag).toBe('Left');
-                        expect(
-                            (yield* Effect.either(
-                                f.invoke('update', { expectedRevision: 1, snapshot: snapshot(10, 2) })
-                            ))._tag
-                        ).toBe('Left');
-                        expect(yield* f.invoke('get', { id: id(10) })).toHaveProperty('revision', 1);
-                        expect(yield* scoped(f.api.history(f.drafts, id(10)))).toHaveLength(1);
-                        expect(yield* scoped(f.api.get(f.drafts, id(11)))).toBeUndefined();
-                        const other = { ...caller, tenant: TenantId.make(id(990)) };
-                        expect(
-                            (yield* Effect.either(scoped(f.host.invoke(invoiceGet.name, { id: id(10) }), other)))._tag
-                        ).toBe('Left');
-                        // The storage contract binds each database to one tenant; use its separately routed database for the allowed control.
-                        const foreign = yield* fixture(dialect, yield* database(dialect), other);
-                        expect((yield* Effect.either(foreign.invoke('get', { id: id(10) })))._tag).toBe('Left');
-                        expect((yield* Effect.either(foreign.invoke('draft', { snapshot: snapshot() })))._tag).toBe(
-                            'Left'
-                        );
-                        yield* foreign.parents;
-                        expect(yield* foreign.invoke('draft', { snapshot: snapshot() })).toHaveProperty('revision', 1);
-                        expect(yield* foreign.invoke('list', {})).toMatchObject({ items: [{ id: id(10) }] });
-                    }
-                ),
-            60000
-        );
-
-        it.scoped(
-            'retained policy/request mutation cannot rewrite parties, exact amounts or creator authority',
-            /**
-             * Mutate nested observer copies while the host and local bridge both authorize the same invocation.
-             *
-             * @returns The scoped test effect that runs the scenario.
-             */
-            () =>
-                Effect.gen(
-                    /** Accepted financial content must match the detached original, never hostile observer edits. */ function* () {
-                        // Real SQL identity resolves the canonical caller independently of the mutable policy observations.
-                        const f = yield* fixture(dialect, yield* database(dialect));
-                        yield* f.parents;
-                        yield* Ref.set(f.mutate, true);
-                        const request = { snapshot: snapshot() };
-                        const captured = yield* Deferred.make<void>();
-                        const proceed = yield* Deferred.make<void>();
-                        yield* Ref.set(
-                            f.beforeWrite,
-                            Deferred.succeed(captured, undefined).pipe(Effect.zipRight(Deferred.await(proceed)))
-                        );
-                        const pending = yield* f.invoke('draft', request).pipe(Effect.fork);
-                        yield* Deferred.await(captured);
-                        // Mutate the retained request before actual persistence, not merely after success has returned.
-                        Reflect.set(request.snapshot, 'lines', []);
-                        Reflect.set(request.snapshot, 'supplier', id(999));
-                        Reflect.set(request.snapshot, 'commissionMinor', '0');
-                        yield* Deferred.succeed(proceed, undefined);
-                        const result = yield* Fiber.join(pending);
-                        expect(result).toMatchObject({
-                            owner: caller.subject,
+                        original = yield* f.invoke('draft', { snapshot: snapshot() }, key);
+                        expect(original).toEqual({
+                            id: id(10),
+                            revision: 1,
+                            state: 'draft',
                             createdBy: caller.subject,
+                            owner: caller.subject,
                             snapshot: snapshot(),
                         });
-                        expect(yield* f.invoke('get', { id: id(10) })).toEqual(result);
-                        expect(yield* scoped(f.api.history(f.drafts, id(10)))).toHaveLength(1);
-                    }
-                ),
-            60000
-        );
-
-        it.scoped(
-            'live identity, action/resource policy, safe-default flag and replay admission remain enforced',
-            /**
-             * A stored successful result is not permission to reuse a revoked session or financial capability.
-             *
-             * @returns The scoped test effect that runs the scenario.
-             */
-            () =>
-                Effect.gen(
-                    /** Revoke each independent security dimension on an already-used host, without reconstructing its services. */ function* () {
-                        // Restore between controls so each negative has its own allowed positive baseline.
-                        const f = yield* fixture(dialect, yield* database(dialect));
-                        yield* f.parents;
-                        const key = randomUUID();
-                        const input = { snapshot: snapshot() };
-                        yield* f.invoke('draft', input, key);
-                        for (const enabled of [null, false]) {
-                            yield* Ref.set(f.enabled, enabled);
-                            expect((yield* Effect.either(f.invoke('draft', input, key)))._tag).toBe('Left');
-                            expect((yield* Effect.either(f.invoke('get', { id: id(10) })))._tag).toBe('Left');
-                        }
-                        yield* Ref.set(f.enabled, true);
-                        const membership = yield* f.store.get('membership', caller.subject);
-                        if (!membership) return yield* Effect.dieMessage('Missing fixture membership');
-                        yield* f.store.put('membership', { ...membership.value, active: false }, membership.version);
-                        expect((yield* Effect.either(f.invoke('draft', input, key)))._tag).toBe('Left');
-                        yield* f.store.put('membership', membership.value, membership.version + 1);
-                        const session = yield* f.store.get('session', caller.session);
-                        if (!session) return yield* Effect.dieMessage('Missing fixture session');
-                        yield* f.store.put('session', { ...session.value, active: false }, session.version);
-                        expect((yield* Effect.either(f.invoke('get', { id: id(10) })))._tag).toBe('Left');
-                        yield* f.store.put('session', session.value, session.version + 1);
-                        yield* Ref.set(f.allowed, false);
-                        expect((yield* Effect.either(f.invoke('draft', input, key)))._tag).toBe('Left');
-                        yield* Ref.set(f.allowed, true);
-                        yield* Ref.set(f.resourceAllowed, 'none');
-                        expect((yield* Effect.either(f.invoke('get', { id: id(10) })))._tag).toBe('Left');
-                        expect((yield* Effect.either(f.invoke('list', {})))._tag).toBe('Left');
-                        // Shared replay currently bypasses handler Resource rechecks: do not label this a global replay fix.
-                        yield* Ref.set(f.resourceAllowed, 'all');
-                        expect(yield* f.invoke('draft', input, key)).toHaveProperty('revision', 1);
-                        expect(yield* scoped(f.api.history(f.drafts, id(10)))).toHaveLength(1);
+                        storedReceipt = yield* f.sql<{
+                            readonly result: string;
+                        }>`SELECT result FROM action_commit WHERE key LIKE ${'%' + key + '%'}`;
+                        expect(storedReceipt).toHaveLength(1);
+                        expect(yield* f.invoke('draft', { snapshot: snapshot() }, key)).toEqual(original);
                         expect(
                             (yield* Effect.either(
-                                scoped(
-                                    f.host.invoke(
-                                        invoiceDraft.name,
-                                        { snapshot: snapshot(11) },
-                                        { idempotencyKey: randomUUID(), mode: 'offline-intent' }
-                                    )
-                                )
+                                f.invoke('draft', { snapshot: { ...snapshot(), commissionMinor: '9' } }, key)
                             ))._tag
                         ).toBe('Left');
+                        for (const n of [12, 11]) yield* f.invoke('draft', { snapshot: snapshot(n) });
+                        expect(yield* f.invoke('list', { limit: 2 })).toMatchObject({
+                            items: [{ id: id(10) }, { id: id(11) }],
+                            after: id(11),
+                        });
+                        expect(yield* f.invoke('list', { after: id(11), limit: 2 })).toMatchObject({
+                            items: [{ id: id(12) }],
+                            after: id(12),
+                        });
+                        expect(yield* f.invoke('list', { after: id(12) })).toEqual({ items: [] });
+                        yield* f.invoke('update', {
+                            expectedRevision: 1,
+                            snapshot: { ...snapshot(10, 2), commissionMinor: '9' },
+                        });
+                        const history = yield* scoped(f.api.history(f.drafts, id(10)));
                         expect(
-                            (yield* f.host.actions).filter(
+                            history.map(
                                 /**
-                                 * Only the four preparation specs may be installed.
+                                 * Compare immutable canonical contents, not just count.
                                  *
-                                 * @param name - Registered action name.
-                                 * @returns True when the action belongs to the accounting module.
+                                 * @param r - One retained history record.
+                                 * @returns The canonical snapshot parsed from that record.
                                  */
-                                (name) => name.startsWith('accounting.')
+                                (r) => JSON.parse(String(r.value['snapshot']))
                             )
-                        ).toEqual(
-                            invoiceDraftActions
-                                .map(
-                                    /**
-                                     * Compare canonical names without adding issue or provider actions.
-                                     *
-                                     * @param a - Canonical action declaration.
-                                     * @returns The action name used for comparison.
-                                     */
-                                    (a) => a.name
-                                )
-                                .sort()
-                        );
+                        ).toEqual([
+                            { format: 1, snapshot: snapshot() },
+                            { format: 1, snapshot: { ...snapshot(10, 2), commissionMinor: '9' } },
+                        ]);
+                        expect(
+                            history.map(
+                                /**
+                                 * Canonical and resource revisions must advance together.
+                                 *
+                                 * @param r - One retained history record.
+                                 * @returns The resource revision of that record.
+                                 */
+                                (r) => r.revision
+                            )
+                        ).toEqual([1, 2]);
                     }
-                ),
-            60000
-        );
-    });
+                )
+            );
+            yield* Effect.scoped(
+                Effect.gen(
+                    /** Recreate identity policy, host and Resource driver after every original client closes. */ function* () {
+                        // Replay returns the original revision even when current state has advanced.
+                        const f = yield* fixture(dialect, db, caller, false);
+                        expect(yield* f.invoke('get', { id: id(10) })).toMatchObject({
+                            revision: 2,
+                            snapshot: { ...snapshot(10, 2), commissionMinor: '9' },
+                        });
+                        expect(yield* f.invoke('draft', { snapshot: snapshot() }, key)).toEqual(original);
+                        expect(
+                            yield* f.sql`SELECT result FROM action_commit WHERE key LIKE ${'%' + key + '%'}`
+                        ).toEqual(storedReceipt);
+                        expect(yield* scoped(f.api.history(f.drafts, id(10)))).toHaveLength(2);
+                        expect(yield* f.sql`SELECT * FROM command_outbox`).toHaveLength(0);
+                        expect(yield* f.sql`SELECT * FROM payment_ledger`).toHaveLength(0);
+                    }
+                )
+            );
+        }
+    );
+
+/**
+ * Inject only after actual SQL writes, then inspect rows, history and durable successful commits.
+ *
+ * @param dialect - SQL dialect the scenario runs on.
+ * @returns The scoped test effect that runs the scenario.
+ */
+const rollsBackRacesAndFaults = (dialect: Dialect) =>
+    Effect.gen(
+        /** No retry hides infrastructure errors, and only one same-revision replacement may win. */ function* () {
+            // Shared-owner concurrency is meaningful on both adapters; independent SQLite pools may busy-refuse.
+            const f = yield* fixture(dialect, yield* database(dialect));
+            yield* f.parents;
+            const before = (yield* f.sql`SELECT * FROM action_commit`).length;
+            for (const mode of ['fail', 'flag', 'permission'] as const) {
+                yield* Ref.set(f.mode, mode);
+                expect((yield* Effect.either(f.invoke('draft', { snapshot: snapshot() })))._tag).toBe('Left');
+                yield* Ref.set(f.enabled, true);
+                yield* Ref.set(f.allowed, true);
+                expect(yield* scoped(f.api.get(f.drafts, id(10)))).toBeUndefined();
+                expect(yield* scoped(f.api.history(f.drafts, id(10)))).toHaveLength(0);
+                expect(yield* f.sql`SELECT * FROM action_commit`).toHaveLength(before);
+            }
+            yield* Ref.set(f.mode, 'hold');
+            const pending = yield* f.invoke('draft', { snapshot: snapshot() }).pipe(Effect.fork);
+            yield* Deferred.await(f.entered);
+            yield* Fiber.interrupt(pending);
+            expect(yield* scoped(f.api.get(f.drafts, id(10)))).toBeUndefined();
+            expect(yield* scoped(f.api.history(f.drafts, id(10)))).toHaveLength(0);
+            expect(yield* f.sql`SELECT * FROM action_commit`).toHaveLength(before);
+            yield* Ref.set(f.mode, 'none');
+            yield* f.invoke('draft', { snapshot: snapshot() });
+            const results = yield* Effect.all(
+                [
+                    f
+                        .invoke('update', {
+                            expectedRevision: 1,
+                            snapshot: { ...snapshot(10, 2), commissionMinor: '13' },
+                        })
+                        .pipe(Effect.either),
+                    f
+                        .invoke('update', {
+                            expectedRevision: 1,
+                            snapshot: { ...snapshot(10, 2), commissionMinor: '17' },
+                        })
+                        .pipe(Effect.either),
+                ],
+                { concurrency: 'unbounded' }
+            );
+            expect(results.filter(Either.isRight)).toHaveLength(1);
+            expect(results.filter(Either.isLeft)).toHaveLength(1);
+            const current = yield* Schema.decodeUnknown(InvoiceDraft)(yield* f.invoke('get', { id: id(10) }));
+            expect(['13', '17']).toContain(current.snapshot.commissionMinor);
+            expect(current.revision).toBe(2);
+            expect(current.snapshot.revision).toBe(2);
+            expect(yield* scoped(f.api.history(f.drafts, id(10)))).toHaveLength(2);
+            expect(yield* f.sql`SELECT * FROM action_commit`).toHaveLength(before + 2);
+        }
+    );
+
+/**
+ * Same tenant-private IDs must resolve only on the captured route and remain stable across updates.
+ *
+ * @param dialect - SQL dialect the scenario runs on.
+ * @returns The scoped test effect that runs the scenario.
+ */
+const refusesBadReferences = (dialect: Dialect) =>
+    Effect.gen(
+        /** Keep all failed snapshots absent, including valid canonical documents with invalid durable identities. */ function* () {
+            // A successful original establishes the exact prior value that failures must preserve.
+            const db = yield* database(dialect);
+            const f = yield* fixture(dialect, db);
+            yield* f.parents;
+            yield* f.invoke('draft', { snapshot: snapshot() });
+            for (const patch of [
+                { supplier: id(999) },
+                { customer: id(999) },
+                { invoice: '00000000-0000-4000-8000-000000000001' },
+                { revision: 2 },
+                { totalMinor: '1' },
+                { commissionMinor: '999999999999999999999999999999' },
+                { state: 'issued' },
+                { supplier: id(900) },
+            ])
+                expect(
+                    (yield* Effect.either(f.invoke('draft', { snapshot: { ...snapshot(11), ...patch } })))._tag
+                ).toBe('Left');
+            for (const patch of [{ supplier: id(3) }, { customer: id(3) }, { revision: 3 }])
+                expect(
+                    (yield* Effect.either(
+                        f.invoke('update', {
+                            expectedRevision: 1,
+                            snapshot: { ...snapshot(10, 2), ...patch },
+                        })
+                    ))._tag
+                ).toBe('Left');
+            yield* Ref.set(f.resourceAllowed, 'no-party');
+            expect((yield* Effect.either(f.invoke('draft', { snapshot: snapshot(11) })))._tag).toBe('Left');
+            yield* Ref.set(f.resourceAllowed, 'all');
+            yield* scoped(
+                f.host.invoke(
+                    'crm.organisation.archive',
+                    { id: id(2), expectedRevision: 1 },
+                    { idempotencyKey: randomUUID() }
+                )
+            );
+            expect((yield* Effect.either(f.invoke('draft', { snapshot: snapshot(11) })))._tag).toBe('Left');
+            expect(
+                (yield* Effect.either(f.invoke('update', { expectedRevision: 1, snapshot: snapshot(10, 2) })))._tag
+            ).toBe('Left');
+            expect(yield* f.invoke('get', { id: id(10) })).toHaveProperty('revision', 1);
+            expect(yield* scoped(f.api.history(f.drafts, id(10)))).toHaveLength(1);
+            expect(yield* scoped(f.api.get(f.drafts, id(11)))).toBeUndefined();
+            const other = { ...caller, tenant: TenantId.make(id(990)) };
+            expect((yield* Effect.either(scoped(f.host.invoke(invoiceGet.name, { id: id(10) }), other)))._tag).toBe(
+                'Left'
+            );
+            // The storage contract binds each database to one tenant; use its separately routed database for the allowed control.
+            const foreign = yield* fixture(dialect, yield* database(dialect), other);
+            expect((yield* Effect.either(foreign.invoke('get', { id: id(10) })))._tag).toBe('Left');
+            expect((yield* Effect.either(foreign.invoke('draft', { snapshot: snapshot() })))._tag).toBe('Left');
+            yield* foreign.parents;
+            expect(yield* foreign.invoke('draft', { snapshot: snapshot() })).toHaveProperty('revision', 1);
+            expect(yield* foreign.invoke('list', {})).toMatchObject({ items: [{ id: id(10) }] });
+        }
+    );
+
+/**
+ * Mutate nested observer copies while the host and local bridge both authorize the same invocation.
+ *
+ * @param dialect - SQL dialect the scenario runs on.
+ * @returns The scoped test effect that runs the scenario.
+ */
+const resistsRetainedMutation = (dialect: Dialect) =>
+    Effect.gen(
+        /** Accepted financial content must match the detached original, never hostile observer edits. */ function* () {
+            // Real SQL identity resolves the canonical caller independently of the mutable policy observations.
+            const f = yield* fixture(dialect, yield* database(dialect));
+            yield* f.parents;
+            yield* Ref.set(f.mutate, true);
+            const request = { snapshot: snapshot() };
+            const captured = yield* Deferred.make<void>();
+            const proceed = yield* Deferred.make<void>();
+            yield* Ref.set(
+                f.beforeWrite,
+                Deferred.succeed(captured, undefined).pipe(Effect.zipRight(Deferred.await(proceed)))
+            );
+            const pending = yield* f.invoke('draft', request).pipe(Effect.fork);
+            yield* Deferred.await(captured);
+            // Mutate the retained request before actual persistence, not merely after success has returned.
+            Reflect.set(request.snapshot, 'lines', []);
+            Reflect.set(request.snapshot, 'supplier', id(999));
+            Reflect.set(request.snapshot, 'commissionMinor', '0');
+            yield* Deferred.succeed(proceed, undefined);
+            const result = yield* Fiber.join(pending);
+            expect(result).toMatchObject({
+                owner: caller.subject,
+                createdBy: caller.subject,
+                snapshot: snapshot(),
+            });
+            expect(yield* f.invoke('get', { id: id(10) })).toEqual(result);
+            expect(yield* scoped(f.api.history(f.drafts, id(10)))).toHaveLength(1);
+        }
+    );
+
+/**
+ * A stored successful result is not permission to reuse a revoked session or financial capability.
+ *
+ * @param dialect - SQL dialect the scenario runs on.
+ * @returns The scoped test effect that runs the scenario.
+ */
+const enforcesLiveAdmission = (dialect: Dialect) =>
+    Effect.gen(
+        /** Revoke each independent security dimension on an already-used host, without reconstructing its services. */ function* () {
+            // Restore between controls so each negative has its own allowed positive baseline.
+            const f = yield* fixture(dialect, yield* database(dialect));
+            yield* f.parents;
+            const key = randomUUID();
+            const input = { snapshot: snapshot() };
+            yield* f.invoke('draft', input, key);
+            for (const enabled of [null, false]) {
+                yield* Ref.set(f.enabled, enabled);
+                expect((yield* Effect.either(f.invoke('draft', input, key)))._tag).toBe('Left');
+                expect((yield* Effect.either(f.invoke('get', { id: id(10) })))._tag).toBe('Left');
+            }
+            yield* Ref.set(f.enabled, true);
+            const membership = yield* f.store.get('membership', caller.subject);
+            if (!membership) return yield* Effect.dieMessage('Missing fixture membership');
+            yield* f.store.put('membership', { ...membership.value, active: false }, membership.version);
+            expect((yield* Effect.either(f.invoke('draft', input, key)))._tag).toBe('Left');
+            yield* f.store.put('membership', membership.value, membership.version + 1);
+            const session = yield* f.store.get('session', caller.session);
+            if (!session) return yield* Effect.dieMessage('Missing fixture session');
+            yield* f.store.put('session', { ...session.value, active: false }, session.version);
+            expect((yield* Effect.either(f.invoke('get', { id: id(10) })))._tag).toBe('Left');
+            yield* f.store.put('session', session.value, session.version + 1);
+            yield* Ref.set(f.allowed, false);
+            expect((yield* Effect.either(f.invoke('draft', input, key)))._tag).toBe('Left');
+            yield* Ref.set(f.allowed, true);
+            yield* Ref.set(f.resourceAllowed, 'none');
+            expect((yield* Effect.either(f.invoke('get', { id: id(10) })))._tag).toBe('Left');
+            expect((yield* Effect.either(f.invoke('list', {})))._tag).toBe('Left');
+            // Shared replay currently bypasses handler Resource rechecks: do not label this a global replay fix.
+            yield* Ref.set(f.resourceAllowed, 'all');
+            expect(yield* f.invoke('draft', input, key)).toHaveProperty('revision', 1);
+            expect(yield* scoped(f.api.history(f.drafts, id(10)))).toHaveLength(1);
+            expect(
+                (yield* Effect.either(
+                    scoped(
+                        f.host.invoke(
+                            invoiceDraft.name,
+                            { snapshot: snapshot(11) },
+                            { idempotencyKey: randomUUID(), mode: 'offline-intent' }
+                        )
+                    )
+                ))._tag
+            ).toBe('Left');
+            expect(
+                (yield* f.host.actions).filter(
+                    /**
+                     * Only the four preparation specs may be installed.
+                     *
+                     * @param name - Registered action name.
+                     * @returns True when the action belongs to the accounting module.
+                     */
+                    (name) => name.startsWith('accounting.')
+                )
+            ).toEqual(
+                invoiceDraftActions
+                    .map(
+                        /**
+                         * Compare canonical names without adding issue or provider actions.
+                         *
+                         * @param a - Canonical action declaration.
+                         * @returns The action name used for comparison.
+                         */
+                        (a) => a.name
+                    )
+                    .sort()
+            );
+        }
+    );
+
+for (const dialect of ['sqlite', 'postgres'] as const)
+    describe(
+        `${dialect} canonical invoice drafts`,
+        /** Apply the same public contract to both real persistence adapters, without a feature-specific database. */ () => {
+            it.scoped(
+                'enforces actual 1MiB UTF-8 snapshots, strict stored codec and no truncation',
+                /**
+                 * Run this registration's scenario for dialect.
+                 *
+                 * @returns The scenario Effect.
+                 */
+                () => enforcesSnapshotLimits(dialect),
+                60000
+            );
+
+            it.scoped(
+                'actual action/resource spans, logs, receipts and typed errors exclude private monetary canaries',
+                /**
+                 * Run this registration's scenario for dialect.
+                 *
+                 * @returns The scenario Effect.
+                 */
+                () => excludesPrivateCanaries(dialect),
+                60000
+            );
+
+            it.scoped(
+                'persists exact snapshots, original receipts/history, exclusive pages and genuine client reopen',
+                /**
+                 * Run this registration's scenario for dialect.
+                 *
+                 * @returns The scenario Effect.
+                 */
+                () => persistsExactSnapshots(dialect),
+                60000
+            );
+
+            it.scoped(
+                'CAS races, post-write failures, interruption and revocation roll back history and success commits',
+                /**
+                 * Run this registration's scenario for dialect.
+                 *
+                 * @returns The scenario Effect.
+                 */
+                () => rollsBackRacesAndFaults(dialect),
+                60000
+            );
+
+            it.scoped(
+                'refuses foreign, missing, archived, denied or malformed references and financial state without writes',
+                /**
+                 * Run this registration's scenario for dialect.
+                 *
+                 * @returns The scenario Effect.
+                 */
+                () => refusesBadReferences(dialect),
+                60000
+            );
+
+            it.scoped(
+                'retained policy/request mutation cannot rewrite parties, exact amounts or creator authority',
+                /**
+                 * Run this registration's scenario for dialect.
+                 *
+                 * @returns The scenario Effect.
+                 */
+                () => resistsRetainedMutation(dialect),
+                60000
+            );
+
+            it.scoped(
+                'live identity, action/resource policy, safe-default flag and replay admission remain enforced',
+                /**
+                 * Run this registration's scenario for dialect.
+                 *
+                 * @returns The scenario Effect.
+                 */
+                () => enforcesLiveAdmission(dialect),
+                60000
+            );
+        }
+    );
 
 it.scoped(
     'independent PostgreSQL pools race the same canonical/resource revision with exactly one committed successor',

@@ -121,18 +121,42 @@ export type HttpActionBatchResults<S extends readonly ActionSpec[]> = {
     readonly [K in keyof S]: { readonly output: Output<S[K]>; readonly receiptId: string };
 };
 
-const JsonObject = Schema.Record({ key: Schema.String, value: JsonValue });
+const DiscoveryValue = Schema.declare(
+    /**
+     * Check the output of the bounded JSON parser for numeric overflow at any depth.
+     * Discovery uses its own byte, token and depth limits because valid OpenAPI documents can exceed storage quotas.
+     * Parsing guarantees dense arrays and plain records. Queue members individually to avoid call argument limits.
+     *
+     * @param input - One member of the parsed discovery document.
+     * @returns Whether every leaf is a finite number or another JSON scalar.
+     */
+    (input): input is JsonValue => {
+        const pending = [input];
+        while (pending.length > 0) {
+            const value = pending.pop();
+            if (value === null || typeof value === 'string' || typeof value === 'boolean') continue;
+            if (typeof value === 'number' && Number.isFinite(value)) continue;
+            if (typeof value !== 'object') return false;
+            for (const child of Object.values(value)) pending.push(child);
+        }
+        return true;
+    }
+);
+const JsonObject = Schema.Record({ key: Schema.String, value: DiscoveryValue });
 const DiscoveryEnvelope = Schema.Struct(
     {
         openapi: Schema.Literal('3.1.0'),
-        info: Schema.Struct({ title: Schema.String, version: Schema.String }, { key: Schema.String, value: JsonValue }),
+        info: Schema.Struct(
+            { title: Schema.String, version: Schema.String },
+            { key: Schema.String, value: DiscoveryValue }
+        ),
         paths: JsonObject,
         components: Schema.Struct(
             { schemas: Schema.optional(JsonObject), securitySchemes: JsonObject },
-            { key: Schema.String, value: JsonValue }
+            { key: Schema.String, value: DiscoveryValue }
         ),
     },
-    { key: Schema.String, value: JsonValue }
+    { key: Schema.String, value: DiscoveryValue }
 );
 // Validate without reconstructing records: assignment-based decoding can change a JSON member named __proto__.
 const DiscoveryDocument = Schema.declare(Schema.is(DiscoveryEnvelope));
@@ -146,6 +170,42 @@ const DiscoveryDocument = Schema.declare(Schema.is(DiscoveryEnvelope));
  */
 export type HttpActionOpenApiDocument = typeof DiscoveryDocument.Type;
 
+/** Running state of the unquoted-punctuation scan: nesting depth, counted tokens and string and escape position. */
+interface StructureScan {
+    depth: number;
+    tokens: number;
+    quoted: boolean;
+    escaped: boolean;
+}
+
+/**
+ * Advance the scan through one character inside a quoted string, tracking escapes and the closing quote.
+ *
+ * @param scan - The scan state, updated in place.
+ * @param character - The next character of the body.
+ */
+const scanQuoted = (scan: StructureScan, character: string): void => {
+    if (scan.escaped) scan.escaped = false;
+    else if (character === '\\') scan.escaped = true;
+    else if (character === '"') scan.quoted = false;
+};
+
+/**
+ * Advance the scan through one unquoted character: a quote opens a string, an opening bracket counts depth and a
+ * token, a closing bracket leaves a level and a comma or colon counts a token.
+ *
+ * @param scan - The scan state, updated in place.
+ * @param character - The next character of the body.
+ */
+const scanUnquoted = (scan: StructureScan, character: string): void => {
+    if (character === '"') scan.quoted = true;
+    else if (character === '{' || character === '[') {
+        scan.depth++;
+        scan.tokens++;
+    } else if (character === '}' || character === ']') scan.depth--;
+    else if (character === ',' || character === ':') scan.tokens++;
+};
+
 /**
  * Reject deep/container-heavy JSON before recursive decoding; quoted schema patterns do not count as structure.
  *
@@ -154,24 +214,14 @@ export type HttpActionOpenApiDocument = typeof DiscoveryDocument.Type;
  */
 const discoveryStructureFits = (text: string): boolean => {
     // Scan only unquoted punctuation: parser stack depth and work must be bounded without changing schema data.
-    let depth = 0;
-    let tokens = 0;
-    let quoted = false;
-    let escaped = false;
+    const scan: StructureScan = { depth: 0, tokens: 0, quoted: false, escaped: false };
     for (const character of text) {
-        if (quoted) {
-            if (escaped) escaped = false;
-            else if (character === '\\') escaped = true;
-            else if (character === '"') quoted = false;
+        if (scan.quoted) {
+            scanQuoted(scan, character);
             continue;
         }
-        if (character === '"') quoted = true;
-        else if (character === '{' || character === '[') {
-            depth++;
-            tokens++;
-        } else if (character === '}' || character === ']') depth--;
-        else if (character === ',' || character === ':') tokens++;
-        if (depth > 64 || tokens > 100000) return false;
+        scanUnquoted(scan, character);
+        if (scan.depth > 64 || scan.tokens > 100000) return false;
     }
     return true;
 };
@@ -216,6 +266,146 @@ const protectedHttpClient = Effect.gen(
 );
 
 /**
+ * Decode the trusted origin and tenant before any proof is read.
+ *
+ * @param target - The caller's origin and tenant.
+ * @returns An Effect yielding the parsed origin URL and branded tenant.
+ * @fails {HttpActionClientFailure} With `invalid-request` when either is invalid.
+ */
+const decodeTenantRoute = (target: Omit<HttpActionTarget, 'idempotencyKey'>) =>
+    Schema.decodeUnknown(Schema.Struct({ origin: Origin, tenant: TenantId }))({
+        origin: target.baseUrl,
+        tenant: target.tenant,
+    }).pipe(
+        Effect.mapError(
+            /**
+             * Routing diagnostics can contain credential-shaped URLs.
+             *
+             * @returns The bounded `invalid-request` failure.
+             */
+            () => new HttpActionClientFailure({ reason: 'invalid-request' })
+        )
+    );
+
+/**
+ * Read at most 1 MiB of a response body into a fixed buffer. Fixed-capacity intake ignores Content-Length, and an
+ * over-limit chunk is refused before it is copied or more is read.
+ *
+ * @template E - The body stream's failure type.
+ * @param stream - The response body stream.
+ * @returns An Effect yielding the buffer and the number of admitted bytes.
+ * @fails {HttpActionClientFailure} With `response-limit` past 1 MiB, or `transport` for any stream failure.
+ */
+const readBoundedBody = <E>(stream: Stream.Stream<Uint8Array, E>) =>
+    stream.pipe(
+        Stream.runFoldEffect(
+            { bytes: new Uint8Array(1048576), length: 0 },
+            /**
+             * Accumulate only admitted bytes, with linear copying and scoped stream cancellation on failure.
+             *
+             * @param state - The fixed buffer and the bytes admitted so far.
+             * @param chunk - The next body chunk.
+             * @returns An Effect yielding the updated buffer, or failing with `response-limit`.
+             */
+            (state, chunk) =>
+                Effect.gen(
+                    /** The remaining-capacity comparison also avoids arithmetic overflow on hostile chunks. */ function* () {
+                        // Do not append an excess chunk: downstream parsing must never see a truncated document as complete.
+                        if (chunk.byteLength > state.bytes.length - state.length)
+                            return yield* new HttpActionClientFailure({ reason: 'response-limit' });
+                        state.bytes.set(chunk, state.length);
+                        state.length += chunk.byteLength;
+                        return state;
+                    }
+                )
+        ),
+        Effect.mapError(
+            /**
+             * Preserve only the fixed local limit reason, never stream/vendor diagnostics.
+             *
+             * @param error - The stream or limit failure.
+             * @returns The limit failure unchanged, or a bounded `transport` failure.
+             */
+            (error) =>
+                error instanceof HttpActionClientFailure ? error : new HttpActionClientFailure({ reason: 'transport' })
+        )
+    );
+
+/**
+ * Decode the admitted bytes as UTF-8 text, refusing any lossy decoding. Portable platform decoding can replace or
+ * truncate invalid UTF-8, so the text must re-encode to exactly the received bytes.
+ *
+ * @param body - The fixed buffer and the number of admitted bytes.
+ * @param body.bytes - The fixed buffer.
+ * @param body.length - How many leading bytes of the buffer were admitted.
+ * @returns An Effect yielding the decoded text.
+ * @fails {HttpActionClientFailure} With `codec` when decoding changed the bytes.
+ */
+const decodeExactText = (body: { readonly bytes: Uint8Array; readonly length: number }) =>
+    Effect.gen(
+        /** Round-trip equality refuses replaced or truncated reference and schema strings. */ function* () {
+            const text = yield* Stream.make(body.bytes.subarray(0, body.length)).pipe(
+                Stream.decodeText(),
+                Stream.mkString
+            );
+            const encoded = HttpBody.text(text).body;
+            if (
+                encoded.length !== body.length ||
+                encoded.some(
+                    /**
+                     * Reference/schema strings must not change through lossy byte decoding.
+                     *
+                     * @param byte - One re-encoded byte.
+                     * @param index - Its position in the body.
+                     * @returns Whether it differs from the received byte.
+                     */
+                    (byte, index) => byte !== body.bytes[index]
+                )
+            )
+                return yield* new HttpActionClientFailure({ reason: 'codec' });
+            return text;
+        }
+    );
+
+/**
+ * Turn a non-200 discovery response into its closed failure. Error bodies receive the same byte and structure bounds
+ * as documents and must match the server's closed status contract exactly.
+ *
+ * @param status - The response status.
+ * @param text - The bounded, exactly decoded response body.
+ * @returns An Effect that always fails.
+ * @fails {HttpActionClientFailure} With the server's reason, `transport` for an undeclared status, or `codec` for a malformed refusal.
+ */
+const discoveryRefusal = (status: number, text: string) =>
+    Effect.gen(
+        /** Map the declared status to its reason and require the body to name exactly that reason. */ function* () {
+            const reason =
+                status === 400
+                    ? 'invalid-request'
+                    : status === 401
+                      ? 'unauthenticated'
+                      : status === 404 || status === 503
+                        ? 'unavailable'
+                        : undefined;
+            if (reason === undefined) return yield* new HttpActionClientFailure({ reason: 'transport' });
+            const error = yield* Schema.decodeUnknown(
+                Schema.parseJson(Schema.Struct({ error: Schema.Literal(reason) })),
+                { onExcessProperty: 'error' }
+            )(text).pipe(
+                Effect.mapError(
+                    /**
+                     * A malformed refusal cannot disclose response data through parser diagnostics.
+                     *
+                     * @returns The bounded `codec` failure.
+                     */
+                    () => new HttpActionClientFailure({ reason: 'codec' })
+                )
+            );
+            return yield* new HttpActionClientFailure({ reason: error.error });
+        }
+    );
+
+/**
  * Fetch one current-proof tenant OpenAPI 3.1.0 snapshot, reading at most 1 MiB of actual UTF-8 body.
  * Bounds of 64 nested containers and 100000 unquoted container/separator tokens precede JSON parsing.
  * Preserve JSON schema/reference/extension values, but never fetch references, follow document servers,
@@ -233,19 +423,7 @@ export const discoverHttpActions = (
 ): Effect.Effect<HttpActionOpenApiDocument, HttpActionClientFailure, HttpActionCredentials | HttpClient.HttpClient> =>
     Effect.gen(
         /** Bound and detach untrusted bytes before decoding a deliberately narrow structural envelope. */ function* () {
-            const route = yield* Schema.decodeUnknown(Schema.Struct({ origin: Origin, tenant: TenantId }))({
-                origin: target.baseUrl,
-                tenant: target.tenant,
-            }).pipe(
-                Effect.mapError(
-                    /**
-                     * Routing diagnostics can contain credential-shaped URLs.
-                     *
-                     * @returns The bounded `invalid-request` failure.
-                     */
-                    () => new HttpActionClientFailure({ reason: 'invalid-request' })
-                )
-            );
+            const route = yield* decodeTenantRoute(target);
             const http = yield* protectedHttpClient;
             const response = yield* http.get(`${route.origin.origin}/tenants/${route.tenant}/openapi.json`).pipe(
                 Effect.mapError(
@@ -257,89 +435,10 @@ export const discoverHttpActions = (
                     () => new HttpActionClientFailure({ reason: 'transport' })
                 )
             );
-            // Fixed-capacity intake ignores Content-Length; an over-limit chunk is refused before copying or reading more.
-            const body = yield* response.stream.pipe(
-                Stream.runFoldEffect(
-                    { bytes: new Uint8Array(1048576), length: 0 },
-                    /**
-                     * Accumulate only admitted bytes, with linear copying and scoped stream cancellation on failure.
-                     *
-                     * @param state - The fixed buffer and the bytes admitted so far.
-                     * @param chunk - The next body chunk.
-                     * @returns An Effect yielding the updated buffer, or failing with `response-limit`.
-                     */
-                    (state, chunk) =>
-                        Effect.gen(
-                            /** The remaining-capacity comparison also avoids arithmetic overflow on hostile chunks. */ function* () {
-                                // Do not append an excess chunk: downstream parsing must never see a truncated document as complete.
-                                if (chunk.byteLength > state.bytes.length - state.length)
-                                    return yield* new HttpActionClientFailure({ reason: 'response-limit' });
-                                state.bytes.set(chunk, state.length);
-                                state.length += chunk.byteLength;
-                                return state;
-                            }
-                        )
-                ),
-                Effect.mapError(
-                    /**
-                     * Preserve only the fixed local limit reason, never stream/vendor diagnostics.
-                     *
-                     * @param error - The stream or limit failure.
-                     * @returns The limit failure unchanged, or a bounded `transport` failure.
-                     */
-                    (error) =>
-                        error instanceof HttpActionClientFailure
-                            ? error
-                            : new HttpActionClientFailure({ reason: 'transport' })
-                )
-            );
-            const text = yield* Stream.make(body.bytes.subarray(0, body.length)).pipe(
-                Stream.decodeText(),
-                Stream.mkString
-            );
-            // Portable platform decoding can replace/truncate invalid UTF-8; round-trip equality refuses either change.
-            const encoded = HttpBody.text(text).body;
-            if (
-                encoded.length !== body.length ||
-                encoded.some(
-                    /**
-                     * Reference/schema strings must not change through lossy byte decoding.
-                     *
-                     * @param byte - One re-encoded byte.
-                     * @param index - Its position in the body.
-                     * @returns Whether it differs from the received byte.
-                     */
-                    (byte, index) => byte !== body.bytes[index]
-                )
-            )
-                return yield* new HttpActionClientFailure({ reason: 'codec' });
+            const body = yield* readBoundedBody(response.stream);
+            const text = yield* decodeExactText(body);
             if (!discoveryStructureFits(text)) return yield* new HttpActionClientFailure({ reason: 'response-limit' });
-            if (response.status !== 200) {
-                // Error bodies receive the same byte/structure bounds and must match the server's closed status contract.
-                const reason =
-                    response.status === 400
-                        ? 'invalid-request'
-                        : response.status === 401
-                          ? 'unauthenticated'
-                          : response.status === 404 || response.status === 503
-                            ? 'unavailable'
-                            : undefined;
-                if (reason === undefined) return yield* new HttpActionClientFailure({ reason: 'transport' });
-                const error = yield* Schema.decodeUnknown(
-                    Schema.parseJson(Schema.Struct({ error: Schema.Literal(reason) })),
-                    { onExcessProperty: 'error' }
-                )(text).pipe(
-                    Effect.mapError(
-                        /**
-                         * A malformed refusal cannot disclose response data through parser diagnostics.
-                         *
-                         * @returns The bounded `codec` failure.
-                         */
-                        () => new HttpActionClientFailure({ reason: 'codec' })
-                    )
-                );
-                return yield* new HttpActionClientFailure({ reason: error.error });
-            }
+            if (response.status !== 200) return yield* discoveryRefusal(response.status, text);
             // Rest-record schemas retain every JSON keyword/reference/extension without asserting full OpenAPI semantics.
             return yield* Schema.decodeUnknown(Schema.parseJson(DiscoveryDocument))(text).pipe(
                 Effect.mapError(
@@ -427,41 +526,30 @@ const requestAction = <A, I, B, J>(
         }
     );
 
+/** The detached wire shape of a batch: each call's canonical name, JSON input and original key. */
+const BatchWirePayload = Schema.Struct({
+    calls: Schema.Array(
+        Schema.Struct({
+            action: ActionName,
+            input: JsonValue,
+            idempotencyKey: Key,
+        })
+    ),
+});
+
 /**
- * Send exactly one sequential, non-atomic batch of 1..10 canonical calls, with a 65536-byte UTF-8 JSON ceiling.
- * All keys/encodings/size are checked and detached before current proof is read. Failure or cancellation can
- * follow durable commits; explicitly recover with unchanged original keys/inputs, never an automatic retry.
+ * Check the batch size and capture each position's canonical name, rejecting even a later bad key before any request
+ * can leave.
  *
- * @since 0.0.1
  * @template S - The ordered action specifications.
  * @param specs - The canonical specifications, one per call position.
  * @param calls - The domain input and original idempotency key for each position.
- * @param target - The trusted origin and tenant.
- * @returns An Effect yielding every position's decoded output and receipt.
- * @fails {HttpActionClientFailure} With a closed reason; a failure can follow durable commits.
- * @example
- * const [first, second] = yield* invokeHttpActionBatch([draft, submit], calls, target);
+ * @returns An Effect yielding the canonical names, in position order.
+ * @fails {HttpActionClientFailure} With `invalid-request` for a wrong batch size, a malformed name or a malformed key.
  */
-export const invokeHttpActionBatch = <const S extends readonly ActionSpec[]>(
-    specs: S,
-    calls: NoInfer<HttpActionBatchCalls<S>>,
-    target: Omit<HttpActionTarget, 'idempotencyKey'>
-): Effect.Effect<HttpActionBatchResults<S>, HttpActionClientFailure, HttpActionCredentials | HttpClient.HttpClient> =>
+const captureBatchNames = <const S extends readonly ActionSpec[]>(specs: S, calls: HttpActionBatchCalls<S>) =>
     Effect.gen(
-        /** Capture all schemas and request identity before yielding to an external credential store. */ function* () {
-            const route = yield* Schema.decodeUnknown(Schema.Struct({ origin: Origin, tenant: TenantId }))({
-                origin: target.baseUrl,
-                tenant: target.tenant,
-            }).pipe(
-                Effect.mapError(
-                    /**
-                     * Invalid URLs may contain proof-shaped text.
-                     *
-                     * @returns The bounded `invalid-request` failure.
-                     */
-                    () => new HttpActionClientFailure({ reason: 'invalid-request' })
-                )
-            );
+        /** Names are captured, not inferred from inputs, and every key is checked before proof is read. */ function* () {
             if (specs.length < 1 || specs.length > 10 || calls.length !== specs.length)
                 return yield* new HttpActionClientFailure({ reason: 'invalid-request' });
             const names = yield* Schema.decodeUnknown(Schema.Array(ActionName))(
@@ -504,6 +592,28 @@ export const invokeHttpActionBatch = <const S extends readonly ActionSpec[]>(
                     () => new HttpActionClientFailure({ reason: 'invalid-request' })
                 )
             );
+            return names;
+        }
+    );
+
+/**
+ * Encode every call with its position's domain-to-wire codec, enforce the 65536-byte UTF-8 JSON ceiling and detach
+ * the result as plain JSON, so later changes to caller containers cannot alter the request.
+ *
+ * @template S - The ordered action specifications.
+ * @param specs - The canonical specifications, one per call position.
+ * @param calls - The domain input and original idempotency key for each position.
+ * @param names - The captured canonical names, in position order.
+ * @returns An Effect yielding the detached wire payload.
+ * @fails {HttpActionClientFailure} With `codec` when encoding fails or omits input, or `invalid-request` past the size ceiling.
+ */
+const encodeBatchPayload = <const S extends readonly ActionSpec[]>(
+    specs: S,
+    calls: HttpActionBatchCalls<S>,
+    names: ReadonlyArray<string>
+) =>
+    Effect.gen(
+        /** Serialize once, measure the exact body and decode it back as the wire snapshot. */ function* () {
             const payload = Schema.Struct({
                 calls: Schema.Tuple(
                     ...specs.map(
@@ -547,16 +657,7 @@ export const invokeHttpActionBatch = <const S extends readonly ActionSpec[]>(
             );
             if (HttpBody.text(body).contentLength > 65536)
                 return yield* new HttpActionClientFailure({ reason: 'invalid-request' });
-            const wirePayload = Schema.Struct({
-                calls: Schema.Array(
-                    Schema.Struct({
-                        action: ActionName,
-                        input: JsonValue,
-                        idempotencyKey: Key,
-                    })
-                ),
-            });
-            const snapshot = yield* Schema.decodeUnknown(Schema.parseJson(wirePayload))(body).pipe(
+            return yield* Schema.decodeUnknown(Schema.parseJson(BatchWirePayload))(body).pipe(
                 Effect.mapError(
                     /**
                      * Encoding must produce actual JSON values, not silently omit undefined canonical input.
@@ -566,39 +667,78 @@ export const invokeHttpActionBatch = <const S extends readonly ActionSpec[]>(
                     () => new HttpActionClientFailure({ reason: 'codec' })
                 )
             );
-            // Runtime Tuple construction enforces exact length and positional codecs; the mapped type restores those same associations.
-            const results = Schema.Tuple(
-                ...specs.map(
-                    /**
-                     * Capture output ASTs now, so a retained spec array cannot change decoding during proof acquisition.
-                     *
-                     * @param spec - The specification at this position.
-                     * @returns The result codec for that position.
-                     */
-                    (spec) =>
-                        Schema.Struct({
-                            output: Schema.make<Output<S[number]>, Schema.Schema.Encoded<S[number]['output']>>(
-                                spec.output.ast
-                            ),
-                            receiptId: Schema.NonEmptyString,
-                        })
-                )
-            );
+        }
+    );
+
+/**
+ * Build the batch success codec from each position's output AST. Capturing the ASTs now means a retained spec array
+ * cannot change decoding during proof acquisition. Runtime Tuple construction enforces exact length and positional
+ * codecs; the mapped type restores those same associations.
+ *
+ * @template S - The ordered action specifications.
+ * @param specs - The canonical specifications, one per call position.
+ * @returns The success codec for the ordered results.
+ */
+const batchResultsCodec = <const S extends readonly ActionSpec[]>(specs: S) => {
+    const results = Schema.Tuple(
+        ...specs.map(
+            /**
+             * Capture output ASTs now, so a retained spec array cannot change decoding during proof acquisition.
+             *
+             * @param spec - The specification at this position.
+             * @returns The result codec for that position.
+             */
+            (spec) =>
+                Schema.Struct({
+                    output: Schema.make<Output<S[number]>, Schema.Schema.Encoded<S[number]['output']>>(spec.output.ast),
+                    receiptId: Schema.NonEmptyString,
+                })
+        )
+    );
+    return Schema.Struct({
+        results: Schema.make<
+            HttpActionBatchResults<S>,
+            {
+                readonly [K in keyof S]: {
+                    readonly output: Schema.Schema.Encoded<S[K]['output']>;
+                    readonly receiptId: string;
+                };
+            }
+        >(results.ast),
+    });
+};
+
+/**
+ * Send exactly one sequential, non-atomic batch of 1..10 canonical calls, with a 65536-byte UTF-8 JSON ceiling.
+ * All keys/encodings/size are checked and detached before current proof is read. Failure or cancellation can
+ * follow durable commits; explicitly recover with unchanged original keys/inputs, never an automatic retry.
+ *
+ * @since 0.0.1
+ * @template S - The ordered action specifications.
+ * @param specs - The canonical specifications, one per call position.
+ * @param calls - The domain input and original idempotency key for each position.
+ * @param target - The trusted origin and tenant.
+ * @returns An Effect yielding every position's decoded output and receipt.
+ * @fails {HttpActionClientFailure} With a closed reason; a failure can follow durable commits.
+ * @example
+ * const [first, second] = yield* invokeHttpActionBatch([draft, submit], calls, target);
+ */
+export const invokeHttpActionBatch = <const S extends readonly ActionSpec[]>(
+    specs: S,
+    calls: NoInfer<HttpActionBatchCalls<S>>,
+    target: Omit<HttpActionTarget, 'idempotencyKey'>
+): Effect.Effect<HttpActionBatchResults<S>, HttpActionClientFailure, HttpActionCredentials | HttpClient.HttpClient> =>
+    Effect.gen(
+        /** Capture all schemas and request identity before yielding to an external credential store. */ function* () {
+            const route = yield* decodeTenantRoute(target);
+            const names = yield* captureBatchNames(specs, calls);
+            const snapshot = yield* encodeBatchPayload(specs, calls, names);
+            const results = batchResultsCodec(specs);
             const invoke = yield* requestAction(
                 route.origin.origin,
                 `/tenants/${route.tenant}/actions:batch`,
-                wirePayload,
-                Schema.Struct({
-                    results: Schema.make<
-                        HttpActionBatchResults<S>,
-                        {
-                            readonly [K in keyof S]: {
-                                readonly output: Schema.Schema.Encoded<S[K]['output']>;
-                                readonly receiptId: string;
-                            };
-                        }
-                    >(results.ast),
-                })
+                BatchWirePayload,
+                results
             );
             // A failed response can follow commits; neither this request nor individual items are automatically retried.
             const response = yield* invoke({ payload: snapshot }).pipe(

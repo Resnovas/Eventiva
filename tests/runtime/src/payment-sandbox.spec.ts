@@ -32,6 +32,17 @@ const invoice: InvoiceRevision = {
     totalMinor: '7',
     commissionMinor: '2',
 };
+/**
+ * Return a fixture value the test established, failing loudly instead of asserting it away.
+ *
+ * @param value - The possibly absent fixture value.
+ * @param label - What the value is, for the failure message.
+ * @returns The value, known to be present.
+ */
+const defined = <A>(value: A | null | undefined, label: string): A => {
+    if (value === undefined || value === null) throw new Error(`Expected ${label} to be present.`);
+    return value;
+};
 const issue = { operation: 'issue', connection: merchant.connection, key: id(5), method: 'card', invoice } as const;
 
 it.effect(
@@ -153,12 +164,15 @@ it.effect(
                 const sandbox = yield* PaymentSandbox;
                 const command = {
                     ...issue,
-                    invoice: { ...invoice, lines: [{ ...invoice.lines[0]!, description: 'Original' }] },
+                    invoice: {
+                        ...invoice,
+                        lines: [{ ...defined(invoice.lines[0], 'first invoice line'), description: 'Original' }],
+                    },
                 };
                 const opened = yield* provider.execute(command);
                 Object.assign(opened.mapping, { reference: 'rewritten' });
                 Object.assign(opened, { totalMinor: '999' });
-                Object.assign(command.invoice.lines[0]!, { description: 'Changed' });
+                Object.assign(defined(command.invoice.lines[0], 'first command line'), { description: 'Changed' });
                 const mapping = {
                     connection: merchant.connection,
                     invoice: invoice.invoice,

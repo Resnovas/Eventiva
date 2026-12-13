@@ -187,6 +187,11 @@
             "types": "./dist/telemetry.d.ts",
             "default": "./dist/telemetry.js"
         },
+        "./canonical-input": {
+            "@eventiva/source": "./src/canonical-input.ts",
+            "types": "./dist/canonical-input.d.ts",
+            "default": "./dist/canonical-input.js"
+        },
         "./trust-profile": {
             "@eventiva/source": "./src/trust-profile.ts",
             "types": "./dist/trust-profile.d.ts",

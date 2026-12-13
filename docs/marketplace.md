@@ -1,5 +1,7 @@
 # Controlled marketplace foundation
 
+`assessFreshness` returns `unknown` for non-finite observation, expiry or current times. `reconcileInvoice` reports a discrepancy for amounts outside the safe integer domain, even when rounding would make two inputs compare equal. Record exact minor units before converting to a JavaScript number.
+
 EVE-250's confirmed architecture keeps canonical operational records in each
 tenant's database. A controlled marketplace may hold participant-scoped exchanged
 snapshots and workflow state, never writable mirrors of private inventory,

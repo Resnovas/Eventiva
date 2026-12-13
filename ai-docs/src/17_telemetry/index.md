@@ -171,8 +171,8 @@ funnel instead preserves static-first builds, lint and
 typecheck, source/emitted boundaries, root check, boundary/type/runner proofs,
 test/build/parity, smoke and affected-feature evidence. Preserve all dependency
 barriers, assertions, coverage thresholds and the outer 20-minute limit. The additive root
-`export-android -> export-web` dependency serializes only the two Expo `--clear`
-exports that share Metro's temporary cache. Keep server/i18n smoke independent;
+`export-android -> export-web` dependency serializes only the two Expo
+exports that share Metro's cache; neither passes `--clear`, so no cache-reset warning is printed. Keep server/i18n smoke independent;
 browser smoke still waits for web output. The required
 `tools/verification/pipeline.test.mjs` proof guards the manifest; executed Nx
 history, not that assertion alone, qualifies the resource isolation.

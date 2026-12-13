@@ -104,85 +104,100 @@ const invalid = <A, E>(exit: Exit.Exit<A, E>) => {
 };
 
 for (const dialect of ['sqlite', 'postgres'] as const)
-    describe(`${dialect} retained operational record validation`, /** Run public storage contracts on both real SQL drivers. */ () => {
-        it.effect(
-            'cannot erase invalid stored payload during a transition',
-            /** Corrupt fixture SQL only, then inspect exact durable state after denial. */ () =>
-                withStore(
-                    dialect,
-                    Effect.gen(
-                        /** The replacement is valid JSON, so only decoding the original row can catch the corruption. */ function* () {
-                            const s = yield* Storage;
-                            const sql = yield* SqlClient.SqlClient;
-                            yield* s.create(initial(1));
-                            // Corrupt after public creation so input validation cannot stand in for retained-row validation.
-                            yield* sql`UPDATE operational_record SET payload = ${'{retained-payload-canary'} WHERE id = ${id(1)}`;
-                            const before = yield* sql`SELECT * FROM operational_record`;
-                            invalid(yield* Effect.exit(s.get(id(1))));
-                            const result = yield* Effect.exit(
-                                s.compareAndSet(command(1), 'done', { replacement: true }, machine)
-                            );
-                            expect(yield* sql`SELECT * FROM operational_record`).toEqual(before);
-                            expect(yield* sql`SELECT * FROM transition_history`).toEqual([]);
-                            invalid(result);
-                        }
+    describe(
+        `${dialect} retained operational record validation`,
+        /** Run public storage contracts on both real SQL drivers. */ () => {
+            it.effect(
+                'cannot erase invalid stored payload during a transition',
+                /** Corrupt fixture SQL only, then inspect exact durable state after denial. */ () =>
+                    withStore(
+                        dialect,
+                        Effect.gen(
+                            /** The replacement is valid JSON, so only decoding the original row can catch the corruption. */ function* () {
+                                const s = yield* Storage;
+                                const sql = yield* SqlClient.SqlClient;
+                                yield* s.create(initial(1));
+                                // Corrupt after public creation so input validation cannot stand in for retained-row validation.
+                                yield* sql`UPDATE operational_record SET payload = ${'{retained-payload-canary'} WHERE id = ${id(1)}`;
+                                const before = yield* sql`SELECT * FROM operational_record`;
+                                invalid(yield* Effect.exit(s.get(id(1))));
+                                const result = yield* Effect.exit(
+                                    s.compareAndSet(command(1), {
+                                        next: 'done',
+                                        payload: { replacement: true },
+                                        machine,
+                                    })
+                                );
+                                expect(yield* sql`SELECT * FROM operational_record`).toEqual(before);
+                                expect(yield* sql`SELECT * FROM transition_history`).toEqual([]);
+                                invalid(result);
+                            }
+                        )
                     )
-                )
-        );
+            );
 
-        it.effect(
-            'preserves valid representations and deadline, expiry and optimistic conflict precedence',
-            /** Exercise exact boundaries with an unmoving test clock. */ () =>
-                withStore(
-                    dialect,
-                    Effect.gen(
-                        /** Missing and stale requests retain bounded conflicts rather than exposing decoder or existence details. */ function* () {
-                            const s = yield* Storage;
-                            const sql = yield* SqlClient.SqlClient;
-                            for (const [n, lease] of [
-                                [10, null],
-                                [11, now + 1],
-                                [12, now],
-                                [13, now + 30000],
-                            ] as const)
-                                yield* s.create(initial(n, lease));
-                            const raw = yield* sql<{
-                                version: string | number;
-                                lease_until: Date | number | null;
-                            }>`SELECT version, lease_until FROM operational_record WHERE id = ${id(11)}`;
-                            expect(raw[0]?.version).toBe(dialect === 'postgres' ? '0' : 0);
-                            expect(raw[0]?.lease_until).toEqual(dialect === 'postgres' ? new Date(now + 1) : now + 1);
-                            // One millisecond in the future must succeed while equality below must expire, without advancing time.
-                            for (const n of [10, 11]) {
-                                const result = yield* s.compareAndSet(command(n), 'done', { replacement: n }, machine);
-                                expect(result).toEqual({
-                                    id: id(n),
-                                    state: 'done',
-                                    version: 1,
-                                    payload: { replacement: n },
-                                    leaseUntil: null,
-                                });
+            it.effect(
+                'preserves valid representations and deadline, expiry and optimistic conflict precedence',
+                /** Exercise exact boundaries with an unmoving test clock. */ () =>
+                    withStore(
+                        dialect,
+                        Effect.gen(
+                            /** Missing and stale requests retain bounded conflicts rather than exposing decoder or existence details. */ function* () {
+                                const s = yield* Storage;
+                                const sql = yield* SqlClient.SqlClient;
+                                for (const [n, lease] of [
+                                    [10, null],
+                                    [11, now + 1],
+                                    [12, now],
+                                    [13, now + 30000],
+                                ] as const)
+                                    yield* s.create(initial(n, lease));
+                                const raw = yield* sql<{
+                                    version: string | number;
+                                    lease_until: Date | number | null;
+                                }>`SELECT version, lease_until FROM operational_record WHERE id = ${id(11)}`;
+                                expect(raw[0]?.version).toBe(dialect === 'postgres' ? '0' : 0);
+                                expect(raw[0]?.lease_until).toEqual(
+                                    dialect === 'postgres' ? new Date(now + 1) : now + 1
+                                );
+                                // One millisecond in the future must succeed while equality below must expire, without advancing time.
+                                for (const n of [10, 11]) {
+                                    const result = yield* s.compareAndSet(command(n), {
+                                        next: 'done',
+                                        payload: { replacement: n },
+                                        machine,
+                                    });
+                                    expect(result).toEqual({
+                                        id: id(n),
+                                        state: 'done',
+                                        version: 1,
+                                        payload: { replacement: n },
+                                        leaseUntil: null,
+                                    });
+                                }
+                                for (const [request, reason] of [
+                                    [command(12, { expectedVersion: 9 }), 'expired'],
+                                    [command(13, { expectedVersion: 1 }), 'stale'],
+                                    [command(13, { expectedState: 'other' }), 'stale'],
+                                    [command(13, { deadline: now }), 'expired'],
+                                    [command(99), 'stale'],
+                                    [command(99, { deadline: now }), 'expired'],
+                                ] as const) {
+                                    expect(
+                                        yield* Effect.either(
+                                            s.compareAndSet(request, { next: 'done', payload: null, machine })
+                                        )
+                                    ).toMatchObject({ left: { _tag: 'StorageConflict', reason } });
+                                }
+                                expect(yield* s.get(id(12))).toEqual(initial(12, now));
+                                expect(yield* s.get(id(13))).toEqual(initial(13));
+                                expect(yield* sql`SELECT * FROM transition_history`).toHaveLength(2);
                             }
-                            for (const [request, reason] of [
-                                [command(12, { expectedVersion: 9 }), 'expired'],
-                                [command(13, { expectedVersion: 1 }), 'stale'],
-                                [command(13, { expectedState: 'other' }), 'stale'],
-                                [command(13, { deadline: now }), 'expired'],
-                                [command(99), 'stale'],
-                                [command(99, { deadline: now }), 'expired'],
-                            ] as const) {
-                                expect(
-                                    yield* Effect.either(s.compareAndSet(request, 'done', null, machine))
-                                ).toMatchObject({ left: { _tag: 'StorageConflict', reason } });
-                            }
-                            expect(yield* s.get(id(12))).toEqual(initial(12, now));
-                            expect(yield* s.get(id(13))).toEqual(initial(13));
-                            expect(yield* sql`SELECT * FROM transition_history`).toHaveLength(2);
-                        }
+                        )
                     )
-                )
-        );
-    });
+            );
+        }
+    );
 
 it.effect(
     'sqlite rejects malformed retained lease without erasing row or appending history',
@@ -200,10 +215,12 @@ it.effect(
                     invalid(yield* Effect.exit(s.get(id(20))));
                     for (const overrides of [{ expectedVersion: 1 }, { expectedState: 'other' }])
                         expect(
-                            yield* Effect.either(s.compareAndSet(command(20, overrides), 'done', null, machine))
+                            yield* Effect.either(
+                                s.compareAndSet(command(20, overrides), { next: 'done', payload: null, machine })
+                            )
                         ).toMatchObject({ left: { _tag: 'StorageConflict', reason: 'stale' } });
                     const result = yield* Effect.exit(
-                        s.compareAndSet(command(20), 'done', { replacement: true }, machine)
+                        s.compareAndSet(command(20), { next: 'done', payload: { replacement: true }, machine })
                     );
                     expect(yield* sql`SELECT * FROM operational_record`).toEqual(before);
                     expect(yield* sql`SELECT * FROM transition_history`).toEqual([]);
@@ -237,10 +254,12 @@ it.effect(
                     ).toMatchObject({ left: { _tag: 'SqlError', cause: { code: '23514' } } });
                     expect(yield* sql`SELECT * FROM operational_record`).toEqual(before);
                     expect(yield* sql`SELECT * FROM transition_history`).toEqual([]);
-                    expect(yield* s.compareAndSet(command(30), 'done', null, machine)).toMatchObject({
-                        state: 'done',
-                        version: 1,
-                    });
+                    expect(yield* s.compareAndSet(command(30), { next: 'done', payload: null, machine })).toMatchObject(
+                        {
+                            state: 'done',
+                            version: 1,
+                        }
+                    );
                 }
             )
         )

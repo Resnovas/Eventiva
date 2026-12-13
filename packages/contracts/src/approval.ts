@@ -177,6 +177,46 @@ export const ApprovalPreparation = Schema.Struct({
 export type ApprovalPreparation = typeof ApprovalPreparation.Type;
 
 /**
+ * Whether a recorded approver is an undelegated human acting inside the tenant the proof is bound to.
+ *
+ * @param approver - The identity recorded as approving the action.
+ * @param tenant - The tenant named by the proof's binding.
+ * @returns True only for a human without a delegator in that same tenant.
+ */
+const isBoundHumanApprover = (approver: CallerIdentity, tenant: CallerIdentity['tenant']) =>
+    approver.kind === 'human' && approver.onBehalfOf === undefined && approver.tenant === tenant;
+
+/**
+ * Whether an instant falls inside a proof's half-open validity window, from issue up to but excluding expiry.
+ *
+ * @param at - The use or revocation instant being checked.
+ * @param issuedAt - When the proof was issued.
+ * @param expiresAt - When the proof stops being valid.
+ * @returns True when the instant is at or after issue and strictly before expiry.
+ */
+const withinValidity = (at: number, issuedAt: number, expiresAt: number) => at >= issuedAt && at < expiresAt;
+
+/**
+ * Whether a proof records a use or a revocation, never both, and each recorded instant lies inside its validity window.
+ *
+ * @param value - The lifecycle timestamps of a decoded proof record.
+ * @param value.issuedAt - When the proof was issued.
+ * @param value.expiresAt - When the proof stops being valid.
+ * @param value.usedAt - When the proof was consumed, or null while unused.
+ * @param value.revokedAt - When the proof was revoked, or null while not revoked.
+ * @returns True when the use and revocation timestamps are mutually exclusive and in range.
+ */
+const hasExclusiveUseOrRevocation = (value: {
+    readonly issuedAt: number;
+    readonly expiresAt: number;
+    readonly usedAt: number | null;
+    readonly revokedAt: number | null;
+}) =>
+    (value.usedAt === null || withinValidity(value.usedAt, value.issuedAt, value.expiresAt)) &&
+    (value.revokedAt === null ||
+        (value.usedAt === null && withinValidity(value.revokedAt, value.issuedAt, value.expiresAt)));
+
+/**
  * Minimal first-party decision evidence. No token, raw input, inferred assurance or mutable role snapshot is stored.
  * Revision 0 is the issued proof; use or cancellation advances it once.
  *
@@ -213,15 +253,11 @@ export const ApprovalRecord = Schema.Struct({
          * @returns Whether its provenance and lifecycle timestamps are consistent.
          */
         (value) =>
-            value.approver.kind === 'human' &&
-            value.approver.onBehalfOf === undefined &&
-            value.approver.tenant === value.binding.tenant &&
+            isBoundHumanApprover(value.approver, value.binding.tenant) &&
             value.expiresAt > value.issuedAt &&
             value.retainUntil ===
                 approvalRetentionEnd(value.usedAt ?? value.revokedAt ?? value.expiresAt, value.retention) &&
-            (value.usedAt === null || (value.usedAt >= value.issuedAt && value.usedAt < value.expiresAt)) &&
-            (value.revokedAt === null ||
-                (value.usedAt === null && value.revokedAt >= value.issuedAt && value.revokedAt < value.expiresAt))
+            hasExclusiveUseOrRevocation(value)
     )
 );
 /**

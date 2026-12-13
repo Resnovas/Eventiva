@@ -295,18 +295,26 @@ const ed25519 = (publicKey: string, message: Uint8Array, signature: string) =>
         )
     );
 
+/** How a signed document claims to use a directory key: its purpose, owning service and issuance time. */
+interface KeyUse {
+    /** The purpose the key must have. */
+    readonly purpose: KeyPurpose;
+    /** The service that must own the key. */
+    readonly service: string;
+    /** When the document was issued, in epoch milliseconds. */
+    readonly issuedAt: number;
+}
+
 /**
  * Resolve a directory key and check it was valid for this purpose and service when the document was issued.
  *
  * @param keyId - The key identifier from the signed document.
  * @param keyVersion - The key version from the signed document.
- * @param purpose - The purpose the key must have.
- * @param service - The service that must own the key.
- * @param issuedAt - When the document was issued, in epoch milliseconds.
+ * @param use - The purpose, owning service and issuance time the key must be valid for.
  * @returns An Effect yielding the directory key.
  * @fails {CryptoFailure} With `binding`, `revoked` or `stale`.
  */
-const usableKey = (keyId: string, keyVersion: number, purpose: KeyPurpose, service: string, issuedAt: number) =>
+const usableKey = (keyId: string, keyVersion: number, use: KeyUse) =>
     Effect.gen(
         /** Look up public metadata and refuse revoked, out-of-window or cross-purpose keys. */ function* () {
             // A directory hit alone is insufficient: identity, purpose, service and issuance-time validity must all bind.
@@ -315,8 +323,8 @@ const usableKey = (keyId: string, keyVersion: number, purpose: KeyPurpose, servi
             if (key.keyId.toLowerCase() !== keyId.toLowerCase() || key.keyVersion !== keyVersion)
                 return yield* fail('binding');
             if (key.revoked) return yield* fail('revoked');
-            if (key.purpose !== purpose || key.service !== service) return yield* fail('binding');
-            if (issuedAt < key.notBefore || issuedAt >= key.notAfter) return yield* fail('stale');
+            if (key.purpose !== use.purpose || key.service !== use.service) return yield* fail('binding');
+            if (use.issuedAt < key.notBefore || use.issuedAt >= key.notAfter) return yield* fail('stale');
             return key;
         }
     );
@@ -374,7 +382,11 @@ export const verifyRequest = (input: SignedRequest, payload: Uint8Array, expecte
             if (!requestWindowValid(claims, expected.now)) return yield* fail('stale');
             if (claims.audience !== expected.audience || claims.payloadDigest !== payloadDigest(payload))
                 return yield* fail('binding');
-            const key = yield* usableKey(claims.keyId, claims.keyVersion, 'request', claims.sender, claims.issuedAt);
+            const key = yield* usableKey(claims.keyId, claims.keyVersion, {
+                purpose: 'request',
+                service: claims.sender,
+                issuedAt: claims.issuedAt,
+            });
             const canonical = yield* canonicalize({ ...claims });
             yield* ed25519(key.publicKey, utf8(signingInput('eventiva.m2.v1', canonical)), request.signature);
             return claims;
@@ -466,13 +478,11 @@ export const signedEvidenceGate = (
                         const signed = yield* source(request, policy);
                         const checked = yield* decode(SignedEvidence, signed);
                         if (checked.evidence.gate !== gate) return yield* fail('binding');
-                        const key = yield* usableKey(
-                            checked.keyId,
-                            checked.keyVersion,
-                            `evidence-${gate}`,
+                        const key = yield* usableKey(checked.keyId, checked.keyVersion, {
+                            purpose: `evidence-${gate}`,
                             service,
-                            checked.evidence.issuedAt
-                        );
+                            issuedAt: checked.evidence.issuedAt,
+                        });
                         const canonical = yield* canonicalize(checked.evidence);
                         yield* ed25519(
                             key.publicKey,

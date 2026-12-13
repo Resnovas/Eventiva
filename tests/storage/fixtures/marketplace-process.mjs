@@ -139,6 +139,22 @@ if (role === 'worker') {
             process.send({ barrier: name, value });
             yield* Deferred.await(yield* Deferred.make());
         });
+    /** Read every marketplace table in a stable order as fixture evidence. */
+    const inspectTables = () =>
+        Effect.gen(function* () {
+            const rows = {};
+            for (const table of [
+                'marketplace_snapshot',
+                'marketplace_grant',
+                'marketplace_request',
+                'marketplace_intent',
+                'marketplace_delivery',
+                'marketplace_audit',
+                'marketplace_settlement',
+            ])
+                rows[table] = yield* sql`SELECT * FROM ${sql(table)} ORDER BY 1`;
+            return rows;
+        });
     process.on('message', (message) => {
         let operation;
         if (message.command === 'stage') {
@@ -179,20 +195,7 @@ if (role === 'worker') {
             operation = admin.provision(provision).pipe(Effect.provide(context), Effect.as('provisioned'));
         } else if (message.command === 'inspect') {
             // Raw reads are fixture evidence only, never a participant-facing access path.
-            operation = Effect.gen(function* () {
-                const rows = {};
-                for (const table of [
-                    'marketplace_snapshot',
-                    'marketplace_grant',
-                    'marketplace_request',
-                    'marketplace_intent',
-                    'marketplace_delivery',
-                    'marketplace_audit',
-                    'marketplace_settlement',
-                ])
-                    rows[table] = yield* sql`SELECT * FROM ${sql(table)} ORDER BY 1`;
-                return rows;
-            });
+            operation = inspectTables();
         } else operation = Effect.die('Unknown marketplace proof command');
         runFork(
             operation.pipe(
@@ -231,8 +234,8 @@ if (role === 'worker') {
             check();
         });
     const workerPids = new Set();
-    const launch = async (database, namespace = 0) => {
-        const child = fork(fileURLToPath(import.meta.url), ['worker', dialect, database, String(namespace)], {
+    const launch = async (database, workerNamespace = 0) => {
+        const child = fork(fileURLToPath(import.meta.url), ['worker', dialect, database, String(workerNamespace)], {
             stdio: ['ignore', 'ignore', 'inherit', 'ipc'],
         });
         assert.notEqual(child.pid, process.pid);
@@ -247,12 +250,12 @@ if (role === 'worker') {
         return child;
     };
     const request = (child, payload) => {
-        const id = ++sequence;
-        const response = waitFor(child, (value) => value.id === id).then((reply) => {
+        const requestId = ++sequence;
+        const response = waitFor(child, (value) => value.id === requestId).then((reply) => {
             assert.equal(reply.error, undefined, reply.error);
             return reply.value;
         });
-        child.send({ id, ...payload });
+        child.send({ id: requestId, ...payload });
         return response;
     };
     const stop = (child) =>
@@ -396,6 +399,20 @@ if (role === 'worker') {
         assert.equal((await run(sql`SELECT * FROM marketplace_audit`)).length, 6);
         await stop(f);
 
+        /** Repeat denial, idempotent revocation and stale settlement, proving none of them changes the blocked rows. */
+        const assertStillBlocked = async (worker, staleClaim, expected) => {
+            assert.equal(await request(worker, { command: 'claim' }), 'denied');
+            assert.equal(await request(worker, { command: 'revoke' }), 'revoked');
+            if (staleClaim)
+                assert.equal(
+                    await request(worker, {
+                        command: 'settle',
+                        input: { claim: staleClaim, outcome: { state: 'recorded' } },
+                    }),
+                    'conflict'
+                );
+            assert.deepEqual(await request(worker, { command: 'inspect' }), expected);
+        };
         // Separate grants/commands retain the original six-worker report and expose collateral denial.
         for (const [base, phase] of [
             [100, 'pending'],
@@ -406,13 +423,13 @@ if (role === 'worker') {
             const staged = await launch(database, base);
             assert.equal(await request(staged, { command: 'provision' }), 'provisioned');
             assert.equal((await request(staged, { command: 'stage' })).command, key);
-            const before = await request(staged, { command: 'inspect' });
-            const delivery = before.marketplace_delivery.find((row) => row.command === key);
+            const initial = await request(staged, { command: 'inspect' });
+            const delivery = initial.marketplace_delivery.find((row) => row.command === key);
             assert.equal(delivery.state, 'pending');
             assert.equal(Number(delivery.attempt), 0);
             let oldClaim;
             if (phase !== 'pending') {
-                const claimed = request(staged, {
+                const pausedClaim = request(staged, {
                     command: 'claim',
                     pause: true,
                     leaseMs: phase === 'live-running' ? 30000 : 2000,
@@ -421,7 +438,7 @@ if (role === 'worker') {
                 assert.equal(oldClaim.command, key);
                 assert.equal(oldClaim.attempt, 1);
                 await stop(staged);
-                assert.match(await claimed, /SIGKILL/);
+                assert.match(await pausedClaim, /SIGKILL/);
             } else await stop(staged);
 
             // Revocation is committed by a different process/connection from the killed owner.
@@ -438,7 +455,7 @@ if (role === 'worker') {
                 'marketplace_intent',
                 'marketplace_settlement',
             ])
-                assert.deepEqual(prior[table], before[table]);
+                assert.deepEqual(prior[table], initial[table]);
             assert.equal(await request(revoker, { command: 'revoke' }), 'revoked');
             const revoked = await request(revoker, { command: 'inspect' });
             assert.deepEqual(revoked.marketplace_intent, prior.marketplace_intent);
@@ -508,19 +525,7 @@ if (role === 'worker') {
 
             const retained = await launch(database, base);
             assert.deepEqual(await request(retained, { command: 'inspect' }), blocked);
-            for (let repeat = 0; repeat < 2; repeat++) {
-                assert.equal(await request(retained, { command: 'claim' }), 'denied');
-                assert.equal(await request(retained, { command: 'revoke' }), 'revoked');
-                if (oldClaim)
-                    assert.equal(
-                        await request(retained, {
-                            command: 'settle',
-                            input: { claim: oldClaim, outcome: { state: 'recorded' } },
-                        }),
-                        'conflict'
-                    );
-                assert.deepEqual(await request(retained, { command: 'inspect' }), blocked);
-            }
+            for (let repeat = 0; repeat < 2; repeat++) await assertStillBlocked(retained, oldClaim, blocked);
             await stop(retained);
         }
         const control = await launch(database, 400);

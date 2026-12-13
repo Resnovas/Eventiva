@@ -22,7 +22,7 @@ import {
     type ModuleVersion,
 } from '@eventiva/contracts/module-manifest';
 import { KernelAuthority, KernelError } from '@eventiva/contracts/module-policy';
-import { Effect, Schema } from 'effect';
+import { type Context, Effect, Schema } from 'effect';
 import type { ModuleDefinition } from './kernel-runtime.ts';
 
 /**
@@ -140,6 +140,252 @@ const load = (catalogue: FirstPartyCatalogue) =>
         }
     );
 
+/** The expansion walk's attested selections, pending pins and additions, in discovery order. */
+interface ExpansionWalk {
+    readonly authority: Context.Tag.Service<typeof KernelAuthority>;
+    readonly entries: ReadonlyMap<string, Selected>;
+    readonly selected: Map<string, Selected>;
+    /**
+     * Worklist of selected modules whose pins are still to follow. `include` appends while the walk iterates
+     * it, and the array iterator visits appended items, so each selected module is walked exactly once.
+     */
+    readonly queue: Array<Selected>;
+    readonly added: Array<CatalogueAddition>;
+}
+
+/**
+ * Check the caller's composition names each module once and binds each requirement slot once.
+ *
+ * @param composition - The decoded caller composition.
+ * @returns The modules the caller named itself: the only ones that may serve a requirement binding.
+ * @fails {KernelError} `duplicate` for a repeated module pin and `provider-ambiguous` for a repeated binding slot.
+ */
+const callerModules = (composition: PlatformComposition) =>
+    Effect.gen(
+        /** Reject ambiguous caller pins and slots before any catalogue entry is attested. */ function* () {
+            const listed = new Set(
+                composition.modules.map(
+                    /**
+                     * Read one caller pin's module id.
+                     *
+                     * @param pin - One caller module pin.
+                     * @param pin.id - The pinned module.
+                     * @returns The module id.
+                     */ ({ id }) => id
+                )
+            );
+            if (listed.size !== composition.modules.length) return yield* error('<platform>', 'duplicate');
+            if (
+                !unique(
+                    composition.bindings.map(
+                        /**
+                         * Key each caller binding by its consumer slot.
+                         *
+                         * @param binding - One caller binding.
+                         * @param binding.consumer - Module whose requirement is bound.
+                         * @param binding.requirement - Slot within that module.
+                         * @returns A slot key that cannot collide across modules.
+                         */ ({ consumer, requirement }) => `${consumer}/${requirement}`
+                    )
+                )
+            )
+                return yield* error('<platform>', 'provider-ambiguous');
+            return listed;
+        }
+    );
+
+/**
+ * Decode the caller's own definitions, each for a module the composition names and at most once.
+ *
+ * @param definitions - Executable definitions for caller modules that are not taken from the catalogue.
+ * @param listed - The modules the caller named.
+ * @returns The decoded definitions keyed by module id.
+ * @fails {KernelError} `invalid-contract` for an undecodable, unnamed or repeated definition.
+ */
+const suppliedDefinitions = (definitions: ReadonlyArray<ModuleDefinition>, listed: ReadonlySet<string>) =>
+    Effect.gen(
+        /** Decode each caller definition into a detached manifest before it can be selected. */ function* () {
+            const supplied = new Map<string, Selected>();
+            for (const definition of definitions) {
+                const manifest = yield* decode(KernelManifest, definition.manifest);
+                if (supplied.has(manifest.id) || !listed.has(manifest.id))
+                    return yield* error('<platform>', 'invalid-contract');
+                supplied.set(manifest.id, { manifest, definition });
+            }
+            return supplied;
+        }
+    );
+
+/**
+ * Attest a catalogue entry with host policy, then select a detached copy of it for the walk.
+ *
+ * @param walk - The expansion walk to extend.
+ * @param entry - Decoded first-party entry to supply.
+ * @returns Nothing; the entry joins `selected` and the walk queue.
+ * @fails {KernelError} Any `KernelAuthority.admit` refusal, before the entry is selected.
+ */
+const include = (walk: ExpansionWalk, entry: Selected) =>
+    Effect.gen(
+        /** Give host policy its own manifest copy so it cannot rewrite what expansion walks. */ function* () {
+            yield* walk.authority.admit(yield* decode(KernelManifest, entry.manifest));
+            const manifest = yield* decode(KernelManifest, entry.manifest);
+            const chosen = { manifest, definition: { ...entry.definition, manifest } };
+            walk.selected.set(manifest.id, chosen);
+            walk.queue.push(chosen);
+        }
+    );
+
+/**
+ * Select every caller pin, from the caller's own definition or else the catalogue, at its exact version.
+ *
+ * @param walk - The expansion walk to extend.
+ * @param composition - The decoded caller composition.
+ * @param supplied - The caller's decoded definitions.
+ * @returns Nothing; each pin joins `selected` and the walk queue in composition order.
+ * @fails {KernelError} `incompatible` for a pin that differs from the catalogue or has no matching definition.
+ */
+const selectPins = (walk: ExpansionWalk, composition: PlatformComposition, supplied: ReadonlyMap<string, Selected>) =>
+    Effect.gen(
+        /** Prefer caller definitions, but never at a version other than the catalogue's. */ function* () {
+            for (const pin of composition.modules) {
+                const entry = walk.entries.get(pin.id);
+                if (entry !== undefined && entry.manifest.version !== pin.version)
+                    return yield* error(pin.id, 'incompatible');
+                const own = supplied.get(pin.id);
+                if (own === undefined) {
+                    if (entry === undefined) return yield* error(pin.id, 'incompatible');
+                    yield* include(walk, entry);
+                } else {
+                    if (own.manifest.version !== pin.version) return yield* error(pin.id, 'incompatible');
+                    walk.selected.set(pin.id, own);
+                    walk.queue.push(own);
+                }
+            }
+        }
+    );
+
+/**
+ * Follow dependency pins through the walk, adding each missing catalogue module once.
+ *
+ * @param walk - The expansion walk to extend.
+ * @returns Nothing; additions join `selected`, the queue and `added` in discovery order.
+ * @fails {KernelError} `dependency-version` for an absent catalogue module pinned at another version.
+ */
+const followPins = (walk: ExpansionWalk) =>
+    Effect.gen(
+        /** Add only attested pinned catalogue modules; other missing dependencies stay missing for the kernel. */ function* () {
+            for (const { manifest } of walk.queue) {
+                for (const dependency of manifest.dependencies) {
+                    const entry = walk.entries.get(dependency.id);
+                    if (walk.selected.has(dependency.id) || entry === undefined) continue;
+                    if (entry.manifest.version !== dependency.version)
+                        return yield* error(manifest.id, 'dependency-version');
+                    walk.added.push({ ...dependency, requiredBy: manifest.id });
+                    yield* include(walk, entry);
+                }
+            }
+        }
+    );
+
+/**
+ * Find the caller-listed module bound to one requirement slot, when it declares the required capability at all.
+ *
+ * @param walk - The completed expansion walk.
+ * @param composition - The decoded caller composition.
+ * @param listed - The modules the caller named.
+ * @param slot - The consumer module and its requirement.
+ * @returns The bound provider, or undefined when the slot has no usable caller binding.
+ */
+const boundProvider = (
+    walk: ExpansionWalk,
+    composition: PlatformComposition,
+    listed: ReadonlySet<string>,
+    slot: { readonly consumer: ModuleId; readonly requirement: KernelManifest['requires'][number] }
+) => {
+    const binding = composition.bindings.find(
+        /**
+         * Find the caller's binding for this slot; expansion never supplies one.
+         *
+         * @param candidate - One caller binding.
+         * @returns Whether it fills this module's requirement.
+         */ (candidate) => candidate.consumer === slot.consumer && candidate.requirement === slot.requirement.name
+    );
+    const provider =
+        binding !== undefined && listed.has(binding.provider) ? walk.selected.get(binding.provider) : undefined;
+    return provider?.manifest.provides.some(
+        /**
+         * Accept only a provider that declares the required capability at all; the kernel
+         * still checks the bound instance and the exact capability version.
+         *
+         * @param declaration - One capability the bound provider declares.
+         * @param declaration.capability - The declared capability id.
+         * @returns Whether it is the capability this slot requires.
+         */ ({ capability }) => capability === slot.requirement.capability
+    )
+        ? provider
+        : undefined;
+};
+
+/**
+ * Require a caller binding to a caller-listed provider for every requirement slot of every selected module.
+ *
+ * @param walk - The completed expansion walk.
+ * @param composition - The decoded caller composition.
+ * @param listed - The modules the caller named.
+ * @returns Nothing once every slot is explicitly bound.
+ * @fails {KernelError} `provider-unavailable` with `capability` for the first unbound requirement.
+ */
+const requireProviders = (walk: ExpansionWalk, composition: PlatformComposition, listed: ReadonlySet<string>) =>
+    Effect.gen(
+        /** Never supply a binding: a capability with several implementations must be chosen by the caller. */ function* () {
+            for (const { manifest } of walk.queue) {
+                for (const requirement of manifest.requires) {
+                    if (boundProvider(walk, composition, listed, { consumer: manifest.id, requirement }) === undefined)
+                        return yield* new KernelError({
+                            module: manifest.id,
+                            reason: 'provider-unavailable',
+                            capability: requirement.capability,
+                        });
+                }
+            }
+        }
+    );
+
+/**
+ * Project the completed walk into the explicit composition, its definitions and the additions.
+ *
+ * @param walk - The completed expansion walk.
+ * @param composition - The decoded caller composition whose bindings pass through.
+ * @returns The fully explicit expansion.
+ */
+const expansionOf = (walk: ExpansionWalk, composition: PlatformComposition): CatalogueExpansion => {
+    const chosen = [...walk.selected.values()];
+    return {
+        composition: {
+            modules: chosen.map(
+                /**
+                 * Pin each chosen module at its exact version.
+                 *
+                 * @param choice - One selected module.
+                 * @param choice.manifest - Its decoded manifest.
+                 * @returns The module's exact composition pin.
+                 */ ({ manifest }) => ({ id: manifest.id, version: manifest.version })
+            ),
+            bindings: composition.bindings,
+        },
+        definitions: chosen.map(
+            /**
+             * Return the executable chosen for each pin.
+             *
+             * @param choice - One selected module.
+             * @param choice.definition - Caller or catalogue definition.
+             * @returns The definition to pass to `Kernel.compose`.
+             */ ({ definition }) => definition
+        ),
+        added: walk.added,
+    };
+};
+
 /**
  * Expand a short composition into a fully explicit one before `Kernel.compose`. Starting from the caller's modules,
  * expansion follows manifest dependency pins only. A pinned module missing from the composition is added only when it
@@ -183,149 +429,13 @@ export const expandComposition = (
             const authority = yield* KernelAuthority;
             const entries = yield* load(catalogue);
             const composition = yield* decode(PlatformComposition, input);
-            /** Modules the caller named itself: the only ones that may serve a requirement binding. */
-            const listed = new Set(
-                composition.modules.map(
-                    /**
-                     * Read one caller pin's module id.
-                     *
-                     * @param pin - One caller module pin.
-                     * @param pin.id - The pinned module.
-                     * @returns The module id.
-                     */ ({ id }) => id
-                )
-            );
-            if (listed.size !== composition.modules.length) return yield* error('<platform>', 'duplicate');
-            if (
-                !unique(
-                    composition.bindings.map(
-                        /**
-                         * Key each caller binding by its consumer slot.
-                         *
-                         * @param binding - One caller binding.
-                         * @param binding.consumer - Module whose requirement is bound.
-                         * @param binding.requirement - Slot within that module.
-                         * @returns A slot key that cannot collide across modules.
-                         */ ({ consumer, requirement }) => `${consumer}/${requirement}`
-                    )
-                )
-            )
-                return yield* error('<platform>', 'provider-ambiguous');
-            const supplied = new Map<string, Selected>();
-            for (const definition of definitions) {
-                const manifest = yield* decode(KernelManifest, definition.manifest);
-                if (supplied.has(manifest.id) || !listed.has(manifest.id))
-                    return yield* error('<platform>', 'invalid-contract');
-                supplied.set(manifest.id, { manifest, definition });
-            }
-            const selected = new Map<string, Selected>();
-            /**
-             * Worklist of selected modules whose pins are still to follow. `include` appends while the walk iterates
-             * it, and the array iterator visits appended items, so each selected module is walked exactly once.
-             */
-            const queue: Array<Selected> = [];
-            const added: Array<CatalogueAddition> = [];
-            /**
-             * Attest a catalogue entry with host policy, then select a detached copy of it for the walk.
-             *
-             * @param entry - Decoded first-party entry to supply.
-             * @returns Nothing; the entry joins `selected` and the walk queue.
-             * @fails {KernelError} Any `KernelAuthority.admit` refusal, before the entry is selected.
-             */
-            const include = (entry: Selected) =>
-                Effect.gen(
-                    /** Give host policy its own manifest copy so it cannot rewrite what expansion walks. */ function* () {
-                        yield* authority.admit(yield* decode(KernelManifest, entry.manifest));
-                        const manifest = yield* decode(KernelManifest, entry.manifest);
-                        const chosen = { manifest, definition: { ...entry.definition, manifest } };
-                        selected.set(manifest.id, chosen);
-                        queue.push(chosen);
-                    }
-                );
-            for (const pin of composition.modules) {
-                const entry = entries.get(pin.id);
-                if (entry !== undefined && entry.manifest.version !== pin.version)
-                    return yield* error(pin.id, 'incompatible');
-                const own = supplied.get(pin.id);
-                if (own === undefined) {
-                    if (entry === undefined) return yield* error(pin.id, 'incompatible');
-                    yield* include(entry);
-                } else {
-                    if (own.manifest.version !== pin.version) return yield* error(pin.id, 'incompatible');
-                    selected.set(pin.id, own);
-                    queue.push(own);
-                }
-            }
-            for (const { manifest } of queue) {
-                for (const dependency of manifest.dependencies) {
-                    const entry = entries.get(dependency.id);
-                    if (selected.has(dependency.id) || entry === undefined) continue;
-                    if (entry.manifest.version !== dependency.version)
-                        return yield* error(manifest.id, 'dependency-version');
-                    added.push({ ...dependency, requiredBy: manifest.id });
-                    yield* include(entry);
-                }
-            }
-            for (const { manifest } of queue) {
-                for (const requirement of manifest.requires) {
-                    const binding = composition.bindings.find(
-                        /**
-                         * Find the caller's binding for this slot; expansion never supplies one.
-                         *
-                         * @param candidate - One caller binding.
-                         * @returns Whether it fills this module's requirement.
-                         */ (candidate) =>
-                            candidate.consumer === manifest.id && candidate.requirement === requirement.name
-                    );
-                    const provider =
-                        binding !== undefined && listed.has(binding.provider)
-                            ? selected.get(binding.provider)
-                            : undefined;
-                    if (
-                        provider === undefined ||
-                        !provider.manifest.provides.some(
-                            /**
-                             * Accept only a provider that declares the required capability at all; the kernel
-                             * still checks the bound instance and the exact capability version.
-                             *
-                             * @param declaration - One capability the bound provider declares.
-                             * @param declaration.capability - The declared capability id.
-                             * @returns Whether it is the capability this slot requires.
-                             */ ({ capability }) => capability === requirement.capability
-                        )
-                    )
-                        return yield* new KernelError({
-                            module: manifest.id,
-                            reason: 'provider-unavailable',
-                            capability: requirement.capability,
-                        });
-                }
-            }
-            const chosen = [...selected.values()];
-            return {
-                composition: {
-                    modules: chosen.map(
-                        /**
-                         * Pin each chosen module at its exact version.
-                         *
-                         * @param choice - One selected module.
-                         * @param choice.manifest - Its decoded manifest.
-                         * @returns The module's exact composition pin.
-                         */ ({ manifest }) => ({ id: manifest.id, version: manifest.version })
-                    ),
-                    bindings: composition.bindings,
-                },
-                definitions: chosen.map(
-                    /**
-                     * Return the executable chosen for each pin.
-                     *
-                     * @param choice - One selected module.
-                     * @param choice.definition - Caller or catalogue definition.
-                     * @returns The definition to pass to `Kernel.compose`.
-                     */ ({ definition }) => definition
-                ),
-                added,
-            };
+            const listed = yield* callerModules(composition);
+            const supplied = yield* suppliedDefinitions(definitions, listed);
+            const walk: ExpansionWalk = { authority, entries, selected: new Map(), queue: [], added: [] };
+            yield* selectPins(walk, composition, supplied);
+            yield* followPins(walk);
+            yield* requireProviders(walk, composition, listed);
+            return expansionOf(walk, composition);
         }
     );
 

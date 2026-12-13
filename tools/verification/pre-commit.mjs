@@ -31,23 +31,30 @@ const git = (...args) => execFileSync('git', args, { cwd: root, encoding: 'utf8'
 const marker = '# eventiva:verified-staged-snapshot';
 const hook = resolve(root, git('rev-parse', '--git-path', 'hooks/pre-commit'));
 
-if (process.argv[2] === '--install') {
+/**
+ * Remove a pre-commit hook that is exactly one of the legacy Eventiva hooks, keeping the first copy as a backup.
+ *
+ * @returns {void} Nothing; any other hook is left for the composed installer.
+ */
+const retireLegacyHook = () => {
     const legacy = [
         `#!/bin/sh\n${marker}\nset -eu\nnode tools/verification/pre-commit.mjs\n`,
         '#!/bin/sh\n# house:pre-commit\nexec node "$(git rev-parse --show-toplevel)/tools/dev/pre-commit.mjs" run\n',
     ];
-    if (existsSync(hook)) {
-        const current = readFileSync(hook, 'utf8');
-        if (legacy.includes(current)) {
-            const backup = `${hook}.before-eventiva-composition`;
-            try {
-                writeFileSync(backup, current, { flag: 'wx' });
-            } catch (error) {
-                if (error.code !== 'EEXIST') throw error;
-            }
-            unlinkSync(hook);
-        }
+    if (!existsSync(hook)) return;
+    const current = readFileSync(hook, 'utf8');
+    if (!legacy.includes(current)) return;
+    const backup = `${hook}.before-eventiva-composition`;
+    try {
+        writeFileSync(backup, current, { flag: 'wx' });
+    } catch (error) {
+        if (error.code !== 'EEXIST') throw error;
     }
+    unlinkSync(hook);
+};
+
+if (process.argv[2] === '--install') {
+    retireLegacyHook();
     installPreCommit(root, false, {
         script: 'verify:staged',
         marker: marker.slice(2),

@@ -153,7 +153,7 @@ if (role === 'worker') {
             const result = {
                 after,
                 cursor: page.cursor,
-                eventIds: page.events.map(({ event }) => event.id),
+                eventIds: page.events.map((entry) => entry.event.id),
                 applied: 0,
             };
             if (page.events.length === 0) return result;
@@ -174,6 +174,17 @@ if (role === 'worker') {
             // the coordinator may kill this process before its IPC acknowledgement.
             if (phase === 'after-commit') yield* barrier('consumer-committed', result);
             return result;
+        });
+    /** Build the synthetic flag service that enables every hook flag for the dispatcher. */
+    const enabledFlags = () =>
+        Layer.succeed(Flags, {
+            evaluate: (flag) =>
+                Effect.succeed({
+                    flag: flag.key,
+                    value: true,
+                    reason: 'TEST',
+                    fallback: false,
+                }),
         });
     const dispatch = (phase) =>
         Effect.gen(function* () {
@@ -207,15 +218,7 @@ if (role === 'worker') {
                                             ? barrier('accepted', { key: claim.idempotencyKey })
                                             : outbox.settle(claim, settlement),
                                 }),
-                                Layer.succeed(Flags, {
-                                    evaluate: (flag) =>
-                                        Effect.succeed({
-                                            flag: flag.key,
-                                            value: true,
-                                            reason: 'TEST',
-                                            fallback: false,
-                                        }),
-                                }),
+                                enabledFlags(),
                                 Layer.succeed(HookReleasePolicy, releasePolicy),
                                 Layer.succeed(HookSink, {
                                     deliver: (_d, fact, key) =>
@@ -248,10 +251,10 @@ if (role === 'worker') {
                     ? recovery.replay(message.declaration ?? declaration, message.key, message.requestId).pipe(
                           Effect.provideService(HookOperatorPolicy, {
                               // Synthetic trusted operator authority, not a production principal registry.
-                              authorize: (pin, operation) =>
+                              authorize: (pin, requested) =>
                                   Effect.sync(() => {
                                       assert.deepEqual(pin, declaration.pin);
-                                      assert.equal(operation, 'replay');
+                                      assert.equal(requested, 'replay');
                                   }),
                           }),
                           // Public replay has returned only after its transaction committed.
@@ -322,12 +325,12 @@ if (role === 'worker') {
         return child;
     };
     const request = (child, command) => {
-        const id = ++sequence;
-        const response = waitFor(child, (value) => value.id === id).then((reply) => {
+        const requestId = ++sequence;
+        const response = waitFor(child, (value) => value.id === requestId).then((reply) => {
             assert.equal(reply.error, undefined, reply.error);
             return reply.value;
         });
-        child.send({ id, ...command });
+        child.send({ id: requestId, ...command });
         return response;
     };
     const stop = (child) =>

@@ -109,7 +109,7 @@ const bob = person('0193a4f0-0000-7000-8000-000000000002');
 const allowAll = Layer.succeed(Authorizer, {
     /** Isolate host mechanics from coarse permission policy in non-authorization cases. */ canInvoke: () =>
         Effect.void,
-    /** Admit decoded targets in tests that exercise unrelated host behavior. */ check: () => Effect.void
+    /** Admit decoded targets in tests that exercise unrelated host behavior. */ check: () => Effect.void,
 });
 // These existing host/lifecycle cases are independent of durable platform adapters.
 // Use the explicitly volatile fixture, never a fallback in ActionHostLive.
@@ -123,7 +123,7 @@ const invocationServices = Layer.merge(
     Layer.succeed(IdentityResolver, {
         /** Preserve the presented caller so host policy tests can vary it independently per invocation. */ resolve: (
             caller
-        ) => Effect.succeed(caller)
+        ) => Effect.succeed(caller),
     })
 );
 /** Assemble a scoped host with selected flag/authorization policy and the default presented caller. */
@@ -134,7 +134,8 @@ const hostWith = (flags: Layer.Layer<Flags>, authorizer: Layer.Layer<Authorizer>
     );
 const host = hostWith(FlagsSafeDefaults);
 
-describe('ActionHost.invoke', /** Register wire-boundary, feature-gating and diagnostic privacy cases. */ () => {
+/** Register the wire decoding, declared-error, flag refusal and diagnostic privacy cases. */
+const registerWireCases = (): void => {
     it.scoped(
         'decodes wire input, runs the handler and encodes the output',
         /** Invoke a transforming schema through the real host boundary. */ () =>
@@ -196,7 +197,7 @@ describe('ActionHost.invoke', /** Register wire-boundary, feature-gating and dia
                                 Fragile,
                                 /** Inject an undeclared failure that a correctly typed implementation cannot return. */ () =>
                                     Effect.fail('boom' as never)
-                            )
+                            ),
                         ],
                     });
                     const exit = yield* Effect.exit(actions.invoke('test.fragile', {}));
@@ -280,7 +281,10 @@ describe('ActionHost.invoke', /** Register wire-boundary, feature-gating and dia
                 }
             ).pipe(Effect.provide(host))
     );
+};
 
+/** Register the enabled-flag, module-flag and handler span cases. */
+const registerGatingCases = (): void => {
     it.scoped(
         'runs a flagged action once its flag is on',
         /** Use explicit enablement as the positive gated-action control. */ () =>
@@ -356,9 +360,18 @@ describe('ActionHost.invoke', /** Register wire-boundary, feature-gating and dia
                 }
             ).pipe(Effect.provide(host))
     );
-});
+};
 
-describe('ActionHost.register', /** Register manifest validation, atomic admission and scoped removal cases. */ () => {
+describe(
+    'ActionHost.invoke',
+    /** Register wire-boundary, feature-gating and diagnostic privacy cases. */ () => {
+        registerWireCases();
+        registerGatingCases();
+    }
+);
+
+/** Register the atomic admission and manifest agreement cases. */
+const registerManifestCases = (): void => {
     it.scoped(
         'registers all of a module or none of it',
         /** Attempt a module combining a fresh action with a conflicting action. */ () =>
@@ -418,12 +431,12 @@ describe('ActionHost.register', /** Register manifest validation, atomic admissi
                         [
                             {
                                 ...counted(calls),
-                                manifest: manifest('m1', ['test.double', 'test.gated', 'test.missing'])
+                                manifest: manifest('m1', ['test.double', 'test.gated', 'test.missing']),
                             },
                             { ...counted(calls), manifest: manifest('m2', ['test.double']) },
                             {
                                 ...counted(calls),
-                                manifest: { ...manifest('m3', ['test.double', 'test.gated']), flags: [] }
+                                manifest: { ...manifest('m3', ['test.double', 'test.gated']), flags: [] },
                             },
                             {
                                 ...counted(calls),
@@ -455,7 +468,7 @@ describe('ActionHost.register', /** Register manifest validation, atomic admissi
                     ]);
                     expect(reasons[0]).toMatchObject({
                         module: 'm1',
-                        reason: 'declared but not implemented: test.missing'
+                        reason: 'declared but not implemented: test.missing',
                     });
                     expect(reasons[1]).toMatchObject({ reason: 'implemented but not declared: test.gated' });
                     expect(reasons[4]).toMatchObject({ module: 'm5' });
@@ -464,7 +477,10 @@ describe('ActionHost.register', /** Register manifest validation, atomic admissi
                 }
             ).pipe(Effect.provide(host))
     );
+};
 
+/** Register the name and description validation and scoped removal cases. */
+const registerRemovalCases = (): void => {
     it.scoped(
         'rejects invalid action names, empty descriptions and a second registration of a module',
         /** Exercise malformed action metadata and duplicate module identity. */ () =>
@@ -491,7 +507,7 @@ describe('ActionHost.register', /** Register manifest validation, atomic admissi
                                     spec('Bad', 'x'),
                                     /** Keep handler valid so registration failure isolates the noncanonical name. */ () =>
                                         Effect.succeed({})
-                                )
+                                ),
                             ],
                         })
                     );
@@ -504,7 +520,7 @@ describe('ActionHost.register', /** Register manifest validation, atomic admissi
                                     spec('m.a', ' '),
                                     /** Keep handler valid while testing an empty action description. */ () =>
                                         Effect.succeed({})
-                                )
+                                ),
                             ],
                         })
                     );
@@ -516,7 +532,7 @@ describe('ActionHost.register', /** Register manifest validation, atomic admissi
                                 spec('m.a', 'A.'),
                                 /** Provide the valid control binding before duplicate module registration. */ () =>
                                     Effect.succeed({})
-                            )
+                            ),
                         ],
                     });
                     const twice = yield* Effect.flip(actions.register({ manifest: manifest('m', []), actions: [] }));
@@ -550,181 +566,208 @@ describe('ActionHost.register', /** Register manifest validation, atomic admissi
                 }
             ).pipe(Effect.provide(host))
     );
-});
+};
 
-describe('ActionHost authorisation', /** Register ordering, decoded-target and per-call identity authorization cases. */ () => {
-    // Records what the authoriser saw, and denies according to the given rules.
-    /** Log coarse and target checks while applying independently configurable denial predicates. */
-    const recording = (
-        seen: Ref.Ref<ReadonlyArray<string>>,
-        rules: {
-            /** Decide coarse caller permission before any input decoding. */ readonly invoke?: (
-                caller: CallerIdentity
-            ) => boolean;
-            /** Decide target access using the already decoded input. */ readonly target?: (input: unknown) => boolean
-        }
-    ) =>
-        Layer.succeed(Authorizer, {
-            /** Record coarse permission entry and return Forbidden when the caller predicate denies. */
-            canInvoke: (caller, action) =>
-                Ref.update(
-                    seen,
-                    /** Preserve coarse-check order for boundary sequencing assertions. */ (log) => [
-                        ...log,
-                        `invoke ${action.permission}`
-                    ]
-                ).pipe(
-                    Effect.zipRight(
-                        (
-                            rules.invoke ??
-                            /** Admit coarse permission when this case tests only target policy. */ (() => true)
-                        )(caller)
-                            ? Effect.void
-                            : Effect.fail(new Forbidden({ action: action.name, reason: 'no grant' }))
-                    )
-                ),
-            /** Record the policy-visible decoded target and return Forbidden on target denial. */
-            check: (_caller, action, input) =>
-                Ref.update(
-                    seen,
-                    /** Capture the exact decoded target observed by the authorizer. */ (log) => [
-                        ...log,
-                        `check ${JSON.stringify(input)}`
-                    ]
-                ).pipe(
-                    Effect.zipRight(
-                        (
-                            rules.target ??
-                            /** Admit targets when this case configures only coarse caller permission. */ (() => true)
-                        )(input)
-                            ? Effect.void
-                            : Effect.fail(new Forbidden({ action: action.name, reason: 'not this target' }))
-                    )
-                ),
-        });
+describe(
+    'ActionHost.register',
+    /** Register manifest validation, atomic admission and scoped removal cases. */ () => {
+        registerManifestCases();
+        registerRemovalCases();
+    }
+);
 
-    it.scoped(
-        'refuses an unauthorised caller before decoding, so invalid input is not revealed',
-        /** Use malformed input to probe the coarse authorization boundary. */ () =>
-            Effect.gen(
-                /** Require caller denial before decoding can reveal input validity or invoke a handler. */ function* () {
-                    // The gate log and zero handler count independently rule out target checks or execution after coarse denial.
-                    const seen = yield* Ref.make<ReadonlyArray<string>>([]);
-                    const calls = yield* Ref.make(0);
-                    const run = Effect.gen(
-                        /** Register the valid module and submit invalid input under the injected denial policy. */ function* () {
-                            // Keep registration valid: the invocation must fail on caller authority, not module admission.
-                            const actions = yield* ActionHost;
-                            yield* actions.register(counted(calls));
-                            return yield* Effect.flip(actions.invoke('test.double', { value: 21 }));
-                        }
-                    );
-                    const error = yield* run.pipe(
-                        Effect.provide(
-                            hostWith(
-                                FlagsSafeDefaults,
-                                recording(seen, {
-                                    /** Deny every caller to isolate coarse authorization ordering. */ invoke: () =>
-                                        false
-                                })
+// Records what the authoriser saw, and denies according to the given rules.
+/** Log coarse and target checks while applying independently configurable denial predicates. */
+const recording = (
+    seen: Ref.Ref<ReadonlyArray<string>>,
+    rules: {
+        /** Decide coarse caller permission before any input decoding. */ readonly invoke?: (
+            caller: CallerIdentity
+        ) => boolean;
+        /** Decide target access using the already decoded input. */ readonly target?: (input: unknown) => boolean;
+    }
+) =>
+    Layer.succeed(Authorizer, {
+        /** Record coarse permission entry and return Forbidden when the caller predicate denies. */
+        canInvoke: (caller, action) =>
+            Ref.update(
+                seen,
+                /** Preserve coarse-check order for boundary sequencing assertions. */ (log) => [
+                    ...log,
+                    `invoke ${action.permission}`,
+                ]
+            ).pipe(
+                Effect.zipRight(
+                    (
+                        rules.invoke ??
+                        /** Admit coarse permission when this case tests only target policy. */ (() => true)
+                    )(caller)
+                        ? Effect.void
+                        : Effect.fail(new Forbidden({ action: action.name, reason: 'no grant' }))
+                )
+            ),
+        /** Record the policy-visible decoded target and return Forbidden on target denial. */
+        check: (_caller, action, input) =>
+            Ref.update(
+                seen,
+                /** Capture the exact decoded target observed by the authorizer. */ (log) => [
+                    ...log,
+                    `check ${JSON.stringify(input)}`,
+                ]
+            ).pipe(
+                Effect.zipRight(
+                    (
+                        rules.target ??
+                        /** Admit targets when this case configures only coarse caller permission. */ (() => true)
+                    )(input)
+                        ? Effect.void
+                        : Effect.fail(new Forbidden({ action: action.name, reason: 'not this target' }))
+                )
+            ),
+    });
+
+describe(
+    'ActionHost authorisation',
+    /** Register ordering, decoded-target and per-call identity authorization cases. */ () => {
+        it.scoped(
+            'refuses an unauthorised caller before decoding, so invalid input is not revealed',
+            /** Use malformed input to probe the coarse authorization boundary. */ () =>
+                Effect.gen(
+                    /** Require caller denial before decoding can reveal input validity or invoke a handler. */ function* () {
+                        // The gate log and zero handler count independently rule out target checks or execution after coarse denial.
+                        const seen = yield* Ref.make<ReadonlyArray<string>>([]);
+                        const calls = yield* Ref.make(0);
+                        const run = Effect.gen(
+                            /** Register the valid module and submit invalid input under the injected denial policy. */ function* () {
+                                // Keep registration valid: the invocation must fail on caller authority, not module admission.
+                                const actions = yield* ActionHost;
+                                yield* actions.register(counted(calls));
+                                return yield* Effect.flip(actions.invoke('test.double', { value: 21 }));
+                            }
+                        );
+                        const error = yield* run.pipe(
+                            Effect.provide(
+                                hostWith(
+                                    FlagsSafeDefaults,
+                                    recording(seen, {
+                                        /** Deny every caller to isolate coarse authorization ordering. */ invoke: () =>
+                                            false,
+                                    })
+                                )
                             )
-                        )
-                    );
-                    expect(error).toMatchObject({ _tag: 'Forbidden', action: 'test.double', reason: 'no grant' });
-                    expect(yield* Ref.get(seen)).toEqual(['invoke test.double']);
-                    expect(yield* Ref.get(calls)).toBe(0);
-                }
-            )
-    );
+                        );
+                        expect(error).toMatchObject({ _tag: 'Forbidden', action: 'test.double', reason: 'no grant' });
+                        expect(yield* Ref.get(seen)).toEqual(['invoke test.double']);
+                        expect(yield* Ref.get(calls)).toBe(0);
+                    }
+                )
+        );
 
-    it.scoped(
-        'checks the decoded input and never runs the handler for a refused target',
-        /** Compare allowed and refused targets under one decoded-input policy. */ () =>
-            Effect.gen(
-                /** Require target checks on decoded values and no handler entry for refused targets. */ function* () {
-                    const seen = yield* Ref.make<ReadonlyArray<string>>([]);
-                    const calls = yield* Ref.make(0);
-                    /** Admit only decoded numeric targets below ten; the host schema establishes this fixture shape. */
-                    const small = (input: unknown) => (input as { readonly value: number }).value < 10;
-                    const results = yield* Effect.gen(
-                        /** Invoke the same registered action with one allowed and one forbidden wire value. */ function* () {
-                            // Reuse one registration so the different outcomes depend on decoded targets, not fixture changes.
-                            const actions = yield* ActionHost;
-                            yield* actions.register(counted(calls));
-                            const allowed = yield* actions.invoke('test.double', { value: '4' });
-                            const refused = yield* Effect.flip(actions.invoke('test.double', { value: '40' }));
-                            return [allowed, refused] as const;
-                        }
-                    ).pipe(Effect.provide(hostWith(FlagsSafeDefaults, recording(seen, { target: small }))));
-                    expect(results[0]).toEqual({ value: '8' });
-                    expect(results[1]).toMatchObject({ _tag: 'Forbidden', reason: 'not this target' });
-                    // The policy sees the decoded number, not the wire string.
-                    expect(yield* Ref.get(seen)).toEqual([
-                        'invoke test.double',
-                        'check {"value":4}',
-                        'invoke test.double',
-                        'check {"value":40}',
-                    ]);
-                    expect(yield* Ref.get(calls)).toBe(1);
-                }
-            )
-    );
+        it.scoped(
+            'checks the decoded input and never runs the handler for a refused target',
+            /** Compare allowed and refused targets under one decoded-input policy. */ () =>
+                Effect.gen(
+                    /** Require target checks on decoded values and no handler entry for refused targets. */ function* () {
+                        const seen = yield* Ref.make<ReadonlyArray<string>>([]);
+                        const calls = yield* Ref.make(0);
+                        /** Admit only decoded numeric targets below ten; the host schema establishes this fixture shape. */
+                        const small = (input: unknown) => (input as { readonly value: number }).value < 10;
+                        const results = yield* Effect.gen(
+                            /** Invoke the same registered action with one allowed and one forbidden wire value. */ function* () {
+                                // Reuse one registration so the different outcomes depend on decoded targets, not fixture changes.
+                                const actions = yield* ActionHost;
+                                yield* actions.register(counted(calls));
+                                const allowed = yield* actions.invoke('test.double', { value: '4' });
+                                const refused = yield* Effect.flip(actions.invoke('test.double', { value: '40' }));
+                                return [allowed, refused] as const;
+                            }
+                        ).pipe(Effect.provide(hostWith(FlagsSafeDefaults, recording(seen, { target: small }))));
+                        expect(results[0]).toEqual({ value: '8' });
+                        expect(results[1]).toMatchObject({ _tag: 'Forbidden', reason: 'not this target' });
+                        // The policy sees the decoded number, not the wire string.
+                        expect(yield* Ref.get(seen)).toEqual([
+                            'invoke test.double',
+                            'check {"value":4}',
+                            'invoke test.double',
+                            'check {"value":40}',
+                        ]);
+                        expect(yield* Ref.get(calls)).toBe(1);
+                    }
+                )
+        );
 
-    it.scoped(
-        'does not consult the authoriser for an action whose flag is off',
-        /** Observe authorizer entry while the action uses safe-default disablement. */ () =>
-            Effect.gen(
-                /** Require availability gating to short-circuit both coarse and target authorization. */ function* () {
-                    // An empty authorizer log is stronger evidence of short-circuiting than the public error tag alone.
-                    const seen = yield* Ref.make<ReadonlyArray<string>>([]);
-                    const calls = yield* Ref.make(0);
-                    const error = yield* Effect.gen(
-                        /** Register and invoke the disabled action under the recording authorizer. */ function* () {
-                            // Safe-default flags remain in force even though the injected authorizer would otherwise allow entry.
-                            const actions = yield* ActionHost;
-                            yield* actions.register(counted(calls));
-                            return yield* Effect.flip(actions.invoke('test.gated', {}));
-                        }
-                    ).pipe(Effect.provide(hostWith(FlagsSafeDefaults, recording(seen, {}))));
-                    expect(error._tag).toBe('Unavailable');
-                    expect(yield* Ref.get(seen)).toEqual([]);
-                }
-            )
-    );
+        it.scoped(
+            'does not consult the authoriser for an action whose flag is off',
+            /** Observe authorizer entry while the action uses safe-default disablement. */ () =>
+                Effect.gen(
+                    /** Require availability gating to short-circuit both coarse and target authorization. */ function* () {
+                        // An empty authorizer log is stronger evidence of short-circuiting than the public error tag alone.
+                        const seen = yield* Ref.make<ReadonlyArray<string>>([]);
+                        const calls = yield* Ref.make(0);
+                        const error = yield* Effect.gen(
+                            /** Register and invoke the disabled action under the recording authorizer. */ function* () {
+                                // Safe-default flags remain in force even though the injected authorizer would otherwise allow entry.
+                                const actions = yield* ActionHost;
+                                yield* actions.register(counted(calls));
+                                return yield* Effect.flip(actions.invoke('test.gated', {}));
+                            }
+                        ).pipe(Effect.provide(hostWith(FlagsSafeDefaults, recording(seen, {}))));
+                        expect(error._tag).toBe('Unavailable');
+                        expect(yield* Ref.get(seen)).toEqual([]);
+                    }
+                )
+        );
 
-    it.scoped(
-        'reads the caller on every call',
-        /** Reuse a registration while changing the caller service between invocations. */ () =>
-            Effect.gen(
-                /** Require authorization to observe each invocation's caller rather than retaining registration identity. */ function* () {
-                    // Share the policy and module but vary Caller at invocation time to expose cached registration identity.
-                    const seen = yield* Ref.make<ReadonlyArray<string>>([]);
-                    const calls = yield* Ref.make(0);
-                    const onlyAlice = recording(seen, {
-                        /** Grant only Alice's subject so caller reuse would incorrectly admit Bob. */ invoke: (
-                            caller
-                        ) => caller.subject === alice.subject
-                    });
-                    const [first, second] = yield* Effect.gen(
-                        /** Invoke under Alice and Bob independently without rebuilding the registered module. */ function* () {
-                            // Caller provision surrounds each invocation, not module registration.
-                            const actions = yield* ActionHost;
-                            yield* actions.register(counted(calls));
-                            const asAlice = yield* actions
-                                .invoke('test.double', { value: '1' })
-                                .pipe(Effect.provideService(Caller, alice));
-                            const asBob = yield* Effect.flip(actions.invoke('test.double', { value: '1' })).pipe(
-                                Effect.provideService(Caller, bob)
-                            );
-                            return [asAlice, asBob] as const;
-                        }
-                    ).pipe(Effect.provide(hostWith(FlagsSafeDefaults, onlyAlice)));
-                    expect(first).toEqual({ value: '2' });
-                    expect(second._tag).toBe('Forbidden');
-                }
-            )
-    );
-});
+        it.scoped(
+            'reads the caller on every call',
+            /** Reuse a registration while changing the caller service between invocations. */ () =>
+                Effect.gen(
+                    /** Require authorization to observe each invocation's caller rather than retaining registration identity. */ function* () {
+                        // Share the policy and module but vary Caller at invocation time to expose cached registration identity.
+                        const seen = yield* Ref.make<ReadonlyArray<string>>([]);
+                        const calls = yield* Ref.make(0);
+                        const onlyAlice = recording(seen, {
+                            /** Grant only Alice's subject so caller reuse would incorrectly admit Bob. */ invoke: (
+                                caller
+                            ) => caller.subject === alice.subject,
+                        });
+                        const [first, second] = yield* Effect.gen(
+                            /** Invoke under Alice and Bob independently without rebuilding the registered module. */ function* () {
+                                // Caller provision surrounds each invocation, not module registration.
+                                const actions = yield* ActionHost;
+                                yield* actions.register(counted(calls));
+                                const asAlice = yield* actions
+                                    .invoke('test.double', { value: '1' })
+                                    .pipe(Effect.provideService(Caller, alice));
+                                const asBob = yield* Effect.flip(actions.invoke('test.double', { value: '1' })).pipe(
+                                    Effect.provideService(Caller, bob)
+                                );
+                                return [asAlice, asBob] as const;
+                            }
+                        ).pipe(Effect.provide(hostWith(FlagsSafeDefaults, onlyAlice)));
+                        expect(first).toEqual({ value: '2' });
+                        expect(second._tag).toBe('Forbidden');
+                    }
+                )
+        );
+    }
+);
+
+/**
+ * Build an updater that appends one entry after the existing entries, preserving their order.
+ *
+ * @param entry - The entry to append.
+ * @returns A function from the current entries to the extended entries.
+ */
+const appendEntry =
+    <A>(entry: A) =>
+    /**
+     * Return a new array with the captured entry last; the input array is not mutated.
+     *
+     * @param all - The current entries.
+     * @returns The current entries followed by the captured entry.
+     */
+    (all: ReadonlyArray<A>): ReadonlyArray<A> => [...all, entry];
 
 /** Represent a module-owned dependency whose scoped acquisition and release are observable in lifecycle tests. */
 class Store extends Context.Tag('test/Store')<Store, { readonly label: string }>() {}
@@ -753,12 +796,13 @@ const storeModule = <E>(
                     Store,
                     /** Expose the injected label without retaining the service object. */ ({ label }) => ({ label })
                 )
-        )
+        ),
     ],
     layer,
 });
 
-describe('module lifecycle', /** Register dependency ownership, failed activation and admission-order cases. */ () => {
+/** Register the dependency ownership, failed activation and admission-order cases. */
+const registerLifecycleCases = (): void => {
     it.effect(
         'builds a module layer once, serves its handlers from it and releases it after removing them',
         /** Keep the host alive while a module dependency scope opens and closes. */ () =>
@@ -774,7 +818,7 @@ describe('module lifecycle', /** Register dependency ownership, failed activatio
                                 log,
                                 /** Record dependency acquisition independently of handler count. */ (l) => [
                                     ...l,
-                                    'acquire'
+                                    'acquire',
                                 ]
                             ).pipe(Effect.as({ label: 'main' })),
                             /** Inspect registry state at dependency release, after module removal. */ () =>
@@ -784,12 +828,8 @@ describe('module lifecycle', /** Register dependency ownership, failed activatio
                                     /** Bind the registry snapshot observed during finalization into the release log. */ (
                                         names
                                     ) =>
-                                        Ref.update(
-                                            log,
-                                            /** Record how many actions remained when the dependency was released. */ (
-                                                l
-                                            ) => [...l, `release with ${names.length} actions`]
-                                        )
+                                        /** Record how many actions remained when the dependency was released. */
+                                        Ref.update(log, appendEntry(`release with ${names.length} actions`))
                                 )
                         )
                     );
@@ -829,7 +869,7 @@ describe('module lifecycle', /** Register dependency ownership, failed activatio
                                     log,
                                     /** Record release even though registration never succeeded. */ (l) => [
                                         ...l,
-                                        'release'
+                                        'release',
                                     ]
                                 )
                         ).pipe(Effect.zipRight(Effect.fail({ secret: 'activation-secret-canary' })))
@@ -859,7 +899,7 @@ describe('module lifecycle', /** Register dependency ownership, failed activatio
                             log,
                             /** Detect activation that must not happen for a rejected manifest. */ (l) => [
                                 ...l,
-                                'acquire'
+                                'acquire',
                             ]
                         ).pipe(Effect.as({ label: 'x' }))
                     );
@@ -871,52 +911,60 @@ describe('module lifecycle', /** Register dependency ownership, failed activatio
                 }
             ).pipe(Effect.provide(host))
     );
+};
+
+describe(
+    'module lifecycle',
+    /** Register dependency ownership, failed activation and admission-order cases. */ () => {
+        registerLifecycleCases();
+    }
+);
+
+// Share the same base declaration across registration scopes; ownership is established by admission, not fixture recreation.
+const Event = Resource.make('events.event', {
+    module: 'events',
+    version: 1,
+    plane: 'tenant',
+    consistency: 'record',
+    fields: { id: Field.id(), title: Field.text({ maxLength: 200 }) },
 });
-
-describe('module schema', /** Register resource/contribution ownership, conflict and scoped removal cases. */ () => {
-    // Share the same base declaration across registration scopes; ownership is established by admission, not fixture recreation.
-    const Event = Resource.make('events.event', {
-        module: 'events',
-        version: 1,
-        plane: 'tenant',
-        consistency: 'record',
-        fields: { id: Field.id(), title: Field.text({ maxLength: 200 }) },
-    });
-    const events: ServerModule = {
-        manifest: manifest('events', [], { resources: [Event.name] }),
-        actions: [],
-        resources: [Event],
-    };
-    /** Contribute caller-selected fields to the events resource with otherwise valid action bindings. */
-    const tickets = (fields: Resource.Fields): ServerModule => ({
-        manifest: manifest('tickets', ['test.double', 'test.gated']),
-        actions: [
-            implement(
-                Double,
-                /** Supply a valid transforming-action result while schema composition is under test. */ () =>
-                    Effect.succeed({ value: 0 })
-            ),
-            implement(
-                Gated,
-                /** Supply a valid gated binding independent of contribution validity. */ () => Effect.succeed({})
+const events: ServerModule = {
+    manifest: manifest('events', [], { resources: [Event.name] }),
+    actions: [],
+    resources: [Event],
+};
+/** Contribute caller-selected fields to the events resource with otherwise valid action bindings. */
+const tickets = (fields: Resource.Fields): ServerModule => ({
+    manifest: manifest('tickets', ['test.double', 'test.gated']),
+    actions: [
+        implement(
+            Double,
+            /** Supply a valid transforming-action result while schema composition is under test. */ () =>
+                Effect.succeed({ value: 0 })
+        ),
+        implement(
+            Gated,
+            /** Supply a valid gated binding independent of contribution validity. */ () => Effect.succeed({})
+        ),
+    ],
+    contributions: [contribute(Event, 'tickets', fields)],
+});
+/** Project ordered field ownership pairs so scope removal can distinguish base and contributed fields. */
+const fieldsOf = (composed: {
+    readonly resources: ReadonlyArray<{
+        readonly fields: ReadonlyArray<{ readonly name: string; readonly module: string }>;
+    }>;
+}) =>
+    composed.resources.flatMap(
+        /** Preserve resource ordering while flattening owned fields. */ (resource) =>
+            resource.fields.map(
+                /** Expose each field's contributor alongside its local name. */ (field) =>
+                    `${field.module}:${field.name}`
             )
-        ],
-        contributions: [contribute(Event, 'tickets', fields)],
-    });
-    /** Project ordered field ownership pairs so scope removal can distinguish base and contributed fields. */
-    const fieldsOf = (composed: {
-        readonly resources: ReadonlyArray<{
-            readonly fields: ReadonlyArray<{ readonly name: string; readonly module: string }>;
-        }>;
-    }) =>
-        composed.resources.flatMap(
-            /** Preserve resource ordering while flattening owned fields. */ (resource) =>
-                resource.fields.map(
-                    /** Expose each field's contributor alongside its local name. */ (field) =>
-                        `${field.module}:${field.name}`
-                )
-        );
+    );
 
+/** Register the admitted declaration and returned view isolation case. */
+const registerSchemaOwnershipCases = (): void => {
     it.scoped(
         'isolates admitted declarations and returned views until their own scopes close',
         /** Mutate ordinary typed fixture inputs and public views without casting away readonly contracts. */ () =>
@@ -1038,7 +1086,10 @@ describe('module schema', /** Register resource/contribution ownership, conflict
                 }
             ).pipe(Effect.provide(host))
     );
+};
 
+/** Register the preflight snapshot and concurrent conflict recheck case. */
+const registerSchemaConflictCases = (): void => {
     it.scoped(
         'publishes the preflight schema snapshot after activation waits and rechecks concurrent conflicts',
         /** Use a deterministic layer barrier to mutate declarations between preflight and atomic publication. */ () =>
@@ -1155,7 +1206,10 @@ describe('module schema', /** Register resource/contribution ownership, conflict
                 }
             ).pipe(Effect.provide(host))
     );
+};
 
+/** Register the scoped contribution removal, conflicting contribution and manifest ownership cases. */
+const registerSchemaTracingCases = (): void => {
     it.effect(
         'adds resources and contributions with their module and removes them with it',
         /** Nest contributor registration inside its base resource scope. */ () =>
@@ -1242,4 +1296,13 @@ describe('module schema', /** Register resource/contribution ownership, conflict
                 }
             ).pipe(Effect.provide(host))
     );
-});
+};
+
+describe(
+    'module schema',
+    /** Register resource/contribution ownership, conflict and scoped removal cases. */ () => {
+        registerSchemaOwnershipCases();
+        registerSchemaConflictCases();
+        registerSchemaTracingCases();
+    }
+);

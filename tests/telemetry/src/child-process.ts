@@ -14,7 +14,7 @@
  * DELETING THIS NOTICE AUTOMATICALLY VOIDS YOUR LICENSE.
  */
 
-import { spawn, type SpawnSyncReturns } from 'node:child_process';
+import { spawn, type ChildProcess, type SpawnSyncReturns } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { it } from '@effect/vitest';
 import { Flags, type Flag } from '@eventiva/contracts/flags';
@@ -204,25 +204,381 @@ export const runChild = (
         (children) => children.run(args, environment, journal)
     );
 
+/** One declared child launch: its arguments, environment, journal choice, lifetime and position in the plan. */
+interface LaunchRequest {
+    readonly args: ReadonlyArray<string>;
+    readonly environment: Readonly<Record<string, string>>;
+    readonly journal: boolean;
+    readonly budgetMs: number;
+    readonly ordinal: number;
+}
+
+/** Phase evidence of one launch: its start instants and the closed phases observed so far, each published once. */
+interface PhaseLog {
+    readonly request: LaunchRequest;
+    readonly started: number;
+    readonly spawnedAtMs: number;
+    readonly timings: ChildTiming[];
+    readonly seen: Set<string>;
+}
+
+/** Mutable collection state of one running child, shared by its stream and lifecycle listeners. */
+interface ChildCollection {
+    readonly log: PhaseLog;
+    readonly child: ChildProcess;
+    stdout: string;
+    stderr: string;
+    diagnostic: string;
+    pendingJournal: string;
+    bytes: number;
+    error: Error | undefined;
+    forced: ReturnType<typeof setTimeout> | undefined;
+    deadline: ReturnType<typeof setTimeout> | undefined;
+    closed: boolean;
+}
+
+/** Retained child output, across stdout, stderr and the journal, above which the child is terminated. */
+const outputLimitBytes = 65536;
+
+/**
+ * Publish closed numeric evidence only; never serialize arbitrary child output or errors.
+ *
+ * @param log - The launch's phase evidence.
+ * @param name - Closed phase label; repeated labels are ignored.
+ * @param elapsedMs - Milliseconds since spawn request; defaults to the time now.
+ * @agent-optimization reviewed=2026-11-20; result=best-found; evidence=docs/core-qualification/telemetry-timeouts.md#function-optimization-review
+ */
+const recordPhase = (log: PhaseLog, name: string, elapsedMs = Math.round(performance.now() - log.started)) => {
+    // First observations bound journal floods and preserve the earliest phase timestamp.
+    if (log.seen.has(name)) return;
+    log.seen.add(name);
+    const timing = { phase: name, elapsedMs: Math.max(0, elapsedMs) };
+    log.timings.push(timing);
+    process.stdout.write(
+        `${JSON.stringify({ code: 'test.child.timing', child: log.request.ordinal, startedAtMs: log.spawnedAtMs, budgetMs: log.request.budgetMs, ...timing })}\n`
+    );
+};
+
+/**
+ * Bound even a child that ignores SIGTERM; the plan reserves this cleanup grace per launch.
+ *
+ * @param run - The running child's collection state.
+ * @param code - Failure code, `ETIMEDOUT` for the deadline or `ENOBUFS` for the output cap.
+ * @agent-optimization reviewed=2026-11-20; result=best-found; evidence=docs/core-qualification/telemetry-timeouts.md#function-optimization-review
+ */
+const terminate = (run: ChildCollection, code: string) => {
+    // Preserve the first failure and prevent repeated output from scheduling more kill timers.
+    if (run.error) return;
+    run.error = Object.assign(new Error('Bounded child did not complete normally.'), { code });
+    recordPhase(run.log, code === 'ETIMEDOUT' ? 'deadline' : 'output-limit');
+    run.child.kill('SIGTERM');
+    run.forced = setTimeout(
+        /**
+         * A refused graceful signal cannot leak a process beyond this test.
+         *
+         * @returns Whether the kill signal was delivered.
+         * @agent-optimization reviewed=2026-11-20; result=best-found; evidence=docs/core-qualification/telemetry-timeouts.md#function-optimization-review
+         */
+        () => run.child.kill('SIGKILL'),
+        terminationGraceMs
+    );
+};
+
+/**
+ * Count received output against the shared retained-output cap, terminating the child once it is exceeded.
+ *
+ * @param run - The running child's collection state.
+ * @param size - Bytes just received on any of the child's streams.
+ * @returns Whether the output is still within the cap and may be retained.
+ */
+const admitOutput = (run: ChildCollection, size: number): boolean => {
+    run.bytes += size;
+    if (run.bytes <= outputLimitBytes) return true;
+    terminate(run, 'ENOBUFS');
+    return false;
+};
+
+/**
+ * Observe output arrival separately from the later OS exit and pipe close.
+ *
+ * @param run - The running child's collection state.
+ * @param chunk - Decoded UTF-8 stdout text received from the child.
+ * @agent-optimization reviewed=2026-11-20; result=best-found; evidence=docs/core-qualification/telemetry-timeouts.md#function-optimization-review
+ */
+const collectStdout = (run: ChildCollection, chunk: string) => {
+    // Business output shares a hard cap with diagnostics, independently of stream choice.
+    if (!admitOutput(run, Buffer.byteLength(chunk))) return;
+    run.stdout += chunk;
+    recordPhase(run.log, 'output-first');
+    if (/\b(?:bootstrap\.failure|diagnostic\.(?:startup|registered|unavailable))\b/.test(run.stdout))
+        recordPhase(run.log, 'diagnostic-output');
+    if (/Eventiva modules registered/.test(run.stdout)) recordPhase(run.log, 'registration-output');
+};
+
+/**
+ * Retain bounded stderr for existing assertions, never for diagnostic logging.
+ *
+ * @param run - The running child's collection state.
+ * @param chunk - Decoded UTF-8 stderr text received from the child.
+ * @agent-optimization reviewed=2026-11-20; result=best-found; evidence=docs/core-qualification/telemetry-timeouts.md#function-optimization-review
+ */
+const collectStderr = (run: ChildCollection, chunk: string) => {
+    // A child cannot evade the retained-output cap by writing errors instead of results.
+    if (!admitOutput(run, Buffer.byteLength(chunk))) return;
+    run.stderr += chunk;
+    recordPhase(run.log, 'output-first');
+};
+
+/**
+ * Decode each complete closed journal row before exposing its phase or timestamp.
+ *
+ * @param run - The running child's collection state.
+ * @param chunk - Raw bytes received on the fd3 journal pipe; rows may span chunks.
+ * @agent-optimization reviewed=2026-11-20; result=best-found; evidence=docs/core-qualification/telemetry-timeouts.md#function-optimization-review
+ */
+const collectJournal = (run: ChildCollection, chunk: Buffer) => {
+    // Validate untrusted journal rows before any phase text can enter parent logs.
+    if (!admitOutput(run, chunk.length)) return;
+    run.diagnostic += chunk.toString('utf8');
+    run.pendingJournal += chunk.toString('utf8');
+    const lines = run.pendingJournal.split('\n');
+    run.pendingJournal = lines.pop() ?? '';
+    for (const line of lines) {
+        const row = Schema.decodeUnknownOption(JournalRow)(line);
+        if (Option.isSome(row)) recordPhase(run.log, row.value[0], row.value[1] - run.log.spawnedAtMs);
+    }
+};
+
+/**
+ * Build the collected process result once the child's pipes have closed.
+ *
+ * @param run - The closed child's collection state.
+ * @param status - Exit code, or `null` when a signal ended the child.
+ * @param signal - Terminating signal, or `null` when the child exited by itself.
+ * @returns The process result with timing evidence.
+ */
+const collectedResult = (run: ChildCollection, status: number | null, signal: NodeJS.Signals | null): ChildResult => ({
+    pid: run.child.pid ?? 0,
+    status,
+    signal,
+    ...(run.error === undefined ? {} : { error: run.error }),
+    stdout: run.stdout,
+    stderr: run.stderr,
+    output: run.log.request.journal ? [null, run.stdout, run.stderr, run.diagnostic] : [null, run.stdout, run.stderr],
+    spawnedAtMs: run.log.spawnedAtMs,
+    elapsedMs: Math.round(performance.now() - run.log.started),
+    timings: run.log.timings,
+});
+
+/**
+ * Interruption waits for pipe close, not merely signal delivery, before releasing ownership.
+ *
+ * @param run - The running child's collection state.
+ * @returns The interruption finalizer that waits for the child to close.
+ * @agent-optimization reviewed=2026-11-20; result=best-found; evidence=docs/core-qualification/telemetry-timeouts.md#function-optimization-review
+ */
+const releaseChild = (run: ChildCollection) =>
+    Effect.async<void>(
+        /**
+         * Cancellation must await release instead of racing a deadline or leaving a child alive.
+         *
+         * @param complete - Resumes the finalizer once the child's pipes have closed.
+         * @agent-optimization reviewed=2026-11-20; result=best-found; evidence=docs/core-qualification/telemetry-timeouts.md#function-optimization-review
+         */
+        (complete) => {
+            clearTimeout(run.deadline);
+            clearTimeout(run.forced);
+            if (run.closed) complete(Effect.void);
+            else {
+                run.child.once(
+                    'close',
+                    /**
+                     * Await actual resource release after cancellation.
+                     *
+                     * @returns Nothing; the finalizer is resumed as a side effect.
+                     * @agent-optimization reviewed=2026-11-20; result=best-found; evidence=docs/core-qualification/telemetry-timeouts.md#function-optimization-review
+                     */
+                    () => complete(Effect.void)
+                );
+                run.child.kill('SIGKILL');
+            }
+        }
+    );
+
+/**
+ * Attach the stream listeners: decoded stdout and stderr, and the fd3 journal when it was opened.
+ *
+ * @param run - The running child's collection state.
+ */
+const listenToStreams = (run: ChildCollection) => {
+    run.child.stdout?.on(
+        'data',
+        /**
+         * Forward decoded stdout text to the bounded collector.
+         *
+         * @param chunk - Decoded UTF-8 stdout text received from the child.
+         * @returns Nothing; the text is collected as a side effect.
+         */
+        (chunk: string) => collectStdout(run, chunk)
+    );
+    run.child.stderr?.on(
+        'data',
+        /**
+         * Forward decoded stderr text to the bounded collector.
+         *
+         * @param chunk - Decoded UTF-8 stderr text received from the child.
+         * @returns Nothing; the text is collected as a side effect.
+         */
+        (chunk: string) => collectStderr(run, chunk)
+    );
+    const descriptor = run.child.stdio[3];
+    if (descriptor && 'on' in descriptor)
+        descriptor.on(
+            'data',
+            /**
+             * Forward raw journal bytes to the row decoder.
+             *
+             * @param chunk - Raw bytes received on the fd3 journal pipe.
+             * @returns Nothing; the rows are decoded as a side effect.
+             */
+            (chunk: Buffer) => collectJournal(run, chunk)
+        );
+};
+
+/**
+ * Attach the lifecycle listeners: launch errors, OS exit, and the pipe close that completes the launch.
+ *
+ * @param run - The running child's collection state.
+ * @param resume - Completes the launch effect with the collected result.
+ */
+const listenToLifecycle = (
+    run: ChildCollection,
+    /** Effect's async resume callback, called once with the collected result when the child's pipes close. */
+    resume: (result: Effect.Effect<ChildResult>) => void
+) => {
+    run.child.once(
+        'error',
+        /**
+         * Keep launch failures in the result so existing process assertions remain authoritative.
+         *
+         * @param failure - Spawn or signal error Node reported for the child.
+         * @agent-optimization reviewed=2026-11-20; result=best-found; evidence=docs/core-qualification/telemetry-timeouts.md#function-optimization-review
+         */
+        (failure) => {
+            run.error = failure;
+        }
+    );
+    run.child.once(
+        'exit',
+        /**
+         * OS exit is distinct from completed pipe collection.
+         *
+         * @returns Nothing; the `exit` phase is recorded as a side effect.
+         * @agent-optimization reviewed=2026-11-20; result=best-found; evidence=docs/core-qualification/telemetry-timeouts.md#function-optimization-review
+         */
+        () => recordPhase(run.log, 'exit')
+    );
+    run.child.once(
+        'close',
+        /**
+         * Emit mandatory close timing even without fd3, then complete after output drains.
+         *
+         * @param status - Exit code, or `null` when a signal ended the child.
+         * @param signal - Terminating signal, or `null` when the child exited by itself.
+         * @agent-optimization reviewed=2026-11-20; result=best-found; evidence=docs/core-qualification/telemetry-timeouts.md#mandatory-phase-evidence
+         */
+        (status, signal) => {
+            // Pipe close, not OS exit alone, proves all business output has drained.
+            run.closed = true;
+            clearTimeout(run.deadline);
+            clearTimeout(run.forced);
+            recordPhase(run.log, 'close');
+            recordPhase(run.log, 'total');
+            resume(Effect.succeed(collectedResult(run, status, signal)));
+        }
+    );
+};
+
+/**
+ * All Node callbacks belong to this one cancellable vendor boundary: spawn the child, arm its deadline and attach
+ * every listener.
+ *
+ * @param request - The declared launch.
+ * @param resume - Completes the async effect with the collected result.
+ * @returns The interruption finalizer that waits for the child to close.
+ * @agent-optimization reviewed=2026-11-20; result=best-found; evidence=docs/core-qualification/telemetry-timeouts.md#function-optimization-review
+ */
+const startChild = (
+    request: LaunchRequest,
+    /** Effect's async resume callback; only the pipe-close listener calls it, once, with the collected result. */
+    resume: (result: Effect.Effect<ChildResult>) => void
+) => {
+    const started = performance.now();
+    const log: PhaseLog = {
+        request,
+        started,
+        spawnedAtMs: Math.round(performance.timeOrigin + started),
+        timings: [],
+        seen: new Set<string>(),
+    };
+    recordPhase(log, 'spawn-request');
+    const child = spawn(process.execPath, ['--conditions=@eventiva/source', ...request.args], {
+        cwd: workspace,
+        env: { NODE_NO_WARNINGS: '1', ...request.environment },
+        stdio: request.journal ? ['pipe', 'pipe', 'pipe', 'pipe'] : ['pipe', 'pipe', 'pipe'],
+    });
+    const run: ChildCollection = {
+        log,
+        child,
+        stdout: '',
+        stderr: '',
+        diagnostic: '',
+        pendingJournal: '',
+        bytes: 0,
+        error: undefined,
+        forced: undefined,
+        deadline: undefined,
+        closed: false,
+    };
+    // Decode across chunks so instrumentation preserves split multibyte business output.
+    child.stdout?.setEncoding('utf8');
+    child.stderr?.setEncoding('utf8');
+    run.deadline = setTimeout(
+        /**
+         * The declared child lifetime, not the enclosing test, initiates termination.
+         *
+         * @returns Nothing; termination is scheduled as a side effect.
+         * @agent-optimization reviewed=2026-11-20; result=best-found; evidence=docs/core-qualification/telemetry-timeouts.md#function-optimization-review
+         */
+        () => terminate(run, 'ETIMEDOUT'),
+        request.budgetMs
+    );
+    child.once(
+        'spawn',
+        /**
+         * Distinguish process creation from module loading and application diagnostics.
+         *
+         * @returns Nothing; the `spawned` phase is recorded as a side effect.
+         * @agent-optimization reviewed=2026-11-20; result=best-found; evidence=docs/core-qualification/telemetry-timeouts.md#function-optimization-review
+         */
+        () => recordPhase(log, 'spawned')
+    );
+    listenToStreams(run);
+    listenToLifecycle(run, resume);
+    return releaseChild(run);
+};
+
 /**
  * Collect real stream/exit events without blocking Vitest's watchdog or retaining a child after interruption.
  *
- * @param args - Node arguments after the source-conditions flag.
- * @param environment - Complete child environment; nothing is inherited from the parent.
- * @param journal - Whether to open the fd3 phase journal pipe.
- * @param budgetMs - Declared lifetime in milliseconds before termination begins.
- * @param ordinal - One-based position of this launch in the test plan, reported with each timing.
+ * @param request - The declared launch: arguments after the source-conditions flag, the complete child environment
+ * (nothing is inherited from the parent), whether to open the fd3 phase journal pipe, the declared lifetime in
+ * milliseconds before termination begins, and the one-based position of this launch in the test plan.
  * @returns The collected process result with timing evidence.
  * @fails {ChildBudgetFailure} When child timing is disabled.
  * @agent-optimization reviewed=2026-11-20; result=best-found; evidence=docs/core-qualification/telemetry-timeouts.md#function-optimization-review
  */
-const launch = (
-    args: ReadonlyArray<string>,
-    environment: Readonly<Record<string, string>>,
-    journal: boolean,
-    budgetMs: number,
-    ordinal: number
-) =>
+const launch = (request: LaunchRequest) =>
     Effect.gen(
         /**
          * Resolve the existing flag before spawning; absence remains default-off.
@@ -244,246 +600,12 @@ const launch = (
                 );
             return yield* Effect.async<ChildResult, ChildBudgetFailure>(
                 /**
-                 * All Node callbacks belong to this one cancellable vendor boundary.
+                 * Hand the launch to the cancellable vendor boundary.
                  *
                  * @param resume - Completes the async effect with the collected result.
                  * @returns The interruption finalizer that waits for the child to close.
-                 * @agent-optimization reviewed=2026-11-20; result=best-found; evidence=docs/core-qualification/telemetry-timeouts.md#function-optimization-review
                  */
-                (resume) => {
-                    const started = performance.now();
-                    const spawnedAtMs = Math.round(performance.timeOrigin + started);
-                    const timings: ChildTiming[] = [];
-                    const seen = new Set<string>();
-                    /**
-                     * Publish closed numeric evidence only; never serialize arbitrary child output or errors.
-                     *
-                     * @param name - Closed phase label; repeated labels are ignored.
-                     * @param elapsedMs - Milliseconds since spawn request; defaults to the time now.
-                     * @agent-optimization reviewed=2026-11-20; result=best-found; evidence=docs/core-qualification/telemetry-timeouts.md#function-optimization-review
-                     */
-                    const phase = (name: string, elapsedMs = Math.round(performance.now() - started)) => {
-                        // First observations bound journal floods and preserve the earliest phase timestamp.
-                        if (seen.has(name)) return;
-                        seen.add(name);
-                        const timing = { phase: name, elapsedMs: Math.max(0, elapsedMs) };
-                        timings.push(timing);
-                        process.stdout.write(
-                            `${JSON.stringify({ code: 'test.child.timing', child: ordinal, startedAtMs: spawnedAtMs, budgetMs, ...timing })}\n`
-                        );
-                    };
-                    phase('spawn-request');
-                    const child = spawn(process.execPath, ['--conditions=@eventiva/source', ...args], {
-                        cwd: workspace,
-                        env: { NODE_NO_WARNINGS: '1', ...environment },
-                        stdio: journal ? ['pipe', 'pipe', 'pipe', 'pipe'] : ['pipe', 'pipe', 'pipe'],
-                    });
-                    let stdout = '';
-                    let stderr = '';
-                    let diagnostic = '';
-                    let pendingJournal = '';
-                    let bytes = 0;
-                    let error: Error | undefined;
-                    let forced: ReturnType<typeof setTimeout> | undefined;
-                    let closed = false;
-                    // Decode across chunks so instrumentation preserves split multibyte business output.
-                    child.stdout?.setEncoding('utf8');
-                    child.stderr?.setEncoding('utf8');
-                    /**
-                     * Bound even a child that ignores SIGTERM; the plan reserves this cleanup grace per launch.
-                     *
-                     * @param code - Failure code, `ETIMEDOUT` for the deadline or `ENOBUFS` for the output cap.
-                     * @agent-optimization reviewed=2026-11-20; result=best-found; evidence=docs/core-qualification/telemetry-timeouts.md#function-optimization-review
-                     */
-                    const terminate = (code: string) => {
-                        // Preserve the first failure and prevent repeated output from scheduling more kill timers.
-                        if (error) return;
-                        error = Object.assign(new Error('Bounded child did not complete normally.'), { code });
-                        phase(code === 'ETIMEDOUT' ? 'deadline' : 'output-limit');
-                        child.kill('SIGTERM');
-                        forced = setTimeout(
-                            /**
-                             * A refused graceful signal cannot leak a process beyond this test.
-                             *
-                             * @returns Whether the kill signal was delivered.
-                             * @agent-optimization reviewed=2026-11-20; result=best-found; evidence=docs/core-qualification/telemetry-timeouts.md#function-optimization-review
-                             */
-                            () => child.kill('SIGKILL'),
-                            terminationGraceMs
-                        );
-                    };
-                    const deadline = setTimeout(
-                        /**
-                         * The declared child lifetime, not the enclosing test, initiates termination.
-                         *
-                         * @returns Nothing; termination is scheduled as a side effect.
-                         * @agent-optimization reviewed=2026-11-20; result=best-found; evidence=docs/core-qualification/telemetry-timeouts.md#function-optimization-review
-                         */
-                        () => terminate('ETIMEDOUT'),
-                        budgetMs
-                    );
-                    child.once(
-                        'spawn',
-                        /**
-                         * Distinguish process creation from module loading and application diagnostics.
-                         *
-                         * @returns Nothing; the `spawned` phase is recorded as a side effect.
-                         * @agent-optimization reviewed=2026-11-20; result=best-found; evidence=docs/core-qualification/telemetry-timeouts.md#function-optimization-review
-                         */
-                        () => phase('spawned')
-                    );
-                    child.stdout?.on(
-                        'data',
-                        /**
-                         * Observe output arrival separately from the later OS exit and pipe close.
-                         *
-                         * @param chunk - Decoded UTF-8 stdout text received from the child.
-                         * @agent-optimization reviewed=2026-11-20; result=best-found; evidence=docs/core-qualification/telemetry-timeouts.md#function-optimization-review
-                         */
-                        (chunk: string) => {
-                            // Business output shares a hard cap with diagnostics, independently of stream choice.
-                            bytes += Buffer.byteLength(chunk);
-                            if (bytes > 65536) {
-                                terminate('ENOBUFS');
-                                return;
-                            }
-                            stdout += chunk;
-                            phase('output-first');
-                            if (
-                                /\b(?:bootstrap\.failure|diagnostic\.(?:startup|registered|unavailable))\b/.test(stdout)
-                            )
-                                phase('diagnostic-output');
-                            if (/Eventiva modules registered/.test(stdout)) phase('registration-output');
-                        }
-                    );
-                    child.stderr?.on(
-                        'data',
-                        /**
-                         * Retain bounded stderr for existing assertions, never for diagnostic logging.
-                         *
-                         * @param chunk - Decoded UTF-8 stderr text received from the child.
-                         * @agent-optimization reviewed=2026-11-20; result=best-found; evidence=docs/core-qualification/telemetry-timeouts.md#function-optimization-review
-                         */
-                        (chunk: string) => {
-                            // A child cannot evade the retained-output cap by writing errors instead of results.
-                            bytes += Buffer.byteLength(chunk);
-                            if (bytes > 65536) {
-                                terminate('ENOBUFS');
-                                return;
-                            }
-                            stderr += chunk;
-                            phase('output-first');
-                        }
-                    );
-                    const descriptor = child.stdio[3];
-                    if (descriptor && 'on' in descriptor)
-                        descriptor.on(
-                            'data',
-                            /**
-                             * Decode each complete closed journal row before exposing its phase or timestamp.
-                             *
-                             * @param chunk - Raw bytes received on the fd3 journal pipe; rows may span chunks.
-                             * @agent-optimization reviewed=2026-11-20; result=best-found; evidence=docs/core-qualification/telemetry-timeouts.md#function-optimization-review
-                             */
-                            (chunk: Buffer) => {
-                                // Validate untrusted journal rows before any phase text can enter parent logs.
-                                bytes += chunk.length;
-                                if (bytes > 65536) {
-                                    terminate('ENOBUFS');
-                                    return;
-                                }
-                                diagnostic += chunk.toString('utf8');
-                                pendingJournal += chunk.toString('utf8');
-                                const lines = pendingJournal.split('\n');
-                                pendingJournal = lines.pop() ?? '';
-                                for (const line of lines) {
-                                    const row = Schema.decodeUnknownOption(JournalRow)(line);
-                                    if (Option.isSome(row)) phase(row.value[0], row.value[1] - spawnedAtMs);
-                                }
-                            }
-                        );
-                    child.once(
-                        'error',
-                        /**
-                         * Keep launch failures in the result so existing process assertions remain authoritative.
-                         *
-                         * @param failure - Spawn or signal error Node reported for the child.
-                         * @agent-optimization reviewed=2026-11-20; result=best-found; evidence=docs/core-qualification/telemetry-timeouts.md#function-optimization-review
-                         */
-                        (failure) => {
-                            error = failure;
-                        }
-                    );
-                    child.once(
-                        'exit',
-                        /**
-                         * OS exit is distinct from completed pipe collection.
-                         *
-                         * @returns Nothing; the `exit` phase is recorded as a side effect.
-                         * @agent-optimization reviewed=2026-11-20; result=best-found; evidence=docs/core-qualification/telemetry-timeouts.md#function-optimization-review
-                         */
-                        () => phase('exit')
-                    );
-                    child.once(
-                        'close',
-                        /**
-                         * Emit mandatory close timing even without fd3, then complete after output drains.
-                         *
-                         * @param status - Exit code, or `null` when a signal ended the child.
-                         * @param signal - Terminating signal, or `null` when the child exited by itself.
-                         * @agent-optimization reviewed=2026-11-20; result=best-found; evidence=docs/core-qualification/telemetry-timeouts.md#mandatory-phase-evidence
-                         */
-                        (status, signal) => {
-                            // Pipe close, not OS exit alone, proves all business output has drained.
-                            closed = true;
-                            clearTimeout(deadline);
-                            clearTimeout(forced);
-                            phase('close');
-                            phase('total');
-                            resume(
-                                Effect.succeed({
-                                    pid: child.pid ?? 0,
-                                    status,
-                                    signal,
-                                    ...(error === undefined ? {} : { error }),
-                                    stdout,
-                                    stderr,
-                                    output: journal ? [null, stdout, stderr, diagnostic] : [null, stdout, stderr],
-                                    spawnedAtMs,
-                                    elapsedMs: Math.round(performance.now() - started),
-                                    timings,
-                                })
-                            );
-                        }
-                    );
-                    return Effect.async<void>(
-                        /**
-                         * Interruption waits for pipe close, not merely signal delivery, before releasing ownership.
-                         *
-                         * @param complete - Resumes the finalizer once the child's pipes have closed.
-                         * @agent-optimization reviewed=2026-11-20; result=best-found; evidence=docs/core-qualification/telemetry-timeouts.md#function-optimization-review
-                         */
-                        (complete) => {
-                            // Cancellation must await release instead of racing a deadline or leaving a child alive.
-                            clearTimeout(deadline);
-                            clearTimeout(forced);
-                            if (closed) complete(Effect.void);
-                            else {
-                                child.once(
-                                    'close',
-                                    /**
-                                     * Await actual resource release after cancellation.
-                                     *
-                                     * @returns Nothing; the finalizer is resumed as a side effect.
-                                     * @agent-optimization reviewed=2026-11-20; result=best-found; evidence=docs/core-qualification/telemetry-timeouts.md#function-optimization-review
-                                     */
-                                    () => complete(Effect.void)
-                                );
-                                child.kill('SIGKILL');
-                            }
-                        }
-                    );
-                }
+                (resume) => startChild(request, resume)
             );
         }
     );
@@ -550,7 +672,7 @@ export const withChildBudgets = <A, E, R>(
                                         })
                                     );
                                 launched += 1;
-                                return launch(args, environment, journal, budget, launched);
+                                return launch({ args, environment, journal, budgetMs: budget, ordinal: launched });
                             }
                         ),
                 }),

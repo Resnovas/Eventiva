@@ -80,7 +80,7 @@ const fixture = (run) => {
     }
 };
 
-test(
+await test(
     'sparse patterns keep the root files and each listed directory or file',
     /** Check the pattern rule. */ () => {
         assert.deepEqual(sparsePatterns(['src']), ['/*', '!/*/', '/src/']);
@@ -94,7 +94,7 @@ test(
     }
 );
 
-test(
+await test(
     'pins each catalog entry as a submodule and accepts it',
     /** Run the pinned-catalog scenario. */ () => {
         fixture(
@@ -115,7 +115,7 @@ test(
     }
 );
 
-test(
+await test(
     'pinning again replaces the reference sections and keeps other submodules',
     /** Re-run pin.mjs. */ () => {
         fixture(
@@ -285,7 +285,7 @@ for (const [label, change, expected] of [
         /CodeQL reference exclusion is missing/,
     ],
 ])
-    test(
+    await test(
         `rejects ${label}`,
         /** Apply the change and expect the named rejection. */ () => {
             fixture(
@@ -307,7 +307,7 @@ for (const [label, change, expected] of [
         }
     );
 
-test(
+await test(
     'excludes every case/depth of reference directories while retaining active scans and house protections',
     /** Verify the repository's scanner policy without modifying preserved reference trees. */ () => {
         const { parse } = createRequire(import.meta.resolve('nx/package.json'))('yaml');
@@ -422,7 +422,7 @@ test(
     }
 );
 
-test(
+await test(
     'OSV gitignore policy excludes reference directory segments but retains active manifests',
     /** Keep OSV's default gitignore-based scope narrow without suppressing vulnerability IDs. */ () => {
         fixture(

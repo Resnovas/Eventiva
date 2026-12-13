@@ -110,6 +110,195 @@ const stubServer = Effect.acquireRelease(
         )
 );
 
+/**
+ * Record every structured log entry as text so the redaction audit can scan it.
+ *
+ * @param logs - The buffer that receives each serialized entry.
+ * @returns A logger that appends to the buffer.
+ */
+const captureLogs = (logs: Array<string>) =>
+    Logger.make(
+        /** Record every structured log message and annotations as text for canary scanning. */ (entry) => {
+            logs.push(
+                JSON.stringify({
+                    message: entry.message,
+                    annotations: [...entry.annotations],
+                    cause: Cause.pretty(entry.cause),
+                })
+            );
+        }
+    );
+
+/**
+ * Record span names, attributes and events as text so the redaction audit can scan them.
+ *
+ * @param spans - The buffer that receives each serialized span record.
+ * @returns A synthetic tracer that appends to the buffer.
+ */
+const captureSpans = (spans: Array<string>) =>
+    Tracer.make({
+        /** Record span names and attributes for canary scanning. */
+        span: (...args: Parameters<Tracer.Tracer['span']>) => {
+            const [name, parent, context, links, startTime, kind] = args;
+            const attrs: Record<string, string> = {};
+            const attrMap = new Map<string, unknown>();
+            const span: Tracer.Span = {
+                _tag: 'Span',
+                name,
+                spanId: `span-${spans.length + 1}`,
+                traceId: 'trace-e2e-cred',
+                parent,
+                context,
+                status: { _tag: 'Started', startTime },
+                attributes: attrMap,
+                links,
+                sampled: true,
+                kind,
+                /** Record attribute values safely as strings. */
+                attribute: (key, value) => {
+                    attrs[key] = inspect(value);
+                    attrMap.set(key, value);
+                },
+                /** Record span end metadata into the captured span buffer. */
+                end: () => {
+                    spans.push(JSON.stringify({ name, attrs }));
+                },
+                /** Record span event metadata into the captured span buffer. */
+                event: (eventName, _time, attributes) => {
+                    spans.push(JSON.stringify({ name, eventName, attributes: inspect(attributes) }));
+                },
+                /** Ignore external link additions in the synthetic span recorder. */
+                addLinks: () => undefined,
+            };
+            return span;
+        },
+        /** Pass execution through unchanged for synchronous tracing callbacks. */
+        context: (f) => f(),
+    });
+
+/** Fresh random master and HMAC keys, and the sealer and digest layers configured from them. */
+const keyedCrypto = () => {
+    const kekHex = randomBytes(32).toString('hex');
+    const hmacKeyHex = randomBytes(32).toString('hex');
+    const configLayer = Layer.setConfigProvider(
+        ConfigProvider.fromMap(
+            new Map([
+                ['EVENTIVA_SECRET_KEK', kekHex],
+                ['EVENTIVA_INPUT_DIGEST_KEY', hmacKeyHex],
+            ])
+        )
+    );
+    const sealerLayer = aesGcmSecretSealerFromConfig.pipe(Layer.provide(configLayer));
+    const digestLayer = inputDigestFromConfig.pipe(Layer.provide(configLayer));
+    return { kekHex, hmacKeyHex, sealerLayer, digestLayer };
+};
+
+/** Migrate a private SQLite database and expose the credential resource through the real resource runtime. */
+const credentialStore = Effect.gen(
+    /** Migrate a private in-memory SQLite database, additively migrate the credential resource for the tenant, and build a runtime whose access check permits every caller. */ function* () {
+        const sql = Context.get(yield* Layer.build(memory()), SqlClient.SqlClient);
+        const migrations = yield* load(fileURLToPath(new URL('../../../storage/migrations/sqlite', import.meta.url)));
+        yield* migrate('sqlite', migrations).pipe(Effect.provideService(SqlClient.SqlClient, sql));
+        const resource = yield* credentialResource;
+        yield* migrateResources('sqlite', tenant, [resource], {
+            kind: 'additive',
+            restartRequired: false,
+            retainedGenerations: 0,
+        }).pipe(Effect.provideService(SqlClient.SqlClient, sql));
+        const provider = yield* resourceProvider(
+            'sqlite',
+            tenant,
+            { key: { module: 'eventiva.sql', instance: 'primary' }, version: '1.0.0' },
+            [resource]
+        ).pipe(Effect.provideService(SqlClient.SqlClient, sql));
+        const resources = Context.get(
+            yield* Layer.build(
+                resourceRuntime(
+                    provider,
+                    /** Permit the authenticated synthetic caller in this local acceptance test. */ () => Effect.void
+                )
+            ),
+            Resources
+        );
+
+        return { sql, resource, provider, resources };
+    }
+);
+
+/**
+ * Build a real ActionHost over the test-only harness with credentials enabled and every caller authorized.
+ *
+ * @param storage - The tenant storage the durable integrity layer writes through.
+ * @param digestLayer - The keyed input digest the host hashes receipts with.
+ * @returns The action host.
+ */
+const credentialHost = (
+    storage: Context.Tag.Service<typeof Storage>,
+    digestLayer: Layer.Layer<
+        Layer.Layer.Success<typeof inputDigestFromConfig>,
+        Layer.Layer.Error<typeof inputDigestFromConfig>
+    >
+) =>
+    Effect.gen(
+        /** Build the host with passthrough identity, only credentials.enabled forced on, a permit-all authorizer and durable integrity over the given storage. */ function* () {
+            const harness = yield* makeTestOnlyHarness(humanCaller);
+            const host = Context.get(
+                yield* Layer.build(
+                    ActionHostLive.pipe(
+                        Layer.provide(
+                            Layer.mergeAll(
+                                harness.TestOnly,
+                                Layer.succeed(IdentityResolver, {
+                                    /** Resolve each presented synthetic caller directly across human and agent calls. */
+                                    resolve: (presented) => Effect.succeed(presented),
+                                }),
+                                Layer.succeed(Flags, {
+                                    /** Enable credentials.enabled for the acceptance harness. */
+                                    evaluate: (flag) =>
+                                        Effect.succeed({
+                                            flag: flag.key,
+                                            value: flag.key === 'credentials.enabled' ? true : flag.safeDefault,
+                                            reason: 'TEST',
+                                            fallback: false,
+                                        }),
+                                }),
+                                Layer.succeed(Authorizer, {
+                                    /** Authorize the test principal for credential management actions. */
+                                    canInvoke: () => Effect.void,
+                                    /** Authorize decoded targets for the test principal. */
+                                    check: () => Effect.void,
+                                }),
+                                digestLayer,
+                                durable.pipe(
+                                    Layer.provide(Layer.succeed(CurrentTenant, { id: tenant })),
+                                    Layer.provide(Layer.succeed(Storage, storage))
+                                )
+                            )
+                        )
+                    )
+                ),
+                ActionHost
+            );
+
+            return host;
+        }
+    );
+
+/**
+ * Assert that no observable surface carries the secret canary, the master KEK or the HMAC key.
+ *
+ * @param surfaces - Each surface's name and serialized content.
+ * @param kekHex - The master key-encryption key, hex encoded.
+ * @param hmacKeyHex - The input digest HMAC key, hex encoded.
+ */
+const expectRedacted = (surfaces: ReadonlyArray<readonly [string, string]>, kekHex: string, hmacKeyHex: string) => {
+    for (const [surfaceName, serialized] of surfaces) {
+        expect(serialized, `${surfaceName} must never contain the secret canary`).not.toContain(canary);
+        expect(serialized, `${surfaceName} must never contain the master KEK`).not.toContain(kekHex);
+        expect(serialized, `${surfaceName} must never contain the HMAC key`).not.toContain(hmacKeyHex);
+    }
+};
+
 describe(
     'EVE-41 end-to-end credential handle custody and redaction',
     /** Prove an outbound call uses a sealed secret via a handle without leaking it to any observable surface. */ () => {
@@ -121,141 +310,13 @@ describe(
                         const stub = yield* stubServer;
                         const logs: Array<string> = [];
                         const spans: Array<string> = [];
-                        const captureLogger = Logger.make(
-                            /** Record every structured log message and annotations as text for canary scanning. */ (
-                                entry
-                            ) => {
-                                logs.push(
-                                    JSON.stringify({
-                                        message: entry.message,
-                                        annotations: [...entry.annotations],
-                                        cause: Cause.pretty(entry.cause),
-                                    })
-                                );
-                            }
-                        );
-                        const captureTracer = Tracer.make({
-                            /** Record span names and attributes for canary scanning. */
-                            span: (name, parent, context, links, startTime, kind) => {
-                                const attrs: Record<string, string> = {};
-                                const attrMap = new Map<string, unknown>();
-                                const span: Tracer.Span = {
-                                    _tag: 'Span',
-                                    name,
-                                    spanId: `span-${spans.length + 1}`,
-                                    traceId: 'trace-e2e-cred',
-                                    parent,
-                                    context,
-                                    status: { _tag: 'Started', startTime },
-                                    attributes: attrMap,
-                                    links,
-                                    sampled: true,
-                                    kind,
-                                    /** Record attribute values safely as strings. */
-                                    attribute: (key, value) => {
-                                        attrs[key] = inspect(value);
-                                        attrMap.set(key, value);
-                                    },
-                                    /** Record span end metadata into the captured span buffer. */
-                                    end: () => {
-                                        spans.push(JSON.stringify({ name, attrs }));
-                                    },
-                                    /** Record span event metadata into the captured span buffer. */
-                                    event: (eventName, _time, attributes) => {
-                                        spans.push(
-                                            JSON.stringify({ name, eventName, attributes: inspect(attributes) })
-                                        );
-                                    },
-                                    /** Ignore external link additions in the synthetic span recorder. */
-                                    addLinks: () => undefined,
-                                };
-                                return span;
-                            },
-                            /** Pass execution through unchanged for synchronous tracing callbacks. */
-                            context: (f) => f(),
-                        });
+                        const captureLogger = captureLogs(logs);
+                        const captureTracer = captureSpans(spans);
 
-                        const sql = Context.get(yield* Layer.build(memory()), SqlClient.SqlClient);
-                        const migrations = yield* load(
-                            fileURLToPath(new URL('../../../storage/migrations/sqlite', import.meta.url))
-                        );
-                        yield* migrate('sqlite', migrations).pipe(Effect.provideService(SqlClient.SqlClient, sql));
-                        const resource = yield* credentialResource;
-                        yield* migrateResources('sqlite', tenant, [resource], {
-                            kind: 'additive',
-                            restartRequired: false,
-                            retainedGenerations: 0,
-                        }).pipe(Effect.provideService(SqlClient.SqlClient, sql));
-                        const provider = yield* resourceProvider(
-                            'sqlite',
-                            tenant,
-                            { key: { module: 'eventiva.sql', instance: 'primary' }, version: '1.0.0' },
-                            [resource]
-                        ).pipe(Effect.provideService(SqlClient.SqlClient, sql));
+                        const { sql, resource, provider, resources } = yield* credentialStore;
                         const tenantLayer = Layer.succeed(CurrentTenant, { id: tenant });
-                        const resources = Context.get(
-                            yield* Layer.build(
-                                resourceRuntime(
-                                    provider,
-                                    /** Permit the authenticated synthetic caller in this local acceptance test. */ () =>
-                                        Effect.void
-                                )
-                            ),
-                            Resources
-                        );
-                        const kekHex = randomBytes(32).toString('hex');
-                        const hmacKeyHex = randomBytes(32).toString('hex');
-                        const configLayer = Layer.setConfigProvider(
-                            ConfigProvider.fromMap(
-                                new Map([
-                                    ['EVENTIVA_SECRET_KEK', kekHex],
-                                    ['EVENTIVA_INPUT_DIGEST_KEY', hmacKeyHex],
-                                ])
-                            )
-                        );
-                        const sealerLayer = aesGcmSecretSealerFromConfig.pipe(Layer.provide(configLayer));
-                        const digestLayer = inputDigestFromConfig.pipe(Layer.provide(configLayer));
-                        const harness = yield* makeTestOnlyHarness(humanCaller);
-                        const host = Context.get(
-                            yield* Layer.build(
-                                ActionHostLive.pipe(
-                                    Layer.provide(
-                                        Layer.mergeAll(
-                                            harness.TestOnly,
-                                            Layer.succeed(IdentityResolver, {
-                                                /** Resolve each presented synthetic caller directly across human and agent calls. */
-                                                resolve: (presented) => Effect.succeed(presented),
-                                            }),
-                                            Layer.succeed(Flags, {
-                                                /** Enable credentials.enabled for the acceptance harness. */
-                                                evaluate: (flag) =>
-                                                    Effect.succeed({
-                                                        flag: flag.key,
-                                                        value:
-                                                            flag.key === 'credentials.enabled'
-                                                                ? true
-                                                                : flag.safeDefault,
-                                                        reason: 'TEST',
-                                                        fallback: false,
-                                                    }),
-                                            }),
-                                            Layer.succeed(Authorizer, {
-                                                /** Authorize the test principal for credential management actions. */
-                                                canInvoke: () => Effect.void,
-                                                /** Authorize decoded targets for the test principal. */
-                                                check: () => Effect.void,
-                                            }),
-                                            digestLayer,
-                                            durable.pipe(
-                                                Layer.provide(tenantLayer),
-                                                Layer.provide(Layer.succeed(Storage, provider.storage))
-                                            )
-                                        )
-                                    )
-                                )
-                            ),
-                            ActionHost
-                        );
+                        const { kekHex, hmacKeyHex, sealerLayer, digestLayer } = keyedCrypto();
+                        const host = yield* credentialHost(provider.storage, digestLayer);
                         const mod = yield* credentialsModule.pipe(
                             Effect.provide(
                                 Layer.mergeAll(Layer.succeed(Resources, resources), sealerLayer, tenantLayer)
@@ -370,34 +431,28 @@ describe(
                         const storedResource = yield* resources.get(resource, credId).pipe(Effect.provide(humanEnv));
                         expect(storedResource?.value.ciphertext).toContain('"v":1');
 
-                        for (const [surfaceName, serialized] of [
-                            ['logs', logs.join('\n')],
-                            ['spans', spans.join('\n')],
-                            ['createOutput', JSON.stringify(created)],
-                            ['describeOutput', JSON.stringify(described)],
-                            ['revokeOutput', JSON.stringify(revoked)],
-                            ['receipts', JSON.stringify(receipts)],
-                            ['commits', JSON.stringify(commits)],
-                            ['resourceRow', JSON.stringify(storedResource)],
-                            ['agentMessage', agentMessage],
-                            ['revokedFailureJson', JSON.stringify(afterRevokeExit)],
-                            ['revokedFailureString', String(afterRevokeExit)],
-                            ['revokedFailureInspect', inspect(afterRevokeExit, { depth: Infinity })],
+                        expectRedacted(
                             [
-                                'revokedFailurePretty',
-                                Exit.isFailure(afterRevokeExit) ? Cause.pretty(afterRevokeExit.cause) : '',
+                                ['logs', logs.join('\n')],
+                                ['spans', spans.join('\n')],
+                                ['createOutput', JSON.stringify(created)],
+                                ['describeOutput', JSON.stringify(described)],
+                                ['revokeOutput', JSON.stringify(revoked)],
+                                ['receipts', JSON.stringify(receipts)],
+                                ['commits', JSON.stringify(commits)],
+                                ['resourceRow', JSON.stringify(storedResource)],
+                                ['agentMessage', agentMessage],
+                                ['revokedFailureJson', JSON.stringify(afterRevokeExit)],
+                                ['revokedFailureString', String(afterRevokeExit)],
+                                ['revokedFailureInspect', inspect(afterRevokeExit, { depth: Infinity })],
+                                [
+                                    'revokedFailurePretty',
+                                    Exit.isFailure(afterRevokeExit) ? Cause.pretty(afterRevokeExit.cause) : '',
+                                ],
                             ],
-                        ] as const) {
-                            expect(serialized, `${surfaceName} must never contain the secret canary`).not.toContain(
-                                canary
-                            );
-                            expect(serialized, `${surfaceName} must never contain the master KEK`).not.toContain(
-                                kekHex
-                            );
-                            expect(serialized, `${surfaceName} must never contain the HMAC key`).not.toContain(
-                                hmacKeyHex
-                            );
-                        }
+                            kekHex,
+                            hmacKeyHex
+                        );
                         const hitCount = yield* Ref.make(stub.received.length);
                         expect(yield* Ref.get(hitCount)).toBe(1);
                     }

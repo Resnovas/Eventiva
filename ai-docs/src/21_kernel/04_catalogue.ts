@@ -35,20 +35,23 @@ import { Effect, Layer } from 'effect';
  * Start `ecommerce` on the chosen database and every first-party module it pins, then build the run snapshot from the
  * expanded composition.
  *
- * @param caller - Authenticated identity that authorizes each lifecycle step.
- * @param authority - Host policy that attests catalogue entries and authorizes the kernel.
- * @param catalogue - Host-owned first-party definitions, such as core, web, ecommerce, postgres and sqlite.
+ * @param host - Trusted services, identity and catalogue supplied by the serving host.
+ * @param host.caller - Authenticated identity that authorizes each lifecycle step.
+ * @param host.authority - Host policy that attests catalogue entries and authorizes the kernel.
+ * @param host.catalogue - Host-owned first-party definitions, such as core, web, ecommerce, postgres and sqlite.
  * @param database - The provider module that serves `ecommerce`'s `records` requirement; never defaulted.
  * @param record - Provider configuration references, migration history and origin for the run.
  * @returns The readiness receipt, the modules expansion added and the snapshot to store.
  * @since 0.0.1
  * @example
- * const started = composeLeaf(caller, policy, catalogue, 'postgres', { providers, schema, origin });
+ * const started = composeLeaf({ caller, authority: policy, catalogue }, 'postgres', { providers, schema, origin });
  */
 export const composeLeaf = (
-    caller: CallerIdentity,
-    authority: Layer.Layer<KernelAuthority>,
-    catalogue: FirstPartyCatalogue,
+    host: {
+        readonly caller: CallerIdentity;
+        readonly authority: Layer.Layer<KernelAuthority>;
+        readonly catalogue: FirstPartyCatalogue;
+    },
     database: 'postgres' | 'sqlite',
     record: Omit<RunSnapshot, 'composition'>
 ) =>
@@ -56,7 +59,7 @@ export const composeLeaf = (
         /** Expand the short list, compose exactly what expansion returned and snapshot that same composition. */ function* () {
             const kernel = yield* Kernel;
             const expansion = yield* expandComposition(
-                catalogue,
+                host.catalogue,
                 {
                     modules: [
                         { id: 'ecommerce', version: '1.0.0' },
@@ -73,7 +76,7 @@ export const composeLeaf = (
             return { receipt, added: expansion.added, snapshot };
         }
     ).pipe(
-        Effect.provideService(Caller, caller),
-        Effect.provide(KernelLive('example-runtime').pipe(Layer.provideMerge(authority))),
+        Effect.provideService(Caller, host.caller),
+        Effect.provide(KernelLive('example-runtime').pipe(Layer.provideMerge(host.authority))),
         Effect.scoped
     );

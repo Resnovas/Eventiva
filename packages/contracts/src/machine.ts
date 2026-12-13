@@ -52,5 +52,7 @@ export const transition = <const M extends Readonly<Record<string, ReadonlyArray
     id: string,
     from: NoInfer<keyof M & string>,
     to: NoInfer<keyof M & string>
-) =>
-    machine[from]?.includes(to) ? Effect.succeed(to) : Effect.fail(new Conflict({ id, reason: 'illegal-transition' }));
+) => {
+    const targets = Object.hasOwn(machine, from) ? machine[from] : undefined;
+    return targets?.includes(to) ? Effect.succeed(to) : Effect.fail(new Conflict({ id, reason: 'illegal-transition' }));
+};

@@ -26,7 +26,7 @@ const menu =
 const billing =
     '| billing | apps/billing/ | HTTP | authenticated invoice action | durable receipt replay | `["pnpm","nx","test","billing","--skip-nx-cache"]` | synthetic fixture only |';
 
-test('affected paths select their own public proof and explicit shared dependencies, not unrelated UI', /** Changed paths select only the features that declare them or depend on them. */ () => {
+await test('affected paths select their own public proof and explicit shared dependencies, not unrelated UI', /** Changed paths select only the features that declare them or depend on them. */ () => {
     const registry = parseRegistry(`${menu}\n${billing}`);
     assert.deepEqual(
         selectFeatures(registry, ['apps/billing/create.ts']).map(
@@ -80,7 +80,7 @@ test('affected paths select their own public proof and explicit shared dependenc
     );
 });
 
-test('malformed, duplicate and executable-shell registry rows fail before executing any proof', /** Bad registry rows are refused at parse time. */ () => {
+await test('malformed, duplicate and executable-shell registry rows fail before executing any proof', /** Bad registry rows are refused at parse time. */ () => {
     assert.throws(
         /** Expect the call to throw. */ () => {
             parseRegistry(`${menu}\n${menu}`);
@@ -115,7 +115,7 @@ test('malformed, duplicate and executable-shell registry rows fail before execut
         );
 });
 
-test('fixture log redaction preserves useful failure information while replacing credentials', /** Redaction keeps the failure text but hides credentials. */ () => {
+await test('fixture log redaction preserves useful failure information while replacing credentials', /** Redaction keeps the failure text but hides credentials. */ () => {
     assert.equal(
         redact('connect postgres://user:abc@localhost/db failed: abc', ['abc']),
         'connect postgres://[REDACTED]@localhost/db failed: [REDACTED]'
@@ -123,7 +123,7 @@ test('fixture log redaction preserves useful failure information while replacing
     assert.equal(redact('assertion: expected 4, received 3'), 'assertion: expected 4, received 3');
 });
 
-test('report outcomes distinguish passed, failed, skipped and empty execution', /** Only reports with at least one passing test and no failures count as proof. */ () => {
+await test('report outcomes distinguish passed, failed, skipped and empty execution', /** Only reports with at least one passing test and no failures count as proof. */ () => {
     const result = summarizeProof(
         {
             testResults: [
@@ -164,7 +164,7 @@ test('report outcomes distinguish passed, failed, skipped and empty execution', 
     assert.equal(browser.passed, 1);
 });
 
-test('CLI serializes real Nx prerequisite processes sharing an exclusive synthetic resource', /** Feature commands run one at a time against a shared exclusive resource. */ () => {
+await test('CLI serializes real Nx prerequisite processes sharing an exclusive synthetic resource', /** Feature commands run one at a time against a shared exclusive resource. */ () => {
     const { cwd, git, run } = fixture();
     symlinkSync(resolve(import.meta.dirname, '../../node_modules'), join(cwd, 'node_modules'), 'dir');
     writeFileSync(join(cwd, 'apps/billing/input'), 'after\n');
@@ -241,7 +241,7 @@ test('exclusive resource was released before the next prerequisite', () => {
     assert.deepEqual(manifest.execution, { featureConcurrency: 1, nxParallel: 1 });
 });
 
-test('CLI retains real assertion evidence and fails empty or malformed proof even after exit zero', /** Evidence keeps real assertions and fails empty or malformed reports. */ () => {
+await test('CLI retains real assertion evidence and fails empty or malformed proof even after exit zero', /** Evidence keeps real assertions and fails empty or malformed reports. */ () => {
     const { cwd, run } = fixture();
     writeFileSync(join(cwd, 'apps/billing/input'), 'after\n');
     for (const [script, expected] of [

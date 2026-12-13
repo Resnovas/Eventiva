@@ -16,10 +16,160 @@
 
 import ts from 'typescript';
 
+/** The most syntax nodes one inspected file may hold; a larger tree fails rather than being inventoried in part. */
+const MAX_STRUCTURE_NODES = 5_000_000;
+
+/**
+ * Count one more occurrence of an identity group and return the occurrence's identity.
+ *
+ * @param {Map<string, number>} ordinals - Occurrences seen so far, by identity group.
+ * @param {string} key - The identity group.
+ * @returns {string} The group with this occurrence's one-based ordinal.
+ */
+const nextIdentity = (ordinals, key) => {
+    const ordinal = (ordinals.get(key) ?? 0) + 1;
+    ordinals.set(key, ordinal);
+    return `${key}#${ordinal}`;
+};
+
+/**
+ * Name a callable body from its own name or the variable it initializes.
+ *
+ * @param {import('typescript').Node} node - A function-like node with a body.
+ * @param {import('typescript').SourceFile} parsed - The parsed file.
+ * @returns {string} The body's name, or `<anonymous>`.
+ */
+const functionName = (node, parsed) =>
+    node.name?.getText(parsed) ??
+    (ts.isVariableDeclaration(node.parent) ? node.parent.name.getText(parsed) : '<anonymous>');
+
+/**
+ * Name a class, object literal or namespace from its own name or the variable or property it initializes.
+ *
+ * @param {import('typescript').Node} node - A class, object literal or namespace declaration.
+ * @param {import('typescript').SourceFile} parsed - The parsed file.
+ * @returns {string} The container's name, or `<anonymous>`.
+ */
+const containerName = (node, parsed) =>
+    node.name?.getText(parsed) ??
+    (ts.isVariableDeclaration(node.parent) || ts.isPropertyAssignment(node.parent)
+        ? node.parent.name.getText(parsed)
+        : '<anonymous>');
+
+/**
+ * Read the texts of every optimization tag attached to a body.
+ *
+ * @param {import('typescript').Node} node - A function-like node.
+ * @returns {Array<string>} Each `@agent-optimization` tag's trimmed text, or an empty string for a tag without text.
+ */
+const optimizationRecords = (node) =>
+    ts
+        .getJSDocTags(node)
+        .filter(
+            /**
+             * Keep optimization tags.
+             *
+             * @param {import('typescript').JSDocTag} tag - One attached JSDoc tag.
+             * @returns {boolean} Whether it is `@agent-optimization`.
+             */
+            (tag) => tag.tagName.text === 'agent-optimization'
+        )
+        .map(
+            /**
+             * Read one tag's text.
+             *
+             * @param {import('typescript').JSDocTag} tag - One optimization tag.
+             * @returns {string} Its trimmed comment, or an empty string.
+             */
+            (tag) => (typeof tag.comment === 'string' ? tag.comment.trim() : '')
+        );
+
+/**
+ * Record one executable body in the inventory.
+ *
+ * @param {import('typescript').Node} node - A function-like node with a body.
+ * @param {string} owner - The identity of the enclosing callable or container.
+ * @param {{ parsed: import('typescript').SourceFile, ordinals: Map<string, number>, functions: Array<object> }} scope - The parsed file, identity ordinals and inventory.
+ * @returns {string} The body's identity, which owns everything nested inside it.
+ */
+const recordFunction = (node, owner, { parsed, ordinals, functions }) => {
+    const name = functionName(node, parsed);
+    const kind = ts.SyntaxKind[node.kind];
+    const key = `${owner}/${kind}:${name}`;
+    const id = nextIdentity(ordinals, key);
+    functions.push({
+        id,
+        identityGroup: key,
+        name,
+        kind,
+        line: parsed.getLineAndCharacterOfPosition(node.getStart(parsed)).line + 1,
+        text: node.getText(parsed),
+        documentation: ts
+            .getJSDocCommentsAndTags(node)
+            .map(
+                /**
+                 * Read one attached documentation node.
+                 *
+                 * @param {import('typescript').Node} doc - A JSDoc comment or tag.
+                 * @returns {string} Its source text.
+                 */
+                (doc) => doc.getText(parsed)
+            )
+            .join('\n'),
+        optimization: optimizationRecords(node),
+        status: 'blocked',
+        reason: 'No emitted instrumentation proof. Apply the shared generator/target adapter; do not suppress this occurrence.',
+    });
+    return id;
+};
+
+/**
+ * Preserve nested callable ownership while counting anonymous, pure and internal bodies equally.
+ *
+ * @param {import('typescript').Node} node - The AST node to inspect.
+ * @param {string} owner - The identity of the enclosing callable or container; the file at the top level.
+ * @param {{ parsed: import('typescript').SourceFile, ordinals: Map<string, number>, functions: Array<object> }} scope - The parsed file, identity ordinals and inventory.
+ * @returns {string} The identity that owns the node's children.
+ */
+const inspectNode = (node, owner, scope) => {
+    let nextOwner = owner;
+    if (ts.isClassLike(node) || ts.isObjectLiteralExpression(node) || ts.isModuleDeclaration(node))
+        nextOwner = nextIdentity(
+            scope.ordinals,
+            `${owner}/${ts.SyntaxKind[node.kind]}:${containerName(node, scope.parsed)}`
+        );
+    if (ts.isFunctionLike(node) && node.body) nextOwner = recordFunction(node, owner, scope);
+    return nextOwner;
+};
+
+/**
+ * List a node's original AST children in source order; declarations without bodies do not invent executions.
+ *
+ * @param {import('typescript').Node} node - The visited node.
+ * @returns {Array<import('typescript').Node>} Its direct AST children.
+ */
+const childrenOf = (node) => {
+    const children = [];
+    ts.forEachChild(
+        node,
+        /**
+         * Collect one child; returning nothing keeps `forEachChild` iterating.
+         *
+         * @param {import('typescript').Node} child - One direct AST child of the visited node.
+         * @returns {void} Nothing.
+         */
+        (child) => {
+            children.push(child);
+        }
+    );
+    return children;
+};
+
 /**
  * Inventory executable source bodies without granting coverage from syntax or a wrapper's name.
  * This initial stage deliberately reports every function as blocked until emitted instrumentation is proved.
  * Identities are offline source coordinates, never production telemetry attribute values.
+ * The tree is walked depth-first in source order on an explicit stack capped at {@link MAX_STRUCTURE_NODES} nodes.
  *
  * @since 0.0.1
  * @param {string} source - The source text to parse.
@@ -37,79 +187,28 @@ export function inspectStructure(source, file = 'source.ts') {
         true,
         /\.[jt]sx$/.test(file) ? ts.ScriptKind.TSX : ts.ScriptKind.TS
     );
-    const functions = [];
-    const ordinals = new Map();
-
-    /**
-     * Preserve nested callable ownership while counting anonymous, pure and internal bodies equally.
-     *
-     * @param {import('typescript').Node} node - The AST node to inspect.
-     * @param {string} [owner] - The identity of the enclosing callable or container; the file at the top level.
-     * @agent-optimization reviewed=2026-11-20; result=best-found; evidence=docs/architecture/function-telemetry.md#s1-implementation-evidence
-     */
-    function visit(node, owner = file) {
-        let nextOwner = owner;
-        if (ts.isClassLike(node) || ts.isObjectLiteralExpression(node) || ts.isModuleDeclaration(node)) {
-            const name =
-                node.name?.getText(parsed) ??
-                (ts.isVariableDeclaration(node.parent) || ts.isPropertyAssignment(node.parent)
-                    ? node.parent.name.getText(parsed)
-                    : '<anonymous>');
-            const key = `${owner}/${ts.SyntaxKind[node.kind]}:${name}`;
-            const ordinal = (ordinals.get(key) ?? 0) + 1;
-            ordinals.set(key, ordinal);
-            nextOwner = `${key}#${ordinal}`;
-        }
-        if (ts.isFunctionLike(node) && node.body) {
-            const name =
-                node.name?.getText(parsed) ??
-                (ts.isVariableDeclaration(node.parent) ? node.parent.name.getText(parsed) : '<anonymous>');
-            const kind = ts.SyntaxKind[node.kind];
-            const key = `${owner}/${kind}:${name}`;
-            const ordinal = (ordinals.get(key) ?? 0) + 1;
-            ordinals.set(key, ordinal);
-            const id = `${key}#${ordinal}`;
-            const docs = ts.getJSDocCommentsAndTags(node);
-            const optimization = [];
-            const documentation = [];
-            for (const doc of docs) documentation.push(doc.getText(parsed));
-            for (const tag of ts.getJSDocTags(node)) {
-                if (tag.tagName.text === 'agent-optimization') {
-                    optimization.push(typeof tag.comment === 'string' ? tag.comment.trim() : '');
-                }
-            }
-            functions.push({
-                id,
-                identityGroup: key,
-                name,
-                kind,
-                line: parsed.getLineAndCharacterOfPosition(node.getStart(parsed)).line + 1,
-                text: node.getText(parsed),
-                documentation: documentation.join('\n'),
-                optimization,
-                status: 'blocked',
-                reason: 'No emitted instrumentation proof. Apply the shared generator/target adapter; do not suppress this occurrence.',
-            });
-            nextOwner = id;
-        }
-        ts.forEachChild(
-            node,
-            /**
-             * Visit only original AST children; declarations without bodies do not invent executions.
-             *
-             * @param {import('typescript').Node} child - One direct AST child of the visited node.
-             * @returns {void} Nothing; identities are recorded in the enclosing inventory.
-             * @agent-optimization reviewed=2026-11-20; result=best-found; evidence=docs/architecture/function-telemetry.md#s1-implementation-evidence
-             */
-            (child) => visit(child, nextOwner)
-        );
+    const scope = { parsed, ordinals: new Map(), functions: [] };
+    const stack = [{ node: parsed, owner: file }];
+    let visited = 0;
+    for (; stack.length > 0 && visited < MAX_STRUCTURE_NODES; visited += 1) {
+        const { node, owner } = stack.pop();
+        const nextOwner = inspectNode(node, owner, scope);
+        const children = childrenOf(node);
+        for (let index = children.length - 1; index >= 0; index -= 1)
+            stack.push({ node: children[index], owner: nextOwner });
     }
-    visit(parsed);
-    const diagnostics = [];
-    for (const diagnostic of parsed.parseDiagnostics) {
-        diagnostics.push(ts.flattenDiagnosticMessageText(diagnostic.messageText, '\n'));
-    }
-    return { file, functions, diagnostics, capacityExceeded: functions.length > 8192 };
+    if (stack.length > 0)
+        throw new Error(`Structure inspection of ${file} exceeded ${MAX_STRUCTURE_NODES} syntax nodes`);
+    const diagnostics = parsed.parseDiagnostics.map(
+        /**
+         * Flatten one parse diagnostic to text.
+         *
+         * @param {import('typescript').Diagnostic} diagnostic - One parse diagnostic.
+         * @returns {string} Its message text.
+         */
+        (diagnostic) => ts.flattenDiagnosticMessageText(diagnostic.messageText, '\n')
+    );
+    return { file, functions: scope.functions, diagnostics, capacityExceeded: scope.functions.length > 8192 };
 }
 
 /**
@@ -132,6 +231,33 @@ function validOptimization(lines) {
     const reference = match[3];
     return !reference.startsWith('/') && !reference.split('/').includes('..') && /\.(md|json)(#|$)/.test(reference);
 }
+
+/**
+ * Count the bodies in each identity group.
+ *
+ * @param {Array<object>} functions - Inventoried bodies.
+ * @returns {Map<string, number>} The number of bodies per identity group.
+ */
+const groupSizes = (functions) => {
+    const sizes = new Map();
+    for (const entry of functions) sizes.set(entry.identityGroup, (sizes.get(entry.identityGroup) ?? 0) + 1);
+    return sizes;
+};
+
+/**
+ * Decide whether a candidate body is the same as its base body: same identity, same group multiplicity, text and
+ * documentation.
+ *
+ * @param {object} entry - One candidate body.
+ * @param {object | undefined} prior - The base body with the same identity, if any.
+ * @param {{ previous: Map<string, number>, current: Map<string, number> }} groups - Group sizes in the base and candidate.
+ * @returns {boolean} Whether the body is unchanged and needs no new record.
+ */
+const isUnchanged = (entry, prior, groups) =>
+    Boolean(prior) &&
+    groups.previous.get(entry.identityGroup) === groups.current.get(entry.identityGroup) &&
+    prior.text === entry.text &&
+    prior.documentation === entry.documentation;
 
 /**
  * Require an attached optimization record for added/changed bodies or documentation, including nested helpers.
@@ -160,21 +286,20 @@ export function inspectOptimizationChange(before, after, file = 'source.ts') {
             },
         ];
     }
-    const byIdentity = new Map();
-    const previousGroups = new Map();
-    const currentGroups = new Map();
-    for (const entry of previous.functions) {
-        byIdentity.set(entry.id, entry);
-        previousGroups.set(entry.identityGroup, (previousGroups.get(entry.identityGroup) ?? 0) + 1);
-    }
+    const byIdentity = new Map(
+        previous.functions.map(
+            /**
+             * Key a base body by its identity.
+             *
+             * @param {object} entry - One base body.
+             * @returns {[string, object]} Its identity and the body.
+             */
+            (entry) => [entry.id, entry]
+        )
+    );
+    const groups = { previous: groupSizes(previous.functions), current: groupSizes(current.functions) };
     for (const entry of current.functions) {
-        currentGroups.set(entry.identityGroup, (currentGroups.get(entry.identityGroup) ?? 0) + 1);
-    }
-    for (const entry of current.functions) {
-        const prior = byIdentity.get(entry.id);
-        const sameMultiplicity = previousGroups.get(entry.identityGroup) === currentGroups.get(entry.identityGroup);
-        if (prior && sameMultiplicity && prior.text === entry.text && prior.documentation === entry.documentation)
-            continue;
+        if (isUnchanged(entry, byIdentity.get(entry.id), groups)) continue;
         if (!validOptimization(entry.optimization)) {
             findings.push({
                 file,

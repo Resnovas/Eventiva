@@ -165,6 +165,76 @@ const authorize = (reference: AgentRunReference, operation: 'start' | 'status' |
         )
     );
 
+/** An authenticated tenant, as carried by a refreshed caller identity. */
+type TenantId = NonNullable<CallerIdentity['tenant']>;
+
+/** Bind the exact retained module snapshot together with acceptance; a missing artifact never selects a newer default. */
+const acceptModuleRun = (store: Storage['Type'], tenant: TenantId, candidate: AgentRunInput) =>
+    Effect.gen(
+        /** Acceptance records and the exact snapshot either commit together or remain absent together. */ function* () {
+            const catalog = yield* Effect.serviceOption(ModuleRunCatalog);
+            if (
+                Option.isNone(catalog) ||
+                candidate.steps.some(
+                    /** This increment binds action executables, not an unrecorded external model adapter. */ (step) =>
+                        step._tag !== 'Action'
+                )
+            )
+                return yield* new AgentRunDenied({ reason: 'recovery-required' });
+            const previous = yield* store.getRun(tenant, candidate.runId);
+            const snapshot = previous?.snapshot ?? catalog.value.current;
+            yield* runArtifact(snapshot).pipe(Effect.provideService(ModuleRunCatalog, catalog.value));
+            yield* store.acceptRun(
+                tenant,
+                candidate.runId,
+                yield* canonical(candidate).pipe(Effect.flatMap(Schema.decode(Json))),
+                snapshot
+            );
+        }
+    );
+
+/** Insert the immutable acceptance record once; a duplicate id falls through to exact-input comparison. */
+const admitCandidate = (store: Storage['Type'], tenant: TenantId, candidate: AgentRunInput) =>
+    Effect.gen(
+        /** Bind module identity first, then the unique tenant-local run record. */ function* () {
+            if (candidate.definition === 'module-v1') yield* acceptModuleRun(store, tenant, candidate);
+            // A unique tenant-local record binds the logical id before Workflow.execute.
+            // A crash after acceptance can safely retry Start with exactly the same definition.
+            yield* store
+                .create({
+                    id: candidate.runId,
+                    state: 'agent-run.accepted-v1',
+                    version: 0,
+                    leaseUntil: null,
+                    payload: yield* canonical(candidate).pipe(Effect.flatMap(Schema.decode(Json))),
+                })
+                .pipe(
+                    Effect.catchTag(
+                        'StorageConflict',
+                        /** Only a unique-id collision is eligible for immutable-input comparison. */
+                        (error) => (error.reason === 'duplicate' ? Effect.void : Effect.fail(error))
+                    )
+                );
+        }
+    );
+
+/** Read the persisted acceptance and compare it with the caller and any candidate, never overwriting it. */
+const readAccepted = (store: Storage['Type'], reference: AgentRunReference, candidate: AgentRunInput | undefined) =>
+    Effect.gen(
+        /** A missing, foreign or changed definition refuses the run without revealing stored input. */ function* () {
+            const record = yield* store.get(reference.runId);
+            if (record === undefined) return yield* new AgentRunDenied({ reason: 'missing' });
+            if (record.state !== 'agent-run.accepted-v1') return yield* new AgentRunDenied({ reason: 'conflict' });
+            const accepted = yield* Schema.decodeUnknown(AgentRunInput)(record.payload);
+            // The same tenant cannot read another principal's cached confidential output.
+            if ((yield* canonical(accepted.caller)) !== (yield* canonical(reference.caller)))
+                return yield* new AgentRunDenied({ reason: 'denied' });
+            if (candidate !== undefined && (yield* canonical(accepted)) !== (yield* canonical(candidate)))
+                return yield* new AgentRunDenied({ reason: 'conflict' });
+            return accepted;
+        }
+    );
+
 /** Route only after identity refresh and remove no tenant transaction context inside the route. */
 const acceptedRun = (reference: AgentRunReference, candidate?: AgentRunInput) =>
     Effect.gen(
@@ -183,71 +253,9 @@ const acceptedRun = (reference: AgentRunReference, candidate?: AgentRunInput) =>
                             const store = yield* Storage;
                             return yield* store.transaction(
                                 Effect.gen(
-                                    /** Acceptance records and the exact snapshot either commit together or remain absent together. */ function* () {
-                                        if (candidate !== undefined) {
-                                            if (candidate.definition === 'module-v1') {
-                                                const catalog = yield* Effect.serviceOption(ModuleRunCatalog);
-                                                if (
-                                                    Option.isNone(catalog) ||
-                                                    candidate.steps.some(
-                                                        /** This increment binds action executables, not an unrecorded external model adapter. */ (
-                                                            step
-                                                        ) => step._tag !== 'Action'
-                                                    )
-                                                )
-                                                    return yield* new AgentRunDenied({ reason: 'recovery-required' });
-                                                const previous = yield* store.getRun(tenant, candidate.runId);
-                                                const snapshot = previous?.snapshot ?? catalog.value.current;
-                                                yield* runArtifact(snapshot).pipe(
-                                                    Effect.provideService(ModuleRunCatalog, catalog.value)
-                                                );
-                                                yield* store.acceptRun(
-                                                    tenant,
-                                                    candidate.runId,
-                                                    yield* canonical(candidate).pipe(
-                                                        Effect.flatMap(Schema.decode(Json))
-                                                    ),
-                                                    snapshot
-                                                );
-                                            }
-                                            // A unique tenant-local record binds the logical id before Workflow.execute.
-                                            // A crash after acceptance can safely retry Start with exactly the same definition.
-                                            yield* store
-                                                .create({
-                                                    id: candidate.runId,
-                                                    state: 'agent-run.accepted-v1',
-                                                    version: 0,
-                                                    leaseUntil: null,
-                                                    payload: yield* canonical(candidate).pipe(
-                                                        Effect.flatMap(Schema.decode(Json))
-                                                    ),
-                                                })
-                                                .pipe(
-                                                    Effect.catchTag(
-                                                        'StorageConflict',
-                                                        /** Only a unique-id collision is eligible for immutable-input comparison. */
-                                                        (error) =>
-                                                            error.reason === 'duplicate'
-                                                                ? Effect.void
-                                                                : Effect.fail(error)
-                                                    )
-                                                );
-                                        }
-                                        const record = yield* store.get(reference.runId);
-                                        if (record === undefined)
-                                            return yield* new AgentRunDenied({ reason: 'missing' });
-                                        if (record.state !== 'agent-run.accepted-v1')
-                                            return yield* new AgentRunDenied({ reason: 'conflict' });
-                                        const accepted = yield* Schema.decodeUnknown(AgentRunInput)(record.payload);
-                                        // The same tenant cannot read another principal's cached confidential output.
-                                        if ((yield* canonical(accepted.caller)) !== (yield* canonical(caller)))
-                                            return yield* new AgentRunDenied({ reason: 'denied' });
-                                        if (
-                                            candidate !== undefined &&
-                                            (yield* canonical(accepted)) !== (yield* canonical(candidate))
-                                        )
-                                            return yield* new AgentRunDenied({ reason: 'conflict' });
-                                        return accepted;
+                                    /** Admission and comparison run in the same tenant transaction. */ function* () {
+                                        if (candidate !== undefined) yield* admitCandidate(store, tenant, candidate);
+                                        return yield* readAccepted(store, reference, candidate);
                                     }
                                 )
                             );
@@ -286,17 +294,15 @@ export const authorizeAgentOutput = (reference: AgentRunReference) =>
         }
     );
 
-/** Register the reusable run and short control entity before backend membership readiness. Required adapters have no fallback. */
-export const registerAgentRuns = Effect.gen(
-    /** Capture only trusted adapters and register before backend readiness opens. */ function* () {
+/** Capture only trusted adapters and the routing services every run attempt and control handler reuses. */
+const capturePorts = Effect.gen(
+    /** Missing execution adapters fail before either registration or acceptance. */ function* () {
         // Missing execution adapters fail before either registration or acceptance.
         const modelPort = yield* Effect.serviceOption(AgentRunModel);
         const accessPort = yield* Effect.serviceOption(AgentRunAccess);
         const outputPort = yield* Effect.serviceOption(AgentOutputLog);
         if (Option.isNone(modelPort) || Option.isNone(accessPort) || Option.isNone(outputPort))
             return yield* new AgentRunDenied({ reason: 'unavailable' });
-        const model = modelPort.value;
-        const output = outputPort.value;
         const catalog = yield* Effect.serviceOption(ModuleRunCatalog);
         const baseDependencies = (yield* Effect.context<IdentityResolver | TenantRouter | ClusterActions>()).pipe(
             Context.pick(IdentityResolver, TenantRouter, ClusterActions),
@@ -305,251 +311,310 @@ export const registerAgentRuns = Effect.gen(
         const dependencies = Option.isSome(catalog)
             ? Context.add(baseDependencies, ModuleRunCatalog, catalog.value)
             : baseDependencies;
-        /** Acquire exactly once per workflow attempt; a stale attempt never refreshes its epoch after takeover. */
-        const claim = (accepted: AgentRunInput) =>
-            Effect.gen(
-                /** Resolve exact recorded artifacts before committing a tenant-local owner transfer. */ function* () {
-                    // Scripted workflows have no recorded module identity; module attempts acquire once and retain that token until exit.
-                    if (accepted.definition === 'scripted-v1') return undefined;
-                    const caller = yield* authorize(accepted, 'step', 1);
-                    if (caller.tenant === undefined || Option.isNone(catalog))
-                        return yield* new AgentRunDenied({ reason: 'recovery-required' });
-                    const tenant = caller.tenant;
-                    return yield* Context.get(baseDependencies, TenantRouter)
-                        .run(
-                            caller.tenant,
-                            Effect.gen(
-                                /** Read acceptance from tenant authority rather than Workflow payload or current defaults. */ function* () {
-                                    // Reject unavailable artifacts before advancing ownership so a bad deployment cannot steal a recoverable run.
-                                    const store = yield* Storage;
-                                    const stored = yield* store.getRun(tenant, accepted.runId);
-                                    if (!stored || (yield* canonical(stored.input)) !== (yield* canonical(accepted)))
-                                        return yield* new AgentRunDenied({ reason: 'recovery-required' });
-                                    yield* runArtifact(stored.snapshot).pipe(
-                                        Effect.provideService(ModuleRunCatalog, catalog.value)
-                                    );
-                                    return yield* store.claimRun(
-                                        tenant,
-                                        accepted.runId,
-                                        stored.epoch,
-                                        catalog.value.incarnation
-                                    );
-                                }
-                            )
-                        )
-                        .pipe(Effect.provideService(Caller, caller));
-                }
-            ).pipe(
-                Effect.provide(dependencies),
-                Effect.mapError(
-                    /** Refuse recovery without exposing stored identity, artifacts or database diagnostics. */ () =>
-                        new AgentRunDenied({ reason: 'recovery-required' })
-                )
-            );
         // Do not capture bootstrap Scope, WorkflowInstance, Caller or transaction services.
-        const actions = Context.get(dependencies, ClusterActions);
-        /** Persist only explicitly selected output through the same authenticated tenant route as run acceptance. */
-        const append = (
-            accepted: AgentRunInput,
-            stepIndex: number,
-            eventId: string,
-            payload: OutputPayload,
-            fence: RunFence | undefined
-        ) =>
-            Effect.gen(
-                /** The identity is allocated by orchestration before the retryable SQL effect, never by the adapter. */ function* () {
-                    // Model execution permission can be revoked while producing text, so each release refreshes step authority.
-                    const caller = yield* authorize(accepted, 'step', stepIndex);
-                    if (caller.tenant === undefined) return yield* new AgentRunDenied({ reason: 'denied' });
-                    const write = output.append({ runId: accepted.runId, eventId, payload });
-                    yield* Context.get(dependencies, TenantRouter)
-                        .run(
-                            caller.tenant,
-                            fence === undefined ? write : write.pipe(Effect.provideService(CurrentRunFence, fence))
-                        )
-                        .pipe(Effect.provideService(Caller, caller));
-                }
-            ).pipe(
-                Effect.provide(dependencies),
-                Effect.mapError(
-                    /** Output failure cannot expose raw provider text or SQL diagnostics. */ () =>
-                        new AgentRunDenied({ reason: 'unavailable' })
+        return {
+            model: modelPort.value,
+            output: outputPort.value,
+            catalog,
+            baseDependencies,
+            dependencies,
+            actions: Context.get(dependencies, ClusterActions),
+        };
+    }
+);
+/** The trusted adapters and service snapshot captured once at registration. */
+type RunPorts = Effect.Effect.Success<typeof capturePorts>;
+
+/** Acquire exactly once per workflow attempt; a stale attempt never refreshes its epoch after takeover. */
+const claim = (ports: RunPorts, accepted: AgentRunInput) =>
+    Effect.gen(
+        /** Resolve exact recorded artifacts before committing a tenant-local owner transfer. */ function* () {
+            // Scripted workflows have no recorded module identity; module attempts acquire once and retain that token until exit.
+            if (accepted.definition === 'scripted-v1') return undefined;
+            const catalog = ports.catalog;
+            const caller = yield* authorize(accepted, 'step', 1);
+            if (caller.tenant === undefined || Option.isNone(catalog))
+                return yield* new AgentRunDenied({ reason: 'recovery-required' });
+            const tenant = caller.tenant;
+            return yield* Context.get(ports.baseDependencies, TenantRouter)
+                .run(
+                    caller.tenant,
+                    Effect.gen(
+                        /** Read acceptance from tenant authority rather than Workflow payload or current defaults. */ function* () {
+                            // Reject unavailable artifacts before advancing ownership so a bad deployment cannot steal a recoverable run.
+                            const store = yield* Storage;
+                            const stored = yield* store.getRun(tenant, accepted.runId);
+                            if (!stored || (yield* canonical(stored.input)) !== (yield* canonical(accepted)))
+                                return yield* new AgentRunDenied({ reason: 'recovery-required' });
+                            yield* runArtifact(stored.snapshot).pipe(
+                                Effect.provideService(ModuleRunCatalog, catalog.value)
+                            );
+                            return yield* store.claimRun(
+                                tenant,
+                                accepted.runId,
+                                stored.epoch,
+                                catalog.value.incarnation
+                            );
+                        }
+                    )
                 )
-            );
+                .pipe(Effect.provideService(Caller, caller));
+        }
+    ).pipe(
+        Effect.provide(ports.dependencies),
+        Effect.mapError(
+            /** Refuse recovery without exposing stored identity, artifacts or database diagnostics. */ () =>
+                new AgentRunDenied({ reason: 'recovery-required' })
+        )
+    );
+
+/** One explicitly selected output event and the run fence it is released under. */
+interface OutputEntry {
+    readonly accepted: AgentRunInput;
+    readonly stepIndex: number;
+    readonly eventId: string;
+    readonly payload: OutputPayload;
+    readonly fence: RunFence | undefined;
+}
+
+/** Persist only explicitly selected output through the same authenticated tenant route as run acceptance. */
+const append = (ports: RunPorts, entry: OutputEntry) =>
+    Effect.gen(
+        /** The identity is allocated by orchestration before the retryable SQL effect, never by the adapter. */ function* () {
+            // Model execution permission can be revoked while producing text, so each release refreshes step authority.
+            const caller = yield* authorize(entry.accepted, 'step', entry.stepIndex);
+            if (caller.tenant === undefined) return yield* new AgentRunDenied({ reason: 'denied' });
+            const write = ports.output.append({
+                runId: entry.accepted.runId,
+                eventId: entry.eventId,
+                payload: entry.payload,
+            });
+            yield* Context.get(ports.dependencies, TenantRouter)
+                .run(
+                    caller.tenant,
+                    entry.fence === undefined ? write : write.pipe(Effect.provideService(CurrentRunFence, entry.fence))
+                )
+                .pipe(Effect.provideService(Caller, caller));
+        }
+    ).pipe(
+        Effect.provide(ports.dependencies),
+        Effect.mapError(
+            /** Output failure cannot expose raw provider text or SQL diagnostics. */ () =>
+                new AgentRunDenied({ reason: 'unavailable' })
+        )
+    );
+
+/** Everything one step Activity needs: the trusted ports, the accepted run, its fence and the selected input. */
+interface StepContext {
+    readonly ports: RunPorts;
+    readonly accepted: AgentRunInput;
+    readonly fence: RunFence | undefined;
+    readonly stepIndex: number;
+    readonly input: JsonValue;
+}
+/** An accepted action step. */
+type ActionStep = Extract<typeof Step.Type, { readonly _tag: 'Action' }>;
+
+/**
+ * Record safe completion metadata for one step; never implicitly copy tool output or its input into this log.
+ *
+ * @param context - The step being completed.
+ * @returns The output append for the step's completion event.
+ */
+const appendCompletion = (context: StepContext) =>
+    append(context.ports, {
+        accepted: context.accepted,
+        stepIndex: context.stepIndex,
+        eventId: `step:${context.stepIndex}:complete`,
+        payload: {
+            _tag: 'StepCompleted',
+            stepIndex: context.stepIndex,
+        },
+        fence: context.fence,
+    });
+
+/** Stable producer ordinals deduplicate an unfinished model Activity after runner loss. */
+const emitText = (context: StepContext, chunkIndex: number, text: string) => {
+    // Reject unusable ordinals before constructing retry identity; attempts must share the same logical key.
+    if (!Number.isSafeInteger(chunkIndex) || chunkIndex < 0)
+        return Effect.fail(new AgentRunDenied({ reason: 'invalid' }));
+    return append(context.ports, {
+        accepted: context.accepted,
+        stepIndex: context.stepIndex,
+        eventId: `step:${context.stepIndex}:text:${chunkIndex}`,
+        payload: { _tag: 'Text', text },
+        fence: context.fence,
+    });
+};
+
+/** Invoke the injected model port for one step, then record its completion. */
+const modelStep = (context: StepContext, caller: CallerIdentity, idempotencyKey: string) =>
+    Effect.gen(
+        /** Text is released chunk by chunk under refreshed step authority. */ function* () {
+            const result: JsonValue = yield* context.ports.model.call({
+                caller,
+                runId: context.accepted.runId,
+                stepIndex: context.stepIndex,
+                idempotencyKey,
+                input: context.input,
+                /** Stable producer ordinals deduplicate an unfinished model Activity after runner loss. */
+                emit: (chunkIndex, text) => emitText(context, chunkIndex, text),
+            });
+            yield* appendCompletion(context);
+            return result;
+        }
+    );
+
+/** Execute one action step through ClusterActions, then record its completion. */
+const actionStep = (context: StepContext, step: ActionStep, caller: CallerIdentity, idempotencyKey: string) =>
+    Effect.gen(
+        /** Tool output is returned to the run but never copied into the output log. */ function* () {
+            const fence = context.fence;
+            // ClusterActions reaches the same authorized ActionHost and tenant A1 transaction.
+            const result: Effect.Effect.Success<ReturnType<ClusterActions['Type']['execute']>> =
+                yield* context.ports.actions
+                    .execute({
+                        caller,
+                        entityKey: step.entityKey,
+                        action: step.action,
+                        input: context.input,
+                        ...(fence === undefined ? {} : { fence }),
+                        intent: {
+                            idempotencyKey,
+                            ...(step.approvalId === undefined ? {} : { approvalId: step.approvalId }),
+                            ...(step.deadline === undefined ? {} : { deadline: step.deadline }),
+                            ...(step.expectedState === undefined ? {} : { expectedState: step.expectedState }),
+                            ...(step.expectedVersion === undefined ? {} : { expectedVersion: step.expectedVersion }),
+                        },
+                    })
+                    .pipe(
+                        Effect.mapError(
+                            /** Preserve fail-closed tool denial without leaking action internals. */
+                            () => new AgentRunDenied({ reason: 'denied' })
+                        )
+                    );
+            // Completion metadata is safe; never implicitly copy tool output or its input into this log.
+            yield* appendCompletion(context);
+            return result.output;
+        }
+    );
+
+/** The raw effect of one step Activity. */
+const stepEffect = (context: StepContext, step: typeof Step.Type) =>
+    Effect.gen(
+        /** Reauthorize at the raw effect boundary before invoking the injected executor. */ function* () {
+            const caller = yield* authorize(context.accepted, 'step', context.stepIndex);
+            const idempotencyKey = `${context.accepted.runId}:${context.stepIndex}`;
+            if (step._tag === 'Model') return yield* modelStep(context, caller, idempotencyKey);
+            return yield* actionStep(context, step, caller, idempotencyKey);
+        }
+    );
+
+/** Replay only pure input selection; each raw model/action entry belongs to one persisted Activity. */
+const runSteps = (ports: RunPorts, accepted: AgentRunInput) =>
+    Effect.gen(
+        /** Recover ordered Activity outputs before selecting the next call's input. */ function* () {
+            const fence = yield* claim(ports, accepted);
+            let previous: JsonValue = null;
+            for (const [offset, step] of accepted.steps.entries()) {
+                const stepIndex = offset + 1;
+                const input: JsonValue = step.input._tag === 'Previous' ? previous : step.input.value;
+                // This boundary runs after the previous Activity's durable reply, including on replay.
+                yield* authorize(accepted, 'step', stepIndex);
+                previous = yield* Activity.make<AgentRunAccess | IdentityResolver, typeof JsonValue, typeof Failure>({
+                    name: `step:${stepIndex}:${step._tag}`,
+                    success: JsonValue,
+                    error: Failure,
+                    execute: stepEffect({ ports, accepted, fence, stepIndex, input }, step),
+                });
+            }
+            return previous;
+        }
+    ).pipe(Effect.provide(ports.dependencies));
+
+/** Live access and entity-address validation for one control operation. */
+type ControlAccess = (
+    reference: AgentRunReference,
+    operation: 'start' | 'status' | 'interrupt'
+) => Effect.Effect<void, AgentRunDenied>;
+
+/** Persist acceptance then submit without awaiting the Workflow lifetime. */
+const startRun = (ports: RunPorts, access: ControlAccess, payload: AgentRunInput) =>
+    Effect.gen(
+        /** Bind the complete accepted definition before enqueueing durable execution. */ function* () {
+            yield* access(payload, 'start');
+            const first = payload.steps[0];
+            if (first.input._tag === 'Previous') return yield* new AgentRunDenied({ reason: 'invalid' });
+            // Acceptance must win unique insertion before Workflow idempotency can hide input changes.
+            const accepted = yield* acceptedRun(payload, payload).pipe(Effect.provide(ports.dependencies));
+            return yield* Run.execute({ accepted }, { discard: true });
+        }
+    );
+
+/** Reauthorize before looking up even a previously completed Workflow result. */
+const runStatus = (ports: RunPorts, access: ControlAccess, payload: AgentRunReference) =>
+    Effect.gen(
+        /** Live access precedes any potentially confidential cached output lookup. */ function* () {
+            yield* access(payload, 'status');
+            // Reconstruct the execution id from accepted input, never from a bearer-supplied id.
+            const accepted = yield* acceptedRun(payload).pipe(Effect.provide(ports.dependencies));
+            const result = yield* Run.poll(yield* Run.executionId({ accepted }));
+            if (result?._tag !== 'Complete') return { state: 'pending' as const };
+            return Exit.isSuccess(result.exit)
+                ? { state: 'succeeded' as const, output: result.exit.value }
+                : { state: 'failed' as const };
+        }
+    );
+
+/** Send the engine's interrupt signal; do not await completion or disclose output. */
+const interruptRun = (ports: RunPorts, access: ControlAccess, payload: AgentRunReference) =>
+    Effect.gen(
+        /** Only an authorized principal may signal this exact accepted run. */ function* () {
+            yield* access(payload, 'interrupt');
+            // Use accepted identity so cancellation cannot target a different cached execution.
+            const accepted = yield* acceptedRun(payload).pipe(Effect.provide(ports.dependencies));
+            yield* Run.interrupt(yield* Run.executionId({ accepted }));
+        }
+    );
+
+/** Bind short control handlers to their tenant-namespaced entity address. */
+const controlHandlers = (ports: RunPorts) =>
+    Effect.gen(
+        /** Validate the receiving entity address before accepting, querying or interrupting work. */ function* () {
+            const address = yield* Entity.CurrentAddress;
+            /** Validate the receiving entity address before accepting, querying or interrupting work. */
+            const access: ControlAccess = (reference, operation) =>
+                Effect.gen(
+                    /** Reject mismatched addresses even when identity resolution succeeds. */ function* () {
+                        const caller = yield* authorize(reference, operation);
+                        // A valid tenant identity still cannot address another run's control mailbox.
+                        if (entityId(caller, reference.runId) !== address.entityId)
+                            return yield* new AgentRunDenied({ reason: 'denied' });
+                    }
+                ).pipe(Effect.provide(ports.dependencies));
+            return {
+                /** Persist acceptance then submit without awaiting the Workflow lifetime. */
+                Start: ({ payload }: { readonly payload: AgentRunInput }) => startRun(ports, access, payload),
+                /** Reauthorize before looking up even a previously completed Workflow result. */
+                Status: ({ payload }: { readonly payload: AgentRunReference }) => runStatus(ports, access, payload),
+                /** Send the engine's interrupt signal; do not await completion or disclose output. */
+                Interrupt: ({ payload }: { readonly payload: AgentRunReference }) =>
+                    interruptRun(ports, access, payload),
+            };
+        }
+    );
+
+/** Register the reusable run and short control entity before backend membership readiness. Required adapters have no fallback. */
+export const registerAgentRuns = Effect.gen(
+    /** Capture only trusted adapters and register before backend readiness opens. */ function* () {
+        const ports = yield* capturePorts;
         yield* Layer.build(
             Run.toLayer(
                 /** Replay only pure input selection; each raw model/action entry belongs to one persisted Activity. */
-                ({ accepted }) =>
-                    Effect.gen(
-                        /** Recover ordered Activity outputs before selecting the next call's input. */ function* () {
-                            const fence = yield* claim(accepted);
-                            let previous: JsonValue = null;
-                            for (const [offset, step] of accepted.steps.entries()) {
-                                const stepIndex = offset + 1;
-                                const input: JsonValue = step.input._tag === 'Previous' ? previous : step.input.value;
-                                // This boundary runs after the previous Activity's durable reply, including on replay.
-                                yield* authorize(accepted, 'step', stepIndex);
-                                previous = yield* Activity.make<
-                                    AgentRunAccess | IdentityResolver,
-                                    typeof JsonValue,
-                                    typeof Failure
-                                >({
-                                    name: `step:${stepIndex}:${step._tag}`,
-                                    success: JsonValue,
-                                    error: Failure,
-                                    execute: Effect.gen(
-                                        /** Reauthorize at the raw effect boundary before invoking the injected executor. */ function* () {
-                                            const caller = yield* authorize(accepted, 'step', stepIndex);
-                                            const idempotencyKey = `${accepted.runId}:${stepIndex}`;
-                                            if (step._tag === 'Model') {
-                                                const result: JsonValue = yield* model.call({
-                                                    caller,
-                                                    runId: accepted.runId,
-                                                    stepIndex,
-                                                    idempotencyKey,
-                                                    input,
-                                                    /** Stable producer ordinals deduplicate an unfinished model Activity after runner loss. */
-                                                    emit: (chunkIndex, text) => {
-                                                        // Reject unusable ordinals before constructing retry identity; attempts must share the same logical key.
-                                                        if (!Number.isSafeInteger(chunkIndex) || chunkIndex < 0)
-                                                            return Effect.fail(
-                                                                new AgentRunDenied({ reason: 'invalid' })
-                                                            );
-                                                        return append(
-                                                            accepted,
-                                                            stepIndex,
-                                                            `step:${stepIndex}:text:${chunkIndex}`,
-                                                            { _tag: 'Text', text },
-                                                            fence
-                                                        );
-                                                    },
-                                                });
-                                                yield* append(
-                                                    accepted,
-                                                    stepIndex,
-                                                    `step:${stepIndex}:complete`,
-                                                    {
-                                                        _tag: 'StepCompleted',
-                                                        stepIndex,
-                                                    },
-                                                    fence
-                                                );
-                                                return result;
-                                            }
-                                            // ClusterActions reaches the same authorized ActionHost and tenant A1 transaction.
-                                            const result: Effect.Effect.Success<
-                                                ReturnType<ClusterActions['Type']['execute']>
-                                            > = yield* actions
-                                                .execute({
-                                                    caller,
-                                                    entityKey: step.entityKey,
-                                                    action: step.action,
-                                                    input,
-                                                    ...(fence === undefined ? {} : { fence }),
-                                                    intent: {
-                                                        idempotencyKey,
-                                                        ...(step.approvalId === undefined
-                                                            ? {}
-                                                            : { approvalId: step.approvalId }),
-                                                        ...(step.deadline === undefined
-                                                            ? {}
-                                                            : { deadline: step.deadline }),
-                                                        ...(step.expectedState === undefined
-                                                            ? {}
-                                                            : { expectedState: step.expectedState }),
-                                                        ...(step.expectedVersion === undefined
-                                                            ? {}
-                                                            : { expectedVersion: step.expectedVersion }),
-                                                    },
-                                                })
-                                                .pipe(
-                                                    Effect.mapError(
-                                                        /** Preserve fail-closed tool denial without leaking action internals. */
-                                                        () => new AgentRunDenied({ reason: 'denied' })
-                                                    )
-                                                );
-                                            // Completion metadata is safe; never implicitly copy tool output or its input into this log.
-                                            yield* append(
-                                                accepted,
-                                                stepIndex,
-                                                `step:${stepIndex}:complete`,
-                                                {
-                                                    _tag: 'StepCompleted',
-                                                    stepIndex,
-                                                },
-                                                fence
-                                            );
-                                            return result.output;
-                                        }
-                                    ),
-                                });
-                            }
-                            return previous;
-                        }
-                    ).pipe(Effect.provide(dependencies))
+                ({ accepted }) => runSteps(ports, accepted)
             )
         );
-        yield* Layer.build(
-            Control.toLayer(
-                Effect.gen(
-                    /** Bind short control handlers to their tenant-namespaced entity address. */ function* () {
-                        const address = yield* Entity.CurrentAddress;
-                        /** Validate the receiving entity address before accepting, querying or interrupting work. */
-                        const access = (reference: AgentRunReference, operation: 'start' | 'status' | 'interrupt') =>
-                            Effect.gen(
-                                /** Reject mismatched addresses even when identity resolution succeeds. */ function* () {
-                                    const caller = yield* authorize(reference, operation);
-                                    // A valid tenant identity still cannot address another run's control mailbox.
-                                    if (entityId(caller, reference.runId) !== address.entityId)
-                                        return yield* new AgentRunDenied({ reason: 'denied' });
-                                }
-                            ).pipe(Effect.provide(dependencies));
-                        return {
-                            /** Persist acceptance then submit without awaiting the Workflow lifetime. */
-                            Start: ({ payload }: { readonly payload: AgentRunInput }) =>
-                                Effect.gen(
-                                    /** Bind the complete accepted definition before enqueueing durable execution. */ function* () {
-                                        yield* access(payload, 'start');
-                                        const first = payload.steps[0];
-                                        if (first.input._tag === 'Previous')
-                                            return yield* new AgentRunDenied({ reason: 'invalid' });
-                                        // Acceptance must win unique insertion before Workflow idempotency can hide input changes.
-                                        const accepted = yield* acceptedRun(payload, payload).pipe(
-                                            Effect.provide(dependencies)
-                                        );
-                                        return yield* Run.execute({ accepted }, { discard: true });
-                                    }
-                                ),
-                            /** Reauthorize before looking up even a previously completed Workflow result. */
-                            Status: ({ payload }: { readonly payload: AgentRunReference }) =>
-                                Effect.gen(
-                                    /** Live access precedes any potentially confidential cached output lookup. */ function* () {
-                                        yield* access(payload, 'status');
-                                        // Reconstruct the execution id from accepted input, never from a bearer-supplied id.
-                                        const accepted = yield* acceptedRun(payload).pipe(Effect.provide(dependencies));
-                                        const result = yield* Run.poll(yield* Run.executionId({ accepted }));
-                                        if (result?._tag !== 'Complete') return { state: 'pending' as const };
-                                        return Exit.isSuccess(result.exit)
-                                            ? { state: 'succeeded' as const, output: result.exit.value }
-                                            : { state: 'failed' as const };
-                                    }
-                                ),
-                            /** Send the engine's interrupt signal; do not await completion or disclose output. */
-                            Interrupt: ({ payload }: { readonly payload: AgentRunReference }) =>
-                                Effect.gen(
-                                    /** Only an authorized principal may signal this exact accepted run. */ function* () {
-                                        yield* access(payload, 'interrupt');
-                                        // Use accepted identity so cancellation cannot target a different cached execution.
-                                        const accepted = yield* acceptedRun(payload).pipe(Effect.provide(dependencies));
-                                        yield* Run.interrupt(yield* Run.executionId({ accepted }));
-                                    }
-                                ),
-                        };
-                    }
-                ),
-                { concurrency: 1 }
-            )
-        );
+        yield* Layer.build(Control.toLayer(controlHandlers(ports), { concurrency: 1 }));
     }
 );
 

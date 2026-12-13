@@ -33,6 +33,56 @@ const tenantB = TenantId.make('019b0000-0000-7000-8000-000000000902');
 const idA = Schema.decodeUnknownSync(CredentialId)('019b0000-0000-7000-8000-000000000910');
 const idB = Schema.decodeUnknownSync(CredentialId)('019b0000-0000-7000-8000-000000000911');
 
+/** Verify key sensitivity, determinism, SHA-256 non-equality and fail-closed config handling. */
+const keyedDigestBoundaries = () =>
+    Effect.gen(
+        /** Compare digests across keys, actions and missing config. */ function* () {
+            const keyA = randomBytes(32).toString('hex');
+            const keyB = randomBytes(32).toString('hex');
+            const payload = '{"id":"1","secret":"CANARY_SECRET"}';
+            const unkeyedSha = createHash('sha256').update(payload, 'utf8').digest('hex');
+
+            const [hmacA1, hmacA2, otherHash] = yield* Effect.gen(
+                /** Compute digests for credentials.create twice and for a non-secret action. */ function* () {
+                    const digest = yield* InputDigest;
+                    const d1 = yield* digest.digest(payload, credentialsCreate.name);
+                    const d2 = yield* digest.digest(payload, credentialsCreate.name);
+                    const dOther = yield* digest.digest(payload, 'settings.set');
+                    return [d1, d2, dOther] as const;
+                }
+            ).pipe(
+                Effect.provide(inputDigestFromConfig),
+                Effect.withConfigProvider(ConfigProvider.fromMap(new Map([['EVENTIVA_INPUT_DIGEST_KEY', keyA]])))
+            );
+
+            const hmacB = yield* Effect.flatMap(
+                InputDigest,
+                /** Compute credentials.create digest under a distinct server HMAC key. */ (digest) =>
+                    digest.digest(payload, credentialsCreate.name)
+            ).pipe(Effect.provide(keyedInputDigest(Redacted.make(keyB))));
+
+            expect(hmacA1).toBe(hmacA2);
+            expect(hmacA1.startsWith('hmac-sha256:v1:')).toBe(true);
+            expect(hmacA1).not.toContain(unkeyedSha);
+            expect(hmacA1).not.toBe(hmacB);
+            expect(otherHash).toBe(unkeyedSha);
+
+            const missingKey = yield* Effect.flatMap(
+                InputDigest,
+                /** Confirm missing EVENTIVA_INPUT_DIGEST_KEY fails closed. */ (digest) =>
+                    digest.digest(payload, credentialsCreate.name)
+            ).pipe(
+                Effect.provide(inputDigestFromConfig),
+                Effect.withConfigProvider(ConfigProvider.fromMap(new Map())),
+                Effect.flip
+            );
+            expect(missingKey).toMatchObject({
+                _tag: 'CredentialUnavailable',
+                reason: 'sealer-unavailable',
+            });
+        }
+    );
+
 describe(
     'built-in AES-256-GCM SecretSealer and keyed HMAC InputDigest',
     /** Verify envelope sealing, AAD binding, fail-closed config handling and keyed HMAC digests. */ () => {
@@ -154,56 +204,7 @@ describe(
 
         it.effect(
             'computes keyed HMAC-SHA256 for credentials.create and standard SHA-256 for other actions',
-            /** Verify key sensitivity, determinism, SHA-256 non-equality and fail-closed config handling. */ () =>
-                Effect.gen(
-                    /** Compare digests across keys, actions and missing config. */ function* () {
-                        const keyA = randomBytes(32).toString('hex');
-                        const keyB = randomBytes(32).toString('hex');
-                        const payload = '{"id":"1","secret":"CANARY_SECRET"}';
-                        const unkeyedSha = createHash('sha256').update(payload, 'utf8').digest('hex');
-
-                        const [hmacA1, hmacA2, otherHash] = yield* Effect.gen(
-                            /** Compute digests for credentials.create twice and for a non-secret action. */ function* () {
-                                const digest = yield* InputDigest;
-                                const d1 = yield* digest.digest(payload, credentialsCreate.name);
-                                const d2 = yield* digest.digest(payload, credentialsCreate.name);
-                                const dOther = yield* digest.digest(payload, 'settings.set');
-                                return [d1, d2, dOther] as const;
-                            }
-                        ).pipe(
-                            Effect.provide(inputDigestFromConfig),
-                            Effect.withConfigProvider(
-                                ConfigProvider.fromMap(new Map([['EVENTIVA_INPUT_DIGEST_KEY', keyA]]))
-                            )
-                        );
-
-                        const hmacB = yield* Effect.flatMap(
-                            InputDigest,
-                            /** Compute credentials.create digest under a distinct server HMAC key. */ (digest) =>
-                                digest.digest(payload, credentialsCreate.name)
-                        ).pipe(Effect.provide(keyedInputDigest(Redacted.make(keyB))));
-
-                        expect(hmacA1).toBe(hmacA2);
-                        expect(hmacA1.startsWith('hmac-sha256:v1:')).toBe(true);
-                        expect(hmacA1).not.toContain(unkeyedSha);
-                        expect(hmacA1).not.toBe(hmacB);
-                        expect(otherHash).toBe(unkeyedSha);
-
-                        const missingKey = yield* Effect.flatMap(
-                            InputDigest,
-                            /** Confirm missing EVENTIVA_INPUT_DIGEST_KEY fails closed. */ (digest) =>
-                                digest.digest(payload, credentialsCreate.name)
-                        ).pipe(
-                            Effect.provide(inputDigestFromConfig),
-                            Effect.withConfigProvider(ConfigProvider.fromMap(new Map())),
-                            Effect.flip
-                        );
-                        expect(missingKey).toMatchObject({
-                            _tag: 'CredentialUnavailable',
-                            reason: 'sealer-unavailable',
-                        });
-                    }
-                )
+            keyedDigestBoundaries
         );
     }
 );

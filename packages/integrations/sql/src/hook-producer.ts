@@ -27,11 +27,12 @@ import {
     HookProducerStatus,
     HookProducerTarget,
 } from '@eventiva/contracts/hook';
+import type { TenantId } from '@eventiva/contracts/ids';
 import { CurrentTenant } from '@eventiva/contracts/storage';
 import { Context, Effect, Layer, Option, Schema } from 'effect';
 import { hookContext } from './hook.ts';
 import type { Dialect } from './migrations.ts';
-import { transactionScope } from './transaction.ts';
+import { type TransactionScope, transactionScope } from './transaction.ts';
 import { uuidV7 } from './values.ts';
 
 /**
@@ -94,6 +95,350 @@ const safe = <A, E, R>(effect: Effect.Effect<A, E | SqlError, R>) =>
         )
     );
 
+/** Refuse any ambient transaction that could swallow a durable intent commit. */
+const outside = Effect.gen(
+    /** Fail with `transaction-active` when a SQL transaction connection is already in scope. */ function* () {
+        if (Option.isSome(yield* Effect.serviceOption(SqlClient.TransactionConnection)))
+            return yield* failure('transaction-active');
+    }
+);
+
+/** The identity and capabilities one producer incarnation captured at layer build. */
+interface Producer {
+    /** The tenant SQL client the journal lives in. */
+    readonly sql: SqlClient.SqlClient;
+    /** The captured tenant every attempt belongs to. */
+    readonly tenant: TenantId;
+    /** The decoded logical runtime name that scopes every attempt. */
+    readonly runtime: string;
+    /** The fresh incarnation id this layer build recorded. */
+    readonly incarnation: string;
+    /** The paired transaction owner shared with the outbox. */
+    readonly owner: TransactionScope;
+    /** The existing paired outbox that stages committed facts. */
+    readonly outbox: HookOutbox['Type'];
+}
+
+/** A retained attempt with its recorded status. */
+interface Retained {
+    /** The decoded attempt body. */
+    readonly attempt: HookProducerAttempt;
+    /** The recorded status. */
+    readonly status: HookProducerStatus;
+}
+
+/**
+ * Serialize tenant facts across incarnations, retaining locks through the paired commit.
+ *
+ * @template A - The work's success value.
+ * @template E - The work's typed failure.
+ * @template R - The work's required services.
+ * @param producer - The captured producer identity and capabilities.
+ * @param effect - The journal work to run while the tenant journal head row is locked.
+ * @returns The work's result once the paired transaction and its staged publication commit.
+ * @fails {HookOutboxFailure} With `transaction-active` inside an ambient transaction, or `unavailable` when the paired storage transaction fails.
+ */
+const atomic = <A, E, R>(producer: Producer, effect: Effect.Effect<A, E, R>) =>
+    Effect.gen(
+        /** Own a standalone transaction so confirmation and publication share one outcome. */ function* () {
+            const { sql, tenant } = producer;
+            // The paired owner prevents an unrelated outer transaction from absorbing this commit.
+            yield* outside;
+            return yield* producer.owner.storage.transaction(
+                Effect.gen(
+                    /** Lock the tenant journal head before staging into the existing feed. */ function* () {
+                        yield* sql`INSERT INTO hook_producer_head (tenant, sequence) VALUES (${tenant}, 0) ON CONFLICT (tenant) DO NOTHING`;
+                        yield* sql`UPDATE hook_producer_head SET sequence = sequence WHERE tenant = ${tenant}`;
+                        return yield* effect;
+                    }
+                )
+            );
+        }
+    ).pipe(
+        Effect.catchTag(
+            'StorageFailure',
+            /**
+             * Hide storage internals while preserving failed atomic publication.
+             *
+             * @returns A failure with the `unavailable` reason.
+             */
+            () => Effect.fail(failure('unavailable'))
+        )
+    );
+
+/**
+ * Read only the captured tenant/logical runtime; validate retained body against its key.
+ *
+ * @param producer - The captured producer identity and capabilities.
+ * @param request - The attempt id, decoded as a UUID.
+ * @returns The retained attempt and its status, or undefined when none exists for this tenant.
+ * @fails {HookOutboxFailure} With `invalid` for a malformed id or row, or `conflict` when the body names another id or tenant.
+ * @fails {HookDenied} With `policy-denied` when the attempt belongs to another logical runtime.
+ */
+const read = (producer: Producer, request: string) =>
+    Effect.gen(
+        /** Decode retained intent only within its captured tenant and logical-runtime boundary. */ function* () {
+            const { sql, tenant } = producer;
+            const id = yield* decode(Schema.UUID, request);
+            const [row] = yield* sql<{
+                body: string;
+                state: string;
+            }>`SELECT body, state FROM hook_producer_attempt WHERE tenant = ${tenant} AND request = ${id}`;
+            if (row === undefined) return undefined;
+            const attempt = yield* decode(Schema.parseJson(HookProducerAttempt), row.body);
+            const status = yield* decode(HookProducerStatus, row.state);
+            if (attempt.id !== id || attempt.tenant !== tenant) return yield* failure('conflict');
+            // Logical-runtime isolation must not disclose another runtime's attempt existence.
+            if (attempt.runtime !== producer.runtime) return yield* new HookDenied({ reason: 'policy-denied' });
+            const retained: Retained = { attempt, status };
+            return retained;
+        }
+    );
+
+/**
+ * Release attempt metadata only after fresh trusted producer authorization.
+ *
+ * @param producer - The captured producer identity and capabilities.
+ * @param request - The attempt id to inspect.
+ * @param operation - The producer operation the policy is asked to authorize.
+ * @returns The retained attempt and its status.
+ * @fails {HookOutboxFailure} With `transaction-active`, `invalid` or `conflict` as for the retained read.
+ * @fails {HookDenied} When the attempt is absent, foreign or not authorized for the operation.
+ */
+const inspect = (producer: Producer, request: string, operation: 'inspect' | 'confirm' | 'reconcile') =>
+    Effect.gen(
+        /** Reauthorize each retained attempt without distinguishing absent and foreign identities. */ function* () {
+            // Reading SQL is not permission to disclose an attempt or assert its outcome.
+            yield* outside;
+            const current = yield* read(producer, request);
+            if (current === undefined) return yield* new HookDenied({ reason: 'policy-denied' });
+            yield* (yield* HookProducerPolicy).authorize(current.attempt, operation);
+            return current;
+        }
+    );
+
+/**
+ * Key the fact a committed attempt publishes, so a readiness generation is published once per incarnation.
+ *
+ * @param projection - The bound observation the fact carries.
+ * @param incarnation - The incarnation that began the attempt.
+ * @param id - The attempt id.
+ * @returns The readiness key for a `platform.ready` projection, otherwise the attempt id.
+ */
+const factKeyOf = (projection: HookProducerBinding['projection'], incarnation: string, id: string) =>
+    projection.kind === 'platform.ready' ? JSON.stringify([incarnation, 'ready', projection.generation]) : id;
+
+/**
+ * Stage the original committed fact into the paired outbox at the next tenant journal sequence.
+ *
+ * @param producer - The captured producer identity and capabilities.
+ * @param attempt - The attempt being committed.
+ * @returns An effect that completes once the fact is staged.
+ * @fails {HookOutboxFailure} With `conflict` when the fact was already committed, or `invalid` for a malformed sequence.
+ */
+const stageCommittedFact = (producer: Producer, attempt: HookProducerAttempt) =>
+    Effect.gen(
+        /** Refuse duplicate facts, then advance the journal head and stage the persisted binding. */ function* () {
+            const { sql, tenant } = producer;
+            const projection = attempt.binding.projection;
+            const factKey = factKeyOf(projection, attempt.incarnation, attempt.id);
+            const duplicate =
+                yield* sql`SELECT request FROM hook_producer_attempt WHERE tenant = ${tenant} AND fact_key = ${factKey} AND state = 'committed'`;
+            if (duplicate.length !== 0) return yield* failure('conflict');
+            const [head] = yield* sql<{
+                sequence: string | number;
+            }>`UPDATE hook_producer_head SET sequence = sequence + 1 WHERE tenant = ${tenant} RETURNING sequence`;
+            const sequence = yield* decode(
+                Schema.NumberFromString.pipe(
+                    Schema.int(),
+                    Schema.positive(),
+                    Schema.lessThanOrEqualTo(Number.MAX_SAFE_INTEGER)
+                ),
+                String(head?.sequence)
+            );
+            // No supplied event/classification fields: the persisted policy binding is authoritative.
+            yield* producer.outbox.stage(
+                {
+                    format: 1,
+                    id: attempt.id,
+                    commit: attempt.id,
+                    tenant,
+                    resource: 'kernel.lifecycle',
+                    resourceId: attempt.incarnation,
+                    purpose: attempt.binding.purpose,
+                    profile: attempt.binding.profile,
+                    operation: attempt.binding.operation,
+                    sequence,
+                    projection,
+                },
+                []
+            );
+        }
+    );
+
+/**
+ * Compare immutable intent under lock, then commit its status and original fact together.
+ *
+ * @param producer - The captured producer identity and capabilities.
+ * @param attempt - The attempt as previously read; it must still match the stored body exactly.
+ * @param next - The status to record.
+ * @returns The status now recorded, which is the existing status when the attempt was already resolved the same way.
+ * @fails {HookOutboxFailure} With `conflict` for a changed attempt, a contradictory resolution or a duplicate committed fact, or `invalid` or `unavailable` from the journal.
+ */
+const settle = (producer: Producer, attempt: HookProducerAttempt, next: HookProducerStatus) =>
+    atomic(
+        producer,
+        Effect.gen(
+            /** Fence stale resolutions and atomically stage only the original committed fact. */ function* () {
+                const current = yield* read(producer, attempt.id);
+                if (current === undefined || JSON.stringify(current.attempt) !== JSON.stringify(attempt))
+                    return yield* failure('conflict');
+                if (current.status !== 'unresolved') {
+                    if (next !== 'unresolved' && next !== current.status) return yield* failure('conflict');
+                    return current.status;
+                }
+                if (next === 'unresolved') return next;
+                if (next === 'committed') yield* stageCommittedFact(producer, attempt);
+                yield* producer.sql`UPDATE hook_producer_attempt SET state = ${next} WHERE tenant = ${producer.tenant} AND request = ${attempt.id}`;
+                return next;
+            }
+        )
+    );
+
+/**
+ * Decide whether the policy's binding projects something other than the requested target.
+ *
+ * @param target - The decoded producer target.
+ * @param projection - The projection the policy bound.
+ * @param incarnation - The incarnation beginning the attempt.
+ * @returns True when the projection does not describe exactly this target.
+ */
+const isForeignProjection = (
+    target: HookProducerTarget,
+    projection: HookProducerBinding['projection'],
+    incarnation: string
+) =>
+    target.kind === 'module.lifecycle'
+        ? projection.kind !== 'module.lifecycle' ||
+          projection.identity.module !== target.module ||
+          projection.operation !== target.operation ||
+          (projection.from === projection.to && target.operation !== 'update')
+        : projection.kind !== 'platform.ready' ||
+          projection.runtimeId !== incarnation ||
+          projection.generation !== target.generation;
+
+/**
+ * Resolve competing admissions under the tenant lock before inserting intent.
+ *
+ * @param producer - The captured producer identity and capabilities.
+ * @param attempt - The decoded attempt to admit.
+ * @returns The attempt, its status and `fresh`, which is true only when this call inserted it.
+ * @fails {HookOutboxFailure} With `conflict` when a different attempt won the race, or `transaction-active`, `invalid` or `unavailable`.
+ */
+const admit = (producer: Producer, attempt: HookProducerAttempt) =>
+    atomic(
+        producer,
+        Effect.gen(
+            /** Recheck freshness under the lock and insert the unresolved intent. */ function* () {
+                const { sql, tenant, incarnation } = producer;
+                const factKey = factKeyOf(attempt.binding.projection, incarnation, attempt.id);
+                // Another admission can win after the preflight read; only the locked recheck decides freshness.
+                const raced = yield* read(producer, attempt.id);
+                if (raced !== undefined) {
+                    if (JSON.stringify(raced.attempt) !== JSON.stringify(attempt)) return yield* failure('conflict');
+                    return { ...raced, fresh: false };
+                }
+                yield* sql`INSERT INTO hook_producer_attempt (tenant, request, incarnation, body, state, fact_key) VALUES (${tenant}, ${attempt.id}, ${incarnation}, ${JSON.stringify(attempt)}, 'unresolved', ${factKey})`;
+                return { attempt, status: 'unresolved' as const, fresh: true };
+            }
+        )
+    );
+
+/**
+ * Only the first durable admission permits callback execution; duplicates never do.
+ *
+ * @param producer - The captured producer identity and capabilities.
+ * @param request - The caller-chosen attempt id, decoded as a UUID.
+ * @param input - The producer target the attempt is for.
+ * @returns The attempt, its status and `fresh`, which is true only for the first durable admission.
+ * @fails {HookOutboxFailure} With `transaction-active`, `invalid`, `conflict` or `unavailable` when admission cannot be recorded.
+ * @fails {HookDenied} When the policy refuses the binding or inspection.
+ */
+const begin = (producer: Producer, request: string, input: HookProducerTarget) =>
+    Effect.gen(
+        /** Bind authoritative intent before granting exactly one first-invocation admission. */ function* () {
+            const { tenant, runtime, incarnation } = producer;
+            // Duplicates retain their original binding instead of reclassifying a prior callback.
+            yield* outside;
+            const id = yield* decode(Schema.UUID, request);
+            const target = yield* decode(HookProducerTarget, input);
+            const policy = yield* HookProducerPolicy;
+            const previous = yield* read(producer, id);
+            if (previous !== undefined) {
+                yield* policy.authorize(previous.attempt, 'inspect');
+                if (JSON.stringify(previous.attempt.target) !== JSON.stringify(target))
+                    return yield* failure('conflict');
+                return { ...previous, fresh: false };
+            }
+            const binding = yield* decode(
+                HookProducerBinding,
+                yield* policy.bind(tenant, runtime, incarnation, target)
+            );
+            if (isForeignProjection(target, binding.projection, incarnation)) return yield* failure('invalid');
+            const attempt = yield* decode(HookProducerAttempt, {
+                id,
+                tenant,
+                runtime,
+                incarnation,
+                target,
+                binding,
+            });
+            return yield* admit(producer, attempt);
+        }
+    );
+
+/**
+ * Only the originating incarnation may directly confirm its mutation owner's result.
+ *
+ * @param producer - The captured producer identity and capabilities.
+ * @param request - The attempt id to confirm.
+ * @returns The recorded status, `committed` once the fact has been staged.
+ * @fails {HookOutboxFailure} With `conflict` when another incarnation began the attempt or the resolution contradicts it, or `transaction-active`, `invalid` or `unavailable`.
+ * @fails {HookDenied} When the attempt is absent, foreign or not authorized for confirmation.
+ */
+const confirm = (producer: Producer, request: string) =>
+    Effect.gen(
+        /** Confirm only this incarnation's mutation-owner evidence, never a predecessor's. */ function* () {
+            const current = yield* inspect(producer, request, 'confirm');
+            // An unfenced restarted process cannot assert that its predecessor's callback committed.
+            if (current.attempt.incarnation !== producer.incarnation) return yield* failure('conflict');
+            return yield* settle(producer, current.attempt, 'committed');
+        }
+    );
+
+/**
+ * Query authoritative status outside SQL, then fence contradictory concurrent decisions.
+ *
+ * @param producer - The captured producer identity and capabilities.
+ * @param request - The attempt id to reconcile.
+ * @returns The recorded status after the policy's authoritative lookup.
+ * @fails {HookOutboxFailure} With `conflict` for a contradictory concurrent resolution, or `transaction-active`, `invalid` or `unavailable`.
+ * @fails {HookDenied} When the attempt is absent, foreign or not authorized for reconciliation.
+ */
+const reconcile = (producer: Producer, request: string) =>
+    Effect.gen(
+        /** Obtain status outside SQL and settle it without invoking the original callback. */ function* () {
+            // Status lookup may perform external IO; never hold the journal lock across it.
+            const current = yield* inspect(producer, request, 'reconcile');
+            if (current.status !== 'unresolved') return current.status;
+            const next = yield* decode(
+                HookProducerStatus,
+                yield* (yield* HookProducerPolicy).reconcile(current.attempt)
+            );
+            return yield* settle(producer, current.attempt, next);
+        }
+    );
+
 /**
  * Explicit trusted-host opt-in, not application bootstrap or a plugin capability.
  * One build persists one NEW incarnation. No callback executes inside a SQL transaction.
@@ -120,12 +465,6 @@ export const hookProducer = (dialect: Dialect, logicalRuntime: string) =>
                         Schema.String.pipe(Schema.pattern(/^[a-z][a-z0-9-]*(\.[a-z0-9-]+)*$/), Schema.maxLength(128)),
                         logicalRuntime
                     );
-                    const outside = Effect.gen(
-                        /** Refuse any ambient transaction that could swallow a durable intent commit. */ function* () {
-                            if (Option.isSome(yield* Effect.serviceOption(SqlClient.TransactionConnection)))
-                                return yield* failure('transaction-active');
-                        }
-                    );
                     yield* outside;
                     const incarnation = yield* uuidV7.pipe(
                         Effect.mapError(
@@ -140,155 +479,7 @@ export const hookProducer = (dialect: Dialect, logicalRuntime: string) =>
                     yield* sql`INSERT INTO hook_runtime (tenant, incarnation, logical_runtime) VALUES (${tenant}, ${incarnation}, ${runtime})`;
                     const owner = yield* transactionScope(dialect, 'hook-foreign-transaction');
                     const outbox = Context.get(yield* hookContext(dialect, owner), HookOutbox);
-                    /**
-                     * Serialize tenant facts across incarnations, retaining locks through the paired commit.
-                     *
-                     * @template A - The work's success value.
-                     * @template E - The work's typed failure.
-                     * @template R - The work's required services.
-                     * @param effect - The journal work to run while the tenant journal head row is locked.
-                     * @returns The work's result once the paired transaction and its staged publication commit.
-                     * @fails {HookOutboxFailure} With `transaction-active` inside an ambient transaction, or `unavailable` when the paired storage transaction fails.
-                     */
-                    const atomic = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
-                        Effect.gen(
-                            /** Own a standalone transaction so confirmation and publication share one outcome. */ function* () {
-                                // The paired owner prevents an unrelated outer transaction from absorbing this commit.
-                                yield* outside;
-                                return yield* owner.storage.transaction(
-                                    Effect.gen(
-                                        /** Lock the tenant journal head before staging into the existing feed. */ function* () {
-                                            yield* sql`INSERT INTO hook_producer_head (tenant, sequence) VALUES (${tenant}, 0) ON CONFLICT (tenant) DO NOTHING`;
-                                            yield* sql`UPDATE hook_producer_head SET sequence = sequence WHERE tenant = ${tenant}`;
-                                            return yield* effect;
-                                        }
-                                    )
-                                );
-                            }
-                        ).pipe(
-                            Effect.catchTag(
-                                'StorageFailure',
-                                /**
-                                 * Hide storage internals while preserving failed atomic publication.
-                                 *
-                                 * @returns A failure with the `unavailable` reason.
-                                 */
-                                () => Effect.fail(failure('unavailable'))
-                            )
-                        );
-                    /**
-                     * Read only the captured tenant/logical runtime; validate retained body against its key.
-                     *
-                     * @param request - The attempt id, decoded as a UUID.
-                     * @returns The retained attempt and its status, or undefined when none exists for this tenant.
-                     * @fails {HookOutboxFailure} With `invalid` for a malformed id or row, or `conflict` when the body names another id or tenant.
-                     * @fails {HookDenied} With `policy-denied` when the attempt belongs to another logical runtime.
-                     */
-                    const read = (request: string) =>
-                        Effect.gen(
-                            /** Decode retained intent only within its captured tenant and logical-runtime boundary. */ function* () {
-                                const id = yield* decode(Schema.UUID, request);
-                                const [row] = yield* sql<{
-                                    body: string;
-                                    state: string;
-                                }>`SELECT body, state FROM hook_producer_attempt WHERE tenant = ${tenant} AND request = ${id}`;
-                                if (row === undefined) return undefined;
-                                const attempt = yield* decode(Schema.parseJson(HookProducerAttempt), row.body);
-                                const status = yield* decode(HookProducerStatus, row.state);
-                                if (attempt.id !== id || attempt.tenant !== tenant) return yield* failure('conflict');
-                                // Logical-runtime isolation must not disclose another runtime's attempt existence.
-                                if (attempt.runtime !== runtime)
-                                    return yield* new HookDenied({ reason: 'policy-denied' });
-                                return { attempt, status };
-                            }
-                        );
-                    /**
-                     * Release attempt metadata only after fresh trusted producer authorization.
-                     *
-                     * @param request - The attempt id to inspect.
-                     * @param operation - The producer operation the policy is asked to authorize.
-                     * @returns The retained attempt and its status.
-                     * @fails {HookOutboxFailure} With `transaction-active`, `invalid` or `conflict` as for the retained read.
-                     * @fails {HookDenied} When the attempt is absent, foreign or not authorized for the operation.
-                     */
-                    const inspect = (request: string, operation: 'inspect' | 'confirm' | 'reconcile') =>
-                        Effect.gen(
-                            /** Reauthorize each retained attempt without distinguishing absent and foreign identities. */ function* () {
-                                // Reading SQL is not permission to disclose an attempt or assert its outcome.
-                                yield* outside;
-                                const current = yield* read(request);
-                                if (current === undefined) return yield* new HookDenied({ reason: 'policy-denied' });
-                                yield* (yield* HookProducerPolicy).authorize(current.attempt, operation);
-                                return current;
-                            }
-                        );
-                    /**
-                     * Compare immutable intent under lock, then commit its status and original fact together.
-                     *
-                     * @param attempt - The attempt as previously read; it must still match the stored body exactly.
-                     * @param next - The status to record.
-                     * @returns The status now recorded, which is the existing status when the attempt was already resolved the same way.
-                     * @fails {HookOutboxFailure} With `conflict` for a changed attempt, a contradictory resolution or a duplicate committed fact, or `invalid` or `unavailable` from the journal.
-                     */
-                    const settle = (attempt: HookProducerAttempt, next: HookProducerStatus) =>
-                        atomic(
-                            Effect.gen(
-                                /** Fence stale resolutions and atomically stage only the original committed fact. */ function* () {
-                                    const current = yield* read(attempt.id);
-                                    if (
-                                        current === undefined ||
-                                        JSON.stringify(current.attempt) !== JSON.stringify(attempt)
-                                    )
-                                        return yield* failure('conflict');
-                                    if (current.status !== 'unresolved') {
-                                        if (next !== 'unresolved' && next !== current.status)
-                                            return yield* failure('conflict');
-                                        return current.status;
-                                    }
-                                    if (next === 'unresolved') return next;
-                                    if (next === 'committed') {
-                                        const projection = attempt.binding.projection;
-                                        const factKey =
-                                            projection.kind === 'platform.ready'
-                                                ? JSON.stringify([attempt.incarnation, 'ready', projection.generation])
-                                                : attempt.id;
-                                        const duplicate =
-                                            yield* sql`SELECT request FROM hook_producer_attempt WHERE tenant = ${tenant} AND fact_key = ${factKey} AND state = 'committed'`;
-                                        if (duplicate.length !== 0) return yield* failure('conflict');
-                                        const [head] = yield* sql<{
-                                            sequence: string | number;
-                                        }>`UPDATE hook_producer_head SET sequence = sequence + 1 WHERE tenant = ${tenant} RETURNING sequence`;
-                                        const sequence = yield* decode(
-                                            Schema.NumberFromString.pipe(
-                                                Schema.int(),
-                                                Schema.positive(),
-                                                Schema.lessThanOrEqualTo(Number.MAX_SAFE_INTEGER)
-                                            ),
-                                            String(head?.sequence)
-                                        );
-                                        // No supplied event/classification fields: the persisted policy binding is authoritative.
-                                        yield* outbox.stage(
-                                            {
-                                                format: 1,
-                                                id: attempt.id,
-                                                commit: attempt.id,
-                                                tenant,
-                                                resource: 'kernel.lifecycle',
-                                                resourceId: attempt.incarnation,
-                                                purpose: attempt.binding.purpose,
-                                                profile: attempt.binding.profile,
-                                                operation: attempt.binding.operation,
-                                                sequence,
-                                                projection,
-                                            },
-                                            []
-                                        );
-                                    }
-                                    yield* sql`UPDATE hook_producer_attempt SET state = ${next} WHERE tenant = ${tenant} AND request = ${attempt.id}`;
-                                    return next;
-                                }
-                            )
-                        );
+                    const producer: Producer = { sql, tenant, runtime, incarnation, owner, outbox };
                     return HookProducer.of({
                         runtime: { logical: runtime, incarnation },
                         /**
@@ -300,68 +491,7 @@ export const hookProducer = (dialect: Dialect, logicalRuntime: string) =>
                          * @fails {HookOutboxFailure} With `transaction-active`, `invalid`, `conflict` or `unavailable` when admission cannot be recorded.
                          * @fails {HookDenied} When the policy refuses the binding or inspection.
                          */
-                        begin: (request, input) =>
-                            safe(
-                                Effect.gen(
-                                    /** Bind authoritative intent before granting exactly one first-invocation admission. */ function* () {
-                                        // Duplicates retain their original binding instead of reclassifying a prior callback.
-                                        yield* outside;
-                                        const id = yield* decode(Schema.UUID, request);
-                                        const target = yield* decode(HookProducerTarget, input);
-                                        const policy = yield* HookProducerPolicy;
-                                        const previous = yield* read(id);
-                                        if (previous !== undefined) {
-                                            yield* policy.authorize(previous.attempt, 'inspect');
-                                            if (JSON.stringify(previous.attempt.target) !== JSON.stringify(target))
-                                                return yield* failure('conflict');
-                                            return { ...previous, fresh: false };
-                                        }
-                                        const binding = yield* decode(
-                                            HookProducerBinding,
-                                            yield* policy.bind(tenant, runtime, incarnation, target)
-                                        );
-                                        const projection = binding.projection;
-                                        if (
-                                            target.kind === 'module.lifecycle'
-                                                ? projection.kind !== 'module.lifecycle' ||
-                                                  projection.identity.module !== target.module ||
-                                                  projection.operation !== target.operation ||
-                                                  (projection.from === projection.to && target.operation !== 'update')
-                                                : projection.kind !== 'platform.ready' ||
-                                                  projection.runtimeId !== incarnation ||
-                                                  projection.generation !== target.generation
-                                        )
-                                            return yield* failure('invalid');
-                                        const attempt = yield* decode(HookProducerAttempt, {
-                                            id,
-                                            tenant,
-                                            runtime,
-                                            incarnation,
-                                            target,
-                                            binding,
-                                        });
-                                        const factKey =
-                                            projection.kind === 'platform.ready'
-                                                ? JSON.stringify([incarnation, 'ready', projection.generation])
-                                                : id;
-                                        return yield* atomic(
-                                            Effect.gen(
-                                                /** Resolve competing admissions under the tenant lock before inserting intent. */ function* () {
-                                                    // Another admission can win after the preflight read; only the locked recheck decides freshness.
-                                                    const raced = yield* read(id);
-                                                    if (raced !== undefined) {
-                                                        if (JSON.stringify(raced.attempt) !== JSON.stringify(attempt))
-                                                            return yield* failure('conflict');
-                                                        return { ...raced, fresh: false };
-                                                    }
-                                                    yield* sql`INSERT INTO hook_producer_attempt (tenant, request, incarnation, body, state, fact_key) VALUES (${tenant}, ${id}, ${incarnation}, ${JSON.stringify(attempt)}, 'unresolved', ${factKey})`;
-                                                    return { attempt, status: 'unresolved' as const, fresh: true };
-                                                }
-                                            )
-                                        );
-                                    }
-                                )
-                            ),
+                        begin: (request, input) => safe(begin(producer, request, input)),
                         /**
                          * Read status without issuing or inferring any operation outcome.
                          *
@@ -370,7 +500,7 @@ export const hookProducer = (dialect: Dialect, logicalRuntime: string) =>
                          * @fails {HookOutboxFailure} With `transaction-active`, `invalid`, `conflict` or `unavailable` when the attempt cannot be read.
                          * @fails {HookDenied} When the attempt is absent, foreign or not authorized.
                          */
-                        inspect: (request) => safe(inspect(request, 'inspect')),
+                        inspect: (request) => safe(inspect(producer, request, 'inspect')),
                         /**
                          * Only the originating incarnation may directly confirm its mutation owner's result.
                          *
@@ -379,18 +509,7 @@ export const hookProducer = (dialect: Dialect, logicalRuntime: string) =>
                          * @fails {HookOutboxFailure} With `conflict` when another incarnation began the attempt or the resolution contradicts it, or `transaction-active`, `invalid` or `unavailable`.
                          * @fails {HookDenied} When the attempt is absent, foreign or not authorized for confirmation.
                          */
-                        confirm: (request) =>
-                            safe(
-                                Effect.gen(
-                                    /** Confirm only this incarnation's mutation-owner evidence, never a predecessor's. */ function* () {
-                                        const current = yield* inspect(request, 'confirm');
-                                        // An unfenced restarted process cannot assert that its predecessor's callback committed.
-                                        if (current.attempt.incarnation !== incarnation)
-                                            return yield* failure('conflict');
-                                        return yield* settle(current.attempt, 'committed');
-                                    }
-                                )
-                            ),
+                        confirm: (request) => safe(confirm(producer, request)),
                         /**
                          * Query authoritative status outside SQL, then fence contradictory concurrent decisions.
                          *
@@ -399,21 +518,7 @@ export const hookProducer = (dialect: Dialect, logicalRuntime: string) =>
                          * @fails {HookOutboxFailure} With `conflict` for a contradictory concurrent resolution, or `transaction-active`, `invalid` or `unavailable`.
                          * @fails {HookDenied} When the attempt is absent, foreign or not authorized for reconciliation.
                          */
-                        reconcile: (request) =>
-                            safe(
-                                Effect.gen(
-                                    /** Obtain status outside SQL and settle it without invoking the original callback. */ function* () {
-                                        // Status lookup may perform external IO; never hold the journal lock across it.
-                                        const current = yield* inspect(request, 'reconcile');
-                                        if (current.status !== 'unresolved') return current.status;
-                                        const next = yield* decode(
-                                            HookProducerStatus,
-                                            yield* (yield* HookProducerPolicy).reconcile(current.attempt)
-                                        );
-                                        return yield* settle(current.attempt, next);
-                                    }
-                                )
-                            ),
+                        reconcile: (request) => safe(reconcile(producer, request)),
                     });
                 }
             )

@@ -24,7 +24,7 @@ import { pathToFileURL } from 'node:url';
 
 const runner = pathToFileURL(join(import.meta.dirname, 'processes.mjs')).href;
 
-test('concurrent gate commands all run, replay output in order and report every failure', /** Run the runner in a child so its replayed output can be read back. */ () => {
+await test('concurrent gate commands all run, replay output in order and report every failure', /** Run the runner in a child so its replayed output can be read back. */ () => {
     const directory = mkdtempSync(join(tmpdir(), 'eventiva-processes-'));
     try {
         const script = `

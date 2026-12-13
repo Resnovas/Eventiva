@@ -137,11 +137,11 @@ function parseContract() {
     assert.deepEqual(inspectStructure('declare function onlyType(): void;').functions, []);
 }
 
-test(
+await test(
     'pure/internal/generated functions stay blocked rather than exempt or covered by a fake wrapper',
     inventoryContract
 );
-test('changed body requires an attached record while untouched control remains untouched', changeContract);
-test('variable and nested-arrow attachment works, but parent prose cannot cover a child', attachmentContract);
-test('prose lookalikes, invalid dates, duplicate tags and unsafe references cannot pass', invalidRecordContract);
-test('syntax failures block comparison and bodyless declarations do not invent functions', parseContract);
+await test('changed body requires an attached record while untouched control remains untouched', changeContract);
+await test('variable and nested-arrow attachment works, but parent prose cannot cover a child', attachmentContract);
+await test('prose lookalikes, invalid dates, duplicate tags and unsafe references cannot pass', invalidRecordContract);
+await test('syntax failures block comparison and bodyless declarations do not invent functions', parseContract);

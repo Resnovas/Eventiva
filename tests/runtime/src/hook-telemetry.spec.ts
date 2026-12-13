@@ -91,7 +91,7 @@ const outcomes = [
     'settled',
 ];
 
-for (const scenario of [
+const scenarios = [
     'delivered',
     'retry',
     'exhausted',
@@ -105,7 +105,316 @@ for (const scenario of [
     'release-interrupted',
     'defect',
     'settlement-failed',
-] as const) {
+] as const;
+/** One worker outcome scenario exercised end to end. */
+type Scenario = (typeof scenarios)[number];
+/** Per-scenario adapter state observed independently of emitted telemetry. */
+type WorkerProbe = {
+    readonly scenario: Scenario;
+    readonly calls: Ref.Ref<ReadonlyArray<string>>;
+    readonly settlements: Ref.Ref<ReadonlyArray<HookSettlement>>;
+    readonly blocked: Effect.Effect<never>;
+};
+
+/**
+ * Choose the release policy behaviour for a scenario: denial, a blocked phase or success.
+ *
+ * @param scenario - The outcome scenario under test.
+ * @param blocked - The effect that signals phase entry and never completes.
+ * @returns The effect the release policy runs after recording its entry.
+ */
+const releaseBehaviour = (scenario: Scenario, blocked: Effect.Effect<never>) =>
+    scenario === 'denied'
+        ? Effect.fail(new HookDenied({ reason: 'policy-denied' }))
+        : scenario === 'release-timeout' || scenario === 'release-interrupted'
+          ? blocked
+          : Effect.void;
+
+/**
+ * Choose the observer behaviour for a scenario: a typed failure, a blocked phase, a defect or success.
+ *
+ * @param scenario - The outcome scenario under test.
+ * @param blocked - The effect that signals phase entry and never completes.
+ * @returns The effect the sink runs after recording delivery entry.
+ */
+const deliverBehaviour = (scenario: Scenario, blocked: Effect.Effect<never>) =>
+    scenario === 'retry' || scenario === 'exhausted'
+        ? Effect.fail(new HookObserverFailure())
+        : scenario === 'timeout' || scenario === 'interrupted'
+          ? blocked
+          : scenario === 'defect'
+            ? Effect.dieMessage('SECRET_WORKER_CAUSE')
+            : Effect.void;
+
+/**
+ * Compose the real dispatcher over recording outbox, release policy, sink and flag adapters.
+ *
+ * @param probe - The scenario and the refs that observe adapter entry and acknowledged settlements.
+ * @returns The dispatcher layer for one scenario.
+ */
+const workerLayer = ({ scenario, calls, settlements, blocked }: WorkerProbe) => {
+    /** Observe actual adapter entry order independently of the tracing implementation. */
+    const recordCall = (name: string) =>
+        Ref.update(calls, /** Append the entered protocol phase without deduplication. */ (all) => [...all, name]);
+    return HookDispatcherLive.pipe(
+        Layer.provide(
+            Layer.mergeAll(
+                Layer.succeed(HookOutbox, {
+                    /** Accept unused staging calls; this fixture starts with a predetermined lease. */
+                    stage: () => Effect.void,
+                    /** Supply an empty queue or selected attempt after recording claim admission. */
+                    claim: () =>
+                        recordCall('claim').pipe(
+                            Effect.as(scenario === 'empty' ? undefined : claim(scenario === 'exhausted' ? 2 : 1))
+                        ),
+                    /** Observe lease settlement and optionally simulate a lost durable acknowledgement. */
+                    settle: (leased, settlement) =>
+                        Effect.gen(
+                            /** Validate exact lease ownership before recording only acknowledged settlements. */ function* () {
+                                // Failed acknowledgement must not appear in the successful settlement history.
+                                expect(leased).toEqual(claim(scenario === 'exhausted' ? 2 : 1));
+                                yield* recordCall('settle');
+                                if (scenario === 'settlement-failed')
+                                    return yield* new HookOutboxFailure({ reason: 'lease-lost' });
+                                yield* Ref.update(
+                                    settlements,
+                                    /** Preserve acknowledged settlements for comparison with worker outcomes. */ (
+                                        all
+                                    ) => [...all, settlement]
+                                );
+                            }
+                        ),
+                }),
+                Layer.succeed(HookReleasePolicy, {
+                    /** Model release denial or a blocked policy phase independently from observer delivery. */
+                    authorize: () => recordCall('release').pipe(Effect.zipRight(releaseBehaviour(scenario, blocked))),
+                }),
+                Layer.succeed(HookSink, {
+                    /** Inject the selected observer failure, defect or wait after recording delivery entry. */
+                    deliver: () => recordCall('deliver').pipe(Effect.zipRight(deliverBehaviour(scenario, blocked))),
+                }),
+                Layer.succeed(Flags, {
+                    /** Enable the worker except in the explicit disabled scenario. */
+                    evaluate: (flag) =>
+                        Effect.succeed({
+                            flag: flag.key,
+                            value: scenario !== 'disabled',
+                            reason: 'TEST',
+                            fallback: false,
+                        }),
+                })
+            )
+        )
+    );
+};
+
+/**
+ * Name the outcome a completed dispatch reports, before interruption or acknowledgement loss are considered.
+ *
+ * @param scenario - The outcome scenario under test.
+ * @returns The expected dispatch outcome.
+ */
+const dispatchOutcome = (scenario: Scenario) =>
+    scenario === 'exhausted' || scenario === 'denied' || scenario === 'release-timeout'
+        ? 'dead-letter'
+        : scenario === 'timeout' || scenario === 'defect'
+          ? 'retry'
+          : scenario;
+
+/**
+ * Assert the dispatch exit: interruption, lost acknowledgement or the scenario's settled outcome.
+ *
+ * @param scenario - The outcome scenario under test.
+ * @param result - The exit of the dispatch fiber.
+ */
+const expectDispatchResult = (scenario: Scenario, result: Exit.Exit<unknown, unknown>) => {
+    if (scenario === 'interrupted' || scenario === 'release-interrupted') {
+        expect(Exit.isFailure(result) && Cause.isInterruptedOnly(result.cause)).toBe(true);
+    } else if (scenario === 'settlement-failed') {
+        expect(result).toEqual(Exit.fail(new HookOutboxFailure({ reason: 'lease-lost' })));
+    } else {
+        expect(result).toEqual(Exit.succeed(dispatchOutcome(scenario)));
+    }
+};
+
+/**
+ * Drive dispatch to completion, interruption or virtual timeout before flushing spans.
+ *
+ * @param scenario - The outcome scenario under test.
+ * @param worker - The dispatcher layer composed for this scenario.
+ * @param started - Completed when a blocked phase is entered.
+ * @returns An effect that asserts the dispatch exit and flushes telemetry.
+ */
+const driveDispatch = (scenario: Scenario, worker: ReturnType<typeof workerLayer>, started: Deferred.Deferred<void>) =>
+    Effect.gen(
+        /** Drive dispatch to completion, interruption or virtual timeout before flushing spans. */ function* () {
+            // Await actual phase entry before advancing time or interrupting, avoiding scheduler-dependent assertions.
+            const dispatcher = Context.get(yield* Layer.build(worker), HookDispatcher);
+            const handle = yield* dispatcher.register(declaration);
+            if (scenario === 'unloaded') yield* handle.drain;
+            const fiber = yield* Effect.fork(handle.dispatch);
+            if (scenario === 'timeout' || scenario === 'release-timeout') {
+                yield* Deferred.await(started);
+                yield* TestClock.adjust(100);
+            }
+            const result =
+                scenario === 'interrupted' || scenario === 'release-interrupted'
+                    ? yield* Deferred.await(started).pipe(Effect.zipRight(Fiber.interrupt(fiber)))
+                    : yield* Fiber.await(fiber);
+            expectDispatchResult(scenario, result);
+            yield* (yield* TelemetryControl).flush;
+        }
+    );
+
+/**
+ * List the settlements a scenario must acknowledge; refused, empty and unacknowledged work records none.
+ *
+ * @param scenario - The outcome scenario under test.
+ * @returns The expected acknowledged settlements in order.
+ */
+const expectedSettlements = (scenario: Scenario): ReadonlyArray<object> => {
+    if (['disabled', 'empty', 'unloaded', 'settlement-failed'].includes(scenario)) return [];
+    if (['retry', 'timeout', 'interrupted', 'defect'].includes(scenario))
+        return [{ state: 'retry', availableAt: scenario === 'timeout' ? 110 : 10 }];
+    if (['denied', 'release-timeout', 'release-interrupted'].includes(scenario))
+        return [{ state: 'dead-letter', reason: 'denied' }];
+    if (scenario === 'exhausted') return [{ state: 'dead-letter', reason: 'exhausted' }];
+    return [{ state: 'delivered' }];
+};
+
+/**
+ * List the adapter phases a scenario must enter, in order.
+ *
+ * @param scenario - The outcome scenario under test.
+ * @returns The expected protocol phase names.
+ */
+const expectedOrder = (scenario: Scenario) =>
+    ['disabled', 'unloaded'].includes(scenario)
+        ? []
+        : scenario === 'empty'
+          ? ['claim']
+          : ['denied', 'release-timeout', 'release-interrupted'].includes(scenario)
+            ? ['claim', 'release', 'settle']
+            : ['claim', 'release', 'deliver', 'settle'];
+
+/**
+ * Read the outcome attribute of the first span with a phase code.
+ *
+ * @param spans - The emitted spans in completion order.
+ * @param code - The phase code to locate; absent phases yield undefined.
+ * @returns The span's outcome attribute, or undefined when the phase never ran.
+ */
+const phaseOutcome = (spans: ReadonlyArray<TelemetryRecord>, code: string) =>
+    spans.find(/** Locate the phase span without assuming every scenario enters it. */ (entry) => entry.code === code)
+        ?.attributes['eventiva.hook.outcome'];
+
+/**
+ * Name the claim span outcome, absent when the worker is disabled or unloaded.
+ *
+ * @param scenario - The outcome scenario under test.
+ * @returns The expected claim outcome.
+ */
+const claimOutcome = (scenario: Scenario) =>
+    ['disabled', 'unloaded'].includes(scenario) ? undefined : scenario === 'empty' ? 'empty' : 'claimed';
+
+/**
+ * Name the settlement span outcome, including a failed durable acknowledgement.
+ *
+ * @param scenario - The outcome scenario under test.
+ * @returns The expected settlement outcome.
+ */
+const settleOutcome = (scenario: Scenario) =>
+    ['disabled', 'unloaded', 'empty'].includes(scenario)
+        ? undefined
+        : scenario === 'settlement-failed'
+          ? 'failed'
+          : 'settled';
+
+/**
+ * Name the release span outcome, absent when admission or claiming short-circuits.
+ *
+ * @param scenario - The outcome scenario under test.
+ * @returns The expected release outcome.
+ */
+const releaseOutcome = (scenario: Scenario) =>
+    ['disabled', 'unloaded', 'empty'].includes(scenario)
+        ? undefined
+        : scenario === 'release-timeout'
+          ? 'timeout'
+          : scenario === 'release-interrupted'
+            ? 'interrupted'
+            : scenario === 'denied'
+              ? 'failed'
+              : 'succeeded';
+
+/**
+ * Name the delivery span outcome, present only when release allowed observer entry.
+ *
+ * @param scenario - The outcome scenario under test.
+ * @returns The expected delivery outcome.
+ */
+const deliverOutcome = (scenario: Scenario) =>
+    ['disabled', 'unloaded', 'empty', 'denied', 'release-timeout', 'release-interrupted'].includes(scenario)
+        ? undefined
+        : scenario === 'timeout'
+          ? 'timeout'
+          : scenario === 'interrupted'
+            ? 'interrupted'
+            : ['retry', 'exhausted', 'defect'].includes(scenario)
+              ? 'failed'
+              : 'succeeded';
+
+/**
+ * Assert every span shares the dispatch trace, parents to its root and carries only the bounded outcome attribute.
+ *
+ * @param spans - The emitted spans in completion order.
+ * @param order - The adapter phases independently observed for this scenario.
+ */
+const expectSpanShape = (spans: ReadonlyArray<TelemetryRecord>, order: ReadonlyArray<string>) => {
+    expect(spans.map(/** Compare emitted phase codes in completion order. */ (entry) => entry.code)).toEqual([
+        ...order.map(
+            /** Derive expected span codes from independently observed adapter calls. */ (name) => `hook.${name}`
+        ),
+        'hook.dispatch',
+    ]);
+    const root = spans.at(-1);
+    for (const span of spans) {
+        expect(span.signal).toBe('span');
+        expect(span.traceId).toBe(root?.traceId);
+        if (span !== root) expect(span.parentSpanId).toBe(root?.spanId);
+        expect(Object.keys(span.attributes)).toEqual(['eventiva.hook.outcome']);
+        expect(outcomes).toContain(span.attributes['eventiva.hook.outcome']);
+    }
+};
+
+/**
+ * Assert each phase span, the root span and any timed-out phase report the scenario's outcome.
+ *
+ * @param scenario - The outcome scenario under test.
+ * @param spans - The emitted spans in completion order.
+ */
+const expectPhaseOutcomes = (scenario: Scenario, spans: ReadonlyArray<TelemetryRecord>) => {
+    expect(phaseOutcome(spans, 'hook.claim')).toBe(claimOutcome(scenario));
+    expect(phaseOutcome(spans, 'hook.release')).toBe(releaseOutcome(scenario));
+    expect(phaseOutcome(spans, 'hook.deliver')).toBe(deliverOutcome(scenario));
+    expect(phaseOutcome(spans, 'hook.settle')).toBe(settleOutcome(scenario));
+    expect(spans.at(-1)?.attributes['eventiva.hook.outcome']).toBe(
+        scenario === 'interrupted' || scenario === 'release-interrupted'
+            ? 'interrupted'
+            : scenario === 'settlement-failed'
+              ? 'failed'
+              : dispatchOutcome(scenario)
+    );
+    if (scenario === 'timeout' || scenario === 'release-timeout')
+        expect(
+            spans.find(
+                /** Select the phase deliberately blocked for the virtual timeout measurement. */ (entry) =>
+                    entry.code === (scenario === 'timeout' ? 'hook.deliver' : 'hook.release')
+            )
+        ).toMatchObject({ durationMs: 100, attributes: { 'eventiva.hook.outcome': 'timeout' } });
+};
+
+for (const scenario of scenarios) {
     it.scoped(
         `emits real bounded worker spans and preserves ${scenario} settlement`,
         /** Supply isolated scoped worker and telemetry state for this outcome scenario. */ () =>
@@ -118,7 +427,7 @@ for (const scenario of [
                     const started = yield* Deferred.make<void>();
                     const telemetry = telemetryLayer({
                         messages,
-                        attributes: { 'eventiva.hook.outcome': outcomes }
+                        attributes: { 'eventiva.hook.outcome': outcomes },
                     }).pipe(
                         Layer.provide(
                             Layer.succeed(TelemetrySink, {
@@ -128,7 +437,7 @@ for (const scenario of [
                                         records,
                                         /** Retain every emitted record without rewriting its attributes. */ (all) => [
                                             ...all,
-                                            record
+                                            record,
                                         ]
                                     ),
                                 flush: Effect.void,
@@ -136,233 +445,14 @@ for (const scenario of [
                         )
                     );
                     const blocked = Deferred.succeed(started, undefined).pipe(Effect.zipRight(Effect.never));
-                    /** Observe actual adapter entry order independently of the tracing implementation. */
-                    const recordCall = (name: string) =>
-                        Ref.update(
-                            calls,
-                            /** Append the entered protocol phase without deduplication. */ (all) => [...all, name]
-                        );
-                    const worker = HookDispatcherLive.pipe(
-                        Layer.provide(
-                            Layer.mergeAll(
-                                Layer.succeed(HookOutbox, {
-                                    /** Accept unused staging calls; this fixture starts with a predetermined lease. */
-                                    stage: () => Effect.void,
-                                    /** Supply an empty queue or selected attempt after recording claim admission. */
-                                    claim: () =>
-                                        recordCall('claim').pipe(
-                                            Effect.as(
-                                                scenario === 'empty'
-                                                    ? undefined
-                                                    : claim(scenario === 'exhausted' ? 2 : 1)
-                                            )
-                                        ),
-                                    /** Observe lease settlement and optionally simulate a lost durable acknowledgement. */
-                                    settle: (leased, settlement) =>
-                                        Effect.gen(
-                                            /** Validate exact lease ownership before recording only acknowledged settlements. */ function* () {
-                                                // Failed acknowledgement must not appear in the successful settlement history.
-                                                expect(leased).toEqual(claim(scenario === 'exhausted' ? 2 : 1));
-                                                yield* recordCall('settle');
-                                                if (scenario === 'settlement-failed')
-                                                    return yield* new HookOutboxFailure({ reason: 'lease-lost' });
-                                                yield* Ref.update(
-                                                    settlements,
-                                                    /** Preserve acknowledged settlements for comparison with worker outcomes. */ (
-                                                        all
-                                                    ) => [...all, settlement]
-                                                );
-                                            }
-                                        ),
-                                }),
-                                Layer.succeed(HookReleasePolicy, {
-                                    /** Model release denial or a blocked policy phase independently from observer delivery. */
-                                    authorize: () =>
-                                        recordCall('release').pipe(
-                                            Effect.zipRight(
-                                                scenario === 'denied'
-                                                    ? Effect.fail(new HookDenied({ reason: 'policy-denied' }))
-                                                    : scenario === 'release-timeout' ||
-                                                        scenario === 'release-interrupted'
-                                                      ? blocked
-                                                      : Effect.void
-                                            )
-                                        ),
-                                }),
-                                Layer.succeed(HookSink, {
-                                    /** Inject the selected observer failure, defect or wait after recording delivery entry. */
-                                    deliver: () =>
-                                        recordCall('deliver').pipe(
-                                            Effect.zipRight(
-                                                scenario === 'retry' || scenario === 'exhausted'
-                                                    ? Effect.fail(new HookObserverFailure())
-                                                    : scenario === 'timeout' || scenario === 'interrupted'
-                                                      ? blocked
-                                                      : scenario === 'defect'
-                                                        ? Effect.dieMessage('SECRET_WORKER_CAUSE')
-                                                        : Effect.void
-                                            )
-                                        ),
-                                }),
-                                Layer.succeed(Flags, {
-                                    /** Enable the worker except in the explicit disabled scenario. */
-                                    evaluate: (flag) =>
-                                        Effect.succeed({
-                                            flag: flag.key,
-                                            value: scenario !== 'disabled',
-                                            reason: 'TEST',
-                                            fallback: false,
-                                        }),
-                                })
-                            )
-                        )
-                    );
-                    yield* Effect.gen(
-                        /** Drive dispatch to completion, interruption or virtual timeout before flushing spans. */ function* () {
-                            // Await actual phase entry before advancing time or interrupting, avoiding scheduler-dependent assertions.
-                            const dispatcher = Context.get(yield* Layer.build(worker), HookDispatcher);
-                            const handle = yield* dispatcher.register(declaration);
-                            if (scenario === 'unloaded') yield* handle.drain;
-                            const fiber = yield* Effect.fork(handle.dispatch);
-                            if (scenario === 'timeout' || scenario === 'release-timeout') {
-                                yield* Deferred.await(started);
-                                yield* TestClock.adjust(100);
-                            }
-                            const result =
-                                scenario === 'interrupted' || scenario === 'release-interrupted'
-                                    ? yield* Deferred.await(started).pipe(Effect.zipRight(Fiber.interrupt(fiber)))
-                                    : yield* Fiber.await(fiber);
-                            if (scenario === 'interrupted' || scenario === 'release-interrupted') {
-                                expect(Exit.isFailure(result) && Cause.isInterruptedOnly(result.cause)).toBe(true);
-                            } else if (scenario === 'settlement-failed') {
-                                expect(result).toEqual(Exit.fail(new HookOutboxFailure({ reason: 'lease-lost' })));
-                            } else {
-                                const expected =
-                                    scenario === 'exhausted' || scenario === 'denied' || scenario === 'release-timeout'
-                                        ? 'dead-letter'
-                                        : scenario === 'timeout' || scenario === 'defect'
-                                          ? 'retry'
-                                          : scenario;
-                                expect(result).toEqual(Exit.succeed(expected));
-                            }
-                            yield* (yield* TelemetryControl).flush;
-                        }
-                    ).pipe(Effect.provide(telemetry));
-                    const settled = yield* Ref.get(settlements);
-                    if (['disabled', 'empty', 'unloaded', 'settlement-failed'].includes(scenario))
-                        expect(settled).toEqual([]);
-                    else if (['retry', 'timeout', 'interrupted', 'defect'].includes(scenario))
-                        expect(settled).toEqual([{ state: 'retry', availableAt: scenario === 'timeout' ? 110 : 10 }]);
-                    else if (['denied', 'release-timeout', 'release-interrupted'].includes(scenario))
-                        expect(settled).toEqual([{ state: 'dead-letter', reason: 'denied' }]);
-                    else if (scenario === 'exhausted')
-                        expect(settled).toEqual([{ state: 'dead-letter', reason: 'exhausted' }]);
-                    else expect(settled).toEqual([{ state: 'delivered' }]);
+                    const worker = workerLayer({ scenario, calls, settlements, blocked });
+                    yield* driveDispatch(scenario, worker, started).pipe(Effect.provide(telemetry));
+                    expect(yield* Ref.get(settlements)).toEqual(expectedSettlements(scenario));
                     const spans = yield* Ref.get(records);
                     const order = yield* Ref.get(calls);
-                    expect(order).toEqual(
-                        ['disabled', 'unloaded'].includes(scenario)
-                            ? []
-                            : scenario === 'empty'
-                              ? ['claim']
-                              : ['denied', 'release-timeout', 'release-interrupted'].includes(scenario)
-                                ? ['claim', 'release', 'settle']
-                                : ['claim', 'release', 'deliver', 'settle']
-                    );
-                    expect(
-                        spans.map(/** Compare emitted phase codes in completion order. */ (entry) => entry.code)
-                    ).toEqual([
-                        ...order.map(
-                            /** Derive expected span codes from independently observed adapter calls. */ (name) =>
-                                `hook.${name}`
-                        ),
-                        'hook.dispatch'
-                    ]);
-                    const root = spans.at(-1);
-                    for (const span of spans) {
-                        expect(span.signal).toBe('span');
-                        expect(span.traceId).toBe(root?.traceId);
-                        if (span !== root) expect(span.parentSpanId).toBe(root?.spanId);
-                        expect(Object.keys(span.attributes)).toEqual(['eventiva.hook.outcome']);
-                        expect(outcomes).toContain(span.attributes['eventiva.hook.outcome']);
-                    }
-                    expect(
-                        spans.find(
-                            /** Locate claim telemetry without assuming all scenarios enter that phase. */ (entry) =>
-                                entry.code === 'hook.claim'
-                        )?.attributes['eventiva.hook.outcome']
-                    ).toBe(
-                        ['disabled', 'unloaded'].includes(scenario)
-                            ? undefined
-                            : scenario === 'empty'
-                              ? 'empty'
-                              : 'claimed'
-                    );
-                    expect(
-                        spans.find(
-                            /** Locate the release span, absent when admission or claiming short-circuits. */ (entry) =>
-                                entry.code === 'hook.release'
-                        )?.attributes['eventiva.hook.outcome']
-                    ).toBe(
-                        ['disabled', 'unloaded', 'empty'].includes(scenario)
-                            ? undefined
-                            : scenario === 'release-timeout'
-                              ? 'timeout'
-                              : scenario === 'release-interrupted'
-                                ? 'interrupted'
-                                : scenario === 'denied'
-                                  ? 'failed'
-                                  : 'succeeded'
-                    );
-                    expect(
-                        spans.find(
-                            /** Locate delivery telemetry only when release allowed observer entry. */ (entry) =>
-                                entry.code === 'hook.deliver'
-                        )?.attributes['eventiva.hook.outcome']
-                    ).toBe(
-                        ['disabled', 'unloaded', 'empty', 'denied', 'release-timeout', 'release-interrupted'].includes(
-                            scenario
-                        )
-                            ? undefined
-                            : scenario === 'timeout'
-                              ? 'timeout'
-                              : scenario === 'interrupted'
-                                ? 'interrupted'
-                                : ['retry', 'exhausted', 'defect'].includes(scenario)
-                                  ? 'failed'
-                                  : 'succeeded'
-                    );
-                    expect(
-                        spans.find(
-                            /** Locate settlement telemetry including failed durable acknowledgement. */ (entry) =>
-                                entry.code === 'hook.settle'
-                        )?.attributes['eventiva.hook.outcome']
-                    ).toBe(
-                        ['disabled', 'unloaded', 'empty'].includes(scenario)
-                            ? undefined
-                            : scenario === 'settlement-failed'
-                              ? 'failed'
-                              : 'settled'
-                    );
-                    expect(root?.attributes['eventiva.hook.outcome']).toBe(
-                        scenario === 'interrupted' || scenario === 'release-interrupted'
-                            ? 'interrupted'
-                            : scenario === 'settlement-failed'
-                              ? 'failed'
-                              : scenario === 'exhausted' || scenario === 'denied' || scenario === 'release-timeout'
-                                ? 'dead-letter'
-                                : scenario === 'timeout' || scenario === 'defect'
-                                  ? 'retry'
-                                  : scenario
-                    );
-                    if (scenario === 'timeout' || scenario === 'release-timeout')
-                        expect(
-                            spans.find(
-                                /** Select the phase deliberately blocked for the virtual timeout measurement. */ (
-                                    entry
-                                ) => entry.code === (scenario === 'timeout' ? 'hook.deliver' : 'hook.release')
-                            )
-                        ).toMatchObject({ durationMs: 100, attributes: { 'eventiva.hook.outcome': 'timeout' } });
+                    expect(order).toEqual(expectedOrder(scenario));
+                    expectSpanShape(spans, order);
+                    expectPhaseOutcomes(scenario, spans);
                     for (const canary of [
                         'SECRET_WORKER_CAUSE',
                         'private-module',

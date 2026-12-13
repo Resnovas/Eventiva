@@ -141,6 +141,89 @@ export const updateTelemetryConsent = <E, R>(
         }
     );
 
+/** Admit optional export only after local opt-in, local configuration, deployment routing and both live remote flags. */
+const admitExport = (hostBinding: TelemetryExportBinding, optIn: boolean) =>
+    Effect.gen(
+        /** Local refusal never contacts a remote provider; remote flags are evaluated with host-owned targeting only. */ function* () {
+            if (optIn !== true) return yield* new TelemetrySinkFailure({ reason: 'unavailable' });
+            const local = yield* telemetryConfig.pipe(
+                Effect.mapError(
+                    /** Invalid local opt-out configuration must not contact any remote provider. */ () =>
+                        new TelemetrySinkFailure({ reason: 'configuration' })
+                )
+            );
+            if (!local.enabled) return yield* new TelemetrySinkFailure({ reason: 'unavailable' });
+            const { binding, environment, destination } = yield* admittedBinding(hostBinding);
+            const flags = yield* Flags;
+            const targeted = Flags.of({
+                /** Host-owned deployment targeting cannot be replaced by a client-supplied flag context. */
+                evaluate: (flag) =>
+                    flags.evaluate(
+                        { ...flag, key: telemetryFlagKeys[flag.key] ?? flag.key },
+                        {
+                            targetingKey: destination.destinationId,
+                            attributes: { eventiva_environment: environment },
+                        }
+                    ),
+            });
+            if (
+                !(yield* targeted.evaluate(telemetryExportFlag)).value ||
+                !(yield* targeted.evaluate(pseudonymousCorrelationFlag)).value
+            )
+                return yield* new TelemetrySinkFailure({ reason: 'unavailable' });
+            return { binding, targeted };
+        }
+    );
+
+/** Read the remote export settings, admitting only the EU PostHog host with a non-blank credential. */
+const exportSettings = Effect.gen(
+    /** Invalid or absent configuration is a closed configuration failure, never a Config diagnostic. */ function* () {
+        const settings = yield* postHogOptions.pipe(
+            Effect.mapError(
+                /** Discard invalid credential/host configuration rather than exposing Config diagnostics. */ () =>
+                    new TelemetrySinkFailure({ reason: 'configuration' })
+            )
+        );
+        if (
+            Option.isNone(settings) ||
+            settings.value.host !== 'https://eu.i.posthog.com' ||
+            !Redacted.value(settings.value.apiKey).trim()
+        )
+            return yield* new TelemetrySinkFailure({ reason: 'configuration' });
+        return settings.value;
+    }
+);
+
+/** Send governed spans to the admitted host's OTLP trace endpoint with a short bounded timeout. */
+const otlpTraceExporter = (binding: TelemetryExportBinding, settings: Effect.Effect.Success<typeof exportSettings>) =>
+    otlpTelemetryLayer(
+        binding,
+        Config.succeed({
+            enabled: true,
+            endpoint: Redacted.make(`${settings.host}/i/v1/traces`),
+            headers: Redacted.make(
+                JSON.stringify({
+                    Authorization: `Bearer ${Redacted.value(settings.apiKey)}`,
+                })
+            ),
+            timeoutMs: 1000,
+        })
+    ).pipe(Layer.provide(FetchHttpClient.layer));
+
+/** Write every record to the event sink and spans also to the trace sink, without tracing the export itself. */
+const combinedSink = (events: TelemetrySink['Type'], traces: TelemetrySink['Type']) =>
+    TelemetrySink.of({
+        /** Reuse the existing minimizers and live release gates separately for diagnostic events and OTLP spans. */
+        write: (record) =>
+            events.write(record).pipe(
+                Effect.zipRight(record.signal === 'span' ? traces.write(record) : Effect.void),
+                // Export authorization performs SQL IO; tracing it would recursively enqueue exporter-internal spans.
+                Effect.withTracerEnabled(false)
+            ),
+        /** Flush is a fresh authorization barrier, not a business span or replay backlog. */
+        flush: events.flush.pipe(Effect.zipRight(traces.flush), Effect.withTracerEnabled(false)),
+    });
+
 /**
  * Request-scoped non-production export below central telemetryLayer. Never attach this to a mixed global logger.
  * Supply SQL TelemetryConsent and the normal remote Flags service. currentSession must authenticate again on each
@@ -157,32 +240,7 @@ export const requestTelemetryLayer = <E, R>(
         TelemetrySink,
         Effect.gen(
             /** Keep raw identity resolution and credentials private to one request-owned scope. */ function* () {
-                if (optIn !== true) return yield* new TelemetrySinkFailure({ reason: 'unavailable' });
-                const local = yield* telemetryConfig.pipe(
-                    Effect.mapError(
-                        /** Invalid local opt-out configuration must not contact any remote provider. */ () =>
-                            new TelemetrySinkFailure({ reason: 'configuration' })
-                    )
-                );
-                if (!local.enabled) return yield* new TelemetrySinkFailure({ reason: 'unavailable' });
-                const { binding, environment, destination } = yield* admittedBinding(hostBinding);
-                const flags = yield* Flags;
-                const targeted = Flags.of({
-                    /** Host-owned deployment targeting cannot be replaced by a client-supplied flag context. */
-                    evaluate: (flag) =>
-                        flags.evaluate(
-                            { ...flag, key: telemetryFlagKeys[flag.key] ?? flag.key },
-                            {
-                                targetingKey: destination.destinationId,
-                                attributes: { eventiva_environment: environment },
-                            }
-                        ),
-                });
-                if (
-                    !(yield* targeted.evaluate(telemetryExportFlag)).value ||
-                    !(yield* targeted.evaluate(pseudonymousCorrelationFlag)).value
-                )
-                    return yield* new TelemetrySinkFailure({ reason: 'unavailable' });
+                const { binding, targeted } = yield* admitExport(hostBinding, optIn);
                 const identity = currentSession.pipe(
                     Effect.mapError(
                         /** OIDC and SQL causes never cross the optional telemetry boundary. */ () =>
@@ -198,22 +256,11 @@ export const requestTelemetryLayer = <E, R>(
                 const keys = yield* rootCorrelationKeys;
                 const authority = yield* Layer.build(storedCorrelationLayer(binding, principal, keys, identity));
                 const token = yield* Context.get(authority, CorrelationIssuer).issue(true);
-                const settings = yield* postHogOptions.pipe(
-                    Effect.mapError(
-                        /** Discard invalid credential/host configuration rather than exposing Config diagnostics. */ () =>
-                            new TelemetrySinkFailure({ reason: 'configuration' })
-                    )
-                );
-                if (
-                    Option.isNone(settings) ||
-                    settings.value.host !== 'https://eu.i.posthog.com' ||
-                    !Redacted.value(settings.value.apiKey).trim()
-                )
-                    return yield* new TelemetrySinkFailure({ reason: 'configuration' });
+                const settings = yield* exportSettings;
                 const events = Context.get(
                     yield* Layer.build(
                         governedTelemetrySinkLayer(binding, policy).pipe(
-                            Layer.provide(postHogTelemetryLayer(settings.value, binding))
+                            Layer.provide(postHogTelemetryLayer(settings, binding))
                         )
                     ).pipe(Effect.provide(authority), Effect.provideService(Flags, targeted)),
                     TelemetrySink
@@ -221,36 +268,12 @@ export const requestTelemetryLayer = <E, R>(
                 const traces = Context.get(
                     yield* Layer.build(
                         governedCorrelationSinkLayer(binding, policy, { optIn, correlation: token }).pipe(
-                            Layer.provide(
-                                otlpTelemetryLayer(
-                                    binding,
-                                    Config.succeed({
-                                        enabled: true,
-                                        endpoint: Redacted.make(`${settings.value.host}/i/v1/traces`),
-                                        headers: Redacted.make(
-                                            JSON.stringify({
-                                                Authorization: `Bearer ${Redacted.value(settings.value.apiKey)}`,
-                                            })
-                                        ),
-                                        timeoutMs: 1000,
-                                    })
-                                ).pipe(Layer.provide(FetchHttpClient.layer))
-                            )
+                            Layer.provide(otlpTraceExporter(binding, settings))
                         )
                     ).pipe(Effect.provide(authority), Effect.provideService(Flags, targeted)),
                     TelemetrySink
                 );
-                return TelemetrySink.of({
-                    /** Reuse the existing minimizers and live release gates separately for diagnostic events and OTLP spans. */
-                    write: (record) =>
-                        events.write(record).pipe(
-                            Effect.zipRight(record.signal === 'span' ? traces.write(record) : Effect.void),
-                            // Export authorization performs SQL IO; tracing it would recursively enqueue exporter-internal spans.
-                            Effect.withTracerEnabled(false)
-                        ),
-                    /** Flush is a fresh authorization barrier, not a business span or replay backlog. */
-                    flush: events.flush.pipe(Effect.zipRight(traces.flush), Effect.withTracerEnabled(false)),
-                });
+                return combinedSink(events, traces);
             }
         )
     );
