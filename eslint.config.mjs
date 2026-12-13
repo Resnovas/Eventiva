@@ -327,7 +327,11 @@ export default escalateWarnings([
         files: ['*.mjs', 'tools/**/*.{js,mjs}', 'tests/**/*.mjs', 'apps/server/tests/**/*.mjs'],
         languageOptions: {
             parser: tseslint.parser,
-            parserOptions: { project: ['./tsconfig.lint.json'], tsconfigRootDir: root },
+            parserOptions: {
+                project: ['./tsconfig.lint.json'],
+                tsconfigRootDir: root,
+                disallowAutomaticSingleRunInference: true,
+            },
         },
         plugins: { '@typescript-eslint': tseslint.plugin },
         rules: checkedPromises,

@@ -1192,7 +1192,7 @@ for (const [before, after] of [
     ['descriptor.enumerable !== true', 'false'],
     ['return admitJson(member, frame.depth + 1, budget);', 'leak(member); return true;'],
     ['maxJsonDepth = 64', 'maxJsonDepth = Infinity'],
-    ['maxJsonBytes = 64', 'maxJsonBytes = 65'],
+    ['maxJsonBytes = 2 * 1024 * 1024', 'maxJsonBytes = 3 * 1024 * 1024'],
     ['container.length > maxJsonItems', 'false'],
     ['keys.length > maxJsonKeys', 'false'],
     ['Number.isFinite(value)', 'true'],

@@ -1,6 +1,6 @@
 # SQL storage increment
 
-`JsonValue` admits at most 64 KiB of compact UTF-8 JSON, 64 levels of containers, 10,000 items per array and 1,000 keys per record. Counts are checked before member values. Shared children count each time they appear. Accessors, array holes and non-finite numbers fail decoding. A machine transition requires an own source state, including when its name matches an inherited property.
+`JsonValue` admits at most 2 MiB of compact UTF-8 JSON, 64 levels of containers, 10,000 items per array and 1,000 keys per record. Counts are checked before member values. Shared children count each time they appear. Accessors, array holes and non-finite numbers fail decoding. A machine transition requires an own source state, including when its name matches an inherited property.
 
 EVE-42's first increment is SQL-only, not completion of deferred Drizzle/device-sync scope. Read `docs/storage.md` and `docs/neon-storage.md`. Portable storage/capability and machine contracts occupy distinct subpaths; driver clients remain in `@eventiva/integrations.sql`. PostgreSQL/Neon and in-memory Node SQLite share conformance; Node SQLite is not device storage. Conformance pins `TestClock` to a fixed instant and derives deadlines from `Clock.currentTimeMillis`, never the wall clock.
 

@@ -111,10 +111,10 @@ it(
     'bounds compact JSON by encoded size, container depth and member count',
     /** Exercise both sides of each limit through the public storage codec. */ () => {
         const accepts = Schema.is(JsonValue);
-        const exact = 'é'.repeat(32_767);
+        const exact = 'é'.repeat(1_048_575);
         expect(accepts(exact)).toBe(true);
         expect(accepts(exact + 'a')).toBe(false);
-        expect(accepts('\\'.repeat(32_768))).toBe(false);
+        expect(accepts('\\'.repeat(1_048_576))).toBe(false);
         expect(accepts({ a: exact })).toBe(false);
         expect(accepts(new Array<number>(10_000).fill(0))).toBe(true);
         expect(accepts(new Array<number>(10_001).fill(0))).toBe(false);
@@ -126,7 +126,7 @@ it(
         for (let depth = 0; depth < 64; depth += 1) nested = [nested];
         expect(accepts(nested)).toBe(true);
         expect(accepts([nested])).toBe(false);
-        const child = { text: 'x'.repeat(33_000) };
+        const child = { text: 'x'.repeat(1_050_000) };
         expect(accepts([child, child])).toBe(false);
         expect(accepts(new Array<number>(1))).toBe(false);
         expect(accepts(Object.assign([0], { extra: true }))).toBe(false);

@@ -84,9 +84,9 @@ const program = Effect.gen(function* () {
             operation.pipe(
                 Effect.matchCause({
                     onFailure: (cause) => {
-                        process.send?.({ id: message.id, error: Cause.pretty(cause) });
+                        process.send?.({ messageId: message.messageId, error: Cause.pretty(cause) });
                     },
-                    onSuccess: (value) => process.send?.({ id: message.id, value }),
+                    onSuccess: (value) => process.send?.({ messageId: message.messageId, value }),
                 })
             )
         );

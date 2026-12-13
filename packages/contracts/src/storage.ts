@@ -93,7 +93,7 @@ export type JsonValue =
  * R3).
  */
 const maxJsonDepth = 64;
-const maxJsonBytes = 64 * 1024;
+const maxJsonBytes = 2 * 1024 * 1024;
 const maxJsonItems = 10_000;
 const maxJsonKeys = 1_000;
 
@@ -236,7 +236,7 @@ const isJsonValue = <Input>(input: Input): boolean => {
 /**
  * The schema for `JsonValue`. Numbers must be finite, and values that JSON text cannot carry fail to decode:
  * `undefined`, functions, symbols, symbol keys, accessors, sparse arrays and objects that are not plain arrays or
- * records. Compact UTF-8 JSON is at most 64 KiB and nests at most 64 levels. Each array holds at most 10,000 items
+ * records. Compact UTF-8 JSON is at most 2 MiB and nests at most 64 levels. Each array holds at most 10,000 items
  * and each record at most 1,000 keys. Counts are checked before member values. Accepted values round-trip unchanged.
  *
  * @since 0.0.1
