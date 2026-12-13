@@ -225,8 +225,7 @@ const preserveRequestCorrelation = (adapter: 'control' | 'authority' | 'provider
                     expect(received).toEqual([token, token]);
                     for (const scope of scopes) expect(scope).toEqual(binding);
                     if (mutation === 'lease')
-                        for (const view of retained)
-                            Object.assign(view, { epoch: 1, expiresAt: 2 * hour });
+                        for (const view of retained) Object.assign(view, { epoch: 1, expiresAt: 2 * hour });
                     // A released view naming the next epoch must not extend the original request capability.
                     yield* TestClock.adjust(hour);
                     expect((yield* Effect.flip(sink.write(record))).reason).toBe('unavailable');
@@ -563,8 +562,7 @@ const sendOverLoopbackSocket = () =>
                 const writes: Array<CollectorWrite> = [];
                 const server = yield* loopbackCollector(writes);
                 const address = server.address();
-                if (address === null || typeof address === 'string')
-                    return yield* Effect.die('fixture address');
+                if (address === null || typeof address === 'string') return yield* Effect.die('fixture address');
                 const transport = otlpTelemetryLayer(
                     binding,
                     Config.succeed({
@@ -622,9 +620,7 @@ const sendOverLoopbackSocket = () =>
                         // Delay at the final transport boundary, beyond issuance and initial authorization.
                         const provider = yield* CorrelationProvider;
                         const token = yield* issue;
-                        const late = yield* Effect.exit(
-                            provider.write(binding, span, token, TestClock.adjust(hour))
-                        );
+                        const late = yield* Effect.exit(provider.write(binding, span, token, TestClock.adjust(hour)));
                         expect(Exit.isFailure(late)).toBe(true);
                         const invalid = yield* Effect.exit(
                             provider.write(binding, span, { ...token, person: 'RAW-PERSON-A' }, Effect.void)
@@ -693,9 +689,7 @@ const separateScopesAndEpochs = () =>
         /** Domain changes must alter only their intended linkage dimensions. */ function* () {
             // Same-person/new-session controls distinguish domain separation from simply randomizing every issuance.
             const original = yield* issue.pipe(Effect.provide(fixture));
-            const same = yield* issue.pipe(
-                Effect.provide(fixtureCorrelationLayer(binding, identity, keys, consent))
-            );
+            const same = yield* issue.pipe(Effect.provide(fixtureCorrelationLayer(binding, identity, keys, consent)));
             expect(same).toEqual(original);
             const otherSession = yield* issue.pipe(
                 Effect.provide(
@@ -871,9 +865,9 @@ const bindTokensToCaller = () =>
                         { ...binding, purpose: 'other' },
                         { ...binding, profile: 'sensitive' },
                     ] satisfies ReadonlyArray<TelemetryExportBinding>) {
-                        expect(
-                            Exit.isFailure(yield* authority.authorize(candidate, token).pipe(Effect.exit))
-                        ).toBe(true);
+                        expect(Exit.isFailure(yield* authority.authorize(candidate, token).pipe(Effect.exit))).toBe(
+                            true
+                        );
                     }
                     // Person/session forgeries retain valid-length syntax, distinguishing binding checks from decoding.
                     for (const forged of [
@@ -882,9 +876,9 @@ const bindTokensToCaller = () =>
                         { ...token, epoch: 1 },
                         { ...token, expiresAt: hour + 1 },
                     ]) {
-                        expect(
-                            Exit.isFailure(yield* authority.authorize(binding, forged).pipe(Effect.exit))
-                        ).toBe(true);
+                        expect(Exit.isFailure(yield* authority.authorize(binding, forged).pipe(Effect.exit))).toBe(
+                            true
+                        );
                     }
                     expect(
                         Exit.isFailure(
@@ -911,13 +905,9 @@ const bindTokensToCaller = () =>
                         )
                     ).toBe(true);
                     yield* Ref.set(granted, 1);
-                    expect(Exit.isFailure(yield* authority.authorize(binding, token).pipe(Effect.exit))).toBe(
-                        true
-                    );
+                    expect(Exit.isFailure(yield* authority.authorize(binding, token).pipe(Effect.exit))).toBe(true);
                     yield* TestClock.adjust(hour);
-                    expect(Exit.isFailure(yield* authority.authorize(binding, token).pipe(Effect.exit))).toBe(
-                        true
-                    );
+                    expect(Exit.isFailure(yield* authority.authorize(binding, token).pipe(Effect.exit))).toBe(true);
                 }
             ).pipe(Effect.provide(live));
         }
@@ -1239,9 +1229,7 @@ const rejectMalformedCapabilities = () =>
                     ).toBe(true);
                     expect(
                         Exit.isFailure(
-                            yield* authority
-                                .authorize(binding, { ...token, session: 'invalid' })
-                                .pipe(Effect.exit)
+                            yield* authority.authorize(binding, { ...token, session: 'invalid' }).pipe(Effect.exit)
                         )
                     ).toBe(true);
                     const deny = yield* CorrelationAuthority.pipe(Effect.provide(CorrelationDeny));
@@ -1405,8 +1393,7 @@ const isolateInterleavedRequests = () =>
                          * @returns Whether the write carries this request pair.
                          */
                         (entry) =>
-                            entry.correlation.person === token.person &&
-                            entry.correlation.session === token.session
+                            entry.correlation.person === token.person && entry.correlation.session === token.session
                     )
                 ).toBe(true);
                 expect(JSON.stringify(output.writes)).not.toMatch(/RAW-/);
@@ -1414,104 +1401,92 @@ const isolateInterleavedRequests = () =>
         }
     ).pipe(Effect.withConfigProvider(environment));
 
-describe('fixture-only pseudonymous correlation', /** Exercise public issuer, request lease and optional refresh contracts. */ () => {
-    // The untouched adapter follows the same pair/lease matrix, ruling out an always-denied corruption control.
-    for (const adapter of ['control', 'authority', 'provider'] as const) {
-        for (const mutation of ['pair', 'lease'] as const) {
-            it.effect(
-                `preserves request correlation after retained ${adapter} ${mutation} mutation`,
-                /**
-                 * Run the retained-mutation scenario for this adapter and view.
-                 *
-                 * @returns The scenario that corrupts retained adapter views and crosses the hourly boundary.
-                 */
-                () => preserveRequestCorrelation(adapter, mutation)
-            );
+describe(
+    'fixture-only pseudonymous correlation',
+    /** Exercise public issuer, request lease and optional refresh contracts. */ () => {
+        // The untouched adapter follows the same pair/lease matrix, ruling out an always-denied corruption control.
+        for (const adapter of ['control', 'authority', 'provider'] as const) {
+            for (const mutation of ['pair', 'lease'] as const) {
+                it.effect(
+                    `preserves request correlation after retained ${adapter} ${mutation} mutation`,
+                    /**
+                     * Run the retained-mutation scenario for this adapter and view.
+                     *
+                     * @returns The scenario that corrupts retained adapter views and crosses the hourly boundary.
+                     */
+                    () => preserveRequestCorrelation(adapter, mutation)
+                );
+            }
         }
+
+        it.effect(
+            'rechecks each independent live flag on writes and flush without losing the admitted pair',
+            recheckLiveFlags
+        );
+
+        it.effect(
+            'sends only the current pseudonymous pair over a real loopback OTLP socket and rejects late dispatch',
+            sendOverLoopbackSocket
+        );
+
+        it.effect(
+            'matches independent Python HMAC outputs and keeps raw fixture identity out of tokens',
+            matchPythonHmac
+        );
+
+        it.effect(
+            'separates scopes, subjects, sessions, framing and epochs while preserving same-person linkage',
+            separateScopesAndEpochs
+        );
+
+        it.effect(
+            'denies absent/production environment, protected profiles and every nonordinary operation',
+            denyEnvironmentsAndProfiles
+        );
+
+        it.effect(
+            'denies missing authority, opt-out, expired consent/session and revoked or invalid fixture keys',
+            denyMissingAuthority
+        );
+
+        it.effect('binds tokens to the exact caller, session, binding and current consent', bindTokensToCaller);
+
+        it.effect('rechecks consent and epoch after suspended key preparation', recheckAfterSuspendedPreparation);
+
+        it.effect('minimizes local log/error records and denies opt-out/default-off dispatch', minimizeLocalRecords);
+
+        it.effect('drops revoked telemetry prepared before dispatch and never replays on flush', dropRevokedPrepared);
+
+        it.scoped(
+            'automatically refreshes a long-running session across four UTC epochs without blocking actions',
+            refreshAcrossEpochs
+        );
+
+        it.scoped(
+            'lets a request in flight finish across rotation without relabeling its old telemetry',
+            finishInFlightAcrossRotation
+        );
+
+        it.scoped(
+            'omits linkage during an issuer outage and recovers automatically without a business retry',
+            omitLinkageDuringOutage
+        );
+
+        it.effect('rejects forged schema fields and closed issuer/session handles', rejectForgedFields);
+
+        it.effect(
+            'rejects malformed capabilities and denies keys from another scope or epoch',
+            rejectMalformedCapabilities
+        );
+
+        it.scoped(
+            'treats rejected issuance as optional linkage loss, including at initial session startup',
+            treatRejectedIssuance
+        );
+
+        it.effect(
+            'keeps interleaved request spans and error logs isolated through the central telemetry worker',
+            isolateInterleavedRequests
+        );
     }
-
-    it.effect(
-        'rechecks each independent live flag on writes and flush without losing the admitted pair',
-        recheckLiveFlags
-    );
-
-    it.effect(
-        'sends only the current pseudonymous pair over a real loopback OTLP socket and rejects late dispatch',
-        sendOverLoopbackSocket
-    );
-
-    it.effect(
-        'matches independent Python HMAC outputs and keeps raw fixture identity out of tokens',
-        matchPythonHmac
-    );
-
-    it.effect(
-        'separates scopes, subjects, sessions, framing and epochs while preserving same-person linkage',
-        separateScopesAndEpochs
-    );
-
-    it.effect(
-        'denies absent/production environment, protected profiles and every nonordinary operation',
-        denyEnvironmentsAndProfiles
-    );
-
-    it.effect(
-        'denies missing authority, opt-out, expired consent/session and revoked or invalid fixture keys',
-        denyMissingAuthority
-    );
-
-    it.effect(
-        'binds tokens to the exact caller, session, binding and current consent',
-        bindTokensToCaller
-    );
-
-    it.effect(
-        'rechecks consent and epoch after suspended key preparation',
-        recheckAfterSuspendedPreparation
-    );
-
-    it.effect(
-        'minimizes local log/error records and denies opt-out/default-off dispatch',
-        minimizeLocalRecords
-    );
-
-    it.effect(
-        'drops revoked telemetry prepared before dispatch and never replays on flush',
-        dropRevokedPrepared
-    );
-
-    it.scoped(
-        'automatically refreshes a long-running session across four UTC epochs without blocking actions',
-        refreshAcrossEpochs
-    );
-
-    it.scoped(
-        'lets a request in flight finish across rotation without relabeling its old telemetry',
-        finishInFlightAcrossRotation
-    );
-
-    it.scoped(
-        'omits linkage during an issuer outage and recovers automatically without a business retry',
-        omitLinkageDuringOutage
-    );
-
-    it.effect(
-        'rejects forged schema fields and closed issuer/session handles',
-        rejectForgedFields
-    );
-
-    it.effect(
-        'rejects malformed capabilities and denies keys from another scope or epoch',
-        rejectMalformedCapabilities
-    );
-
-    it.scoped(
-        'treats rejected issuance as optional linkage loss, including at initial session startup',
-        treatRejectedIssuance
-    );
-
-    it.effect(
-        'keeps interleaved request spans and error logs isolated through the central telemetry worker',
-        isolateInterleavedRequests
-    );
-});
+);

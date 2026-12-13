@@ -929,13 +929,14 @@ describe(
                         '',
                     ].join('\n');
                 /**
-                 * Lint source as an adopted formatjs file and keep each rule with its message.
+                 * Lint an adopted source or example and keep each rule with its message.
                  *
                  * @param code - The probe source text.
+                 * @param path - The adopted source or documentation example whose rules apply.
                  * @returns Each diagnostic's rule id and message.
                  */
-                const lint = async (code: string) =>
-                    (await untypedEslint.lintText(code, { filePath }))[0]?.messages.map(
+                const lint = async (code: string, path = filePath) =>
+                    (await untypedEslint.lintText(code, { filePath: path }))[0]?.messages.map(
                         /**
                          * Keep the rule and its corrective message, not positions.
                          *
@@ -954,6 +955,13 @@ describe(
                         )
                     )
                 ).toEqual([]);
+                for (const path of [filePath, join(root, 'ai-docs/src/18_resources/01_resource.ts')]) {
+                    const example = documented(' * @comment A key role in the catalogue.');
+                    expect(await lint(example, path)).toEqual([]);
+                    expect(await lint(example.replace('@comment', '@commment'), path)).toContainEqual(
+                        expect.objectContaining({ rule: 'jsdoc/check-tag-names' })
+                    );
+                }
                 for (const [tag, correction] of [
                     [' * @throws {Error} Never.', /@fails/],
                     [' * @exception {Error} Never.', /@fails/],

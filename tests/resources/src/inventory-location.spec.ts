@@ -232,22 +232,20 @@ const fixtureAuthorize = (policy: Policy, denied: Ref.Ref<boolean>): ResourceAut
                 (deny) =>
                     deny
                         ? Effect.fail(new ResourceFailure({ reason: 'denied', detail: canary }))
-                        : policy
-                              .canInvoke(c, operation === 'write' ? locationCreate : locationGet)
-                              .pipe(
-                                  Effect.mapError(
-                                      /**
-                                       * Do not surface SQL identity diagnostics.
-                                       *
-                                       * @returns A bounded denied resource failure without the underlying identity detail.
-                                       */
-                                      () =>
-                                          new ResourceFailure({
-                                              reason: 'denied',
-                                              detail: 'Location fixture denied',
-                                          })
-                                  )
+                        : policy.canInvoke(c, operation === 'write' ? locationCreate : locationGet).pipe(
+                              Effect.mapError(
+                                  /**
+                                   * Do not surface SQL identity diagnostics.
+                                   *
+                                   * @returns A bounded denied resource failure without the underlying identity detail.
+                                   */
+                                  () =>
+                                      new ResourceFailure({
+                                          reason: 'denied',
+                                          detail: 'Location fixture denied',
+                                      })
                               )
+                          )
             )
         );
     return authorize;
@@ -712,15 +710,11 @@ const persistsKindHistoryAndReplay = (dialect: Dialect) =>
                             [2, id(30), 'Renamed zone'],
                             [3, '', 'Renamed zone'],
                         ]);
-                        expect(
-                            yield* f.sql`SELECT DISTINCT resource FROM resource_record ORDER BY resource`
-                        ).toEqual([
+                        expect(yield* f.sql`SELECT DISTINCT resource FROM resource_record ORDER BY resource`).toEqual([
                             { resource: 'inventory.location' },
                             { resource: 'inventory.location-guard' },
                         ]);
-                        expect(inspect(yield* f.sql`SELECT receipt FROM action_receipt`)).not.toContain(
-                            canary
-                        );
+                        expect(inspect(yield* f.sql`SELECT receipt FROM action_receipt`)).not.toContain(canary);
                     }
                 )
             );
@@ -742,9 +736,7 @@ const persistsKindHistoryAndReplay = (dialect: Dialect) =>
                             parent: null,
                             name: 'Renamed zone',
                         });
-                        expect(
-                            yield* f.scoped(f.api.history(f.definitions.locations, id(30)))
-                        ).toHaveLength(2);
+                        expect(yield* f.scoped(f.api.history(f.definitions.locations, id(30)))).toHaveLength(2);
                     }
                 )
             );
@@ -775,9 +767,7 @@ const refusesBadAncestry = (dialect: Dialect) =>
                     })
                 );
             for (const parent of [id(1), id(2), id(105)]) {
-                const result = yield* Effect.either(
-                    f.invoke('update', { id: id(1), expectedRevision: 1, parent })
-                );
+                const result = yield* Effect.either(f.invoke('update', { id: id(1), expectedRevision: 1, parent }));
                 expect(result).toMatchObject({ left: { error: { reason: 'cycle' } } });
                 expect(inspect(result)).not.toContain(canary);
             }
@@ -809,9 +799,7 @@ const refusesBadAncestry = (dialect: Dialect) =>
             expect(yield* f.scoped(f.api.history(f.definitions.locations, id(200)))).toEqual([]);
             // Restore the deliberately corrupted leaf, then prove both sides of the maximum complete ancestry bound.
             const leaf = yield* f.scoped(f.api.get(f.definitions.locations, id(105)));
-            yield* f.scoped(
-                f.api.update(f.definitions.locations, id(105), leaf?.revision ?? 0, { parent: id(104) })
-            );
+            yield* f.scoped(f.api.update(f.definitions.locations, id(105), leaf?.revision ?? 0, { parent: id(104) }));
             yield* f.scoped(
                 f.api.transaction(
                     Effect.gen(
@@ -895,9 +883,7 @@ const rollsBackGuardWrites = (dialect: Dialect) =>
                 expect(yield* f.scoped(f.api.get(f.definitions.locations, input.id))).toBeUndefined();
                 expect(yield* f.scoped(f.api.history(f.definitions.locations, input.id))).toEqual([]);
                 expect(yield* f.scoped(f.api.history(f.definitions.guard, id(1)))).toEqual(guardBefore);
-                expect(yield* f.sql`SELECT key FROM action_commit WHERE key LIKE ${`%${key}%`}`).toEqual(
-                    []
-                );
+                expect(yield* f.sql`SELECT key FROM action_commit WHERE key LIKE ${`%${key}%`}`).toEqual([]);
                 yield* f.invoke('create', input, key);
                 yield* f.invoke('create', input, key);
                 expect(yield* f.scoped(f.api.history(f.definitions.locations, input.id))).toHaveLength(1);
@@ -963,16 +949,14 @@ const deniesFreshRevocation = (dialect: Dialect) =>
             expect(yield* Effect.either(f.invoke('create', input, key))).toMatchObject({ _tag: 'Left' });
             yield* Ref.set(f.enabled, true);
             yield* f.invoke('create', input, key);
-            expect(
-                yield* Effect.either(b.invoke('create', { ...input, id: id(2), parent: id(1) }))
-            ).toMatchObject({ left: { error: { reason: 'invalid-parent' } } });
+            expect(yield* Effect.either(b.invoke('create', { ...input, id: id(2), parent: id(1) }))).toMatchObject({
+                left: { error: { reason: 'invalid-parent' } },
+            });
             yield* b.invoke('create', { ...input, name: 'Tenant B' });
             expect(yield* b.invoke('get', { id: id(1) })).toMatchObject({ name: 'Tenant B' });
             expect(yield* f.invoke('get', { id: id(1) })).toMatchObject({ name: canary });
             expect(
-                yield* Effect.either(
-                    f.invoke('get', { id: id(1) }, randomUUID(), { ...caller, tenant: bTenant })
-                )
+                yield* Effect.either(f.invoke('get', { id: id(1) }, randomUUID(), { ...caller, tenant: bTenant }))
             ).toMatchObject({ _tag: 'Left' });
             yield* Ref.set(f.denied, true);
             expect(yield* Effect.either(f.invoke('get', { id: id(1) }))).toMatchObject({
@@ -1013,62 +997,65 @@ const deniesFreshRevocation = (dialect: Dialect) =>
     );
 
 for (const dialect of ['sqlite', 'postgres'] as const)
-    describe(`${dialect} physical locations`, /** Run the same observable contract against both real SQL dialects. */ () => {
-        it.scoped(
-            'persists immutable kind/history, reopens, pages/root-filters and replays original committed evidence',
-            /**
-             * Run this registration's scenario for dialect.
-             *
-             * @returns The scenario Effect.
-             */
-            () => persistsKindHistoryAndReplay(dialect),
-            60000
-        );
+    describe(
+        `${dialect} physical locations`,
+        /** Run the same observable contract against both real SQL dialects. */ () => {
+            it.scoped(
+                'persists immutable kind/history, reopens, pages/root-filters and replays original committed evidence',
+                /**
+                 * Run this registration's scenario for dialect.
+                 *
+                 * @returns The scenario Effect.
+                 */
+                () => persistsKindHistoryAndReplay(dialect),
+                60000
+            );
 
-        it.scoped(
-            'refuses self/indirect/missing/corrupt ancestry and checks past a full page',
-            /**
-             * Run this registration's scenario for dialect.
-             *
-             * @returns The scenario Effect.
-             */
-            () => refusesBadAncestry(dialect),
-            60000
-        );
+            it.scoped(
+                'refuses self/indirect/missing/corrupt ancestry and checks past a full page',
+                /**
+                 * Run this registration's scenario for dialect.
+                 *
+                 * @returns The scenario Effect.
+                 */
+                () => refusesBadAncestry(dialect),
+                60000
+            );
 
-        it.scoped(
-            'rolls back guard and tentative writes on failure/interruption and recovers only through original keys',
-            /**
-             * Run this registration's scenario for dialect.
-             *
-             * @returns The scenario Effect.
-             */
-            () => rollsBackGuardWrites(dialect),
-            60000
-        );
+            it.scoped(
+                'rolls back guard and tentative writes on failure/interruption and recovers only through original keys',
+                /**
+                 * Run this registration's scenario for dialect.
+                 *
+                 * @returns The scenario Effect.
+                 */
+                () => rollsBackGuardWrites(dialect),
+                60000
+            );
 
-        it.scoped(
-            'rechecks flags/resources after guard acquisition without blocking a foreign tenant',
-            /**
-             * Run this registration's scenario for dialect.
-             *
-             * @returns The scenario Effect.
-             */
-            () => rechecksAfterGuard(dialect),
-            60000
-        );
+            it.scoped(
+                'rechecks flags/resources after guard acquisition without blocking a foreign tenant',
+                /**
+                 * Run this registration's scenario for dialect.
+                 *
+                 * @returns The scenario Effect.
+                 */
+                () => rechecksAfterGuard(dialect),
+                60000
+            );
 
-        it.scoped(
-            'denies fresh policy/identity/flag/resource changes, excess fields and foreign parent routing',
-            /**
-             * Run this registration's scenario for dialect.
-             *
-             * @returns The scenario Effect.
-             */
-            () => deniesFreshRevocation(dialect),
-            60000
-        );
-    });
+            it.scoped(
+                'denies fresh policy/identity/flag/resource changes, excess fields and foreign parent routing',
+                /**
+                 * Run this registration's scenario for dialect.
+                 *
+                 * @returns The scenario Effect.
+                 */
+                () => deniesFreshRevocation(dialect),
+                60000
+            );
+        }
+    );
 
 it.scoped(
     'serializes independent PostgreSQL reverse and disjoint longer cycles, including concurrent guard initialization',
@@ -1082,8 +1069,16 @@ it.scoped(
             /** Interleave real transactions across independently constructed client pools and transaction owners. */ function* () {
                 // No shared module, resource provider, mutex or SQL client exists between these fixtures.
                 const connection = yield* database('postgres');
-                const a = yield* fixture('postgres', connection, { currentTenant: tenant, seed: true, isolateGraph: true });
-                const b = yield* fixture('postgres', connection, { currentTenant: tenant, seed: false, isolateGraph: true });
+                const a = yield* fixture('postgres', connection, {
+                    currentTenant: tenant,
+                    seed: true,
+                    isolateGraph: true,
+                });
+                const b = yield* fixture('postgres', connection, {
+                    currentTenant: tenant,
+                    seed: false,
+                    isolateGraph: true,
+                });
                 expect(a.sql).not.toBe(b.sql);
                 expect(yield* a.sql`SELECT pg_backend_pid() AS pid`).not.toEqual(
                     yield* b.sql`SELECT pg_backend_pid() AS pid`
@@ -1103,8 +1098,16 @@ it.scoped(
                 expect(yield* Fiber.join(second)).toMatchObject({ _tag: 'Right' });
                 for (const n of [3, 4]) yield* a.invoke('create', { id: id(n), name: `Node ${n}`, kind: 'zone' });
                 for (const longer of [false, true]) {
-                    const x = yield* fixture('postgres', connection, { currentTenant: tenant, seed: false, isolateGraph: true });
-                    const y = yield* fixture('postgres', connection, { currentTenant: tenant, seed: false, isolateGraph: true });
+                    const x = yield* fixture('postgres', connection, {
+                        currentTenant: tenant,
+                        seed: false,
+                        isolateGraph: true,
+                    });
+                    const y = yield* fixture('postgres', connection, {
+                        currentTenant: tenant,
+                        seed: false,
+                        isolateGraph: true,
+                    });
                     yield* raceGraphUpdates(x, y, longer);
                 }
             }

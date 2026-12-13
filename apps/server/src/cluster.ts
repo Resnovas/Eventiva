@@ -462,6 +462,31 @@ const gatedTransport = (
     );
 };
 
+/**
+ * Serialize operations that Effect Cluster sends through one reserved SQL connection. Sharding can release
+ * several shards while a heartbeat is running. Other membership operations still use the pool independently.
+ *
+ * @param membership - The SQL storage instance for one runner.
+ * @returns The same membership service with one shared permit for lock operations.
+ */
+export const serializeShardLocks = (membership: RunnerStorage['Type']) =>
+    Effect.gen(
+        /** Scope the permit to this storage instance, so different runners can progress independently. */ function* () {
+            const exclusive = (yield* Effect.makeSemaphore(1)).withPermits(1);
+            return RunnerStorage.of({
+                ...membership,
+                /** Claim shards without overlapping a heartbeat or release. */
+                acquire: (address, shards) => exclusive(membership.acquire(address, shards)),
+                /** Keep the heartbeat and lock renewal together on the reserved connection. */
+                refresh: (address, shards) => exclusive(membership.refresh(address, shards)),
+                /** Queue concurrent shard releases on the same permit. */
+                release: (address, shard) => exclusive(membership.release(address, shard)),
+                /** Finish earlier lock operations before detaching the runner. */
+                releaseAll: (address) => exclusive(membership.releaseAll(address)),
+            });
+        }
+    );
+
 /** The validated transport wiring one runner start shares. */
 interface RunnerWiring {
     readonly config: ShardingConfigLayer;
@@ -482,10 +507,8 @@ const startRunner = <E, R>(
 ) =>
     Effect.gen(
         /** Build membership, transport and registrations, then open readiness only after the guard passes. */ function* () {
-            const membership = Context.get(
-                yield* Layer.build(SqlRunnerStorage.layer.pipe(Layer.provide(wiring.config))),
-                RunnerStorage
-            );
+            const storage = yield* Layer.build(SqlRunnerStorage.layer.pipe(Layer.provide(wiring.config)));
+            const membership = yield* serializeShardLocks(Context.get(storage, RunnerStorage));
             const built = yield* Layer.build(
                 gatedTransport(wiring.config, wiring.preboundSocket, wiring.ready, membership)
             );

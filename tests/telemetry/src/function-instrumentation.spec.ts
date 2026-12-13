@@ -224,8 +224,7 @@ const containsProviderFaults = () =>
                     /** Fill the bounded queue after worker entry and verify producers still return their results. */ function* () {
                         expect(yield* operation().pipe(observation)).toBe(91);
                         yield* Deferred.await(entered);
-                        for (let index = 0; index < 8; index++)
-                            expect(yield* operation().pipe(observation)).toBe(91);
+                        for (let index = 0; index < 8; index++) expect(yield* operation().pipe(observation)).toBe(91);
                         const control = yield* TelemetryControl;
                         expect(yield* control.health).toMatchObject({ accepted: 2, completed: 0, dropped: 7 });
                         yield* Deferred.succeed(release, undefined);
@@ -276,9 +275,9 @@ const containsProviderFaults = () =>
                         Effect.provideService(Audit, { persist: Effect.fail('audit-unavailable' as const) }),
                         Effect.exit
                     );
-                    expect(
-                        Exit.isFailure(result) && Option.getOrUndefined(Cause.failureOption(result.cause))
-                    ).toBe('audit-unavailable');
+                    expect(Exit.isFailure(result) && Option.getOrUndefined(Cause.failureOption(result.cause))).toBe(
+                        'audit-unavailable'
+                    );
                 }
             }
         ).pipe(Effect.provide(FlagsSafeDefaults))
@@ -364,16 +363,14 @@ const honorsSignalsIndependently = () =>
                                     )
                                 )).count - before.executions.count
                             ).toBe(expectedSignalCount(off, functionSignalFlags.metrics.key));
-                            const spans = (yield* Ref.get(collected.records))
-                                .slice(before.records.length)
-                                .filter(
-                                    /**
-                                     * Select this operation's projected span independently of the provider's own spans.
-                                     *
-                                     * @param entry - A candidate telemetry record.
-                                     * @returns Whether the record belongs to the controlled business span.
-                                     */ (entry) => entry.code === 'spec.signals'
-                                );
+                            const spans = (yield* Ref.get(collected.records)).slice(before.records.length).filter(
+                                /**
+                                 * Select this operation's projected span independently of the provider's own spans.
+                                 *
+                                 * @param entry - A candidate telemetry record.
+                                 * @returns Whether the record belongs to the controlled business span.
+                                 */ (entry) => entry.code === 'spec.signals'
+                            );
                             expect(spans).toHaveLength(
                                 Math.min(
                                     expectedSignalCount(off, functionSignalFlags.spans.key),
@@ -417,8 +414,7 @@ const honorsSignalsIndependently = () =>
                         );
                         expect(
                             Exit.isFailure(refused) &&
-                                Cause.originalError(Option.getOrUndefined(Cause.failureOption(refused.cause)))
-                                    ?.reason
+                                Cause.originalError(Option.getOrUndefined(Cause.failureOption(refused.cause)))?.reason
                         ).toBe('timer-required');
                         disabled = functionSignalFlags.counters.key;
                         yield* operation().pipe(observation, Effect.provide(functionTelemetryTestLayer));
@@ -779,9 +775,7 @@ const preservesExitsAndInterruption = () =>
                      * @yields The native failure or defect used as a comparison.
                      * @returns Never completes successfully in either failure mode.
                      */ function* (mode: 'failure' | 'defect') {
-                        return yield* mode === 'failure'
-                            ? Effect.fail(nativeFailure)
-                            : Effect.die(nativeDefect);
+                        return yield* mode === 'failure' ? Effect.fail(nativeFailure) : Effect.die(nativeDefect);
                     }
                 );
                 expect(yield* operation('success').pipe(observation)).toBe(73);
@@ -799,8 +793,7 @@ const preservesExitsAndInterruption = () =>
                 const died = yield* Effect.exit(operation('defect').pipe(observation));
                 const nativeDied = yield* Effect.exit(native('defect'));
                 expect(
-                    Exit.isFailure(died) &&
-                        Cause.originalError(Option.getOrUndefined(Cause.dieOption(died.cause)))
+                    Exit.isFailure(died) && Cause.originalError(Option.getOrUndefined(Cause.dieOption(died.cause)))
                 ).toBe(defect);
                 expect(
                     Exit.isFailure(nativeDied) &&
@@ -815,9 +808,7 @@ const preservesExitsAndInterruption = () =>
                 for (const name of ['started', 'completed', 'executions']) {
                     expect(
                         (yield* Metric.value(
-                            Metric.counter(`eventiva.function.${name}`).pipe(
-                                Metric.tagged('operation', 'spec.exits')
-                            )
+                            Metric.counter(`eventiva.function.${name}`).pipe(Metric.tagged('operation', 'spec.exits'))
                         )).count
                     ).toBe(4);
                 }
@@ -866,9 +857,7 @@ const retainsCallerScope = () =>
                         );
                         expect(method.length).toBe(2);
                         expect(
-                            yield* method
-                                .call({ base: 100 }, 7, 2)
-                                .pipe(observation, Effect.provideService(Input, 5))
+                            yield* method.call({ base: 100 }, 7, 2).pipe(observation, Effect.provideService(Input, 5))
                         ).toBe(177);
                         expect(yield* Ref.get(released)).toBe(0);
                     }
@@ -986,8 +975,7 @@ const keepsDescendantsBeneathParent = () =>
                              *
                              * @param parent - A projected parent span.
                              * @returns Whether both the parent identifier and trace match the child.
-                             */ (parent) =>
-                                parent.spanId === entry.parentSpanId && parent.traceId === entry.traceId
+                             */ (parent) => parent.spanId === entry.parentSpanId && parent.traceId === entry.traceId
                         )
                 )
             ).toBe(true);
@@ -1029,12 +1017,10 @@ const enforcesOperationCatalog = () =>
                     ),
                 ];
                 const catalog = yield* functionCatalog(full);
-                expect(
-                    Exit.isSuccess(yield* Effect.exit(functionObservation(catalog, 'spec.capacity-8179')))
-                ).toBe(true);
-                expect(
-                    Exit.isFailure(yield* Effect.exit(functionCatalog(['spec.cross-handle-overflow'])))
-                ).toBe(true);
+                expect(Exit.isSuccess(yield* Effect.exit(functionObservation(catalog, 'spec.capacity-8179')))).toBe(
+                    true
+                );
+                expect(Exit.isFailure(yield* Effect.exit(functionCatalog(['spec.cross-handle-overflow'])))).toBe(true);
                 expect(Exit.isSuccess(yield* Effect.exit(functionCatalog(['spec.repeat'])))).toBe(true);
                 for (const invalid of [
                     [...full, 'spec.overflow'],
@@ -1043,9 +1029,9 @@ const enforcesOperationCatalog = () =>
                     ['PRIVATE_CANARY'],
                 ]) {
                     const exit = yield* Effect.exit(functionCatalog(invalid));
-                    expect(
-                        Exit.isFailure(exit) && Option.getOrUndefined(Cause.failureOption(exit.cause))?.reason
-                    ).toBe('catalog');
+                    expect(Exit.isFailure(exit) && Option.getOrUndefined(Cause.failureOption(exit.cause))?.reason).toBe(
+                        'catalog'
+                    );
                 }
                 const unknown = yield* Effect.exit(functionObservation(catalog, 'spec.not-admitted'));
                 expect(
@@ -1055,54 +1041,57 @@ const enforcesOperationCatalog = () =>
         ).pipe(Effect.provide(FlagsSafeDefaults))
     );
 
-describe('named generator function instrumentation public contract', /** Register portable execution, privacy and capacity contracts without global migration claims. */ () => {
-    it.effect(
-        'contains provider/exporter faults and saturation without disabling independent required audit',
-        containsProviderFaults
-    );
+describe(
+    'named generator function instrumentation public contract',
+    /** Register portable execution, privacy and capacity contracts without global migration claims. */ () => {
+        it.effect(
+            'contains provider/exporter faults and saturation without disabling independent required audit',
+            containsProviderFaults
+        );
 
-    it.effect(
-        'honors each signal independently, leaves production profiling off and requires test timing',
-        honorsSignalsIndependently
-    );
+        it.effect(
+            'honors each signal independently, leaves production profiling off and requires test timing',
+            honorsSignalsIndependently
+        );
 
-    it.effect(
-        'observes both helpers finitely on success and failure without multiplying timer descriptors',
-        observesHelpersFinitely
-    );
+        it.effect(
+            'observes both helpers finitely on success and failure without multiplying timer descriptors',
+            observesHelpersFinitely
+        );
 
-    it.effect(
-        'checks fresh Flags outside business and helper spans, including repeated execution',
-        checksFreshFlags
-    );
+        it.effect(
+            'checks fresh Flags outside business and helper spans, including repeated execution',
+            checksFreshFlags
+        );
 
-    it.effect(
-        'is inert at definition and construction, and profiles every repeated execution freshly',
-        isInertAtDefinition
-    );
+        it.effect(
+            'is inert at definition and construction, and profiles every repeated execution freshly',
+            isInertAtDefinition
+        );
 
-    it.effect(
-        'bounds synchronous interpreter work against the same named generator in both modes',
-        boundsInterpreterWork
-    );
+        it.effect(
+            'bounds synchronous interpreter work against the same named generator in both modes',
+            boundsInterpreterWork
+        );
 
-    it.effect(
-        'preserves values, exact original failures and defects, and interruption with all-exit completion',
-        preservesExitsAndInterruption
-    );
+        it.effect(
+            'preserves values, exact original failures and defects, and interruption with all-exit completion',
+            preservesExitsAndInterruption
+        );
 
-    it.effect(
-        'retains the caller resource scope and the exact environment and receiver values',
-        retainsCallerScope
-    );
+        it.effect(
+            'retains the caller resource scope and the exact environment and receiver values',
+            retainsCallerScope
+        );
 
-    it.effect(
-        'keeps concurrent descendants beneath their own parent and contains private payloads at projection',
-        keepsDescendantsBeneathParent
-    );
+        it.effect(
+            'keeps concurrent descendants beneath their own parent and contains private payloads at projection',
+            keepsDescendantsBeneathParent
+        );
 
-    it.effect(
-        'enforces the bounded operation catalog before execution without collisions or private errors',
-        enforcesOperationCatalog
-    );
-});
+        it.effect(
+            'enforces the bounded operation catalog before execution without collisions or private errors',
+            enforcesOperationCatalog
+        );
+    }
+);

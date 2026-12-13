@@ -65,124 +65,128 @@ const decodeTelemetryLines = (text: string) =>
 const readTelemetryFile = (fs: FileSystem.FileSystem, path: string) =>
     fs.readFileString(path).pipe(Effect.flatMap(decodeTelemetryLines));
 
-describe('Core failed bootstrap qualification', /** Fill the partial-acquisition and rendered-Cause gaps left by existing bootstrap tests. @agent-optimization reviewed=2026-11-20; result=best-found; evidence=docs/core-qualification/telemetry-timeouts.md#function-optimization-review */ () => {
-    // One declared slot per real process preserves every failure/reacquisition pair under the original aggregate limit.
-    childTest(
-        'releases an acquired local sink after invalid Config or Schema and registers only on a later valid launch',
-        [2300, 2300, 2300, 2300, 2300, 2300, 2300, 2300, 2300, 2300],
-        /**
-         * Observe lock removal, persisted diagnostics and successful reuse after each distinct rejection boundary.
-         *
-         * @returns The scoped scenario that pairs each rejected launch with a later valid launch.
-         */
-        () =>
-            Effect.gen(
-                /** Exercise the actual main composition rather than a test-only imitation of bootstrap ordering. */ function* () {
-                    const fs = yield* FileSystem.FileSystem;
-                    // Each failure owns a fresh directory; a later successful child must genuinely reacquire the same sink.
-                    for (const invalid of [
-                        { telemetry_capacity: 'CORE_SECRET_CONFIG_913' },
-                        { EVENTIVA_CLUSTER_PROFILE: 'CORE_SECRET_JSON_927' },
-                        { EVENTIVA_CLUSTER_PROFILE: '{"edition":"CORE_SECRET_EDITION_931"}' },
-                        {
-                            EVENTIVA_CLUSTER_PROFILE: '{"edition":"community","storage":"CORE_SECRET_PROVIDER_937"}',
-                        },
-                        {
-                            EVENTIVA_CLUSTER_PROFILE:
-                                '{"edition":"community","port":0,"host":"CORE_SECRET_SCHEMA_941"}',
-                        },
-                    ]) {
-                        const directory = yield* fs.makeTempDirectoryScoped();
-                        const failed = yield* launch({ ...invalid, telemetryFile_directory: directory });
-                        expect(failed.error).toBeUndefined();
-                        expect(failed.status).toBe(1);
-                        expect(failed.signal).toBeNull();
-                        expect(failed.stderr).toBe('');
-                        expect(failed.output[3]).toContain('root-start');
-                        expect(failed.output[3]).toContain('main-telemetry-released:failure');
-                        expect(failed.stdout).toContain('bootstrap.failure');
-                        expect(failed.stdout).not.toMatch(
-                            /diagnostic.registered|modules registered|CORE_SECRET|ParseError|InvalidData/
-                        );
-                        expect(yield* fs.exists(`${directory}/.eventiva-telemetry.lock`)).toBe(false);
-                        const before = yield* fs.readDirectory(directory);
-                        const failedRecords = yield* Effect.forEach(
-                            before,
-                            /**
-                             * Decode persisted records independently of their console projection.
-                             *
-                             * @param file - The name of one file in the telemetry directory.
-                             * @returns The decoded records from that file.
-                             */
-                            (file) => readTelemetryFile(fs, `${directory}/${file}`)
-                        );
-                        expect(JSON.stringify(failedRecords)).not.toMatch(/CORE_SECRET|diagnostic.registered/);
-                        expect(failedRecords.flat()).toHaveLength('telemetry_capacity' in invalid ? 0 : 1);
-                        if (!('telemetry_capacity' in invalid)) {
-                            expect(failedRecords.flat()[0]).toMatchObject({
-                                code: 'diagnostic.startup',
-                                outcome: 'failed',
-                            });
+describe(
+    'Core failed bootstrap qualification',
+    /** Fill the partial-acquisition and rendered-Cause gaps left by existing bootstrap tests. @agent-optimization reviewed=2026-11-20; result=best-found; evidence=docs/core-qualification/telemetry-timeouts.md#function-optimization-review */ () => {
+        // One declared slot per real process preserves every failure/reacquisition pair under the original aggregate limit.
+        childTest(
+            'releases an acquired local sink after invalid Config or Schema and registers only on a later valid launch',
+            [2300, 2300, 2300, 2300, 2300, 2300, 2300, 2300, 2300, 2300],
+            /**
+             * Observe lock removal, persisted diagnostics and successful reuse after each distinct rejection boundary.
+             *
+             * @returns The scoped scenario that pairs each rejected launch with a later valid launch.
+             */
+            () =>
+                Effect.gen(
+                    /** Exercise the actual main composition rather than a test-only imitation of bootstrap ordering. */ function* () {
+                        const fs = yield* FileSystem.FileSystem;
+                        // Each failure owns a fresh directory; a later successful child must genuinely reacquire the same sink.
+                        for (const invalid of [
+                            { telemetry_capacity: 'CORE_SECRET_CONFIG_913' },
+                            { EVENTIVA_CLUSTER_PROFILE: 'CORE_SECRET_JSON_927' },
+                            { EVENTIVA_CLUSTER_PROFILE: '{"edition":"CORE_SECRET_EDITION_931"}' },
+                            {
+                                EVENTIVA_CLUSTER_PROFILE:
+                                    '{"edition":"community","storage":"CORE_SECRET_PROVIDER_937"}',
+                            },
+                            {
+                                EVENTIVA_CLUSTER_PROFILE:
+                                    '{"edition":"community","port":0,"host":"CORE_SECRET_SCHEMA_941"}',
+                            },
+                        ]) {
+                            const directory = yield* fs.makeTempDirectoryScoped();
+                            const failed = yield* launch({ ...invalid, telemetryFile_directory: directory });
+                            expect(failed.error).toBeUndefined();
+                            expect(failed.status).toBe(1);
+                            expect(failed.signal).toBeNull();
+                            expect(failed.stderr).toBe('');
+                            expect(failed.output[3]).toContain('root-start');
+                            expect(failed.output[3]).toContain('main-telemetry-released:failure');
+                            expect(failed.stdout).toContain('bootstrap.failure');
+                            expect(failed.stdout).not.toMatch(
+                                /diagnostic.registered|modules registered|CORE_SECRET|ParseError|InvalidData/
+                            );
+                            expect(yield* fs.exists(`${directory}/.eventiva-telemetry.lock`)).toBe(false);
+                            const before = yield* fs.readDirectory(directory);
+                            const failedRecords = yield* Effect.forEach(
+                                before,
+                                /**
+                                 * Decode persisted records independently of their console projection.
+                                 *
+                                 * @param file - The name of one file in the telemetry directory.
+                                 * @returns The decoded records from that file.
+                                 */
+                                (file) => readTelemetryFile(fs, `${directory}/${file}`)
+                            );
+                            expect(JSON.stringify(failedRecords)).not.toMatch(/CORE_SECRET|diagnostic.registered/);
+                            expect(failedRecords.flat()).toHaveLength('telemetry_capacity' in invalid ? 0 : 1);
+                            if (!('telemetry_capacity' in invalid)) {
+                                expect(failedRecords.flat()[0]).toMatchObject({
+                                    code: 'diagnostic.startup',
+                                    outcome: 'failed',
+                                });
+                            }
+                            const valid = yield* launch({ telemetryFile_directory: directory });
+                            expect(valid.error).toBeUndefined();
+                            expect(valid.status).toBe(0);
+                            expect(valid.stderr).toBe('');
+                            expect(valid.output[3]).toContain('root-start');
+                            expect(valid.output[3]).toContain('root-exit:success');
+                            expect(valid.stdout).toContain('diagnostic.registered');
+                            expect(valid.stdout).not.toContain('bootstrap.failure');
+                            expect(yield* fs.exists(`${directory}/.eventiva-telemetry.lock`)).toBe(false);
                         }
-                        const valid = yield* launch({ telemetryFile_directory: directory });
-                        expect(valid.error).toBeUndefined();
-                        expect(valid.status).toBe(0);
-                        expect(valid.stderr).toBe('');
-                        expect(valid.output[3]).toContain('root-start');
-                        expect(valid.output[3]).toContain('root-exit:success');
-                        expect(valid.stdout).toContain('diagnostic.registered');
-                        expect(valid.stdout).not.toContain('bootstrap.failure');
-                        expect(yield* fs.exists(`${directory}/.eventiva-telemetry.lock`)).toBe(false);
                     }
-                }
-            ).pipe(Effect.scoped, Effect.provide(NodeFileSystem.layer)),
-        30000
-    );
+                ).pipe(Effect.scoped, Effect.provide(NodeFileSystem.layer)),
+            30000
+        );
 
-    it.effect(
-        'replaces malformed telemetry configuration with a secret-free typed Cause before publishing control',
-        /**
-         * Check JSON and human Cause rendering as well as the failure tag, with a valid acquisition control.
-         *
-         * @returns The scenario that compares a valid acquisition with a rejected configuration.
-         */
-        () =>
-            Effect.gen(
-                /** Use a local sink so Config rejection cannot be confused with exporter failure. */ function* () {
-                    const sink = Layer.succeed(TelemetrySink, {
-                        /**
-                         * Accept schema-projected records without IO or external ingestion.
-                         *
-                         * @returns An effect that completes without doing anything.
-                         */
-                        write: () => Effect.void,
-                        flush: Effect.void,
-                    });
-                    const live = telemetryLayer({ messages: {}, attributes: {} }).pipe(Layer.provide(sink));
-                    // A successful use proves the typed error is caused by invalid Config, not an unavailable dependency.
-                    const valid = yield* Effect.void.pipe(
-                        Effect.provide(live),
-                        Effect.withConfigProvider(ConfigProvider.fromMap(new Map())),
-                        Effect.exit
-                    );
-                    expect(Exit.isSuccess(valid)).toBe(true);
-                    const invalid = yield* Effect.void.pipe(
-                        Effect.provide(live),
-                        Effect.withConfigProvider(
-                            ConfigProvider.fromMap(new Map([['telemetry.capacity', 'CORE_SECRET_CAUSE_953']]))
-                        ),
-                        Effect.exit
-                    );
-                    expect(Exit.isFailure(invalid)).toBe(true);
-                    if (Exit.isFailure(invalid)) {
-                        expect(Cause.failureOption(invalid.cause)).toMatchObject({
-                            _tag: 'Some',
-                            value: { _tag: 'TelemetrySinkFailure', reason: 'configuration' },
+        it.effect(
+            'replaces malformed telemetry configuration with a secret-free typed Cause before publishing control',
+            /**
+             * Check JSON and human Cause rendering as well as the failure tag, with a valid acquisition control.
+             *
+             * @returns The scenario that compares a valid acquisition with a rejected configuration.
+             */
+            () =>
+                Effect.gen(
+                    /** Use a local sink so Config rejection cannot be confused with exporter failure. */ function* () {
+                        const sink = Layer.succeed(TelemetrySink, {
+                            /**
+                             * Accept schema-projected records without IO or external ingestion.
+                             *
+                             * @returns An effect that completes without doing anything.
+                             */
+                            write: () => Effect.void,
+                            flush: Effect.void,
                         });
-                        expect(Cause.pretty(invalid.cause)).not.toContain('CORE_SECRET_CAUSE_953');
-                        expect(JSON.stringify(invalid)).not.toContain('CORE_SECRET_CAUSE_953');
+                        const live = telemetryLayer({ messages: {}, attributes: {} }).pipe(Layer.provide(sink));
+                        // A successful use proves the typed error is caused by invalid Config, not an unavailable dependency.
+                        const valid = yield* Effect.void.pipe(
+                            Effect.provide(live),
+                            Effect.withConfigProvider(ConfigProvider.fromMap(new Map())),
+                            Effect.exit
+                        );
+                        expect(Exit.isSuccess(valid)).toBe(true);
+                        const invalid = yield* Effect.void.pipe(
+                            Effect.provide(live),
+                            Effect.withConfigProvider(
+                                ConfigProvider.fromMap(new Map([['telemetry.capacity', 'CORE_SECRET_CAUSE_953']]))
+                            ),
+                            Effect.exit
+                        );
+                        expect(Exit.isFailure(invalid)).toBe(true);
+                        if (Exit.isFailure(invalid)) {
+                            expect(Cause.failureOption(invalid.cause)).toMatchObject({
+                                _tag: 'Some',
+                                value: { _tag: 'TelemetrySinkFailure', reason: 'configuration' },
+                            });
+                            expect(Cause.pretty(invalid.cause)).not.toContain('CORE_SECRET_CAUSE_953');
+                            expect(JSON.stringify(invalid)).not.toContain('CORE_SECRET_CAUSE_953');
+                        }
                     }
-                }
-            )
-    );
-});
+                )
+        );
+    }
+);

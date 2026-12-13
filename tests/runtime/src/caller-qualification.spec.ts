@@ -397,7 +397,10 @@ const registerSubstitutionCases = (): void => {
     }
 };
 
-describe('Caller public-path qualification', /** Separate production-compatible controls from synthetic identity substitution. */ () => {
-    registerResolutionCases();
-    registerSubstitutionCases();
-});
+describe(
+    'Caller public-path qualification',
+    /** Separate production-compatible controls from synthetic identity substitution. */ () => {
+        registerResolutionCases();
+        registerSubstitutionCases();
+    }
+);

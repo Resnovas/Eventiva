@@ -174,7 +174,11 @@ interface WriteFaults {
  * @param faults - Live switches the scenario toggles to pause, interrupt or fail writes.
  * @returns The wrapped driver write operation.
  */
-const faultyWrite = (provider: Provider, definitions: Definitions, faults: WriteFaults): Provider['driver']['write'] => {
+const faultyWrite = (
+    provider: Provider,
+    definitions: Definitions,
+    faults: WriteFaults
+): Provider['driver']['write'] => {
     const { failSecond, failContact, interruptContact, guardPause } = faults;
     /**
      * Inject failure after the real subtype write to prove both real SQL rows and history roll back.
@@ -203,8 +207,7 @@ const faultyWrite = (provider: Provider, definitions: Definitions, faults: Write
                              * @returns Interruption for the matching contact write, otherwise a no-op effect.
                              */
                             (interruptedId) =>
-                                resource.id === definitions.contactPoint.id &&
-                                key === interruptedId
+                                resource.id === definitions.contactPoint.id && key === interruptedId
                                     ? Effect.interrupt
                                     : Effect.void
                         )
@@ -217,8 +220,7 @@ const faultyWrite = (provider: Provider, definitions: Definitions, faults: Write
                  * @returns The configured pause for primary-guard writes, otherwise a no-op effect.
                  */
                 () =>
-                    resource.id === definitions.emailPrimary.id ||
-                    resource.id === definitions.phonePrimary.id
+                    resource.id === definitions.emailPrimary.id || resource.id === definitions.phonePrimary.id
                         ? Ref.get(guardPause).pipe(
                               Effect.flatMap(
                                   /**
@@ -265,8 +267,7 @@ const faultyWrite = (provider: Provider, definitions: Definitions, faults: Write
                                                * @returns A storage failure for the matching contact write, otherwise the saved result.
                                                */
                                               (failedId) =>
-                                                  resource.id === definitions.contactPoint.id &&
-                                                  key === failedId
+                                                  resource.id === definitions.contactPoint.id && key === failedId
                                                       ? Effect.fail(
                                                             new ResourceFailure({
                                                                 reason: 'storage',
@@ -315,25 +316,20 @@ const fixtureAuthorize = (policy: Policy, resourceDenied: Ref.Ref<boolean>): Res
                                   detail: 'CRM fixture policy denied',
                               })
                           )
-                        : policy
-                              .canInvoke(
-                                  c,
-                                  operation === 'write' ? organisationCreate : organisationGet
+                        : policy.canInvoke(c, operation === 'write' ? organisationCreate : organisationGet).pipe(
+                              Effect.mapError(
+                                  /**
+                                   * Keep authorization diagnostics bounded at the Resources boundary.
+                                   *
+                                   * @returns A bounded denied resource failure without the underlying authorization detail.
+                                   */
+                                  () =>
+                                      new ResourceFailure({
+                                          reason: 'denied',
+                                          detail: 'CRM fixture policy denied',
+                                      })
                               )
-                              .pipe(
-                                  Effect.mapError(
-                                      /**
-                                       * Keep authorization diagnostics bounded at the Resources boundary.
-                                       *
-                                       * @returns A bounded denied resource failure without the underlying authorization detail.
-                                       */
-                                      () =>
-                                          new ResourceFailure({
-                                              reason: 'denied',
-                                              detail: 'CRM fixture policy denied',
-                                          })
-                                  )
-                              )
+                          )
             )
         );
     return authorize;
@@ -430,9 +426,7 @@ const fixturePlatform = (policy: Policy, enabled: Ref.Ref<boolean | undefined>, 
                          */
                         (denied) =>
                             denied
-                                ? Effect.fail(
-                                      new Forbidden({ action: spec.name, reason: 'CRM fixture target denied' })
-                                  )
+                                ? Effect.fail(new Forbidden({ action: spec.name, reason: 'CRM fixture target denied' }))
                                 : policy.canInvoke(c, spec)
                     )
                 ),
@@ -522,7 +516,12 @@ const fixture = <E>(
                         ...provider,
                         driver: {
                             ...provider.driver,
-                            write: faultyWrite(provider, definitions, { failSecond, failContact, interruptContact, guardPause }),
+                            write: faultyWrite(provider, definitions, {
+                                failSecond,
+                                failContact,
+                                interruptContact,
+                                guardPause,
+                            }),
                         },
                     },
                     fixtureAuthorize(policy, resourceDenied)
@@ -681,9 +680,10 @@ const persistsPairedIdentities = (dialect: Dialect) =>
                             tradingName: 'Synthetic Trading',
                             owner: caller.subject,
                         });
-                        expect(
-                            yield* f.invoke('archive', { id: id(2), expectedRevision: 1 })
-                        ).toMatchObject({ revision: 2, archived: true });
+                        expect(yield* f.invoke('archive', { id: id(2), expectedRevision: 1 })).toMatchObject({
+                            revision: 2,
+                            archived: true,
+                        });
                         expect(yield* Effect.either(f.invoke('get', { id: id(2) }))).toMatchObject({
                             left: { _tag: 'ActionFailed', error: { reason: 'not-found' } },
                         });
@@ -697,9 +697,11 @@ const persistsPairedIdentities = (dialect: Dialect) =>
                         expect(yield* f.invoke('list', { limit: 2, includeArchived: true })).toMatchObject({
                             items: [{ id: id(1) }, { id: id(2) }],
                         });
-                        expect(
-                            yield* f.invoke('restore', { id: id(2), expectedRevision: 2 })
-                        ).toMatchObject({ id: id(2), revision: 3, archived: false });
+                        expect(yield* f.invoke('restore', { id: id(2), expectedRevision: 2 })).toMatchObject({
+                            id: id(2),
+                            revision: 3,
+                            archived: false,
+                        });
                         for (const resource of [f.definitions.party, f.definitions.organisation]) {
                             const history = yield* f.scoped(f.api.history(resource, id(2)));
                             expect(
@@ -773,28 +775,22 @@ const rollsBackPairedWrites = (dialect: Dialect) =>
             yield* Ref.set(f.failSecond, false);
             const results = yield* Effect.all(
                 [
-                    f
-                        .invoke('update', { ...input, expectedRevision: 1, displayName: 'Winner A' })
-                        .pipe(Effect.either),
-                    f
-                        .invoke('update', { ...input, expectedRevision: 1, displayName: 'Winner B' })
-                        .pipe(Effect.either),
+                    f.invoke('update', { ...input, expectedRevision: 1, displayName: 'Winner A' }).pipe(Effect.either),
+                    f.invoke('update', { ...input, expectedRevision: 1, displayName: 'Winner B' }).pipe(Effect.either),
                 ],
                 { concurrency: 'unbounded' }
             );
             expect(results.filter(Either.isRight)).toHaveLength(1);
-            expect(results.filter(Either.isLeft)).toMatchObject([
-                { left: { error: { reason: 'conflict' } } },
-            ]);
+            expect(results.filter(Either.isLeft)).toMatchObject([{ left: { error: { reason: 'conflict' } } }]);
             const p = yield* f.scoped(f.api.get(f.definitions.party, id(1)));
             const o = yield* f.scoped(f.api.get(f.definitions.organisation, id(1)));
             expect(p?.revision).toBe(2);
             expect(o?.revision).toBe(2);
             for (const resource of [f.definitions.party, f.definitions.organisation])
                 expect(yield* f.scoped(f.api.history(resource, id(1)))).toHaveLength(2);
-            expect(
-                yield* Effect.either(f.invoke('restore', { id: id(1), expectedRevision: 2 }))
-            ).toMatchObject({ left: { error: { reason: 'conflict' } } });
+            expect(yield* Effect.either(f.invoke('restore', { id: id(1), expectedRevision: 2 }))).toMatchObject({
+                left: { error: { reason: 'conflict' } },
+            });
         }
     );
 
@@ -829,17 +825,14 @@ const exerciseInputAndRevocation = (f: Fixture) =>
             }
             expect(yield* f.scoped(f.api.get(f.definitions.party, id(1)))).toBeUndefined();
             expect(
-                yield* Effect.either(
-                    f.invoke('create', input, { ...caller, tenant, onBehalfOf: caller.subject })
-                )
+                yield* Effect.either(f.invoke('create', input, { ...caller, tenant, onBehalfOf: caller.subject }))
             ).toMatchObject({ _tag: 'Left' });
             expect(yield* f.scoped(f.api.get(f.definitions.party, id(1)))).toBeUndefined();
             for (const limit of [0, 101, 1.5])
                 expect(yield* Effect.either(f.invoke('list', { limit }))).toMatchObject({
                     left: { _tag: 'InvalidInput' },
                 });
-            for (const limit of [1, 100])
-                expect(yield* f.invoke('list', { limit })).toEqual({ items: [] });
+            for (const limit of [1, 100]) expect(yield* f.invoke('list', { limit })).toEqual({ items: [] });
             yield* Ref.set(f.enabled, undefined);
             expect(yield* Effect.either(f.invoke('create', input))).toMatchObject({ _tag: 'Left' });
             expect(yield* f.scoped(f.api.get(f.definitions.party, id(1)))).toBeUndefined();
@@ -894,9 +887,7 @@ const exerciseInputAndRevocation = (f: Fixture) =>
             // A fixed safe positive control proves the logger capture is connected without logging contact payloads.
             yield* Effect.logInfo('crm.fixture');
             yield* Ref.set(f.failSecond, true);
-            const fault = yield* Effect.either(
-                f.invoke('update', { ...input, expectedRevision: 1 })
-            );
+            const fault = yield* Effect.either(f.invoke('update', { ...input, expectedRevision: 1 }));
             expect(fault).toMatchObject({ left: { error: { reason: 'unavailable' } } });
             expect(inspect(fault)).not.toContain(privateName);
             yield* Ref.set(f.failSecond, false);
@@ -914,18 +905,14 @@ const exerciseInputAndRevocation = (f: Fixture) =>
                 },
                 0
             );
-            expect(
-                yield* Effect.either(f.invoke('archive', { id: id(1), expectedRevision: 1 }))
-            ).toMatchObject({ left: { _tag: 'Forbidden' } });
+            expect(yield* Effect.either(f.invoke('archive', { id: id(1), expectedRevision: 1 }))).toMatchObject({
+                left: { _tag: 'Forbidden' },
+            });
             expect(yield* f.invoke('get', { id: id(1) })).toMatchObject({
                 revision: 1,
                 archived: false,
             });
-            yield* f.store.put(
-                'membership',
-                { id: caller.subject, active: false, roles: [role] },
-                0
-            );
+            yield* f.store.put('membership', { id: caller.subject, active: false, roles: [role] }, 0);
             const revoked = yield* Effect.either(f.invoke('get', { id: id(1) }));
             expect(revoked).toMatchObject({ _tag: 'Left' });
             expect(inspect(revoked)).not.toContain(privateName);
@@ -1014,11 +1001,7 @@ const rejectsForgedInputAndRevocation = (dialect: Dialect) =>
                     (record) => record.signal === 'span'
                 )
             ).toBe(true);
-            for (const code of [
-                'action.crm.contact-point.add',
-                'action.crm.contact-point.get',
-                'resource.update',
-            ])
+            for (const code of ['action.crm.contact-point.add', 'action.crm.contact-point.get', 'resource.update'])
                 expect(
                     emitted.some(
                         /**
@@ -1032,11 +1015,7 @@ const rejectsForgedInputAndRevocation = (dialect: Dialect) =>
                 ).toBe(true);
             expect(JSON.stringify(emitted)).not.toContain(privateName);
             expect(JSON.stringify(emitted)).not.toContain(caller.subject);
-            for (const value of [
-                'Contact.Canary+731@example.test',
-                '+447700900731',
-                'contact-canary@example.test',
-            ]) {
+            for (const value of ['Contact.Canary+731@example.test', '+447700900731', 'contact-canary@example.test']) {
                 expect(logs.join('\n')).not.toContain(value);
                 expect(JSON.stringify(emitted)).not.toContain(value);
             }
@@ -1071,9 +1050,9 @@ const isolatesTenantDatabases = (dialect: Dialect) =>
                     })
                 )
             ).toMatchObject({ left: { error: { reason: 'not-found' } } });
-            expect(
-                yield* Effect.either(a.invoke('get', { id: id(1) }, { ...caller, tenant: bTenant }))
-            ).toMatchObject({ _tag: 'Left' });
+            expect(yield* Effect.either(a.invoke('get', { id: id(1) }, { ...caller, tenant: bTenant }))).toMatchObject({
+                _tag: 'Left',
+            });
             yield* b.invoke('create', { id: id(1), displayName: 'Tenant B', legalName: 'B Ltd' });
             expect(yield* a.invoke('get', { id: id(1) })).toMatchObject({ displayName: 'Tenant A' });
             expect(yield* b.invoke('get', { id: id(1) })).toMatchObject({ displayName: 'Tenant B' });
@@ -1092,143 +1071,134 @@ type WorkContact = Readonly<Record<'organisationId' | 'id' | 'label' | 'kind' | 
 const reviseWorkContacts = (f: Fixture, add: WorkContact) =>
     Effect.gen(
         /** Distinct contact IDs preserve duplicate values and do not advance either organisation row. */ function* () {
-        for (const n of [1, 2])
-            yield* f.invoke('create', {
-                id: id(n),
-                displayName: `Org ${n}`,
-                legalName: `Org ${n} Ltd`,
-            });
-        const original = yield* f.contact('add', add, 'contact-original-add');
-        expect(original).toEqual({
-            id: id(11),
-            organisationId: id(1),
-            revision: 1,
-            label: 'work',
-            kind: 'email',
-            value: add.value,
-            primary: false,
-            removed: false,
-        });
-        const durableResult = yield* f.sql<{
-            readonly key: string;
-            readonly input_hash: string;
-            readonly result: string | null;
-        }>`SELECT * FROM action_commit ORDER BY key`;
-        expect(yield* f.contact('add', add, 'contact-original-add')).toEqual(original);
-        expect(yield* f.sql`SELECT * FROM action_commit ORDER BY key`).toEqual(
-            durableResult
-        );
-        expect(
-            yield* Effect.either(
-                f.contact(
-                    'add',
-                    { ...add, value: 'changed@example.test' },
-                    'contact-original-add'
-                )
-            )
-        ).toMatchObject({ _tag: 'Left' });
-        yield* f.contact('add', { ...add, id: id(12) });
-        yield* f.contact('add', {
-            ...add,
-            id: id(13),
-            kind: 'phone',
-            value: '+442079460123',
-        });
-        yield* f.contact('add', {
-            ...add,
-            id: id(14),
-            organisationId: id(2),
-            value: 'other@example.test',
-        });
-        expect(
-            yield* f.contact('update', {
-                organisationId: id(1),
+            for (const n of [1, 2])
+                yield* f.invoke('create', {
+                    id: id(n),
+                    displayName: `Org ${n}`,
+                    legalName: `Org ${n} Ltd`,
+                });
+            const original = yield* f.contact('add', add, 'contact-original-add');
+            expect(original).toEqual({
                 id: id(11),
-                expectedRevision: 1,
-                value: 'new@example.test',
-            })
-        ).toMatchObject({ revision: 2, value: 'new@example.test', primary: false });
-        expect(
-            yield* Effect.either(
-                f.contact('update', {
+                organisationId: id(1),
+                revision: 1,
+                label: 'work',
+                kind: 'email',
+                value: add.value,
+                primary: false,
+                removed: false,
+            });
+            const durableResult = yield* f.sql<{
+                readonly key: string;
+                readonly input_hash: string;
+                readonly result: string | null;
+            }>`SELECT * FROM action_commit ORDER BY key`;
+            expect(yield* f.contact('add', add, 'contact-original-add')).toEqual(original);
+            expect(yield* f.sql`SELECT * FROM action_commit ORDER BY key`).toEqual(durableResult);
+            expect(
+                yield* Effect.either(
+                    f.contact('add', { ...add, value: 'changed@example.test' }, 'contact-original-add')
+                )
+            ).toMatchObject({ _tag: 'Left' });
+            yield* f.contact('add', { ...add, id: id(12) });
+            yield* f.contact('add', {
+                ...add,
+                id: id(13),
+                kind: 'phone',
+                value: '+442079460123',
+            });
+            yield* f.contact('add', {
+                ...add,
+                id: id(14),
+                organisationId: id(2),
+                value: 'other@example.test',
+            });
+            expect(
+                yield* f.contact('update', {
                     organisationId: id(1),
                     id: id(11),
                     expectedRevision: 1,
-                    value: 'stale@example.test',
+                    value: 'new@example.test',
                 })
-            )
-        ).toMatchObject({ left: { error: { reason: 'conflict' } } });
-        expect(
-            yield* Effect.either(
-                f.contact('update', {
+            ).toMatchObject({ revision: 2, value: 'new@example.test', primary: false });
+            expect(
+                yield* Effect.either(
+                    f.contact('update', {
+                        organisationId: id(1),
+                        id: id(11),
+                        expectedRevision: 1,
+                        value: 'stale@example.test',
+                    })
+                )
+            ).toMatchObject({ left: { error: { reason: 'conflict' } } });
+            expect(
+                yield* Effect.either(
+                    f.contact('update', {
+                        organisationId: id(1),
+                        id: id(13),
+                        expectedRevision: 1,
+                        value: 'not-a-phone@example.test',
+                    })
+                )
+            ).toMatchObject({ left: { error: { reason: 'invalid-value' } } });
+            yield* f.contact('set-primary', {
+                organisationId: id(1),
+                id: id(11),
+                expectedRevision: 2,
+            });
+            expect(
+                yield* f.contact('set-primary', {
                     organisationId: id(1),
                     id: id(13),
                     expectedRevision: 1,
-                    value: 'not-a-phone@example.test',
                 })
-            )
-        ).toMatchObject({ left: { error: { reason: 'invalid-value' } } });
-        yield* f.contact('set-primary', {
-            organisationId: id(1),
-            id: id(11),
-            expectedRevision: 2,
-        });
-        expect(
-            yield* f.contact('set-primary', {
-                organisationId: id(1),
-                id: id(13),
-                expectedRevision: 1,
-            })
-        ).toMatchObject({ revision: 2, primary: true, kind: 'phone' });
-        expect(
-            yield* f.contact('remove', {
-                organisationId: id(1),
-                id: id(11),
-                expectedRevision: 3,
-            })
-        ).toMatchObject({ revision: 4, primary: false, removed: true });
-        expect(
-            yield* Effect.either(f.contact('get', { organisationId: id(1), id: id(11) }))
-        ).toMatchObject({ left: { error: { reason: 'not-found' } } });
-        expect(yield* f.contact('list', { organisationId: id(1), limit: 1 })).toMatchObject(
-            { items: [{ id: id(12), value: add.value }], after: id(12) }
-        );
-        expect(
-            yield* f.contact('list', { organisationId: id(1), after: id(12) })
-        ).toMatchObject({ items: [{ id: id(13) }], after: id(13) });
-        expect(yield* f.contact('list', { organisationId: id(1), after: id(13) })).toEqual({
-            items: [],
-        });
-        const history = yield* f.scoped(f.api.history(f.definitions.contactPoint, id(11)));
-        expect(
-            history.map(
-                /**
-                 * Assert every retained revision rather than inferring history from current output.
-                 *
-                 * @param row - One retained history row.
-                 * @returns The row revision with its value, primary and removed fields, in assertion order.
-                 */
-                (row) => [
-                    row.revision,
-                    row.value['value'],
-                    row.value['primary'],
-                    row.value['removed'],
-                ]
-            )
-        ).toEqual([
-            [1, add.value, false, false],
-            [2, 'new@example.test', false, false],
-            [3, 'new@example.test', true, false],
-            [4, 'new@example.test', false, true],
-        ]);
-        for (const resource of [f.definitions.party, f.definitions.organisation])
-            expect(yield* f.scoped(f.api.history(resource, id(1)))).toHaveLength(1);
-        expect(yield* f.invoke('get', { id: id(1) })).toMatchObject({
-            revision: 1,
-            displayName: 'Org 1',
-            legalName: 'Org 1 Ltd',
-        });
-        return original;
+            ).toMatchObject({ revision: 2, primary: true, kind: 'phone' });
+            expect(
+                yield* f.contact('remove', {
+                    organisationId: id(1),
+                    id: id(11),
+                    expectedRevision: 3,
+                })
+            ).toMatchObject({ revision: 4, primary: false, removed: true });
+            expect(yield* Effect.either(f.contact('get', { organisationId: id(1), id: id(11) }))).toMatchObject({
+                left: { error: { reason: 'not-found' } },
+            });
+            expect(yield* f.contact('list', { organisationId: id(1), limit: 1 })).toMatchObject({
+                items: [{ id: id(12), value: add.value }],
+                after: id(12),
+            });
+            expect(yield* f.contact('list', { organisationId: id(1), after: id(12) })).toMatchObject({
+                items: [{ id: id(13) }],
+                after: id(13),
+            });
+            expect(yield* f.contact('list', { organisationId: id(1), after: id(13) })).toEqual({
+                items: [],
+            });
+            const history = yield* f.scoped(f.api.history(f.definitions.contactPoint, id(11)));
+            expect(
+                history.map(
+                    /**
+                     * Assert every retained revision rather than inferring history from current output.
+                     *
+                     * @param row - One retained history row.
+                     * @returns The row revision with its value, primary and removed fields, in assertion order.
+                     */
+                    (row) => [row.revision, row.value['value'], row.value['primary'], row.value['removed']]
+                )
+            ).toEqual([
+                [1, add.value, false, false],
+                [2, 'new@example.test', false, false],
+                [3, 'new@example.test', true, false],
+                [4, 'new@example.test', false, true],
+            ]);
+            for (const resource of [f.definitions.party, f.definitions.organisation])
+                expect(yield* f.scoped(f.api.history(resource, id(1)))).toHaveLength(1);
+            expect(yield* f.invoke('get', { id: id(1) })).toMatchObject({
+                revision: 1,
+                displayName: 'Org 1',
+                legalName: 'Org 1 Ltd',
+            });
+            return original;
         }
     );
 /**
@@ -1242,49 +1212,49 @@ const reviseWorkContacts = (f: Fixture, add: WorkContact) =>
 const archiveAndLoseReply = (f: Fixture, add: WorkContact, original: import('@eventiva/contracts/storage').JsonValue) =>
     Effect.gen(
         /** Archive is domain state, so authorized replay keeps its original output while new actions are hidden. */ function* () {
-        yield* f.invoke('archive', { id: id(1), expectedRevision: 1 });
-        for (const [op, input] of [
-            ['get', { id: id(12), organisationId: id(1) }],
-            ['list', { organisationId: id(1) }],
-            ['add', { ...add, id: id(15) }],
-            [
-                'update',
-                {
-                    id: id(12),
-                    organisationId: id(1),
-                    expectedRevision: 1,
-                    value: 'hidden@example.test',
-                },
-            ],
-            ['remove', { id: id(12), organisationId: id(1), expectedRevision: 1 }],
-            ['set-primary', { id: id(12), organisationId: id(1), expectedRevision: 1 }],
-        ] as const)
-            expect(yield* Effect.either(f.contact(op, input))).toMatchObject({
-                left: { error: { reason: 'not-found' } },
-            });
-        // Archive is domain state, not authorization revocation: existing authorized replay retains its original output.
-        expect(yield* f.contact('add', add, 'contact-original-add')).toEqual(original);
-        yield* f.invoke('restore', { id: id(1), expectedRevision: 2 });
-        const lostReply = yield* Effect.either(
-            f
-                .contact(
+            yield* f.invoke('archive', { id: id(1), expectedRevision: 1 });
+            for (const [op, input] of [
+                ['get', { id: id(12), organisationId: id(1) }],
+                ['list', { organisationId: id(1) }],
+                ['add', { ...add, id: id(15) }],
+                [
                     'update',
                     {
-                        organisationId: id(1),
                         id: id(12),
+                        organisationId: id(1),
                         expectedRevision: 1,
-                        value: 'recovered@example.test',
+                        value: 'hidden@example.test',
                     },
-                    'contact-lost-reply'
-                )
-                .pipe(Effect.zipRight(Effect.fail('synthetic transport reply loss')))
-        );
-        expect(lostReply).toMatchObject({ _tag: 'Left' });
-        return yield* f.sql<{
-            readonly key: string;
-            readonly input_hash: string;
-            readonly result: string | null;
-        }>`SELECT * FROM action_commit ORDER BY key`;
+                ],
+                ['remove', { id: id(12), organisationId: id(1), expectedRevision: 1 }],
+                ['set-primary', { id: id(12), organisationId: id(1), expectedRevision: 1 }],
+            ] as const)
+                expect(yield* Effect.either(f.contact(op, input))).toMatchObject({
+                    left: { error: { reason: 'not-found' } },
+                });
+            // Archive is domain state, not authorization revocation: existing authorized replay retains its original output.
+            expect(yield* f.contact('add', add, 'contact-original-add')).toEqual(original);
+            yield* f.invoke('restore', { id: id(1), expectedRevision: 2 });
+            const lostReply = yield* Effect.either(
+                f
+                    .contact(
+                        'update',
+                        {
+                            organisationId: id(1),
+                            id: id(12),
+                            expectedRevision: 1,
+                            value: 'recovered@example.test',
+                        },
+                        'contact-lost-reply'
+                    )
+                    .pipe(Effect.zipRight(Effect.fail('synthetic transport reply loss')))
+            );
+            expect(lostReply).toMatchObject({ _tag: 'Left' });
+            return yield* f.sql<{
+                readonly key: string;
+                readonly input_hash: string;
+                readonly result: string | null;
+            }>`SELECT * FROM action_commit ORDER BY key`;
         }
     );
 
@@ -1339,18 +1309,16 @@ const persistsWorkContacts = (dialect: Dialect) =>
                                 'contact-lost-reply'
                             )
                         ).toMatchObject({ revision: 2, value: 'recovered@example.test' });
-                        expect(yield* f.sql`SELECT * FROM action_commit ORDER BY key`).toEqual(
-                            durableResult
-                        );
-                        expect(
-                            yield* f.contact('get', { organisationId: id(1), id: id(12) })
-                        ).toMatchObject({ revision: 2, value: 'recovered@example.test' });
-                        expect(
-                            yield* f.scoped(f.api.history(f.definitions.contactPoint, id(12)))
-                        ).toHaveLength(2);
-                        expect(
-                            yield* f.contact('get', { organisationId: id(1), id: id(13) })
-                        ).toMatchObject({ primary: true, kind: 'phone' });
+                        expect(yield* f.sql`SELECT * FROM action_commit ORDER BY key`).toEqual(durableResult);
+                        expect(yield* f.contact('get', { organisationId: id(1), id: id(12) })).toMatchObject({
+                            revision: 2,
+                            value: 'recovered@example.test',
+                        });
+                        expect(yield* f.scoped(f.api.history(f.definitions.contactPoint, id(12)))).toHaveLength(2);
+                        expect(yield* f.contact('get', { organisationId: id(1), id: id(13) })).toMatchObject({
+                            primary: true,
+                            kind: 'phone',
+                        });
                         expect(yield* f.invoke('get', { id: id(1) })).toMatchObject({
                             revision: 3,
                             archived: false,
@@ -1387,9 +1355,7 @@ const rollBackPrimarySwitchAndAdd = (f: Fixture) =>
                 primary: true,
                 revision: 2,
             });
-            expect(yield* f.scoped(f.api.history(f.definitions.contactPoint, id(1104)))).toEqual(
-                oldHistory
-            );
+            expect(yield* f.scoped(f.api.history(f.definitions.contactPoint, id(1104)))).toEqual(oldHistory);
             expect(yield* f.scoped(f.api.history(f.definitions.contactPoint, id(1000)))).toHaveLength(1);
             expect(yield* f.sql`SELECT * FROM action_commit ORDER BY key`).toEqual(before);
             const failedAdd = {
@@ -1448,9 +1414,7 @@ const seedPagedContacts = (f: Fixture) =>
             expect(yield* f.contact('list', { organisationId: id(1), limit: 100 })).toMatchObject({
                 after: id(1099),
             });
-            expect(
-                yield* f.contact('list', { organisationId: id(1), after: id(1099), limit: 100 })
-            ).toMatchObject({
+            expect(yield* f.contact('list', { organisationId: id(1), after: id(1099), limit: 100 })).toMatchObject({
                 items: [
                     { id: id(1100) },
                     { id: id(1101) },
@@ -1700,9 +1664,9 @@ const refusesForeignParents = (dialect: Dialect) =>
                 value: 'isolated-a@example.test',
             };
             const output = yield* f.contact('add', add, 'revoke-replay');
-            expect(
-                yield* Effect.either(b.contact('get', { organisationId: id(1), id: id(11) }))
-            ).toMatchObject({ left: { error: { reason: 'not-found' } } });
+            expect(yield* Effect.either(b.contact('get', { organisationId: id(1), id: id(11) }))).toMatchObject({
+                left: { error: { reason: 'not-found' } },
+            });
             expect(yield* b.contact('list', { organisationId: id(1) })).toEqual({ items: [] });
             yield* b.contact('add', { ...add, value: 'isolated-b@example.test' }, 'revoke-replay');
             expect(yield* b.contact('get', { organisationId: id(1), id: id(11) })).toMatchObject({
@@ -1730,9 +1694,9 @@ const refusesForeignParents = (dialect: Dialect) =>
                 })
             );
             for (const organisationId of [id(3), id(999)])
-                expect(
-                    yield* Effect.either(f.contact('add', { ...add, id: id(12), organisationId }))
-                ).toMatchObject({ _tag: 'Left' });
+                expect(yield* Effect.either(f.contact('add', { ...add, id: id(12), organisationId }))).toMatchObject({
+                    _tag: 'Left',
+                });
             for (const op of ['get', 'update', 'remove', 'set-primary'])
                 expect(
                     yield* Effect.either(
@@ -1755,13 +1719,13 @@ const refusesForeignParents = (dialect: Dialect) =>
                 { visibility: 'private' },
                 { userId: caller.subject },
             ])
-                expect(
-                    yield* Effect.either(f.contact('add', { ...add, id: id(12), ...extra }))
-                ).toMatchObject({ left: { _tag: 'InvalidInput' } });
+                expect(yield* Effect.either(f.contact('add', { ...add, id: id(12), ...extra }))).toMatchObject({
+                    left: { _tag: 'InvalidInput' },
+                });
             yield* Ref.set(f.resourceDenied, true);
-            expect(
-                yield* Effect.either(f.contact('get', { organisationId: id(1), id: id(11) }))
-            ).toMatchObject({ left: { error: { reason: 'denied' } } });
+            expect(yield* Effect.either(f.contact('get', { organisationId: id(1), id: id(11) }))).toMatchObject({
+                left: { error: { reason: 'denied' } },
+            });
             expect(yield* Effect.either(f.contact('add', { ...add, id: id(12) }))).toMatchObject({
                 left: { error: { reason: 'denied' } },
             });
@@ -1824,75 +1788,78 @@ const refusesForeignParents = (dialect: Dialect) =>
     );
 
 for (const dialect of ['sqlite', 'postgres'] as const)
-    describe(`${dialect} CRM organisation public actions`, /** Apply identical domain scenarios to both real SQL dialects. */ () => {
-        it.scoped(
-            'persists paired identities, pages, archives/restores and reconnects',
-            /**
-             * Run this registration's scenario for dialect.
-             *
-             * @returns The scenario Effect.
-             */
-            () => persistsPairedIdentities(dialect),
-            60000
-        );
-        it.scoped(
-            'rolls back paired creates/updates and permits exactly one revision-race winner',
-            /**
-             * Run this registration's scenario for dialect.
-             *
-             * @returns The scenario Effect.
-             */
-            () => rollsBackPairedWrites(dialect),
-            60000
-        );
-        it.scoped(
-            'rejects forged/excess input and live flag, permission and identity revocation without leaking private values',
-            /**
-             * Run this registration's scenario for dialect.
-             *
-             * @returns The scenario Effect.
-             */
-            () => rejectsForgedInputAndRevocation(dialect),
-            60000
-        );
-        it.scoped(
-            'isolates same record IDs in separate tenant databases',
-            /**
-             * Run this registration's scenario for dialect.
-             *
-             * @returns The scenario Effect.
-             */
-            () => isolatesTenantDatabases(dialect),
-            60000
-        );
-        it.scoped(
-            'persists distinct work contacts, tombstone history, original-key replay and unchanged parent revisions across reopen',
-            /**
-             * Run this registration's scenario for dialect.
-             *
-             * @returns The scenario Effect.
-             */
-            () => persistsWorkContacts(dialect),
-            60000
-        );
-        it.scoped(
-            'serializes complete multipage primary groups and rolls back real partial switches and creates',
-            /**
-             * Run this registration's scenario for dialect.
-             *
-             * @returns The scenario Effect.
-             */
-            () => serializesPrimaryGroups(dialect),
-            120000
-        );
-        it.scoped(
-            'refuses foreign parents, forged contact authority and live replay revocation; rolls back interruption and post-guard flag loss',
-            /**
-             * Run this registration's scenario for dialect.
-             *
-             * @returns The scenario Effect.
-             */
-            () => refusesForeignParents(dialect),
-            60000
-        );
-    });
+    describe(
+        `${dialect} CRM organisation public actions`,
+        /** Apply identical domain scenarios to both real SQL dialects. */ () => {
+            it.scoped(
+                'persists paired identities, pages, archives/restores and reconnects',
+                /**
+                 * Run this registration's scenario for dialect.
+                 *
+                 * @returns The scenario Effect.
+                 */
+                () => persistsPairedIdentities(dialect),
+                60000
+            );
+            it.scoped(
+                'rolls back paired creates/updates and permits exactly one revision-race winner',
+                /**
+                 * Run this registration's scenario for dialect.
+                 *
+                 * @returns The scenario Effect.
+                 */
+                () => rollsBackPairedWrites(dialect),
+                60000
+            );
+            it.scoped(
+                'rejects forged/excess input and live flag, permission and identity revocation without leaking private values',
+                /**
+                 * Run this registration's scenario for dialect.
+                 *
+                 * @returns The scenario Effect.
+                 */
+                () => rejectsForgedInputAndRevocation(dialect),
+                60000
+            );
+            it.scoped(
+                'isolates same record IDs in separate tenant databases',
+                /**
+                 * Run this registration's scenario for dialect.
+                 *
+                 * @returns The scenario Effect.
+                 */
+                () => isolatesTenantDatabases(dialect),
+                60000
+            );
+            it.scoped(
+                'persists distinct work contacts, tombstone history, original-key replay and unchanged parent revisions across reopen',
+                /**
+                 * Run this registration's scenario for dialect.
+                 *
+                 * @returns The scenario Effect.
+                 */
+                () => persistsWorkContacts(dialect),
+                60000
+            );
+            it.scoped(
+                'serializes complete multipage primary groups and rolls back real partial switches and creates',
+                /**
+                 * Run this registration's scenario for dialect.
+                 *
+                 * @returns The scenario Effect.
+                 */
+                () => serializesPrimaryGroups(dialect),
+                120000
+            );
+            it.scoped(
+                'refuses foreign parents, forged contact authority and live replay revocation; rolls back interruption and post-guard flag loss',
+                /**
+                 * Run this registration's scenario for dialect.
+                 *
+                 * @returns The scenario Effect.
+                 */
+                () => refusesForeignParents(dialect),
+                60000
+            );
+        }
+    );

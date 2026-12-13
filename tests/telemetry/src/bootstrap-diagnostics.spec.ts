@@ -42,7 +42,9 @@ const expectFailureReleaseOrder = (journal: string) => {
     expect(journal.indexOf('main-services-released:failure')).toBeLessThan(
         journal.indexOf('main-telemetry-released:failure')
     );
-    expect(journal.indexOf('main-telemetry-released:failure')).toBeLessThan(journal.indexOf('bootstrap-failure-logged'));
+    expect(journal.indexOf('main-telemetry-released:failure')).toBeLessThan(
+        journal.indexOf('bootstrap-failure-logged')
+    );
     expect(journal.indexOf('bootstrap-failure-logged')).toBeLessThan(journal.indexOf('bootstrap-use-exit:failure'));
     expect(journal.indexOf('bootstrap-use-exit:failure')).toBeLessThan(journal.indexOf('root-exit:failure'));
 };
@@ -90,78 +92,80 @@ const compareObservedServer = (environment: Readonly<Record<string, string>>) =>
         }
     );
 
-describe('bootstrap diagnostic observer', /** Exercise real descriptors and process termination, not mocked lifecycle callbacks. @agent-optimization reviewed=2026-11-20; result=best-found; evidence=docs/core-qualification/telemetry-timeouts.md#function-optimization-review */ () => {
-    // These real children distinguish normal drain, diagnostic noninterference and forced termination; none implies the others.
-    childTest(
-        'exits a failed bootstrap while native workers await main-thread garbage collection',
-        [10000],
-        /**
-         * Exercise the actual composition and Node teardown under a controlled native allocation stressor.
-         *
-         * @returns The scenario that runs the pressured child and checks its failed exit.
-         */
-        () =>
-            Effect.gen(
-                /** Keep the same ten-second process deadline and safe failure contract as ordinary bootstrap tests. */ function* () {
-                    // Finite native pressure exercises teardown while preserving the ordinary failed-bootstrap deadline.
-                    const result = yield* probe(
-                        [
-                            '--v8-pool-size=4',
-                            '--max-old-space-size=512',
-                            '--stress-concurrent-allocation',
-                            '--import',
-                            preload,
-                            '--import',
-                            './tests/telemetry/fixtures/bootstrap-exit-pressure.mjs',
-                            'apps/server/src/main.ts',
-                        ],
-                        { EVENTIVA_CLUSTER_PROFILE: 'SECRET_BAD_JSON' }
-                    );
-                    expect(result.error).toBeUndefined();
-                    expect(result.status).toBe(1);
-                    expect(result.signal).toBeNull();
-                    expect(result.stdout).toContain('bootstrap.failure');
-                    expect(result.stdout).not.toContain('SECRET_BAD_JSON');
-                    expect(result.stderr).toBe('');
-                    expect(result.output[3]).toContain('root-exit:failure');
-                    expect(result.output[3]).toContain('process-before-exit');
-                    expect(result.output[3]).toContain('process-exit-failure');
-                }
-            ),
-        15000
-    );
-
-    for (const environment of [
-        {},
-        { telemetry_enabled: 'false' },
-        { EVENTIVA_CLUSTER_PROFILE: 'SECRET_BAD_JSON' },
-        { telemetry_enabled: 'false', EVENTIVA_CLUSTER_PROFILE: 'SECRET_BAD_JSON' },
-    ]) {
+describe(
+    'bootstrap diagnostic observer',
+    /** Exercise real descriptors and process termination, not mocked lifecycle callbacks. @agent-optimization reviewed=2026-11-20; result=best-found; evidence=docs/core-qualification/telemetry-timeouts.md#function-optimization-review */ () => {
+        // These real children distinguish normal drain, diagnostic noninterference and forced termination; none implies the others.
         childTest(
-            `preserves server output and exit with settings ${Object.keys(environment).join(',') || 'default'}`,
-            [2300, 2300],
+            'exits a failed bootstrap while native workers await main-thread garbage collection',
+            [10000],
             /**
-             * Run the observed-versus-unobserved comparison for this environment.
+             * Exercise the actual composition and Node teardown under a controlled native allocation stressor.
              *
-             * @returns The comparison scenario.
+             * @returns The scenario that runs the pressured child and checks its failed exit.
              */
-            () => compareObservedServer(environment)
+            () =>
+                Effect.gen(
+                    /** Keep the same ten-second process deadline and safe failure contract as ordinary bootstrap tests. */ function* () {
+                        // Finite native pressure exercises teardown while preserving the ordinary failed-bootstrap deadline.
+                        const result = yield* probe(
+                            [
+                                '--v8-pool-size=4',
+                                '--max-old-space-size=512',
+                                '--stress-concurrent-allocation',
+                                '--import',
+                                preload,
+                                '--import',
+                                './tests/telemetry/fixtures/bootstrap-exit-pressure.mjs',
+                                'apps/server/src/main.ts',
+                            ],
+                            { EVENTIVA_CLUSTER_PROFILE: 'SECRET_BAD_JSON' }
+                        );
+                        expect(result.error).toBeUndefined();
+                        expect(result.status).toBe(1);
+                        expect(result.signal).toBeNull();
+                        expect(result.stdout).toContain('bootstrap.failure');
+                        expect(result.stdout).not.toContain('SECRET_BAD_JSON');
+                        expect(result.stderr).toBe('');
+                        expect(result.output[3]).toContain('root-exit:failure');
+                        expect(result.output[3]).toContain('process-before-exit');
+                        expect(result.output[3]).toContain('process-exit-failure');
+                    }
+                ),
+            15000
         );
-    }
 
-    childTest(
-        'ignores missing descriptors and malformed or repeated phase payloads',
-        [1000, 1000],
-        /**
-         * Diagnostic failure cannot change a child's successful business result.
-         *
-         * @returns The scenario that floods the subscriber with and without a journal descriptor.
-         */
-        () =>
-            Effect.gen(
-                /** Flood the actual subscriber with untrusted values and keep one closed phase. */ function* () {
-                    // Repeated valid phases accompany hostile payloads, exposing both reflection leaks and unbounded journals.
-                    const script = `import { channel } from 'node:diagnostics_channel';
+        for (const environment of [
+            {},
+            { telemetry_enabled: 'false' },
+            { EVENTIVA_CLUSTER_PROFILE: 'SECRET_BAD_JSON' },
+            { telemetry_enabled: 'false', EVENTIVA_CLUSTER_PROFILE: 'SECRET_BAD_JSON' },
+        ]) {
+            childTest(
+                `preserves server output and exit with settings ${Object.keys(environment).join(',') || 'default'}`,
+                [2300, 2300],
+                /**
+                 * Run the observed-versus-unobserved comparison for this environment.
+                 *
+                 * @returns The comparison scenario.
+                 */
+                () => compareObservedServer(environment)
+            );
+        }
+
+        childTest(
+            'ignores missing descriptors and malformed or repeated phase payloads',
+            [1000, 1000],
+            /**
+             * Diagnostic failure cannot change a child's successful business result.
+             *
+             * @returns The scenario that floods the subscriber with and without a journal descriptor.
+             */
+            () =>
+                Effect.gen(
+                    /** Flood the actual subscriber with untrusted values and keep one closed phase. */ function* () {
+                        // Repeated valid phases accompany hostile payloads, exposing both reflection leaks and unbounded journals.
+                        const script = `import { channel } from 'node:diagnostics_channel';
                 const lifecycle = channel('eventiva.bootstrap.lifecycle');
                 for (let i = 0; i < 10000; i++) {
                     lifecycle.publish({ secret: 'SECRET_CANARY' });
@@ -170,72 +174,73 @@ describe('bootstrap diagnostic observer', /** Exercise real descriptors and proc
                     lifecycle.publish('root-start');
                 }
                 process.stdout.write('business-result');`;
-                    for (const descriptor of [true, false]) {
-                        const result = yield* probe(
-                            ['--import', preload, '--input-type=module', '--eval', script],
-                            {},
-                            descriptor
-                        );
-                        expect(result.error).toBeUndefined();
-                        expect(result.status).toBe(0);
-                        expect(result.stdout).toBe('business-result');
-                        expect(result.stderr).toBe('');
-                        // A deliberately missing fd3 must still retain the outer process lifetime.
-                        expect(result.timings).toEqual(
-                            expect.arrayContaining([
-                                expect.objectContaining({ phase: 'spawn-request' }),
-                                expect.objectContaining({ phase: 'spawned' }),
-                                expect.objectContaining({ phase: 'exit' }),
-                                expect.objectContaining({ phase: 'close' }),
-                            ])
-                        );
-                        if (descriptor) {
-                            const journal = result.output[3] ?? '';
-                            expect(Buffer.byteLength(journal)).toBeLessThanOrEqual(4096);
-                            expect(journal.match(/root-start/g)).toHaveLength(1);
-                            expect(journal).not.toMatch(/SECRET|secret/);
-                            expect(journal).toContain('process-before-exit');
-                            expect(journal).toContain('process-exit-success');
+                        for (const descriptor of [true, false]) {
+                            const result = yield* probe(
+                                ['--import', preload, '--input-type=module', '--eval', script],
+                                {},
+                                descriptor
+                            );
+                            expect(result.error).toBeUndefined();
+                            expect(result.status).toBe(0);
+                            expect(result.stdout).toBe('business-result');
+                            expect(result.stderr).toBe('');
+                            // A deliberately missing fd3 must still retain the outer process lifetime.
+                            expect(result.timings).toEqual(
+                                expect.arrayContaining([
+                                    expect.objectContaining({ phase: 'spawn-request' }),
+                                    expect.objectContaining({ phase: 'spawned' }),
+                                    expect.objectContaining({ phase: 'exit' }),
+                                    expect.objectContaining({ phase: 'close' }),
+                                ])
+                            );
+                            if (descriptor) {
+                                const journal = result.output[3] ?? '';
+                                expect(Buffer.byteLength(journal)).toBeLessThanOrEqual(4096);
+                                expect(journal.match(/root-start/g)).toHaveLength(1);
+                                expect(journal).not.toMatch(/SECRET|secret/);
+                                expect(journal).toContain('process-before-exit');
+                                expect(journal).toContain('process-exit-success');
+                            }
                         }
                     }
-                }
-            )
-    );
+                )
+        );
 
-    childTest(
-        'retains the last phase when the actual ten-second timeout sends SIGTERM',
-        [10000],
-        /**
-         * A deliberately stuck control must retain evidence without catching or changing SIGTERM.
-         *
-         * @returns The scenario that runs a stuck child until the timeout terminates it.
-         */
-        () =>
-            Effect.gen(
-                /** Use a synthetic keepalive, not a modified production bootstrap, to prove timeout capture. */ function* () {
-                    // A deliberate live timer separates preserved last-phase evidence from successful process completion.
-                    const result = yield* probe([
-                        '--import',
-                        preload,
-                        '--input-type=module',
-                        '--eval',
-                        `
+        childTest(
+            'retains the last phase when the actual ten-second timeout sends SIGTERM',
+            [10000],
+            /**
+             * A deliberately stuck control must retain evidence without catching or changing SIGTERM.
+             *
+             * @returns The scenario that runs a stuck child until the timeout terminates it.
+             */
+            () =>
+                Effect.gen(
+                    /** Use a synthetic keepalive, not a modified production bootstrap, to prove timeout capture. */ function* () {
+                        // A deliberate live timer separates preserved last-phase evidence from successful process completion.
+                        const result = yield* probe([
+                            '--import',
+                            preload,
+                            '--input-type=module',
+                            '--eval',
+                            `
                 import { channel } from 'node:diagnostics_channel';
                 channel('eventiva.bootstrap.lifecycle').publish('bootstrap-failure-logged');
                 process.stdout.write('bootstrap.failure');
                 setInterval(() => {}, 1000);
             `,
-                    ]);
-                    expect(result.error).toMatchObject({ code: 'ETIMEDOUT' });
-                    expect(result.status).toBeNull();
-                    expect(result.signal).toBe('SIGTERM');
-                    expect(result.stdout).toBe('bootstrap.failure');
-                    expect(result.stderr).toBe('');
-                    expect(result.output[3]).toContain('child-start');
-                    expect(result.output[3]).toContain('bootstrap-failure-logged');
-                    expect(result.output[3]).not.toMatch(/root-exit|process-exit/);
-                }
-            ),
-        15000
-    );
-});
+                        ]);
+                        expect(result.error).toMatchObject({ code: 'ETIMEDOUT' });
+                        expect(result.status).toBeNull();
+                        expect(result.signal).toBe('SIGTERM');
+                        expect(result.stdout).toBe('bootstrap.failure');
+                        expect(result.stderr).toBe('');
+                        expect(result.output[3]).toContain('child-start');
+                        expect(result.output[3]).toContain('bootstrap-failure-logged');
+                        expect(result.output[3]).not.toMatch(/root-exit|process-exit/);
+                    }
+                ),
+            15000
+        );
+    }
+);

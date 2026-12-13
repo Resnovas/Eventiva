@@ -338,7 +338,12 @@ const fixtureAuthorize = (policy: Policy, resourceAllowed: Ref.Ref<'all' | 'no-p
  * @param mutate - Switch that makes target checks corrupt their observer copy.
  * @returns The platform layer the host and modules are built on.
  */
-const fixturePlatform = (policy: Policy, enabled: Ref.Ref<boolean | null>, allowed: Ref.Ref<boolean>, mutate: Ref.Ref<boolean>) =>
+const fixturePlatform = (
+    policy: Policy,
+    enabled: Ref.Ref<boolean | null>,
+    allowed: Ref.Ref<boolean>,
+    mutate: Ref.Ref<boolean>
+) =>
     Layer.mergeAll(
         Layer.succeed(Flags, {
             /**
@@ -540,7 +545,14 @@ const fixture = <E>(dialect: Dialect, connection: Layer.Layer<SqlClient.SqlClien
                             ...provider,
                             driver: {
                                 ...provider.driver,
-                                write: faultyWrite(provider, drafts, { beforeWrite, mode, enabled, allowed, entered, release }),
+                                write: faultyWrite(provider, drafts, {
+                                    beforeWrite,
+                                    mode,
+                                    enabled,
+                                    allowed,
+                                    entered,
+                                    release,
+                                }),
                             },
                         },
                         fixtureAuthorize(policy, resourceAllowed)
@@ -739,13 +751,13 @@ const excludesPrivateCanaries = (dialect: Dialect) =>
                         { ...snapshot(11), totalMinor: canary },
                         { ...snapshot(11), issued: canary },
                     ])
-                        expect(
-                            inspect(yield* Effect.either(f.invoke('draft', { snapshot: value })))
-                        ).not.toContain(canary);
+                        expect(inspect(yield* Effect.either(f.invoke('draft', { snapshot: value })))).not.toContain(
+                            canary
+                        );
                     yield* Ref.set(f.mode, 'fail');
-                    expect(
-                        inspect(yield* Effect.either(f.invoke('draft', { snapshot: snapshot(11) })))
-                    ).not.toContain(canary);
+                    expect(inspect(yield* Effect.either(f.invoke('draft', { snapshot: snapshot(11) })))).not.toContain(
+                        canary
+                    );
                     yield* (yield* TelemetryControl).flush;
                 }
             ).pipe(Effect.provide(Layer.merge(telemetry, Logger.replace(Logger.defaultLogger, logger))));
@@ -765,13 +777,7 @@ const excludesPrivateCanaries = (dialect: Dialect) =>
                 JSON.stringify(emitted) +
                 logs.join('\n') +
                 JSON.stringify(yield* f.sql`SELECT receipt FROM action_receipt`);
-            for (const secret of [
-                canary,
-                large,
-                '27021597764223013',
-                '9007199254740994',
-                'Synthetic 1 Ltd',
-            ])
+            for (const secret of [canary, large, '27021597764223013', '9007199254740994', 'Synthetic 1 Ltd'])
                 expect(observed).not.toContain(secret);
         }
     );
@@ -812,11 +818,7 @@ const persistsExactSnapshots = (dialect: Dialect) =>
                         expect(yield* f.invoke('draft', { snapshot: snapshot() }, key)).toEqual(original);
                         expect(
                             (yield* Effect.either(
-                                f.invoke(
-                                    'draft',
-                                    { snapshot: { ...snapshot(), commissionMinor: '9' } },
-                                    key
-                                )
+                                f.invoke('draft', { snapshot: { ...snapshot(), commissionMinor: '9' } }, key)
                             ))._tag
                         ).toBe('Left');
                         for (const n of [12, 11]) yield* f.invoke('draft', { snapshot: snapshot(n) });
@@ -899,9 +901,7 @@ const rollsBackRacesAndFaults = (dialect: Dialect) =>
             const before = (yield* f.sql`SELECT * FROM action_commit`).length;
             for (const mode of ['fail', 'flag', 'permission'] as const) {
                 yield* Ref.set(f.mode, mode);
-                expect((yield* Effect.either(f.invoke('draft', { snapshot: snapshot() })))._tag).toBe(
-                    'Left'
-                );
+                expect((yield* Effect.either(f.invoke('draft', { snapshot: snapshot() })))._tag).toBe('Left');
                 yield* Ref.set(f.enabled, true);
                 yield* Ref.set(f.allowed, true);
                 expect(yield* scoped(f.api.get(f.drafts, id(10)))).toBeUndefined();
@@ -936,9 +936,7 @@ const rollsBackRacesAndFaults = (dialect: Dialect) =>
             );
             expect(results.filter(Either.isRight)).toHaveLength(1);
             expect(results.filter(Either.isLeft)).toHaveLength(1);
-            const current = yield* Schema.decodeUnknown(InvoiceDraft)(
-                yield* f.invoke('get', { id: id(10) })
-            );
+            const current = yield* Schema.decodeUnknown(InvoiceDraft)(yield* f.invoke('get', { id: id(10) }));
             expect(['13', '17']).toContain(current.snapshot.commissionMinor);
             expect(current.revision).toBe(2);
             expect(current.snapshot.revision).toBe(2);
@@ -972,8 +970,7 @@ const refusesBadReferences = (dialect: Dialect) =>
                 { supplier: id(900) },
             ])
                 expect(
-                    (yield* Effect.either(f.invoke('draft', { snapshot: { ...snapshot(11), ...patch } })))
-                        ._tag
+                    (yield* Effect.either(f.invoke('draft', { snapshot: { ...snapshot(11), ...patch } })))._tag
                 ).toBe('Left');
             for (const patch of [{ supplier: id(3) }, { customer: id(3) }, { revision: 3 }])
                 expect(
@@ -996,23 +993,19 @@ const refusesBadReferences = (dialect: Dialect) =>
             );
             expect((yield* Effect.either(f.invoke('draft', { snapshot: snapshot(11) })))._tag).toBe('Left');
             expect(
-                (yield* Effect.either(
-                    f.invoke('update', { expectedRevision: 1, snapshot: snapshot(10, 2) })
-                ))._tag
+                (yield* Effect.either(f.invoke('update', { expectedRevision: 1, snapshot: snapshot(10, 2) })))._tag
             ).toBe('Left');
             expect(yield* f.invoke('get', { id: id(10) })).toHaveProperty('revision', 1);
             expect(yield* scoped(f.api.history(f.drafts, id(10)))).toHaveLength(1);
             expect(yield* scoped(f.api.get(f.drafts, id(11)))).toBeUndefined();
             const other = { ...caller, tenant: TenantId.make(id(990)) };
-            expect(
-                (yield* Effect.either(scoped(f.host.invoke(invoiceGet.name, { id: id(10) }), other)))._tag
-            ).toBe('Left');
+            expect((yield* Effect.either(scoped(f.host.invoke(invoiceGet.name, { id: id(10) }), other)))._tag).toBe(
+                'Left'
+            );
             // The storage contract binds each database to one tenant; use its separately routed database for the allowed control.
             const foreign = yield* fixture(dialect, yield* database(dialect), other);
             expect((yield* Effect.either(foreign.invoke('get', { id: id(10) })))._tag).toBe('Left');
-            expect((yield* Effect.either(foreign.invoke('draft', { snapshot: snapshot() })))._tag).toBe(
-                'Left'
-            );
+            expect((yield* Effect.either(foreign.invoke('draft', { snapshot: snapshot() })))._tag).toBe('Left');
             yield* foreign.parents;
             expect(yield* foreign.invoke('draft', { snapshot: snapshot() })).toHaveProperty('revision', 1);
             expect(yield* foreign.invoke('list', {})).toMatchObject({ items: [{ id: id(10) }] });
@@ -1136,84 +1129,87 @@ const enforcesLiveAdmission = (dialect: Dialect) =>
     );
 
 for (const dialect of ['sqlite', 'postgres'] as const)
-    describe(`${dialect} canonical invoice drafts`, /** Apply the same public contract to both real persistence adapters, without a feature-specific database. */ () => {
-        it.scoped(
-            'enforces actual 1MiB UTF-8 snapshots, strict stored codec and no truncation',
-            /**
-             * Run this registration's scenario for dialect.
-             *
-             * @returns The scenario Effect.
-             */
-            () => enforcesSnapshotLimits(dialect),
-            60000
-        );
+    describe(
+        `${dialect} canonical invoice drafts`,
+        /** Apply the same public contract to both real persistence adapters, without a feature-specific database. */ () => {
+            it.scoped(
+                'enforces actual 1MiB UTF-8 snapshots, strict stored codec and no truncation',
+                /**
+                 * Run this registration's scenario for dialect.
+                 *
+                 * @returns The scenario Effect.
+                 */
+                () => enforcesSnapshotLimits(dialect),
+                60000
+            );
 
-        it.scoped(
-            'actual action/resource spans, logs, receipts and typed errors exclude private monetary canaries',
-            /**
-             * Run this registration's scenario for dialect.
-             *
-             * @returns The scenario Effect.
-             */
-            () => excludesPrivateCanaries(dialect),
-            60000
-        );
+            it.scoped(
+                'actual action/resource spans, logs, receipts and typed errors exclude private monetary canaries',
+                /**
+                 * Run this registration's scenario for dialect.
+                 *
+                 * @returns The scenario Effect.
+                 */
+                () => excludesPrivateCanaries(dialect),
+                60000
+            );
 
-        it.scoped(
-            'persists exact snapshots, original receipts/history, exclusive pages and genuine client reopen',
-            /**
-             * Run this registration's scenario for dialect.
-             *
-             * @returns The scenario Effect.
-             */
-            () => persistsExactSnapshots(dialect),
-            60000
-        );
+            it.scoped(
+                'persists exact snapshots, original receipts/history, exclusive pages and genuine client reopen',
+                /**
+                 * Run this registration's scenario for dialect.
+                 *
+                 * @returns The scenario Effect.
+                 */
+                () => persistsExactSnapshots(dialect),
+                60000
+            );
 
-        it.scoped(
-            'CAS races, post-write failures, interruption and revocation roll back history and success commits',
-            /**
-             * Run this registration's scenario for dialect.
-             *
-             * @returns The scenario Effect.
-             */
-            () => rollsBackRacesAndFaults(dialect),
-            60000
-        );
+            it.scoped(
+                'CAS races, post-write failures, interruption and revocation roll back history and success commits',
+                /**
+                 * Run this registration's scenario for dialect.
+                 *
+                 * @returns The scenario Effect.
+                 */
+                () => rollsBackRacesAndFaults(dialect),
+                60000
+            );
 
-        it.scoped(
-            'refuses foreign, missing, archived, denied or malformed references and financial state without writes',
-            /**
-             * Run this registration's scenario for dialect.
-             *
-             * @returns The scenario Effect.
-             */
-            () => refusesBadReferences(dialect),
-            60000
-        );
+            it.scoped(
+                'refuses foreign, missing, archived, denied or malformed references and financial state without writes',
+                /**
+                 * Run this registration's scenario for dialect.
+                 *
+                 * @returns The scenario Effect.
+                 */
+                () => refusesBadReferences(dialect),
+                60000
+            );
 
-        it.scoped(
-            'retained policy/request mutation cannot rewrite parties, exact amounts or creator authority',
-            /**
-             * Run this registration's scenario for dialect.
-             *
-             * @returns The scenario Effect.
-             */
-            () => resistsRetainedMutation(dialect),
-            60000
-        );
+            it.scoped(
+                'retained policy/request mutation cannot rewrite parties, exact amounts or creator authority',
+                /**
+                 * Run this registration's scenario for dialect.
+                 *
+                 * @returns The scenario Effect.
+                 */
+                () => resistsRetainedMutation(dialect),
+                60000
+            );
 
-        it.scoped(
-            'live identity, action/resource policy, safe-default flag and replay admission remain enforced',
-            /**
-             * Run this registration's scenario for dialect.
-             *
-             * @returns The scenario Effect.
-             */
-            () => enforcesLiveAdmission(dialect),
-            60000
-        );
-    });
+            it.scoped(
+                'live identity, action/resource policy, safe-default flag and replay admission remain enforced',
+                /**
+                 * Run this registration's scenario for dialect.
+                 *
+                 * @returns The scenario Effect.
+                 */
+                () => enforcesLiveAdmission(dialect),
+                60000
+            );
+        }
+    );
 
 it.scoped(
     'independent PostgreSQL pools race the same canonical/resource revision with exactly one committed successor',

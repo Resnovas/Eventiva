@@ -81,9 +81,7 @@ const sanitizeStartupDiagnostics = () => {
                 )
         ),
         Effect.ensuring(
-            Effect.sync(
-                /** Restore the global provider binder even on assertion failure. */ () => bind.mockRestore()
-            )
+            Effect.sync(/** Restore the global provider binder even on assertion failure. */ () => bind.mockRestore())
         )
     );
 };
@@ -95,15 +93,15 @@ const passTargetingContext = () =>
             // Vary each required field independently so forwarding only identity or only attributes cannot pass.
             const flags = yield* Flags;
             const gold = flag('a.gold', false);
-            expect(
-                (yield* flags.evaluate(gold, { targetingKey: 'u1', attributes: { tier: 'gold' } })).value
-            ).toBe(true);
-            expect(
-                (yield* flags.evaluate(gold, { targetingKey: 'u2', attributes: { tier: 'gold' } })).value
-            ).toBe(false);
-            expect(
-                (yield* flags.evaluate(gold, { targetingKey: 'u1', attributes: { tier: 'free' } })).value
-            ).toBe(false);
+            expect((yield* flags.evaluate(gold, { targetingKey: 'u1', attributes: { tier: 'gold' } })).value).toBe(
+                true
+            );
+            expect((yield* flags.evaluate(gold, { targetingKey: 'u2', attributes: { tier: 'gold' } })).value).toBe(
+                false
+            );
+            expect((yield* flags.evaluate(gold, { targetingKey: 'u1', attributes: { tier: 'free' } })).value).toBe(
+                false
+            );
             expect((yield* flags.evaluate(gold)).value).toBe(false);
         }
     ).pipe(
@@ -136,7 +134,7 @@ const reportUnknownReason = () =>
             const flags = yield* Flags;
             expect(yield* flags.evaluate(flag('a.flag', false))).toMatchObject({
                 value: true,
-                reason: 'UNKNOWN'
+                reason: 'UNKNOWN',
             });
         }
     ).pipe(
@@ -148,7 +146,7 @@ const reportUnknownReason = () =>
                         provider: {
                             ...broken,
                             /** Resolve successfully without optional reason metadata. */ resolveBooleanEvaluation:
-                                () => Promise.resolve({ value: true })
+                                () => Promise.resolve({ value: true }),
                         },
                     },
                 ],
@@ -159,137 +157,137 @@ const reportUnknownReason = () =>
         )
     );
 
-describe('OpenFeature server flags', /** Register server evaluation, targeting and scoped provider regressions. */ () => {
-    it.effect(
-        'keeps vendor secrets out of public startup diagnostics and preserves defaults',
-        sanitizeStartupDiagnostics
-    );
+describe(
+    'OpenFeature server flags',
+    /** Register server evaluation, targeting and scoped provider regressions. */ () => {
+        it.effect(
+            'keeps vendor secrets out of public startup diagnostics and preserves defaults',
+            sanitizeStartupDiagnostics
+        );
 
-    it.effect(
-        'lets a higher source win whatever order providers are given in',
-        /** Supply lower-priority remote values before the emergency policy. */ () =>
-            Effect.gen(
-                /** Verify priority overrides array order without discarding remote-only keys. */ function* () {
-                    // Opposing values detect order-based selection; the remote-only key checks fall-through separately.
-                    const flags = yield* Flags;
-                    const result = yield* flags.evaluate(flag('a.flag', true));
-                    expect(result).toMatchObject({ value: false, fallback: false });
-                    const remoteOnly = yield* flags.evaluate(flag('a.remote-only', false));
-                    expect(remoteOnly).toMatchObject({ value: true, fallback: false });
-                }
-            ).pipe(
-                Effect.provide(
-                    layer(
-                        [
-                            { source: 'remote', provider: staticValues({ 'a.flag': true, 'a.remote-only': true }) },
-                            { source: 'emergency-policy', provider: staticValues({ 'a.flag': false }) },
-                        ],
-                        { domain: 'test-precedence' }
+        it.effect(
+            'lets a higher source win whatever order providers are given in',
+            /** Supply lower-priority remote values before the emergency policy. */ () =>
+                Effect.gen(
+                    /** Verify priority overrides array order without discarding remote-only keys. */ function* () {
+                        // Opposing values detect order-based selection; the remote-only key checks fall-through separately.
+                        const flags = yield* Flags;
+                        const result = yield* flags.evaluate(flag('a.flag', true));
+                        expect(result).toMatchObject({ value: false, fallback: false });
+                        const remoteOnly = yield* flags.evaluate(flag('a.remote-only', false));
+                        expect(remoteOnly).toMatchObject({ value: true, fallback: false });
+                    }
+                ).pipe(
+                    Effect.provide(
+                        layer(
+                            [
+                                { source: 'remote', provider: staticValues({ 'a.flag': true, 'a.remote-only': true }) },
+                                { source: 'emergency-policy', provider: staticValues({ 'a.flag': false }) },
+                            ],
+                            { domain: 'test-precedence' }
+                        )
                     )
                 )
-            )
-    );
+        );
 
-    it.effect(
-        'returns the safe default for a flag no provider knows',
-        /** Bind an empty static provider to force unknown-key fallback. */ () =>
-            Effect.gen(
-                /** Verify fallback retains the requested key and is not mislabeled as a static match. */ function* () {
-                    // A default answer is not a provider match, even when the returned boolean is usable.
-                    const flags = yield* Flags;
-                    const result = yield* flags.evaluate(flag('a.unknown', true));
-                    expect(result).toMatchObject({ flag: 'a.unknown', value: true, fallback: true });
-                    expect(result.reason).not.toBe('STATIC');
-                }
-            ).pipe(
-                Effect.provide(
-                    layer([{ source: 'git-baseline', provider: staticValues({}) }], { domain: 'test-unknown' })
+        it.effect(
+            'returns the safe default for a flag no provider knows',
+            /** Bind an empty static provider to force unknown-key fallback. */ () =>
+                Effect.gen(
+                    /** Verify fallback retains the requested key and is not mislabeled as a static match. */ function* () {
+                        // A default answer is not a provider match, even when the returned boolean is usable.
+                        const flags = yield* Flags;
+                        const result = yield* flags.evaluate(flag('a.unknown', true));
+                        expect(result).toMatchObject({ flag: 'a.unknown', value: true, fallback: true });
+                        expect(result.reason).not.toBe('STATIC');
+                    }
+                ).pipe(
+                    Effect.provide(
+                        layer([{ source: 'git-baseline', provider: staticValues({}) }], { domain: 'test-unknown' })
+                    )
                 )
-            )
-    );
+        );
 
-    it.effect(
-        'passes the targeting key and attributes to providers',
-        passTargetingContext
-    );
+        it.effect('passes the targeting key and attributes to providers', passTargetingContext);
 
-    it.effect(
-        'reports UNKNOWN when a provider gives no reason',
-        reportUnknownReason
-    );
+        it.effect('reports UNKNOWN when a provider gives no reason', reportUnknownReason);
 
-    it.effect(
-        'falls back to the safe default when a provider fails',
-        /** Bind the rejecting remote fixture to exercise evaluation failure. */ () =>
-            Effect.gen(
-                /** Verify a rejected evaluation is represented as safe-default fallback. */ function* () {
-                    // Evaluation rejection is an answerable default condition, not an escaping vendor exception.
-                    const flags = yield* Flags;
-                    const result = yield* flags.evaluate(flag('a.flag', false));
-                    expect(result).toMatchObject({ value: false, fallback: true });
-                }
-            ).pipe(Effect.provide(layer([{ source: 'remote', provider: broken }], { domain: 'test-broken' })))
-    );
+        it.effect(
+            'falls back to the safe default when a provider fails',
+            /** Bind the rejecting remote fixture to exercise evaluation failure. */ () =>
+                Effect.gen(
+                    /** Verify a rejected evaluation is represented as safe-default fallback. */ function* () {
+                        // Evaluation rejection is an answerable default condition, not an escaping vendor exception.
+                        const flags = yield* Flags;
+                        const result = yield* flags.evaluate(flag('a.flag', false));
+                        expect(result).toMatchObject({ value: false, fallback: true });
+                    }
+                ).pipe(Effect.provide(layer([{ source: 'remote', provider: broken }], { domain: 'test-broken' })))
+        );
 
-    it.effect(
-        'answers with safe defaults when a provider fails to start',
-        /** Bind a provider with rejected initialization and evaluation. */ () =>
-            Effect.gen(
-                /** Verify failed startup cannot prevent a safe-default answer. */ function* () {
-                    // A true default also catches an adapter that hard-codes false on initialization failure.
-                    const flags = yield* Flags;
-                    expect(yield* flags.evaluate(flag('a.flag', true))).toMatchObject({ value: true, fallback: true });
-                }
-            ).pipe(
-                Effect.provide(
-                    layer(
-                        [
-                            {
-                                source: 'remote',
-                                provider: {
-                                    ...broken,
-                                    /** Simulate unavailable startup without network IO. */ initialize: () =>
-                                        Promise.reject(new Error('no network'))
+        it.effect(
+            'answers with safe defaults when a provider fails to start',
+            /** Bind a provider with rejected initialization and evaluation. */ () =>
+                Effect.gen(
+                    /** Verify failed startup cannot prevent a safe-default answer. */ function* () {
+                        // A true default also catches an adapter that hard-codes false on initialization failure.
+                        const flags = yield* Flags;
+                        expect(yield* flags.evaluate(flag('a.flag', true))).toMatchObject({
+                            value: true,
+                            fallback: true,
+                        });
+                    }
+                ).pipe(
+                    Effect.provide(
+                        layer(
+                            [
+                                {
+                                    source: 'remote',
+                                    provider: {
+                                        ...broken,
+                                        /** Simulate unavailable startup without network IO. */ initialize: () =>
+                                            Promise.reject(new Error('no network')),
+                                    },
                                 },
-                            },
-                        ],
-                        {
-                            domain: 'test-start',
-                        }
+                            ],
+                            {
+                                domain: 'test-start',
+                            }
+                        )
                     )
                 )
-            )
-    );
+        );
 
-    it.effect(
-        'unbinds its providers when the layer closes',
-        /** Exercise a server domain before and after provider scope disposal. */ () =>
-            Effect.gen(
-                /** Verify SDK access after disposal no longer sees the formerly bound static value. */ function* () {
-                    // Direct SDK evaluation after scope exit distinguishes unbinding from Effect-service unavailability.
-                    yield* Effect.scoped(
-                        Effect.gen(
-                            /** Establish that the live domain serves its static true value before cleanup. */ function* () {
-                                // This positive control proves later fallback comes from disposal, not a never-bound provider.
-                                const flags = yield* Flags;
-                                expect((yield* flags.evaluate(flag('a.flag', false))).value).toBe(true);
-                            }
-                        ).pipe(
-                            Effect.provide(
-                                layer([{ source: 'git-baseline', provider: staticValues({ 'a.flag': true }) }], {
-                                    domain: 'test-close',
-                                })
+        it.effect(
+            'unbinds its providers when the layer closes',
+            /** Exercise a server domain before and after provider scope disposal. */ () =>
+                Effect.gen(
+                    /** Verify SDK access after disposal no longer sees the formerly bound static value. */ function* () {
+                        // Direct SDK evaluation after scope exit distinguishes unbinding from Effect-service unavailability.
+                        yield* Effect.scoped(
+                            Effect.gen(
+                                /** Establish that the live domain serves its static true value before cleanup. */ function* () {
+                                    // This positive control proves later fallback comes from disposal, not a never-bound provider.
+                                    const flags = yield* Flags;
+                                    expect((yield* flags.evaluate(flag('a.flag', false))).value).toBe(true);
+                                }
+                            ).pipe(
+                                Effect.provide(
+                                    layer([{ source: 'git-baseline', provider: staticValues({ 'a.flag': true }) }], {
+                                        domain: 'test-close',
+                                    })
+                                )
                             )
-                        )
-                    );
-                    const after = OpenFeature.getClient('test-close');
-                    expect(
-                        yield* Effect.promise(
-                            /** Query the disposed domain with a contrasting false default. */ () =>
-                                after.getBooleanValue('a.flag', false)
-                        )
-                    ).toBe(false);
-                }
-            )
-    );
-});
+                        );
+                        const after = OpenFeature.getClient('test-close');
+                        expect(
+                            yield* Effect.promise(
+                                /** Query the disposed domain with a contrasting false default. */ () =>
+                                    after.getBooleanValue('a.flag', false)
+                            )
+                        ).toBe(false);
+                    }
+                )
+        );
+    }
+);

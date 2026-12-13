@@ -750,6 +750,7 @@ export const validatePlanning = (snapshot, data, artifacts) => {
 
 /**
  * Preserve repository-authored context outside a single generated region; malformed markers cannot consume prose.
+ * Retain the Markdown paragraph break after an opening marker so a format pass and regeneration agree.
  * Unbalanced or misordered markers raise an error.
  *
  * @param {string | null} current - The existing document, or null when it does not exist yet.
@@ -760,7 +761,8 @@ export const validatePlanning = (snapshot, data, artifacts) => {
  * const next = mergePlanning(readFileSync('docs/planning/timeline.md', 'utf8'), generated);
  */
 export const mergePlanning = (current, generated) => {
-    const region = `${start}\n${generated.trim()}\n${end}`;
+    const separator = current?.includes(`${start}\n\n`) ? '\n\n' : '\n';
+    const region = `${start}${separator}${generated.trim()}\n${end}`;
     if (current === null) return `${region}\n`;
     const starts = current.split(start).length - 1;
     const ends = current.split(end).length - 1;

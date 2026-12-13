@@ -115,96 +115,119 @@ const names = (composed: Either.Either<{ readonly resources: ReadonlyArray<Resou
             )
     );
 
-describe('fields', /** Cover field type inference, metadata immutability and wire transformations on a concrete event row. */ () => {
-    // A single derived row ties inference, metadata and encode/decode checks to the same concrete resource definition.
-    const row = Resource.row(Event);
+describe(
+    'fields',
+    /** Cover field type inference, metadata immutability and wire transformations on a concrete event row. */ () => {
+        // A single derived row ties inference, metadata and encode/decode checks to the same concrete resource definition.
+        const row = Resource.row(Event);
 
-    it('retains each decoded and encoded field type without a mapped assertion', /** Pin row inference for dates, nullable values and nested JSON without widening concrete schema fields. */ () => {
-        expectTypeOf<Schema.Schema.Type<typeof row>>().toEqualTypeOf<Resource.Row<typeof Event>>();
-        expectTypeOf<Schema.Schema.Type<typeof row>['startsAt']>().toEqualTypeOf<Date>();
-        expectTypeOf<Schema.Schema.Encoded<typeof row>['startsAt']>().toEqualTypeOf<string>();
-        expectTypeOf<Schema.Schema.Type<typeof row>['notes']>().toEqualTypeOf<string | null>();
-        expectTypeOf<Schema.Schema.Type<typeof row>['seats']>().toEqualTypeOf<number>();
-        expectTypeOf<Schema.Schema.Type<typeof row>['meta']>().toEqualTypeOf<{ readonly tags: readonly string[] }>();
-        expectTypeOf(Event.fields.meta.schema.fields.tags).toEqualTypeOf<Schema.Array$<typeof Schema.String>>();
-    });
-
-    it('uses concrete field schemas directly without mutating their source schema', /** Verify field decoration preserves source identity and transformations without modifying the source schema. */ () => {
-        // The wrapper must retain date codecs while keeping field-specific metadata off the caller's source schema.
-        const source = Schema.Struct({ at: Schema.Date });
-        const value = Field.json(source).pipe(Field.classify('vault'), Field.label('events.event.meta'));
-        const at = new Date('2026-11-15T02:40:00.125Z');
-        expect(value.schema).toBe(source);
-        expect('_tag' in source).toBe(false);
-        expect(Schema.decodeUnknownSync(value)({ at: at.toISOString() })).toEqual({ at });
-        expect(Schema.encodeSync(value)({ at })).toEqual({ at: at.toISOString() });
-        expect(Schema.is(value.annotations({ title: 'Metadata' }))({ at })).toBe(true);
-        expect(value.pipe()).toBe(value);
-    });
-
-    it('keeps nullable metadata and transformations without changing the original field', /** Verify nullable decoration retains reference metadata and date transformations without mutating the original field. */ () => {
-        // Nullability is additive: it must not erase ownership-related metadata or weaken non-null value validation.
-        const original = Field.reference('venues.venue').pipe(
-            Field.classify('restricted'),
-            Field.conflict('server-authoritative'),
-            Field.label('events.event.venue')
+        it(
+            'retains each decoded and encoded field type without a mapped assertion',
+            /** Pin row inference for dates, nullable values and nested JSON without widening concrete schema fields. */ () => {
+                expectTypeOf<Schema.Schema.Type<typeof row>>().toEqualTypeOf<Resource.Row<typeof Event>>();
+                expectTypeOf<Schema.Schema.Type<typeof row>['startsAt']>().toEqualTypeOf<Date>();
+                expectTypeOf<Schema.Schema.Encoded<typeof row>['startsAt']>().toEqualTypeOf<string>();
+                expectTypeOf<Schema.Schema.Type<typeof row>['notes']>().toEqualTypeOf<string | null>();
+                expectTypeOf<Schema.Schema.Type<typeof row>['seats']>().toEqualTypeOf<number>();
+                expectTypeOf<Schema.Schema.Type<typeof row>['meta']>().toEqualTypeOf<{
+                    readonly tags: readonly string[];
+                }>();
+                expectTypeOf(Event.fields.meta.schema.fields.tags).toEqualTypeOf<Schema.Array$<typeof Schema.String>>();
+            }
         );
-        const nullable = original.pipe(Field.nullable);
-        expect(nullable).toMatchObject({
-            security: 'restricted',
-            conflict: 'server-authoritative',
-            label: Option.some('events.event.venue'),
-            target: Option.some('venues.venue'),
-            nullable: true,
-        });
-        expect(Schema.decodeUnknownSync(nullable)(null)).toBeNull();
-        expect(Schema.decodeUnknownEither(nullable)('not-a-uuid')._tag).toBe('Left');
-        expect(original.nullable).toBe(false);
-        const optionalTime = Field.timestamp().pipe(Field.nullable);
-        expect(Schema.decodeUnknownSync(optionalTime)('2026-11-15T02:40:00.125Z')).toBeInstanceOf(Date);
-        expect(Schema.encodeSync(optionalTime)(null)).toBeNull();
-    });
 
-    it('round-trip a record whose wire form differs from its decoded form', /** Verify row decoding transforms timestamps to Date while encoding restores exact millisecond wire precision. */ () => {
-        // Boundary values and empty fields ensure the round trip preserves falsy data, not just populated records.
-        const wire = {
-            id: '0193a4f0-0000-7000-8000-000000000001',
-            title: '',
-            startsAt: '2026-11-15T02:40:00.125Z',
-            price: '-999.99',
-            seats: 0,
-            published: false,
-            notes: null,
-            meta: { tags: [] },
-        };
-        const decoded = Schema.decodeUnknownSync(row)(wire);
-        expect(decoded.startsAt).toBeInstanceOf(Date);
-        expect(decoded.startsAt.getUTCMilliseconds()).toBe(125);
-        expect(Schema.encodeSync(row)(decoded)).toEqual(wire);
-    });
+        it(
+            'uses concrete field schemas directly without mutating their source schema',
+            /** Verify field decoration preserves source identity and transformations without modifying the source schema. */ () => {
+                // The wrapper must retain date codecs while keeping field-specific metadata off the caller's source schema.
+                const source = Schema.Struct({ at: Schema.Date });
+                const value = Field.json(source).pipe(Field.classify('vault'), Field.label('events.event.meta'));
+                const at = new Date('2026-11-15T02:40:00.125Z');
+                expect(value.schema).toBe(source);
+                expect('_tag' in source).toBe(false);
+                expect(Schema.decodeUnknownSync(value)({ at: at.toISOString() })).toEqual({ at });
+                expect(Schema.encodeSync(value)({ at })).toEqual({ at: at.toISOString() });
+                expect(Schema.is(value.annotations({ title: 'Metadata' }))({ at })).toBe(true);
+                expect(value.pipe()).toBe(value);
+            }
+        );
 
-    it('bound text and exact decimals at their limits', /** Verify decimal precision and scale independently of text maximum-length boundaries. */ () => {
-        // Keep decimals as strings: numeric coercion would erase the trailing separator and scale being validated.
-        const price = Schema.is(Event.fields.price.schema);
-        expect(price('999.99')).toBe(true);
-        expect(price('1000.5')).toBe(false);
-        expect(price('1.234')).toBe(false);
-        expect(price('1.')).toBe(false);
-        expect(Schema.is(Field.decimal({ precision: 3, scale: 0 }).schema)('1.0')).toBe(false);
-        expect(Schema.is(Event.fields.title.schema)('12345')).toBe(true);
-        expect(Schema.is(Event.fields.title.schema)('123456')).toBe(false);
-    });
+        it(
+            'keeps nullable metadata and transformations without changing the original field',
+            /** Verify nullable decoration retains reference metadata and date transformations without mutating the original field. */ () => {
+                // Nullability is additive: it must not erase ownership-related metadata or weaken non-null value validation.
+                const original = Field.reference('venues.venue').pipe(
+                    Field.classify('restricted'),
+                    Field.conflict('server-authoritative'),
+                    Field.label('events.event.venue')
+                );
+                const nullable = original.pipe(Field.nullable);
+                expect(nullable).toMatchObject({
+                    security: 'restricted',
+                    conflict: 'server-authoritative',
+                    label: Option.some('events.event.venue'),
+                    target: Option.some('venues.venue'),
+                    nullable: true,
+                });
+                expect(Schema.decodeUnknownSync(nullable)(null)).toBeNull();
+                expect(Schema.decodeUnknownEither(nullable)('not-a-uuid')._tag).toBe('Left');
+                expect(original.nullable).toBe(false);
+                const optionalTime = Field.timestamp().pipe(Field.nullable);
+                expect(Schema.decodeUnknownSync(optionalTime)('2026-11-15T02:40:00.125Z')).toBeInstanceOf(Date);
+                expect(Schema.encodeSync(optionalTime)(null)).toBeNull();
+            }
+        );
 
-    it('carry their metadata', /** Verify labels, conflicts, nullability, reference targets and baseline classification remain visible. */ () => {
-        // Field and resource defaults are asserted separately so decorating a field cannot silently reclassify its owner.
-        expect(Event.fields.title.label).toEqual(Option.some('events.event.title'));
-        expect(Event.fields.seats.conflict).toBe('server-authoritative');
-        expect(Event.fields.notes.nullable).toBe(true);
-        expect(Event.fields.id.security).toBe('baseline');
-        expect(Field.reference('venues.venue').target).toEqual(Option.some('venues.venue'));
-        expect(Event.security).toBe('baseline');
-    });
-});
+        it(
+            'round-trip a record whose wire form differs from its decoded form',
+            /** Verify row decoding transforms timestamps to Date while encoding restores exact millisecond wire precision. */ () => {
+                // Boundary values and empty fields ensure the round trip preserves falsy data, not just populated records.
+                const wire = {
+                    id: '0193a4f0-0000-7000-8000-000000000001',
+                    title: '',
+                    startsAt: '2026-11-15T02:40:00.125Z',
+                    price: '-999.99',
+                    seats: 0,
+                    published: false,
+                    notes: null,
+                    meta: { tags: [] },
+                };
+                const decoded = Schema.decodeUnknownSync(row)(wire);
+                expect(decoded.startsAt).toBeInstanceOf(Date);
+                expect(decoded.startsAt.getUTCMilliseconds()).toBe(125);
+                expect(Schema.encodeSync(row)(decoded)).toEqual(wire);
+            }
+        );
+
+        it(
+            'bound text and exact decimals at their limits',
+            /** Verify decimal precision and scale independently of text maximum-length boundaries. */ () => {
+                // Keep decimals as strings: numeric coercion would erase the trailing separator and scale being validated.
+                const price = Schema.is(Event.fields.price.schema);
+                expect(price('999.99')).toBe(true);
+                expect(price('1000.5')).toBe(false);
+                expect(price('1.234')).toBe(false);
+                expect(price('1.')).toBe(false);
+                expect(Schema.is(Field.decimal({ precision: 3, scale: 0 }).schema)('1.0')).toBe(false);
+                expect(Schema.is(Event.fields.title.schema)('12345')).toBe(true);
+                expect(Schema.is(Event.fields.title.schema)('123456')).toBe(false);
+            }
+        );
+
+        it(
+            'carry their metadata',
+            /** Verify labels, conflicts, nullability, reference targets and baseline classification remain visible. */ () => {
+                // Field and resource defaults are asserted separately so decorating a field cannot silently reclassify its owner.
+                expect(Event.fields.title.label).toEqual(Option.some('events.event.title'));
+                expect(Event.fields.seats.conflict).toBe('server-authoritative');
+                expect(Event.fields.notes.nullable).toBe(true);
+                expect(Event.fields.id.security).toBe('baseline');
+                expect(Field.reference('venues.venue').target).toEqual(Option.some('venues.venue'));
+                expect(Event.security).toBe('baseline');
+            }
+        );
+    }
+);
 
 /**
  * Verify successful tied-source composition retains every original field without sorting or decorating input objects.
@@ -419,13 +442,7 @@ const verifyErrorYieldability = () =>
                      */
                     (error) => error._tag
                 )
-            ).toEqual([
-                'DuplicateResource',
-                'DuplicateField',
-                'UnknownTarget',
-                'WeakerClassification',
-                'InvalidName',
-            ]);
+            ).toEqual(['DuplicateResource', 'DuplicateField', 'UnknownTarget', 'WeakerClassification', 'InvalidName']);
             for (const error of errors) {
                 expect(error).toBeInstanceOf(Error);
                 expect(
@@ -464,152 +481,188 @@ const verifyErrorYieldability = () =>
         }
     );
 
-describe('compose', /** Cover deterministic resource merging, contribution ownership and classification floors. */ () => {
-    // Exercise object and canonical-name targets so contribution coverage does not depend solely on resource identity.
-    const tickets = contribute(Event, 'tickets', { ticketLimit: Field.integer() });
-    const venueLink = contribute('events.event', 'venues', { venue: Field.reference('venues.venue') });
+describe(
+    'compose',
+    /** Cover deterministic resource merging, contribution ownership and classification floors. */ () => {
+        // Exercise object and canonical-name targets so contribution coverage does not depend solely on resource identity.
+        const tickets = contribute(Event, 'tickets', { ticketLimit: Field.integer() });
+        const venueLink = contribute('events.event', 'venues', { venue: Field.reference('venues.venue') });
 
-    it('exposes concrete required constructor fields for every composition error', /** Pin typed error constructor payloads so diagnostic context cannot disappear through type erasure. */ () => {
-        expectTypeOf<ConstructorParameters<typeof DuplicateResource>>().toEqualTypeOf<
-            [fields: { readonly resource: string; readonly modules: ReadonlyArray<string> }]
-        >();
-        expectTypeOf<ConstructorParameters<typeof DuplicateField>>().toEqualTypeOf<
-            [fields: { readonly resource: string; readonly field: string; readonly modules: ReadonlyArray<string> }]
-        >();
-        expectTypeOf<ConstructorParameters<typeof UnknownTarget>>().toEqualTypeOf<
-            [fields: { readonly resource: string; readonly module: string; readonly target: string }]
-        >();
-        expectTypeOf<ConstructorParameters<typeof WeakerClassification>>().toEqualTypeOf<
-            [
-                fields: {
-                    readonly resource: string;
-                    readonly field: string;
-                    readonly module: string;
-                    readonly profile: SecurityProfile;
-                    readonly floor: SecurityProfile;
-                },
-            ]
-        >();
-        expectTypeOf<ConstructorParameters<typeof InvalidName>>().toEqualTypeOf<
-            [fields: { readonly module: string; readonly name: string }]
-        >();
-    });
-
-    it.effect(
-        'keeps composition errors tagged, field-bearing and yieldable',
-        verifyErrorYieldability
-    );
-
-    it('gives the same result whatever order modules arrive in', /** Verify resource and contribution permutations produce identical canonically ordered owned fields. */ () => {
-        // Reversing both inputs proves ordering is composition policy rather than incidental caller order.
-        const a = compose([Event, Venue], [tickets, venueLink]);
-        const b = compose([Venue, Event], [venueLink, tickets]);
-        expect(a).toEqual(b);
-        expect(names(a)).toEqual(
-            Either.right([
-                [
-                    'events:id',
-                    'events:meta',
-                    'events:notes',
-                    'events:price',
-                    'events:published',
-                    'events:seats',
-                    'events:startsAt',
-                    'tickets:ticketLimit',
-                    'events:title',
-                    'venues:venue',
-                ],
-                ['venues:id'],
-            ])
+        it(
+            'exposes concrete required constructor fields for every composition error',
+            /** Pin typed error constructor payloads so diagnostic context cannot disappear through type erasure. */ () => {
+                expectTypeOf<ConstructorParameters<typeof DuplicateResource>>().toEqualTypeOf<
+                    [fields: { readonly resource: string; readonly modules: ReadonlyArray<string> }]
+                >();
+                expectTypeOf<ConstructorParameters<typeof DuplicateField>>().toEqualTypeOf<
+                    [
+                        fields: {
+                            readonly resource: string;
+                            readonly field: string;
+                            readonly modules: ReadonlyArray<string>;
+                        },
+                    ]
+                >();
+                expectTypeOf<ConstructorParameters<typeof UnknownTarget>>().toEqualTypeOf<
+                    [fields: { readonly resource: string; readonly module: string; readonly target: string }]
+                >();
+                expectTypeOf<ConstructorParameters<typeof WeakerClassification>>().toEqualTypeOf<
+                    [
+                        fields: {
+                            readonly resource: string;
+                            readonly field: string;
+                            readonly module: string;
+                            readonly profile: SecurityProfile;
+                            readonly floor: SecurityProfile;
+                        },
+                    ]
+                >();
+                expectTypeOf<ConstructorParameters<typeof InvalidName>>().toEqualTypeOf<
+                    [fields: { readonly module: string; readonly name: string }]
+                >();
+            }
         );
-    });
 
-    it('reports the same duplicate field in every order', /** Verify duplicate diagnostics sort contribution owners and also detect collisions with base resource fields. */ () => {
-        // Deterministic diagnostics matter for both contribution/contribution and contribution/base collisions.
-        const again = contribute(Event, 'badges', { ticketLimit: Field.text() });
-        const one = compose([Event], [tickets, again]);
-        const two = compose([Event], [again, tickets]);
-        expect(one).toEqual(two);
-        expect(Either.getLeft(one)).toEqual(
-            Option.some(
-                expect.objectContaining({
-                    _tag: 'DuplicateField',
-                    resource: 'events.event',
-                    field: 'ticketLimit',
-                    modules: ['badges', 'tickets'],
-                })
-            )
+        it.effect('keeps composition errors tagged, field-bearing and yieldable', verifyErrorYieldability);
+
+        it(
+            'gives the same result whatever order modules arrive in',
+            /** Verify resource and contribution permutations produce identical canonically ordered owned fields. */ () => {
+                // Reversing both inputs proves ordering is composition policy rather than incidental caller order.
+                const a = compose([Event, Venue], [tickets, venueLink]);
+                const b = compose([Venue, Event], [venueLink, tickets]);
+                expect(a).toEqual(b);
+                expect(names(a)).toEqual(
+                    Either.right([
+                        [
+                            'events:id',
+                            'events:meta',
+                            'events:notes',
+                            'events:price',
+                            'events:published',
+                            'events:seats',
+                            'events:startsAt',
+                            'tickets:ticketLimit',
+                            'events:title',
+                            'venues:venue',
+                        ],
+                        ['venues:id'],
+                    ])
+                );
+            }
         );
-        const own = compose([Event], [contribute(Event, 'tickets', { title: Field.text() })]);
-        expect(Either.getLeft(own)).toEqual(Option.some(expect.objectContaining({ modules: ['events', 'tickets'] })));
-    });
 
-    it('selects the same complete diagnostic for tied contributions in every permutation', verifyTiedDiagnostics);
-
-    it('preserves tied valid declarations, schema identities and caller-owned input', verifyTiedValidDeclarations);
-
-    it('lets a contribution raise a profile but never lower it below the resource', /** Verify contribution security honors the resource floor while allowing stronger field classification. */ () => {
-        // The stronger control distinguishes a floor constraint from a blanket ban on classified contributions.
-        const weaker = compose([Venue], [contribute(Venue, 'crm', { notes: Field.text() })]);
-        expect(Either.getLeft(weaker)).toEqual(
-            Option.some(
-                expect.objectContaining({
-                    _tag: 'WeakerClassification',
-                    field: 'notes',
-                    profile: 'baseline',
-                    floor: 'restricted',
-                })
-            )
+        it(
+            'reports the same duplicate field in every order',
+            /** Verify duplicate diagnostics sort contribution owners and also detect collisions with base resource fields. */ () => {
+                // Deterministic diagnostics matter for both contribution/contribution and contribution/base collisions.
+                const again = contribute(Event, 'badges', { ticketLimit: Field.text() });
+                const one = compose([Event], [tickets, again]);
+                const two = compose([Event], [again, tickets]);
+                expect(one).toEqual(two);
+                expect(Either.getLeft(one)).toEqual(
+                    Option.some(
+                        expect.objectContaining({
+                            _tag: 'DuplicateField',
+                            resource: 'events.event',
+                            field: 'ticketLimit',
+                            modules: ['badges', 'tickets'],
+                        })
+                    )
+                );
+                const own = compose([Event], [contribute(Event, 'tickets', { title: Field.text() })]);
+                expect(Either.getLeft(own)).toEqual(
+                    Option.some(expect.objectContaining({ modules: ['events', 'tickets'] }))
+                );
+            }
         );
-        const stronger = compose(
-            [Venue],
-            [contribute(Venue, 'crm', { notes: Field.text().pipe(Field.classify('vault')) })]
-        );
-        expect(Either.isRight(stronger)).toBe(true);
-    });
 
-    it('refuses unknown targets, duplicate resources and names that are not canonical', /** Verify missing targets and malformed or duplicate identities yield stable typed composition errors. */ () => {
-        /**
-         * Select the failure tag without turning successful composition into an error.
-         *
-         * @param result - The composition result.
-         * @returns The failure's tag, or none on success.
-         */
-        const left = (result: Either.Either<unknown, { readonly _tag: string }>) =>
-            Either.getLeft(result).pipe(
-                Option.map(
-                    /**
-                     * Reduce diagnostic details to the discriminant asserted by this failure matrix.
-                     *
-                     * @param error - The composition error.
-                     * @returns Its tag.
-                     */
-                    (error) => error._tag
-                )
-            );
-        // Missing referenced resources and missing contribution targets are distinct routes to UnknownTarget.
-        expect(left(compose([Event], [venueLink]))).toEqual(Option.some('UnknownTarget'));
-        expect(left(compose([], [tickets]))).toEqual(Option.some('UnknownTarget'));
-        expect(left(compose([Event, Resource.make('events.event', { ...Event, module: 'other' })], []))).toEqual(
-            Option.some('DuplicateResource')
-        );
-        expect(left(compose([Resource.make('Event', { ...Event })], []))).toEqual(Option.some('InvalidName'));
-        expect(left(compose([Event], [contribute(Event, 'tickets', { 'ticket-limit': Field.integer() })]))).toEqual(
-            Option.some('InvalidName')
-        );
-        expect(
-            Either.getLeft(compose([Event, Resource.make('events.event', { ...Event, module: 'other' })], []))
-        ).toEqual(Option.some(expect.objectContaining({ modules: ['events', 'other'] })));
-    });
-});
+        it('selects the same complete diagnostic for tied contributions in every permutation', verifyTiedDiagnostics);
 
-describe('manifest resources', /** Cover optional resource declarations on module manifest wire data. */ () => {
-    it('are optional and must be canonical resource names', /** Verify omitted resources remain compatible while supplied entries require qualified canonical names. */ () => {
-        // The otherwise-valid manifest isolates backward-compatible omission from malformed supplied resource names.
-        const manifest = { format: 1, id: 'events', version: '1.0.0', description: 'Events.', actions: [], flags: [] };
-        const decode = Schema.decodeUnknownEither(ModuleManifest);
-        expect(decode(manifest)._tag).toBe('Right');
-        expect(decode({ ...manifest, resources: ['events.event'] })._tag).toBe('Right');
-        expect(decode({ ...manifest, resources: ['event'] })._tag).toBe('Left');
-    });
-});
+        it('preserves tied valid declarations, schema identities and caller-owned input', verifyTiedValidDeclarations);
+
+        it(
+            'lets a contribution raise a profile but never lower it below the resource',
+            /** Verify contribution security honors the resource floor while allowing stronger field classification. */ () => {
+                // The stronger control distinguishes a floor constraint from a blanket ban on classified contributions.
+                const weaker = compose([Venue], [contribute(Venue, 'crm', { notes: Field.text() })]);
+                expect(Either.getLeft(weaker)).toEqual(
+                    Option.some(
+                        expect.objectContaining({
+                            _tag: 'WeakerClassification',
+                            field: 'notes',
+                            profile: 'baseline',
+                            floor: 'restricted',
+                        })
+                    )
+                );
+                const stronger = compose(
+                    [Venue],
+                    [contribute(Venue, 'crm', { notes: Field.text().pipe(Field.classify('vault')) })]
+                );
+                expect(Either.isRight(stronger)).toBe(true);
+            }
+        );
+
+        it(
+            'refuses unknown targets, duplicate resources and names that are not canonical',
+            /** Verify missing targets and malformed or duplicate identities yield stable typed composition errors. */ () => {
+                /**
+                 * Select the failure tag without turning successful composition into an error.
+                 *
+                 * @param result - The composition result.
+                 * @returns The failure's tag, or none on success.
+                 */
+                const left = (result: Either.Either<unknown, { readonly _tag: string }>) =>
+                    Either.getLeft(result).pipe(
+                        Option.map(
+                            /**
+                             * Reduce diagnostic details to the discriminant asserted by this failure matrix.
+                             *
+                             * @param error - The composition error.
+                             * @returns Its tag.
+                             */
+                            (error) => error._tag
+                        )
+                    );
+                // Missing referenced resources and missing contribution targets are distinct routes to UnknownTarget.
+                expect(left(compose([Event], [venueLink]))).toEqual(Option.some('UnknownTarget'));
+                expect(left(compose([], [tickets]))).toEqual(Option.some('UnknownTarget'));
+                expect(
+                    left(compose([Event, Resource.make('events.event', { ...Event, module: 'other' })], []))
+                ).toEqual(Option.some('DuplicateResource'));
+                expect(left(compose([Resource.make('Event', { ...Event })], []))).toEqual(Option.some('InvalidName'));
+                expect(
+                    left(compose([Event], [contribute(Event, 'tickets', { 'ticket-limit': Field.integer() })]))
+                ).toEqual(Option.some('InvalidName'));
+                expect(
+                    Either.getLeft(compose([Event, Resource.make('events.event', { ...Event, module: 'other' })], []))
+                ).toEqual(Option.some(expect.objectContaining({ modules: ['events', 'other'] })));
+            }
+        );
+    }
+);
+
+describe(
+    'manifest resources',
+    /** Cover optional resource declarations on module manifest wire data. */ () => {
+        it(
+            'are optional and must be canonical resource names',
+            /** Verify omitted resources remain compatible while supplied entries require qualified canonical names. */ () => {
+                // The otherwise-valid manifest isolates backward-compatible omission from malformed supplied resource names.
+                const manifest = {
+                    format: 1,
+                    id: 'events',
+                    version: '1.0.0',
+                    description: 'Events.',
+                    actions: [],
+                    flags: [],
+                };
+                const decode = Schema.decodeUnknownEither(ModuleManifest);
+                expect(decode(manifest)._tag).toBe('Right');
+                expect(decode({ ...manifest, resources: ['events.event'] })._tag).toBe('Right');
+                expect(decode({ ...manifest, resources: ['event'] })._tag).toBe('Left');
+            }
+        );
+    }
+);

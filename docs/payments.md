@@ -120,12 +120,12 @@ existing adapter engineering ceilings, not newly selected financial limits.
 Only durable invoice record keys require UUIDv7; the broader provider-neutral
 InvoiceRevision UUID schema remains unchanged.
 
-| Action | Required input / defaults | Result |
-| --- | --- | --- |
-| `accounting.invoice.draft` | Complete `snapshot`, revision 1; no defaults | Strict draft projection with original creator/owner |
-| `accounting.invoice.update` | Complete `snapshot`, next revision; `expectedRevision`; no defaults | New projection, immutable prior history |
-| `accounting.invoice.get` | `id`; no defaults | Currently accessible stored draft, even after later Party archival |
-| `accounting.invoice.list` | Optional exclusive `after` ID; `limit` integer 1..100, default 50 | ID-ordered `items`, last row `after`; continue until empty |
+| Action                      | Required input / defaults                                           | Result                                                             |
+| --------------------------- | ------------------------------------------------------------------- | ------------------------------------------------------------------ |
+| `accounting.invoice.draft`  | Complete `snapshot`, revision 1; no defaults                        | Strict draft projection with original creator/owner                |
+| `accounting.invoice.update` | Complete `snapshot`, next revision; `expectedRevision`; no defaults | New projection, immutable prior history                            |
+| `accounting.invoice.get`    | `id`; no defaults                                                   | Currently accessible stored draft, even after later Party archival |
+| `accounting.invoice.list`   | Optional exclusive `after` ID; `limit` integer 1..100, default 50   | ID-ordered `items`, last row `after`; continue until empty         |
 
 Missing records report `not-found`; inactive/missing references `reference`;
 wrong durable identity or canonical progression `invalid`; stale/duplicate IDs,

@@ -535,13 +535,7 @@ const retainSafeSpanMetadata = () =>
                      */
                     (entry) => entry.attributes
                 )
-            ).toEqual([
-                { 'eventiva.module.id': 'inventory' },
-                { 'eventiva.module.id': 'inventory' },
-                {},
-                {},
-                {},
-            ]);
+            ).toEqual([{ 'eventiva.module.id': 'inventory' }, { 'eventiva.module.id': 'inventory' }, {}, {}, {}]);
             expect(JSON.stringify(records)).not.toContain('SECRET');
         }
     );
@@ -575,9 +569,7 @@ const preserveTrustedMultilineBytes = () =>
             for (const text of ['bad\rforged', 'bad\u001b[2J', 'bad\u202e', 'x'.repeat(8193)]) {
                 const failed = yield* Effect.void.pipe(
                     Effect.provide(
-                        telemetryLayer({ messages: { bad: text }, attributes: {} }).pipe(
-                            Layer.provide(capture.sink)
-                        )
+                        telemetryLayer({ messages: { bad: text }, attributes: {} }).pipe(Layer.provide(capture.sink))
                     ),
                     Effect.exit
                 );
@@ -585,9 +577,7 @@ const preserveTrustedMultilineBytes = () =>
             }
             const invalid = yield* Effect.void.pipe(
                 Effect.provide(telemetryLayer(policy).pipe(Layer.provide(capture.sink))),
-                Effect.withConfigProvider(
-                    ConfigProvider.fromMap(new Map([['telemetry.capacity', 'SECRET_INVALID']]))
-                ),
+                Effect.withConfigProvider(ConfigProvider.fromMap(new Map([['telemetry.capacity', 'SECRET_INVALID']]))),
                 Effect.exit
             );
             expect(Exit.isFailure(invalid)).toBe(true);
@@ -612,8 +602,7 @@ const boundConcurrentProducers = () =>
                  *
                  * @returns An effect that signals entry and then waits for release.
                  */
-                write: () =>
-                    Deferred.succeed(started, undefined).pipe(Effect.zipRight(Deferred.await(release))),
+                write: () => Deferred.succeed(started, undefined).pipe(Effect.zipRight(Deferred.await(release))),
                 flush: Effect.void,
             });
             yield* Effect.gen(
@@ -716,10 +705,7 @@ const interruptStalledExporter = () =>
                     saved = yield* TelemetryControl;
                     yield* Effect.logInfo('app.ready');
                 }
-            ).pipe(
-                Effect.provide(telemetryLayer(policy, config(2, true, 20)).pipe(Layer.provide(sink))),
-                Effect.fork
-            );
+            ).pipe(Effect.provide(telemetryLayer(policy, config(2, true, 20)).pipe(Layer.provide(sink))), Effect.fork);
             yield* TestClock.adjust('100 millis');
             yield* Fiber.join(fiber);
             expect(yield* Ref.get(interrupted)).toBe(true);
@@ -775,10 +761,7 @@ const avoidDuplicateRecords = () =>
             const capture = yield* collector;
             const live = telemetryLayer(policy).pipe(Layer.provide(capture.sink));
             yield* Effect.logInfo('app.ready').pipe(Effect.provide(Layer.merge(live, live)));
-            const nested = Effect.logInfo('app.ready').pipe(
-                Effect.withSpan('action.run'),
-                Effect.provide(live)
-            );
+            const nested = Effect.logInfo('app.ready').pipe(Effect.withSpan('action.run'), Effect.provide(live));
             yield* nested.pipe(Effect.provide(live));
             yield* Effect.logInfo('app.ready').pipe(Effect.provide(live));
             expect(
@@ -920,13 +903,7 @@ const rejectInvalidLimits = () =>
         /** Verify invalid configuration fails acquisition without exporting records. */ function* () {
             // Keep a valid sink available; an unrelated sink failure must not masquerade as limit validation.
             const capture = yield* collector;
-            for (const invalid of [
-                config(0),
-                config(4097),
-                config(1, true, 0),
-                config(1, true, 10001),
-                config(1.5),
-            ]) {
+            for (const invalid of [config(0), config(4097), config(1, true, 0), config(1, true, 10001), config(1.5)]) {
                 const result = yield* Effect.void.pipe(
                     Effect.provide(telemetryLayer(policy, invalid).pipe(Layer.provide(capture.sink))),
                     Effect.exit
@@ -959,9 +936,7 @@ const keepMandatoryAudit = () =>
                         yield* (yield* MandatoryAudit).persist;
                     }
                 ).pipe(
-                    Effect.provide(
-                        telemetryLayer(policy, config(8, enabled)).pipe(Layer.provide(capture.sink))
-                    ),
+                    Effect.provide(telemetryLayer(policy, config(8, enabled)).pipe(Layer.provide(capture.sink))),
                     Effect.provideService(MandatoryAudit, {
                         persist: Effect.fail<'audit-unavailable'>('audit-unavailable'),
                     }),
@@ -979,83 +954,60 @@ const keepMandatoryAudit = () =>
                 write: () => Effect.void,
                 flush: Effect.void,
             });
-            yield* Effect.logInfo('app.ready').pipe(
-                Effect.provide(telemetryLayer(policy).pipe(Layer.provide(noOp)))
-            );
+            yield* Effect.logInfo('app.ready').pipe(Effect.provide(telemetryLayer(policy).pipe(Layer.provide(noOp))));
         }
     );
 
-describe('central Effect telemetry', /** Register central projection, isolation and lifecycle regression cases. */ () => {
-    it.effect(
-        'correlates action -> resource -> asynchronous observer without feature exporters',
-        correlateActionResourceObserver
-    );
+describe(
+    'central Effect telemetry',
+    /** Register central projection, isolation and lifecycle regression cases. */ () => {
+        it.effect(
+            'correlates action -> resource -> asynchronous observer without feature exporters',
+            correlateActionResourceObserver
+        );
 
-    it.effect(
-        'redacts raw values, errors, Cause, span attributes/events and all four profiles',
-        redactRawValues
-    );
+        it.effect('redacts raw values, errors, Cause, span attributes/events and all four profiles', redactRawValues);
 
-    it.effect(
-        'does not forward opaque context or rich parent spans to an ambient tracer',
-        withholdOpaqueContext
-    );
+        it.effect('does not forward opaque context or rich parent spans to an ambient tracer', withholdOpaqueContext);
 
-    it.effect(
-        'retains safe span metadata, durations and an explicit asynchronous handoff parent',
-        retainSafeSpanMetadata
-    );
+        it.effect(
+            'retains safe span metadata, durations and an explicit asynchronous handoff parent',
+            retainSafeSpanMetadata
+        );
 
-    it.effect(
-        'preserves trusted multiline bytes and rejects control-bearing catalog/config',
-        preserveTrustedMultilineBytes
-    );
+        it.effect(
+            'preserves trusted multiline bytes and rejects control-bearing catalog/config',
+            preserveTrustedMultilineBytes
+        );
 
-    it.effect(
-        'bounds concurrent producers and never waits on an unavailable exporter',
-        boundConcurrentProducers
-    );
+        it.effect('bounds concurrent producers and never waits on an unavailable exporter', boundConcurrentProducers);
 
-    it.effect(
-        'reports sink errors/defects without serializing them or failing business work',
-        reportSinkErrors
-    );
+        it.effect('reports sink errors/defects without serializing them or failing business work', reportSinkErrors);
 
-    it.effect(
-        'timeouts and scope shutdown interrupt a stalled exporter and expose failed drain',
-        interruptStalledExporter
-    );
+        it.effect(
+            'timeouts and scope shutdown interrupt a stalled exporter and expose failed drain',
+            interruptStalledExporter
+        );
 
-    it.effect(
-        'flush on interruption releases the worker and restores the previous logger',
-        releaseWorkerOnInterruption
-    );
+        it.effect(
+            'flush on interruption releases the worker and restores the previous logger',
+            releaseWorkerOnInterruption
+        );
 
-    it.effect(
-        'repeated acquisition and nested installation do not duplicate records',
-        avoidDuplicateRecords
-    );
+        it.effect('repeated acquisition and nested installation do not duplicate records', avoidDuplicateRecords);
 
-    it.effect(
-        'bootstrap failure diagnostics survive main Config and required-layer failure',
-        surviveBootstrapFailure
-    );
+        it.effect(
+            'bootstrap failure diagnostics survive main Config and required-layer failure',
+            surviveBootstrapFailure
+        );
 
-    it.effect(
-        'installs a console-only bootstrap before even file Config acquisition',
-        installConsoleOnlyBootstrap
-    );
+        it.effect('installs a console-only bootstrap before even file Config acquisition', installConsoleOnlyBootstrap);
 
-    it.effect(
-        'rejects invalid injected limits without acquiring a worker',
-        rejectInvalidLimits
-    );
+        it.effect('rejects invalid injected limits without acquiring a worker', rejectInvalidLimits);
 
-    it.effect(
-        'telemetry opt-out and no-op exporter do not provide or disable mandatory audit',
-        keepMandatoryAudit
-    );
-});
+        it.effect('telemetry opt-out and no-op exporter do not provide or disable mandatory audit', keepMandatoryAudit);
+    }
+);
 
 /**
  * Exercise clock-driven and concurrent size-driven file rotation.
@@ -1183,9 +1135,9 @@ const preserveConsoleOnDiskOutage = () =>
                 /** Compare rejected disk writes with independently captured console attempts. */ function* () {
                     // Force a path-type collision after one successful write, keeping acquisition and runtime outage failures distinct.
                     const sink = yield* TelemetrySink;
-                    expect(
-                        Exit.isFailure(yield* Effect.exit(sink.write({ ...record, text: 'X'.repeat(2000) })))
-                    ).toBe(true);
+                    expect(Exit.isFailure(yield* Effect.exit(sink.write({ ...record, text: 'X'.repeat(2000) })))).toBe(
+                        true
+                    );
                     yield* sink.write(record);
                     const file = (yield* fs.readDirectory(directory)).find(
                         /**
@@ -1344,9 +1296,9 @@ const decodeInvalidExporterRecords = () =>
                 /** Check invalid record rejection and startup retention before a valid disk write. */ function* () {
                     // Retention is an acquisition duty; it must not depend on the first record passing validation.
                     const sink = yield* TelemetrySink;
-                    expect(
-                        Exit.isFailure(yield* Effect.exit(sink.write({ ...record, text: 'bad\rFORGED' })))
-                    ).toBe(true);
+                    expect(Exit.isFailure(yield* Effect.exit(sink.write({ ...record, text: 'bad\rFORGED' })))).toBe(
+                        true
+                    );
                     expect(yield* fs.exists(`${directory}/1970-01-01.000000.jsonl`)).toBe(false);
                     yield* sink.write(record);
                 }
@@ -1364,9 +1316,7 @@ const decodeInvalidExporterRecords = () =>
                     // A payload-free flush remains valid despite the console writer's typed failure.
                     const sink = yield* TelemetrySink;
                     expect(Exit.isFailure(yield* Effect.exit(sink.write(record)))).toBe(true);
-                    expect(
-                        Exit.isFailure(yield* Effect.exit(sink.write({ ...record, text: '\u001b[2J' })))
-                    ).toBe(true);
+                    expect(Exit.isFailure(yield* Effect.exit(sink.write({ ...record, text: '\u001b[2J' })))).toBe(true);
                     yield* sink.flush;
                 }
             ).pipe(Effect.provide(brokenConsole));
@@ -1385,91 +1335,91 @@ const decodeInvalidExporterRecords = () =>
         }
     ).pipe(Effect.scoped, Effect.provide(NodeFileSystem.layer));
 
-describe('Node local sink', /** Register disposable filesystem regression cases for local telemetry persistence. */ () => {
-    it.effect(
-        'rotates at UTC midnight; enforces days, size, count and private permissions',
-        rotateAtUtcMidnight
-    );
+describe(
+    'Node local sink',
+    /** Register disposable filesystem regression cases for local telemetry persistence. */ () => {
+        it.effect('rotates at UTC midnight; enforces days, size, count and private permissions', rotateAtUtcMidnight);
 
-    it.effect(
-        'preserves console on disk outage, bounds oversized records and rejects unsafe directories',
-        preserveConsoleOnDiskOutage
-    );
+        it.effect(
+            'preserves console on disk outage, bounds oversized records and rejects unsafe directories',
+            preserveConsoleOnDiskOutage
+        );
 
-    it.effect(
-        'rejects a second directory owner and supports clean reacquisition',
-        rejectSecondDirectoryOwner
-    );
+        it.effect('rejects a second directory owner and supports clean reacquisition', rejectSecondDirectoryOwner);
 
-    it.effect(
-        'uses redacted path Config with safe errors for malformed numeric inputs',
-        useRedactedPathConfig
-    );
+        it.effect('uses redacted path Config with safe errors for malformed numeric inputs', useRedactedPathConfig);
 
-    it.effect(
-        'decodes invalid exporter records, reports console failure and enforces restart bounds',
-        decodeInvalidExporterRecords
-    );
-});
+        it.effect(
+            'decodes invalid exporter records, reports console failure and enforces restart bounds',
+            decodeInvalidExporterRecords
+        );
+    }
+);
 
-it('keeps exact typed exporter, environment and layer boundaries', /** Lock public exporter requirements and typed failures with compile-time assertions. */ () => {
-    // Compose the real layers as a type witness without running filesystem-dependent production acquisition.
-    expectTypeOf<Parameters<typeof telemetryLayer>[0]>().toEqualTypeOf<TelemetryPolicy>();
-    expectTypeOf<ReturnType<typeof telemetryLayer>>().toEqualTypeOf<
-        Layer.Layer<TelemetryControl, TelemetrySinkFailure, TelemetrySink>
-    >();
-    expectTypeOf<ReturnType<typeof bootstrapTelemetryLayer>>().toEqualTypeOf<
-        Layer.Layer<TelemetryControl, TelemetrySinkFailure, TelemetrySink>
-    >();
-    expectTypeOf<ReturnType<typeof serverLoggerLayer>>().toEqualTypeOf<
-        Layer.Layer<TelemetrySink, TelemetrySinkFailure, FileSystem.FileSystem>
-    >();
-    expectTypeOf<ReturnType<Context.Tag.Service<typeof TelemetrySink>['write']>>().toEqualTypeOf<
-        Effect.Effect<void, TelemetrySinkFailure>
-    >();
-    expectTypeOf<TelemetrySinkFailure>().toExtend<Cause.YieldableError>();
-    expectTypeOf<TelemetrySinkFailure['reason']>().toEqualTypeOf<
-        'configuration' | 'unavailable' | 'write' | 'flush' | 'timeout' | 'invalid-record'
-    >();
-    expectTypeOf<TelemetrySinkFailure['_tag']>().toEqualTypeOf<'TelemetrySinkFailure'>();
-    expectTypeOf<Context.Tag.Service<typeof TelemetryControl>['health']>().toEqualTypeOf<
-        Effect.Effect<import('@eventiva/runtime/telemetry').TelemetryHealth>
-    >();
-    expectTypeOf<Config.Config.Success<typeof telemetryConfig>>().toEqualTypeOf<{
-        enabled: boolean;
-        capacity: number;
-        timeoutMs: number;
-    }>();
-    expectTypeOf<{
-        /** Deliberately incompatible string-only writer used as a negative type witness. */ write: (
-            input: string
-        ) => Effect.Effect<void>;
-        flush: Effect.Effect<void>;
-    }>().not.toExtend<Context.Tag.Service<typeof TelemetrySink>>();
-    expectTypeOf<{ version: 2 }>().not.toExtend<TelemetryRecord>();
-    const Bootstrap = bootstrapTelemetryLayer().pipe(Layer.provide(consoleLoggerLayer()));
-    const Local = telemetryLayer(policy).pipe(Layer.provide(serverLoggerLayer()), Layer.provide(NodeFileSystem.layer));
-    const program = Effect.logInfo('app.ready').pipe(
-        Effect.withSpan('module.start'),
-        Effect.provide(Local),
-        Effect.fork,
-        Effect.flatMap(Fiber.await),
-        Effect.flatten,
-        Effect.catchAllCause(
-            /**
-             * Replace service failure with a bounded bootstrap diagnostic and typed error.
-             *
-             * @returns An effect that logs the service failure code and then fails as unavailable.
-             */
-            () =>
-                Effect.logError('bootstrap.service-failed').pipe(
-                    Effect.zipRight(Effect.fail(new TelemetrySinkFailure({ reason: 'unavailable' })))
-                )
-        ),
-        Effect.provide(Bootstrap)
-    );
-    expectTypeOf(program).toEqualTypeOf<Effect.Effect<void, TelemetrySinkFailure>>();
-});
+it(
+    'keeps exact typed exporter, environment and layer boundaries',
+    /** Lock public exporter requirements and typed failures with compile-time assertions. */ () => {
+        // Compose the real layers as a type witness without running filesystem-dependent production acquisition.
+        expectTypeOf<Parameters<typeof telemetryLayer>[0]>().toEqualTypeOf<TelemetryPolicy>();
+        expectTypeOf<ReturnType<typeof telemetryLayer>>().toEqualTypeOf<
+            Layer.Layer<TelemetryControl, TelemetrySinkFailure, TelemetrySink>
+        >();
+        expectTypeOf<ReturnType<typeof bootstrapTelemetryLayer>>().toEqualTypeOf<
+            Layer.Layer<TelemetryControl, TelemetrySinkFailure, TelemetrySink>
+        >();
+        expectTypeOf<ReturnType<typeof serverLoggerLayer>>().toEqualTypeOf<
+            Layer.Layer<TelemetrySink, TelemetrySinkFailure, FileSystem.FileSystem>
+        >();
+        expectTypeOf<ReturnType<Context.Tag.Service<typeof TelemetrySink>['write']>>().toEqualTypeOf<
+            Effect.Effect<void, TelemetrySinkFailure>
+        >();
+        expectTypeOf<TelemetrySinkFailure>().toExtend<Cause.YieldableError>();
+        expectTypeOf<TelemetrySinkFailure['reason']>().toEqualTypeOf<
+            'configuration' | 'unavailable' | 'write' | 'flush' | 'timeout' | 'invalid-record'
+        >();
+        expectTypeOf<TelemetrySinkFailure['_tag']>().toEqualTypeOf<'TelemetrySinkFailure'>();
+        expectTypeOf<Context.Tag.Service<typeof TelemetryControl>['health']>().toEqualTypeOf<
+            Effect.Effect<import('@eventiva/runtime/telemetry').TelemetryHealth>
+        >();
+        expectTypeOf<Config.Config.Success<typeof telemetryConfig>>().toEqualTypeOf<{
+            enabled: boolean;
+            capacity: number;
+            timeoutMs: number;
+        }>();
+        expectTypeOf<{
+            /** Deliberately incompatible string-only writer used as a negative type witness. */ write: (
+                input: string
+            ) => Effect.Effect<void>;
+            flush: Effect.Effect<void>;
+        }>().not.toExtend<Context.Tag.Service<typeof TelemetrySink>>();
+        expectTypeOf<{ version: 2 }>().not.toExtend<TelemetryRecord>();
+        const Bootstrap = bootstrapTelemetryLayer().pipe(Layer.provide(consoleLoggerLayer()));
+        const Local = telemetryLayer(policy).pipe(
+            Layer.provide(serverLoggerLayer()),
+            Layer.provide(NodeFileSystem.layer)
+        );
+        const program = Effect.logInfo('app.ready').pipe(
+            Effect.withSpan('module.start'),
+            Effect.provide(Local),
+            Effect.fork,
+            Effect.flatMap(Fiber.await),
+            Effect.flatten,
+            Effect.catchAllCause(
+                /**
+                 * Replace service failure with a bounded bootstrap diagnostic and typed error.
+                 *
+                 * @returns An effect that logs the service failure code and then fails as unavailable.
+                 */
+                () =>
+                    Effect.logError('bootstrap.service-failed').pipe(
+                        Effect.zipRight(Effect.fail(new TelemetrySinkFailure({ reason: 'unavailable' })))
+                    )
+            ),
+            Effect.provide(Bootstrap)
+        );
+        expectTypeOf(program).toEqualTypeOf<Effect.Effect<void, TelemetrySinkFailure>>();
+    }
+);
 
 /** Upper bound on local sources one import graph may hold; a larger graph fails loudly instead of being truncated. */
 const maxGraphSources = 10_000;
@@ -1713,155 +1663,159 @@ const expectNoTypeEscapes = (file: string, text: string) => {
     expect(source.text).not.toMatch(/(?:\/\/|\/\*)\s*(?:@ts-|eslint-disable)/);
 };
 
-it('resolves all local import/type/reexport edges and proves the telemetry diamond is acyclic', /** Validate source and declaration boundaries using the actual TypeScript resolver. */ () => {
-    // Compiler resolution includes type-only and reexport edges that a text import scan could miss.
-    const root = fileURLToPath(new URL('../../../', import.meta.url));
-    /**
-     * Resolve fixture paths relative to the repository rather than the test process working directory.
-     *
-     * @param paths - Path segments relative to the repository root.
-     * @returns The absolute path.
-     */
-    const resolve = (...paths: ReadonlyArray<string>) => resolvePath(root, ...paths);
-    const parsed = ts.getParsedCommandLineOfConfigFile(
-        resolve('tests/telemetry/tsconfig.json'),
-        {},
-        {
-            ...ts.sys,
-            /**
-             * Fail the test if compiler configuration cannot be loaded.
-             *
-             * @param diagnostic - Diagnostic reported by the compiler.
-             * @returns Nothing; the assertion fails the test.
-             */
-            onUnRecoverableConfigFileDiagnostic: (diagnostic) => expect(diagnostic.code).toBe(0),
-        }
-    );
-    expect(parsed).toBeDefined();
-    const options = parsed?.options ?? {};
-    const files = [
-        'packages/runtime/src/telemetry.ts',
-        'packages/integrations/telemetry.server/src/logger.ts',
-        'packages/contracts/src/observability.ts',
-    ].map(
+it(
+    'resolves all local import/type/reexport edges and proves the telemetry diamond is acyclic',
+    /** Validate source and declaration boundaries using the actual TypeScript resolver. */ () => {
+        // Compiler resolution includes type-only and reexport edges that a text import scan could miss.
+        const root = fileURLToPath(new URL('../../../', import.meta.url));
         /**
-         * Convert each telemetry diamond entry point to a compiler-resolvable absolute path.
+         * Resolve fixture paths relative to the repository rather than the test process working directory.
          *
-         * @param file - Repository-relative entry point.
+         * @param paths - Path segments relative to the repository root.
          * @returns The absolute path.
          */
-        (file) => resolve(file)
-    );
-    const graph = graphFor(files, options, ts.sys);
-    expect(graph.size).toBe(3);
-    const contracts = files[2] ?? '';
-    expect(edgesOf(graph, files[0])).toEqual([contracts]);
-    expect(edgesOf(graph, files[1])).toEqual([contracts]);
-    expect(edgesOf(graph, contracts)).toEqual([]);
-    expect(
-        files.some(
+        const resolve = (...paths: ReadonlyArray<string>) => resolvePath(root, ...paths);
+        const parsed = ts.getParsedCommandLineOfConfigFile(
+            resolve('tests/telemetry/tsconfig.json'),
+            {},
+            {
+                ...ts.sys,
+                /**
+                 * Fail the test if compiler configuration cannot be loaded.
+                 *
+                 * @param diagnostic - Diagnostic reported by the compiler.
+                 * @returns Nothing; the assertion fails the test.
+                 */
+                onUnRecoverableConfigFileDiagnostic: (diagnostic) => expect(diagnostic.code).toBe(0),
+            }
+        );
+        expect(parsed).toBeDefined();
+        const options = parsed?.options ?? {};
+        const files = [
+            'packages/runtime/src/telemetry.ts',
+            'packages/integrations/telemetry.server/src/logger.ts',
+            'packages/contracts/src/observability.ts',
+        ].map(
             /**
-             * Search each telemetry entry point for a dependency back edge.
+             * Convert each telemetry diamond entry point to a compiler-resolvable absolute path.
              *
-             * @param file - Telemetry entry point.
-             * @returns Whether a cycle is reachable from it.
+             * @param file - Repository-relative entry point.
+             * @returns The absolute path.
              */
-            (file) => cycle(graph, file)
-        )
-    ).toBe(false);
-    const composition = graphFor([resolve('apps/server/src/main.ts')], options, ts.sys);
-    expect(composition.size).toBeGreaterThan(graph.size);
-    expect(
-        [...composition.keys()].some(
+            (file) => resolve(file)
+        );
+        const graph = graphFor(files, options, ts.sys);
+        expect(graph.size).toBe(3);
+        const contracts = files[2] ?? '';
+        expect(edgesOf(graph, files[0])).toEqual([contracts]);
+        expect(edgesOf(graph, files[1])).toEqual([contracts]);
+        expect(edgesOf(graph, contracts)).toEqual([]);
+        expect(
+            files.some(
+                /**
+                 * Search each telemetry entry point for a dependency back edge.
+                 *
+                 * @param file - Telemetry entry point.
+                 * @returns Whether a cycle is reachable from it.
+                 */
+                (file) => cycle(graph, file)
+            )
+        ).toBe(false);
+        const composition = graphFor([resolve('apps/server/src/main.ts')], options, ts.sys);
+        expect(composition.size).toBeGreaterThan(graph.size);
+        expect(
+            [...composition.keys()].some(
+                /**
+                 * Include every reachable server source in cycle detection.
+                 *
+                 * @param file - Reachable server source.
+                 * @returns Whether a cycle is reachable from it.
+                 */
+                (file) => cycle(composition, file)
+            )
+        ).toBe(false);
+        for (const file of files) expect(composition.get(file)).toEqual(graph.get(file));
+        // Real compiler resolution positive control: type-only alias -> reexport -> import-type cycle.
+        const virtual = new Map([
+            ['/virtual/feature.ts', "import type { Port } from '@port'; export type Feature = Port;"],
+            ['/virtual/port.ts', "export type { Backend as Port } from './bridge.ts';"],
+            ['/virtual/bridge.ts', "export type Backend = import('./feature.ts').Feature;"],
+        ]);
+        const bad = graphFor(
+            ['/virtual/feature.ts'],
+            { ...options, paths: { '@port': ['/virtual/port.ts'] } },
+            {
+                /**
+                 * Restrict compiler file existence checks to the virtual cycle fixture.
+                 *
+                 * @param file - Path the compiler checks.
+                 * @returns Whether the path is one of the virtual sources.
+                 */
+                fileExists: (file) => virtual.has(file),
+                /**
+                 * Read virtual source without falling back to the real filesystem.
+                 *
+                 * @param file - Path the compiler reads.
+                 * @returns The virtual source text, or nothing for other paths.
+                 */
+                readFile: (file) => virtual.get(file),
+                /**
+                 * Expose only the fixture directory to module resolution.
+                 *
+                 * @param directory - Directory the compiler checks.
+                 * @returns Whether the directory is the virtual fixture directory.
+                 */
+                directoryExists: (directory) => directory === '/virtual',
+                /**
+                 * Anchor relative virtual imports in their synthetic directory.
+                 *
+                 * @returns The virtual fixture directory.
+                 */
+                getCurrentDirectory: () => '/virtual',
+            }
+        );
+        expect(bad.size).toBe(3);
+        expect(cycle(bad, '/virtual/feature.ts')).toBe(true);
+        const declarations = new Map<string, string>();
+        const program = ts.createProgram(files, {
+            ...options,
+            noEmit: false,
+            emitDeclarationOnly: true,
+            rootDir: resolve('.'),
+        });
+        expect(ts.getPreEmitDiagnostics(program)).toHaveLength(0);
+        const emitted = program.emit(
+            undefined,
             /**
-             * Include every reachable server source in cycle detection.
+             * Capture declaration output in memory without writing build artifacts.
              *
-             * @param file - Reachable server source.
-             * @returns Whether a cycle is reachable from it.
+             * @param file - Path of the emitted output.
+             * @param text - Emitted output text.
              */
-            (file) => cycle(composition, file)
-        )
-    ).toBe(false);
-    for (const file of files) expect(composition.get(file)).toEqual(graph.get(file));
-    // Real compiler resolution positive control: type-only alias -> reexport -> import-type cycle.
-    const virtual = new Map([
-        ['/virtual/feature.ts', "import type { Port } from '@port'; export type Feature = Port;"],
-        ['/virtual/port.ts', "export type { Backend as Port } from './bridge.ts';"],
-        ['/virtual/bridge.ts', "export type Backend = import('./feature.ts').Feature;"],
-    ]);
-    const bad = graphFor(
-        ['/virtual/feature.ts'],
-        { ...options, paths: { '@port': ['/virtual/port.ts'] } },
-        {
+            (file, text) => {
+                // Only consumer-visible declarations belong in the surface audit, not incidental JavaScript output.
+                if (file.endsWith('.d.ts')) declarations.set(file, text);
+            }
+        );
+        expect(emitted.emitSkipped).toBe(false);
+        expect(emitted.diagnostics).toHaveLength(0);
+        expect(declarations.size).toBe(3);
+        const authored = [
+            ...files,
+            resolve('apps/server/src/main.ts'),
+            resolve('tests/telemetry/src/telemetry.spec.ts'),
+            resolve('tests/telemetry/src/server.spec.ts'),
+            resolve('tests/telemetry/vitest.config.mts'),
+        ].map(
             /**
-             * Restrict compiler file existence checks to the virtual cycle fixture.
+             * Load each authored boundary source alongside its path for AST diagnostics.
              *
-             * @param file - Path the compiler checks.
-             * @returns Whether the path is one of the virtual sources.
+             * @param file - Absolute path of the authored source.
+             * @returns The path paired with the file contents.
              */
-            fileExists: (file) => virtual.has(file),
-            /**
-             * Read virtual source without falling back to the real filesystem.
-             *
-             * @param file - Path the compiler reads.
-             * @returns The virtual source text, or nothing for other paths.
-             */
-            readFile: (file) => virtual.get(file),
-            /**
-             * Expose only the fixture directory to module resolution.
-             *
-             * @param directory - Directory the compiler checks.
-             * @returns Whether the directory is the virtual fixture directory.
-             */
-            directoryExists: (directory) => directory === '/virtual',
-            /**
-             * Anchor relative virtual imports in their synthetic directory.
-             *
-             * @returns The virtual fixture directory.
-             */
-            getCurrentDirectory: () => '/virtual',
-        }
-    );
-    expect(bad.size).toBe(3);
-    expect(cycle(bad, '/virtual/feature.ts')).toBe(true);
-    const declarations = new Map<string, string>();
-    const program = ts.createProgram(files, {
-        ...options,
-        noEmit: false,
-        emitDeclarationOnly: true,
-        rootDir: resolve('.'),
-    });
-    expect(ts.getPreEmitDiagnostics(program)).toHaveLength(0);
-    const emitted = program.emit(
-        undefined,
-        /**
-         * Capture declaration output in memory without writing build artifacts.
-         *
-         * @param file - Path of the emitted output.
-         * @param text - Emitted output text.
-         */
-        (file, text) => {
-            // Only consumer-visible declarations belong in the surface audit, not incidental JavaScript output.
-            if (file.endsWith('.d.ts')) declarations.set(file, text);
-        }
-    );
-    expect(emitted.emitSkipped).toBe(false);
-    expect(emitted.diagnostics).toHaveLength(0);
-    expect(declarations.size).toBe(3);
-    const authored = [
-        ...files,
-        resolve('apps/server/src/main.ts'),
-        resolve('tests/telemetry/src/telemetry.spec.ts'),
-        resolve('tests/telemetry/src/server.spec.ts'),
-        resolve('tests/telemetry/vitest.config.mts'),
-    ].map(
-        /**
-         * Load each authored boundary source alongside its path for AST diagnostics.
-         *
-         * @param file - Absolute path of the authored source.
-         * @returns The path paired with the file contents.
-         */
-        (file) => [file, readFileSync(file, 'utf8')]
-    );
-    for (const [file = '', text = ''] of [...authored, ...declarations]) expectNoTypeEscapes(file, text);
-}, 15000);
+            (file) => [file, readFileSync(file, 'utf8')]
+        );
+        for (const [file = '', text = ''] of [...authored, ...declarations]) expectNoTypeEscapes(file, text);
+    },
+    15000
+);

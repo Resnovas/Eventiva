@@ -74,9 +74,7 @@ const sendMinimalEvents = () =>
                     ) => {
                         // The SDK may gzip batches; decode either wire form before inspecting private-field leakage.
                         const bytes = Buffer.from(await new Response(options?.body).arrayBuffer());
-                        bodies.push(
-                            (bytes[0] === 31 && bytes[1] === 139 ? gunzipSync(bytes) : bytes).toString('utf8')
-                        );
+                        bodies.push((bytes[0] === 31 && bytes[1] === 139 ? gunzipSync(bytes) : bytes).toString('utf8'));
                         return new Response('{}', { status: 200 });
                     }
                 )
@@ -268,18 +266,16 @@ const rejectMismatchedBinding = () =>
                         { ...binding, operation: 'protected' as const },
                         { ...binding, destinationId: '88888888-8888-4888-8888-888888888888' },
                     ]) {
-                        expect((yield* Effect.flip(remote.write(candidate, record))).reason).toBe(
-                            'unavailable'
-                        );
+                        expect((yield* Effect.flip(remote.write(candidate, record))).reason).toBe('unavailable');
                         expect((yield* Effect.flip(remote.flush(candidate))).reason).toBe('unavailable');
                     }
                     // Separate denied profiles, invalid record structure and malformed bindings to preserve error taxonomy.
-                    expect(
-                        (yield* Effect.flip(remote.write(binding, { ...record, profile: 'vault' }))).reason
-                    ).toBe('unavailable');
-                    expect(
-                        (yield* Effect.flip(remote.write(binding, { ...record, traceId: 'secret' }))).reason
-                    ).toBe('invalid-record');
+                    expect((yield* Effect.flip(remote.write(binding, { ...record, profile: 'vault' }))).reason).toBe(
+                        'unavailable'
+                    );
+                    expect((yield* Effect.flip(remote.write(binding, { ...record, traceId: 'secret' }))).reason).toBe(
+                        'invalid-record'
+                    );
                     expect((yield* Effect.flip(remote.flush({ ...binding, generation: -1 }))).reason).toBe(
                         'configuration'
                     );
@@ -289,134 +285,139 @@ const rejectMismatchedBinding = () =>
         }
     );
 
-describe('PostHog telemetry provider', /** Register real-SDK transport, privacy and lifecycle regressions. */ () => {
-    it.effect(
-        'sends correlated minimal events through the real SDK without user identity, text or attributes',
-        sendMinimalEvents
-    );
+describe(
+    'PostHog telemetry provider',
+    /** Register real-SDK transport, privacy and lifecycle regressions. */ () => {
+        it.effect(
+            'sends correlated minimal events through the real SDK without user identity, text or attributes',
+            sendMinimalEvents
+        );
 
-    it.effect(
-        'rejects mismatched tenant, module, version, generation, purpose, profile and destination',
-        rejectMismatchedBinding
-    );
+        it.effect(
+            'rejects mismatched tenant, module, version, generation, purpose, profile and destination',
+            rejectMismatchedBinding
+        );
 
-    it.effect(
-        'reports SDK-swallowed HTTP failure and never retries or flushes a failed payload on shutdown',
-        /** Exercise bounded failure reporting without retrying revoked or failed payloads. */ () =>
-            Effect.gen(
-                /** Simulate an HTTP failure whose private response must not escape in the public error. */ function* () {
-                    // Count through scope disposal: cleanup must not replay the failed payload after the explicit flush.
-                    const transport = vi.fn<typeof fetch>(
-                        /** Return a canary-bearing failure to detect raw response leakage. */ async () =>
-                            new Response('private-server-canary', { status: 503 })
-                    );
-                    vi.stubGlobal('fetch', transport);
-                    yield* Effect.gen(
-                        /** Attempt delivery and flush before scope cleanup to expose SDK retries or retained payloads. */ function* () {
-                            const remote = yield* TelemetryExportProvider;
-                            const error = yield* Effect.flip(remote.write(binding, record));
-                            expect(error.reason).toBe('write');
-                            expect(JSON.stringify(error)).not.toContain('private-server-canary');
-                            // A failed delivery must leave no buffered payload for a later successful flush to resend.
-                            yield* remote.flush(binding);
-                        }
-                    ).pipe(Effect.provide(postHogTelemetryLayer(settings, binding)));
-                    expect(transport).toHaveBeenCalledTimes(1);
-                }
-            )
-    );
-
-    it.effect(
-        'rejects invalid configuration without making a request',
-        /** Exercise secure provider acquisition defaults. */ () =>
-            Effect.gen(
-                /** Reject insecure endpoints, protected bindings and malformed credentials before SDK use. */ function* () {
-                    // Fail acquisition independently for each invalid input; none is allowed to reach the transport.
-                    const transport = vi.fn<typeof fetch>();
-                    vi.stubGlobal('fetch', transport);
-                    for (const [options, current] of [
-                        [{ ...settings, host: 'http://telemetry.invalid' }, binding],
-                        [settings, { ...binding, profile: 'vault' }],
-                        [settings, { ...binding, profile: 'restricted' }],
-                        [settings, { ...binding, operation: 'decrypting' }],
-                        [{ ...settings, apiKey: Redacted.make('') }, binding],
-                        [settings, { ...binding, generation: -1 }],
-                    ] as const) {
-                        expect(
-                            (yield* Effect.flip(
-                                TelemetryExportProvider.pipe(Effect.provide(postHogTelemetryLayer(options, current)))
-                            )).reason
-                        ).toBe('configuration');
+        it.effect(
+            'reports SDK-swallowed HTTP failure and never retries or flushes a failed payload on shutdown',
+            /** Exercise bounded failure reporting without retrying revoked or failed payloads. */ () =>
+                Effect.gen(
+                    /** Simulate an HTTP failure whose private response must not escape in the public error. */ function* () {
+                        // Count through scope disposal: cleanup must not replay the failed payload after the explicit flush.
+                        const transport = vi.fn<typeof fetch>(
+                            /** Return a canary-bearing failure to detect raw response leakage. */ async () =>
+                                new Response('private-server-canary', { status: 503 })
+                        );
+                        vi.stubGlobal('fetch', transport);
+                        yield* Effect.gen(
+                            /** Attempt delivery and flush before scope cleanup to expose SDK retries or retained payloads. */ function* () {
+                                const remote = yield* TelemetryExportProvider;
+                                const error = yield* Effect.flip(remote.write(binding, record));
+                                expect(error.reason).toBe('write');
+                                expect(JSON.stringify(error)).not.toContain('private-server-canary');
+                                // A failed delivery must leave no buffered payload for a later successful flush to resend.
+                                yield* remote.flush(binding);
+                            }
+                        ).pipe(Effect.provide(postHogTelemetryLayer(settings, binding)));
+                        expect(transport).toHaveBeenCalledTimes(1);
                     }
-                    expect(transport).not.toHaveBeenCalled();
-                }
-            )
-    );
+                )
+        );
 
-    it.effect(
-        'interrupts network IO and rejects contending writes rather than queueing authorized payloads',
-        interruptNetworkIo
-    );
-
-    it.effect(
-        'closes handles on disposal and acquires independent providers on replacement',
-        /** Exercise provider ownership across replacement. */ () =>
-            Effect.gen(
-                /** Retain an expired handle and compare it with a newly scoped provider. */ function* () {
-                    // Keep the service after its acquisition scope ends to test stale handles separately from replacement acquisition.
-                    const transport = vi.fn<typeof fetch>(
-                        /** Accept only the live provider's expected request without real network IO. */ async () =>
-                            new Response('{}', { status: 200 })
-                    );
-                    vi.stubGlobal('fetch', transport);
-                    const old = yield* TelemetryExportProvider.pipe(
-                        Effect.provide(postHogTelemetryLayer(settings, binding))
-                    );
-                    expect((yield* Effect.flip(old.write(binding, record))).reason).toBe('unavailable');
-                    expect((yield* Effect.flip(old.flush(binding))).reason).toBe('unavailable');
-                    yield* Effect.gen(
-                        /** Demonstrate that replacement acquisition does not revive the disposed handle. */ function* () {
-                            const next = yield* TelemetryExportProvider;
-                            yield* next.write(binding, record);
+        it.effect(
+            'rejects invalid configuration without making a request',
+            /** Exercise secure provider acquisition defaults. */ () =>
+                Effect.gen(
+                    /** Reject insecure endpoints, protected bindings and malformed credentials before SDK use. */ function* () {
+                        // Fail acquisition independently for each invalid input; none is allowed to reach the transport.
+                        const transport = vi.fn<typeof fetch>();
+                        vi.stubGlobal('fetch', transport);
+                        for (const [options, current] of [
+                            [{ ...settings, host: 'http://telemetry.invalid' }, binding],
+                            [settings, { ...binding, profile: 'vault' }],
+                            [settings, { ...binding, profile: 'restricted' }],
+                            [settings, { ...binding, operation: 'decrypting' }],
+                            [{ ...settings, apiKey: Redacted.make('') }, binding],
+                            [settings, { ...binding, generation: -1 }],
+                        ] as const) {
+                            expect(
+                                (yield* Effect.flip(
+                                    TelemetryExportProvider.pipe(
+                                        Effect.provide(postHogTelemetryLayer(options, current))
+                                    )
+                                )).reason
+                            ).toBe('configuration');
                         }
-                    ).pipe(Effect.provide(postHogTelemetryLayer(settings, binding)));
-                    expect(transport).toHaveBeenCalledTimes(1);
-                }
-            )
-    );
+                        expect(transport).not.toHaveBeenCalled();
+                    }
+                )
+        );
 
-    it.effect(
-        'retains cancellation through delayed SDK preparation and refuses replacement work until settlement',
-        retainDelayedCancellation
-    );
+        it.effect(
+            'interrupts network IO and rejects contending writes rather than queueing authorized payloads',
+            interruptNetworkIo
+        );
 
-    it.effect(
-        'maps rejected SDK delivery and cleanup to bounded failures without retaining raw causes',
-        /** Exercise private-cause redaction for delivery and finalization failures. */ () =>
-            Effect.gen(
-                /** Inject separate SDK rejections so neither public error path can retain raw exception text. */ function* () {
-                    // Restore delivery before injecting cleanup failure so the two public error paths are tested independently.
-                    const capture = vi
-                        .spyOn(PostHog.prototype, 'captureImmediate')
-                        .mockRejectedValue(new Error('private-sdk-canary'));
-                    yield* Effect.gen(
-                        /** Inspect the typed delivery failure while the scoped provider is still available. */ function* () {
-                            // The bounded write reason and absence of private SDK text are independent error-boundary requirements.
-                            const remote = yield* TelemetryExportProvider;
-                            const failure = yield* Effect.flip(remote.write(binding, record));
-                            expect(failure.reason).toBe('write');
-                            expect(JSON.stringify(failure)).not.toContain('private-sdk-canary');
-                        }
-                    ).pipe(Effect.provide(postHogTelemetryLayer(settings, binding)));
-                    capture.mockRestore();
-                    vi.spyOn(PostHog.prototype, 'shutdown').mockRejectedValue(new Error('private-shutdown-canary'));
-                    const result = yield* TelemetryExportProvider.pipe(
-                        Effect.provide(postHogTelemetryLayer(settings, binding)),
-                        Effect.exit
-                    );
-                    expect(result._tag).toBe('Failure');
-                    expect(JSON.stringify(result)).not.toContain('private-shutdown-canary');
-                }
-            )
-    );
-});
+        it.effect(
+            'closes handles on disposal and acquires independent providers on replacement',
+            /** Exercise provider ownership across replacement. */ () =>
+                Effect.gen(
+                    /** Retain an expired handle and compare it with a newly scoped provider. */ function* () {
+                        // Keep the service after its acquisition scope ends to test stale handles separately from replacement acquisition.
+                        const transport = vi.fn<typeof fetch>(
+                            /** Accept only the live provider's expected request without real network IO. */ async () =>
+                                new Response('{}', { status: 200 })
+                        );
+                        vi.stubGlobal('fetch', transport);
+                        const old = yield* TelemetryExportProvider.pipe(
+                            Effect.provide(postHogTelemetryLayer(settings, binding))
+                        );
+                        expect((yield* Effect.flip(old.write(binding, record))).reason).toBe('unavailable');
+                        expect((yield* Effect.flip(old.flush(binding))).reason).toBe('unavailable');
+                        yield* Effect.gen(
+                            /** Demonstrate that replacement acquisition does not revive the disposed handle. */ function* () {
+                                const next = yield* TelemetryExportProvider;
+                                yield* next.write(binding, record);
+                            }
+                        ).pipe(Effect.provide(postHogTelemetryLayer(settings, binding)));
+                        expect(transport).toHaveBeenCalledTimes(1);
+                    }
+                )
+        );
+
+        it.effect(
+            'retains cancellation through delayed SDK preparation and refuses replacement work until settlement',
+            retainDelayedCancellation
+        );
+
+        it.effect(
+            'maps rejected SDK delivery and cleanup to bounded failures without retaining raw causes',
+            /** Exercise private-cause redaction for delivery and finalization failures. */ () =>
+                Effect.gen(
+                    /** Inject separate SDK rejections so neither public error path can retain raw exception text. */ function* () {
+                        // Restore delivery before injecting cleanup failure so the two public error paths are tested independently.
+                        const capture = vi
+                            .spyOn(PostHog.prototype, 'captureImmediate')
+                            .mockRejectedValue(new Error('private-sdk-canary'));
+                        yield* Effect.gen(
+                            /** Inspect the typed delivery failure while the scoped provider is still available. */ function* () {
+                                // The bounded write reason and absence of private SDK text are independent error-boundary requirements.
+                                const remote = yield* TelemetryExportProvider;
+                                const failure = yield* Effect.flip(remote.write(binding, record));
+                                expect(failure.reason).toBe('write');
+                                expect(JSON.stringify(failure)).not.toContain('private-sdk-canary');
+                            }
+                        ).pipe(Effect.provide(postHogTelemetryLayer(settings, binding)));
+                        capture.mockRestore();
+                        vi.spyOn(PostHog.prototype, 'shutdown').mockRejectedValue(new Error('private-shutdown-canary'));
+                        const result = yield* TelemetryExportProvider.pipe(
+                            Effect.provide(postHogTelemetryLayer(settings, binding)),
+                            Effect.exit
+                        );
+                        expect(result._tag).toBe('Failure');
+                        expect(JSON.stringify(result)).not.toContain('private-shutdown-canary');
+                    }
+                )
+        );
+    }
+);

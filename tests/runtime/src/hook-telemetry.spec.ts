@@ -155,10 +155,7 @@ const deliverBehaviour = (scenario: Scenario, blocked: Effect.Effect<never>) =>
 const workerLayer = ({ scenario, calls, settlements, blocked }: WorkerProbe) => {
     /** Observe actual adapter entry order independently of the tracing implementation. */
     const recordCall = (name: string) =>
-        Ref.update(
-            calls,
-            /** Append the entered protocol phase without deduplication. */ (all) => [...all, name]
-        );
+        Ref.update(calls, /** Append the entered protocol phase without deduplication. */ (all) => [...all, name]);
     return HookDispatcherLive.pipe(
         Layer.provide(
             Layer.mergeAll(
@@ -248,11 +245,7 @@ const expectDispatchResult = (scenario: Scenario, result: Exit.Exit<unknown, unk
  * @param started - Completed when a blocked phase is entered.
  * @returns An effect that asserts the dispatch exit and flushes telemetry.
  */
-const driveDispatch = (
-    scenario: Scenario,
-    worker: ReturnType<typeof workerLayer>,
-    started: Deferred.Deferred<void>
-) =>
+const driveDispatch = (scenario: Scenario, worker: ReturnType<typeof workerLayer>, started: Deferred.Deferred<void>) =>
     Effect.gen(
         /** Drive dispatch to completion, interruption or virtual timeout before flushing spans. */ function* () {
             // Await actual phase entry before advancing time or interrupting, avoiding scheduler-dependent assertions.
@@ -379,8 +372,10 @@ const deliverOutcome = (scenario: Scenario) =>
  */
 const expectSpanShape = (spans: ReadonlyArray<TelemetryRecord>, order: ReadonlyArray<string>) => {
     expect(spans.map(/** Compare emitted phase codes in completion order. */ (entry) => entry.code)).toEqual([
-        ...order.map(/** Derive expected span codes from independently observed adapter calls. */ (name) => `hook.${name}`),
-        'hook.dispatch'
+        ...order.map(
+            /** Derive expected span codes from independently observed adapter calls. */ (name) => `hook.${name}`
+        ),
+        'hook.dispatch',
     ]);
     const root = spans.at(-1);
     for (const span of spans) {
@@ -432,7 +427,7 @@ for (const scenario of scenarios) {
                     const started = yield* Deferred.make<void>();
                     const telemetry = telemetryLayer({
                         messages,
-                        attributes: { 'eventiva.hook.outcome': outcomes }
+                        attributes: { 'eventiva.hook.outcome': outcomes },
                     }).pipe(
                         Layer.provide(
                             Layer.succeed(TelemetrySink, {
@@ -442,7 +437,7 @@ for (const scenario of scenarios) {
                                         records,
                                         /** Retain every emitted record without rewriting its attributes. */ (all) => [
                                             ...all,
-                                            record
+                                            record,
                                         ]
                                     ),
                                 flush: Effect.void,

@@ -311,129 +311,133 @@ const expectedRetry = (fault: Fault, first: string) =>
           : { scanned: 1, deletedDecisions: 1, deletedProofs: 1 };
 
 for (const dialect of ['sqlite', 'postgres'] as const) {
-    describe(`approval finalization ${dialect}`, /** Exercise both installed drivers with the same observable contract. */ () => {
-        // The same page and independent snapshots distinguish acknowledgement loss from pre-commit rejection.
-        for (const fault of ['commit-before', 'commit-ack', 'rollback-before', 'none'] as const) {
+    describe(
+        `approval finalization ${dialect}`,
+        /** Exercise both installed drivers with the same observable contract. */ () => {
+            // The same page and independent snapshots distinguish acknowledgement loss from pre-commit rejection.
+            for (const fault of ['commit-before', 'commit-ack', 'rollback-before', 'none'] as const) {
+                it.scoped(
+                    fault,
+                    /** A failed acknowledgement never grants cursor progress or deletion counts. */ () =>
+                        Effect.gen(
+                            /** Observe state before asserting privacy so red evidence also qualifies the real commit outcome. */ function* () {
+                                // Lookahead forces a next cursor on ordinary success, exposing accidental success after finalization faults.
+                                const f = yield* fixture(dialect);
+                                const a = record(10);
+                                const b = record(11);
+                                yield* seedFinalizationPage(f, dialect, fault, [a, b]);
+                                const before = yield* snapshot(f.observer);
+                                yield* TestClock.setTime(a.retainUntil);
+                                const injection = yield* finalizationFault(f.sql, fault);
+                                const request = { tenant, limit: fault === 'rollback-before' ? 2 : 1, after: id(9) };
+                                const exit = yield* Effect.exit(f.maintenance.run(request));
+                                expect(injection.observed()).toBe(1);
+                                injection.disarm();
+                                const after = yield* snapshot(f.observer);
+                                // The lost-ack case really commits; rejection/failed rollback leave the prior committed snapshot visible.
+                                if (fault === 'commit-ack' || fault === 'none') {
+                                    expect(after).toEqual({
+                                        ...before,
+                                        proofs: before.proofs.slice(1),
+                                        decisions: before.decisions.slice(1),
+                                    });
+                                } else expect(after).toEqual(before);
+                                expect(after.permits).toEqual([]);
+                                // Faults before finalization leave a transaction open in these drivers. Settle only in the test, never in the service.
+                                if (fault === 'commit-before' || fault === 'rollback-before') {
+                                    yield* Effect.scoped(
+                                        Effect.flatMap(
+                                            f.sql.reserve,
+                                            /** Explicit fixture recovery does not imply production recovery. */ (
+                                                conn
+                                            ) => conn.executeUnprepared('ROLLBACK', [], undefined)
+                                        )
+                                    );
+                                    expect(yield* snapshot(f.observer)).toEqual(before);
+                                }
+                                if (fault === 'rollback-before')
+                                    yield* f.sql`UPDATE approval_proof SET body = ${JSON.stringify(b)} WHERE id = ${b.id}`;
+                                if (fault === 'none') {
+                                    expect(exit).toMatchObject({
+                                        _tag: 'Success',
+                                        value: { scanned: 1, deletedDecisions: 1, deletedProofs: 1, next: a.id },
+                                    });
+                                } else expectSanitizedUnavailable(exit);
+                                const retry = yield* f.maintenance.run(request);
+                                expect(retry).toEqual(expectedRetry(fault, a.id));
+                                const final = yield* snapshot(f.observer);
+                                const kept = fault === 'commit-before';
+                                expect(final).toEqual({
+                                    ...before,
+                                    proofs: kept ? before.proofs.slice(1) : [],
+                                    decisions: kept ? before.decisions.slice(1) : [],
+                                });
+                            }
+                        )
+                );
+            }
+
             it.scoped(
-                fault,
-                /** A failed acknowledgement never grants cursor progress or deletion counts. */ () =>
+                'ordinary typed rollback remains invalid and restores earlier deletion',
+                /** Preserve typed body failure precedence when rollback succeeds. */ () =>
                     Effect.gen(
-                        /** Observe state before asserting privacy so red evidence also qualifies the real commit outcome. */ function* () {
-                            // Lookahead forces a next cursor on ordinary success, exposing accidental success after finalization faults.
+                        /** Malformation after the first deletion must preserve the original committed page. */ function* () {
+                            // A late typed error distinguishes rollback from rejection before any destructive work.
                             const f = yield* fixture(dialect);
                             const a = record(10);
-                            const b = record(11);
-                            yield* seedFinalizationPage(f, dialect, fault, [a, b]);
+                            yield* f.store.save(a, human, 'issued');
+                            yield* f.sql`INSERT INTO approval_proof (id, revision, body) VALUES (${id(11)}, 0, ${proofCanary})`;
                             const before = yield* snapshot(f.observer);
                             yield* TestClock.setTime(a.retainUntil);
-                            const injection = yield* finalizationFault(f.sql, fault);
-                            const request = { tenant, limit: fault === 'rollback-before' ? 2 : 1, after: id(9) };
-                            const exit = yield* Effect.exit(f.maintenance.run(request));
-                            expect(injection.observed()).toBe(1);
-                            injection.disarm();
-                            const after = yield* snapshot(f.observer);
-                            // The lost-ack case really commits; rejection/failed rollback leave the prior committed snapshot visible.
-                            if (fault === 'commit-ack' || fault === 'none') {
-                                expect(after).toEqual({
-                                    ...before,
-                                    proofs: before.proofs.slice(1),
-                                    decisions: before.decisions.slice(1),
-                                });
-                            } else expect(after).toEqual(before);
-                            expect(after.permits).toEqual([]);
-                            // Faults before finalization leave a transaction open in these drivers. Settle only in the test, never in the service.
-                            if (fault === 'commit-before' || fault === 'rollback-before') {
+                            const exit = yield* Effect.exit(f.maintenance.run({ tenant, limit: 2, after: id(9) }));
+                            expect(exit).toMatchObject({
+                                _tag: 'Failure',
+                                cause: { _tag: 'Fail', error: { reason: 'invalid' } },
+                            });
+                            expect(JSON.stringify(exit)).not.toContain(proofCanary);
+                            expect(yield* snapshot(f.observer)).toEqual(before);
+                        }
+                    )
+            );
+
+            for (const fault of ['defect', 'interrupt', 'mixed'] as const)
+                it.scoped(
+                    `preserves unrelated ${fault}`,
+                    /** SQL-only normalization must not swallow arbitrary defects or interruption. */ () =>
+                        Effect.gen(
+                            /** Normalize SQL errors only; preserve the defect/interruption channels in both dialects. */ function* () {
+                                // No business rows are needed: finalizing an empty real transaction reaches the same driver seam.
+                                const f = yield* fixture(dialect);
+                                const injection = yield* finalizationFault(f.sql, fault);
+                                const exit = yield* Effect.exit(f.maintenance.run({ tenant, limit: 1 }));
+                                injection.disarm();
                                 yield* Effect.scoped(
                                     Effect.flatMap(
                                         f.sql.reserve,
-                                        /** Explicit fixture recovery does not imply production recovery. */ (conn) =>
+                                        /** Close only the intentionally unresolved fixture transaction. */ (conn) =>
                                             conn.executeUnprepared('ROLLBACK', [], undefined)
                                     )
                                 );
-                                expect(yield* snapshot(f.observer)).toEqual(before);
-                            }
-                            if (fault === 'rollback-before')
-                                yield* f.sql`UPDATE approval_proof SET body = ${JSON.stringify(b)} WHERE id = ${b.id}`;
-                            if (fault === 'none') {
-                                expect(exit).toMatchObject({
-                                    _tag: 'Success',
-                                    value: { scanned: 1, deletedDecisions: 1, deletedProofs: 1, next: a.id },
-                                });
-                            } else expectSanitizedUnavailable(exit);
-                            const retry = yield* f.maintenance.run(request);
-                            expect(retry).toEqual(expectedRetry(fault, a.id));
-                            const final = yield* snapshot(f.observer);
-                            const kept = fault === 'commit-before';
-                            expect(final).toEqual({
-                                ...before,
-                                proofs: kept ? before.proofs.slice(1) : [],
-                                decisions: kept ? before.decisions.slice(1) : [],
-                            });
-                        }
-                    )
-            );
-        }
-
-        it.scoped(
-            'ordinary typed rollback remains invalid and restores earlier deletion',
-            /** Preserve typed body failure precedence when rollback succeeds. */ () =>
-                Effect.gen(
-                    /** Malformation after the first deletion must preserve the original committed page. */ function* () {
-                        // A late typed error distinguishes rollback from rejection before any destructive work.
-                        const f = yield* fixture(dialect);
-                        const a = record(10);
-                        yield* f.store.save(a, human, 'issued');
-                        yield* f.sql`INSERT INTO approval_proof (id, revision, body) VALUES (${id(11)}, 0, ${proofCanary})`;
-                        const before = yield* snapshot(f.observer);
-                        yield* TestClock.setTime(a.retainUntil);
-                        const exit = yield* Effect.exit(f.maintenance.run({ tenant, limit: 2, after: id(9) }));
-                        expect(exit).toMatchObject({
-                            _tag: 'Failure',
-                            cause: { _tag: 'Fail', error: { reason: 'invalid' } },
-                        });
-                        expect(JSON.stringify(exit)).not.toContain(proofCanary);
-                        expect(yield* snapshot(f.observer)).toEqual(before);
-                    }
-                )
-        );
-
-        for (const fault of ['defect', 'interrupt', 'mixed'] as const)
-            it.scoped(
-                `preserves unrelated ${fault}`,
-                /** SQL-only normalization must not swallow arbitrary defects or interruption. */ () =>
-                    Effect.gen(
-                        /** Normalize SQL errors only; preserve the defect/interruption channels in both dialects. */ function* () {
-                            // No business rows are needed: finalizing an empty real transaction reaches the same driver seam.
-                            const f = yield* fixture(dialect);
-                            const injection = yield* finalizationFault(f.sql, fault);
-                            const exit = yield* Effect.exit(f.maintenance.run({ tenant, limit: 1 }));
-                            injection.disarm();
-                            yield* Effect.scoped(
-                                Effect.flatMap(
-                                    f.sql.reserve,
-                                    /** Close only the intentionally unresolved fixture transaction. */ (conn) =>
-                                        conn.executeUnprepared('ROLLBACK', [], undefined)
-                                )
-                            );
-                            expect(injection.observed()).toBe(1);
-                            expect(Exit.isFailure(exit)).toBe(true);
-                            if (Exit.isFailure(exit)) {
-                                if (fault === 'defect' || fault === 'mixed')
-                                    expect(Array.from(Cause.defects(exit.cause))).toEqual(['unrelated-defect']);
-                                else expect(Cause.isInterruptedOnly(exit.cause)).toBe(true);
-                                if (fault === 'mixed') {
-                                    expect(Array.from(Cause.failures(exit.cause))).toMatchObject([
-                                        { _tag: 'ApprovalRetentionFailure', reason: 'unavailable' },
-                                        { _tag: 'ApprovalRetentionFailure', reason: 'unavailable' },
-                                    ]);
-                                    for (const canary of [sqlCanary, connectionCanary, proofCanary]) {
-                                        expect(JSON.stringify(exit)).not.toContain(canary);
-                                        expect(Cause.pretty(exit.cause)).not.toContain(canary);
+                                expect(injection.observed()).toBe(1);
+                                expect(Exit.isFailure(exit)).toBe(true);
+                                if (Exit.isFailure(exit)) {
+                                    if (fault === 'defect' || fault === 'mixed')
+                                        expect(Array.from(Cause.defects(exit.cause))).toEqual(['unrelated-defect']);
+                                    else expect(Cause.isInterruptedOnly(exit.cause)).toBe(true);
+                                    if (fault === 'mixed') {
+                                        expect(Array.from(Cause.failures(exit.cause))).toMatchObject([
+                                            { _tag: 'ApprovalRetentionFailure', reason: 'unavailable' },
+                                            { _tag: 'ApprovalRetentionFailure', reason: 'unavailable' },
+                                        ]);
+                                        for (const canary of [sqlCanary, connectionCanary, proofCanary]) {
+                                            expect(JSON.stringify(exit)).not.toContain(canary);
+                                            expect(Cause.pretty(exit.cause)).not.toContain(canary);
+                                        }
                                     }
                                 }
                             }
-                        }
-                    )
-            );
-    });
+                        )
+                );
+        }
+    );
 }

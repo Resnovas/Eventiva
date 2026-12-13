@@ -277,17 +277,21 @@ await test('CI runs every verification gate in a job the application check requi
 
     const house = workflow('workflows/smartcloud.yml').jobs['house-check'];
     assert.equal(house.name, 'house check');
-    assert.ok(
-        house.steps.some(
-            /**
-             * Find the root check with its trusted documentation base.
-             *
-             * @param {object} step - One parsed step.
-             * @returns {boolean} Whether it runs `node --run check` against the event's base.
-             */
-            (step) => step.run === 'node --run check' && /pull_request\.base\.sha/.test(step.env?.DOCUMENTATION_BASE)
-        ),
-        'The required house check runs the root check on every event.'
+    const check = house.steps.find(
+        /**
+         * Select the root check whose environment supplies the trusted comparison commit.
+         *
+         * @param {object} step - One parsed workflow step.
+         * @returns Whether the step runs the repository check.
+         */
+        (step) => step.run === 'node --run check'
+    );
+    assert.equal(
+        check?.env?.DOCUMENTATION_BASE,
+        "${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before || " +
+            "((github.event_name == 'workflow_dispatch' || github.event_name == 'schedule') && " +
+            "github.ref == format('refs/heads/{0}', github.event.repository.default_branch) && github.sha) }}",
+        'Only manual and scheduled runs on the default branch may use their own SHA as the trusted base.'
     );
 });
 

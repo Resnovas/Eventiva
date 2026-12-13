@@ -493,7 +493,7 @@ export const declareResource = <const F extends Fields>(input: {
                     id: Namespace,
                     owner: Namespace,
                     moduleVersion: ResourceModuleVersion,
-                    fields: Fields
+                    fields: Fields,
                 }),
                 input,
                 'invalid-definition'
@@ -512,10 +512,7 @@ export const declareResource = <const F extends Fields>(input: {
                          * @param key - An initial field name.
                          * @returns The owner entry pairing that field with the creating module and release.
                          */
-                        (key) => [
-                            key,
-                            { module: checked.owner, version: checked.moduleVersion },
-                        ]
+                        (key) => [key, { module: checked.owner, version: checked.moduleVersion }]
                     )
                 ),
             });
@@ -585,10 +582,7 @@ export const contributeFields = <F extends Fields, const G extends Fields>(
                              * @param key - A contributed field name.
                              * @returns The owner entry pairing that field with the contributing module and release.
                              */
-                            (key) => [
-                                key,
-                                { module: checked.owner, version: checked.moduleVersion },
-                            ]
+                            (key) => [key, { module: checked.owner, version: checked.moduleVersion }]
                         )
                     ),
                 },

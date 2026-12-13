@@ -35,6 +35,7 @@ export const isCanonicalText = (value: string): boolean => !/[\uD800-\uDFFF]/u.t
  * @returns Ordered decimal property names, or undefined for a missing slot.
  * @example
  * canonicalSlots([true, null]); // ['0', '1']
+ * @comment The prototype volunteered to fill the vacancy. It didn't own the position.
  */
 export const canonicalSlots = <Item>(items: ReadonlyArray<Item>): string[] | undefined => {
     const slots: string[] = [];

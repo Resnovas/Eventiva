@@ -512,7 +512,7 @@ export default escalateWarnings([
         rules: {
             'jsdoc/check-tag-names': [
                 'error',
-                { definedTags: ['fails', 'file', 'internal', 'agent-optimization', 'title'] },
+                { definedTags: ['comment', 'fails', 'file', 'internal', 'agent-optimization', 'title'] },
             ],
         },
     },

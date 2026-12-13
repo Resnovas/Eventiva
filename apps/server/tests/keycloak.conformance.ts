@@ -96,133 +96,143 @@ const tenantDatabase = (tenant: TenantId) =>
         }
     );
 
-describe('Keycloak 26.8.2 OIDC conformance', /** Real tokens through the adapter, runtime policy and SQL. */ () => {
-    it.scopedLive(
-        'authenticates only provisioned, live, tenant-linked sessions and denies forged, foreign and revoked proof',
-        /** Walk one login from token issue to revocation. */ () =>
-            Effect.gen(
-                /** Each step asserts the observable authentication outcome. */ function* () {
-                    expect(issuer, 'start the fixture and set OIDC_TEST_ISSUER').toMatch(
-                        /^http:\/\/127\.0\.0\.1:\d+\/realms\//
-                    );
-                    const verifier = yield* makeOidcVerifier({
-                        issuer,
-                        audience: 'eventiva-api',
-                        clients: [client.clientId],
-                        algorithms: ['ES256'],
-                        allowInsecureLoopback: true,
-                    });
-                    const seam = oidcStandardsVerifier(verifier);
-                    const a = yield* tenantDatabase(tenantA);
-                    const b = yield* tenantDatabase(tenantB);
-                    /** Authenticate a raw token against one tenant's live identity state. */
-                    const authenticate = (value: string, tenant = a) =>
-                        Effect.either(
-                            authenticateTokenSession(Redacted.make(value), policy).pipe(
-                                Effect.provide(Layer.merge(tenant, seam))
+describe(
+    'Keycloak 26.8.2 OIDC conformance',
+    /** Real tokens through the adapter, runtime policy and SQL. */ () => {
+        it.scopedLive(
+            'authenticates only provisioned, live, tenant-linked sessions and denies forged, foreign and revoked proof',
+            /** Walk one login from token issue to revocation. */ () =>
+                Effect.gen(
+                    /** Each step asserts the observable authentication outcome. */ function* () {
+                        expect(issuer, 'start the fixture and set OIDC_TEST_ISSUER').toMatch(
+                            /^http:\/\/127\.0\.0\.1:\d+\/realms\//
+                        );
+                        const verifier = yield* makeOidcVerifier({
+                            issuer,
+                            audience: 'eventiva-api',
+                            clients: [client.clientId],
+                            algorithms: ['ES256'],
+                            allowInsecureLoopback: true,
+                        });
+                        const seam = oidcStandardsVerifier(verifier);
+                        const a = yield* tenantDatabase(tenantA);
+                        const b = yield* tenantDatabase(tenantB);
+                        /** Authenticate a raw token against one tenant's live identity state. */
+                        const authenticate = (value: string, tenant = a) =>
+                            Effect.either(
+                                authenticateTokenSession(Redacted.make(value), policy).pipe(
+                                    Effect.provide(Layer.merge(tenant, seam))
+                                )
+                            );
+                        /** Run trusted provisioning in one tenant. */
+                        const inTenant = <A, E>(effect: Effect.Effect<A, E, IdentityStore>, tenant = a) =>
+                            Effect.provide(effect, tenant);
+
+                        const login = yield* token({
+                            grant_type: 'password',
+                            username: user.username,
+                            password: defined(user.credentials[0], 'fixture user credential').value,
+                        });
+                        const claims = yield* verifier.verify(Redacted.make(login.access_token));
+                        expect(claims).toMatchObject({
+                            issuer,
+                            audiences: ['eventiva-api'],
+                            clientId: client.clientId,
+                        });
+                        expect(claims.scopes).toContain('eventiva.invoke');
+
+                        // A verified token alone grants nothing: no link, no principal, no session.
+                        expect(yield* authenticate(login.access_token)).toMatchObject({ _tag: 'Left' });
+                        yield* inTenant(
+                            Effect.gen(
+                                /** Trusted bootstrap of one human member and its exact federated link. */ function* () {
+                                    // Token possession is insufficient until the explicit canonical principal and membership are linked.
+                                    const store = yield* IdentityStore;
+                                    yield* store.put('principal', { id: human, kind: 'human', active: true }, null);
+                                    yield* store.put('membership', { id: human, active: true, roles: [] }, null);
+                                    yield* store.link({ issuer, subject: claims.subject }, human);
+                                }
                             )
                         );
-                    /** Run trusted provisioning in one tenant. */
-                    const inTenant = <A, E>(effect: Effect.Effect<A, E, IdentityStore>, tenant = a) =>
-                        Effect.provide(effect, tenant);
+                        // Linked but no provisioned session: a copied or guessed SessionId has nothing to match.
+                        expect(yield* authenticate(login.access_token)).toMatchObject({ _tag: 'Left' });
+                        const now = yield* Clock.currentTimeMillis;
+                        const session = yield* inTenant(openOidcSession(claims, now + 3_600_000));
+                        expect(session).toBe(claims.session);
+                        const accepted = yield* authenticate(login.access_token);
+                        expect(accepted).toMatchObject({
+                            _tag: 'Right',
+                            right: {
+                                caller: { subject: human, session, tenant: tenantA, kind: 'human' },
+                                issuer,
+                                sessionExpiresAt: now + 3_600_000,
+                            },
+                        });
 
-                    const login = yield* token({
-                        grant_type: 'password',
-                        username: user.username,
-                        password: defined(user.credentials[0], 'fixture user credential').value,
-                    });
-                    const claims = yield* verifier.verify(Redacted.make(login.access_token));
-                    expect(claims).toMatchObject({ issuer, audiences: ['eventiva-api'], clientId: client.clientId });
-                    expect(claims.scopes).toContain('eventiva.invoke');
-
-                    // A verified token alone grants nothing: no link, no principal, no session.
-                    expect(yield* authenticate(login.access_token)).toMatchObject({ _tag: 'Left' });
-                    yield* inTenant(
-                        Effect.gen(
-                            /** Trusted bootstrap of one human member and its exact federated link. */ function* () {
-                                // Token possession is insufficient until the explicit canonical principal and membership are linked.
-                                const store = yield* IdentityStore;
-                                yield* store.put('principal', { id: human, kind: 'human', active: true }, null);
-                                yield* store.put('membership', { id: human, active: true, roles: [] }, null);
-                                yield* store.link({ issuer, subject: claims.subject }, human);
-                            }
-                        )
-                    );
-                    // Linked but no provisioned session: a copied or guessed SessionId has nothing to match.
-                    expect(yield* authenticate(login.access_token)).toMatchObject({ _tag: 'Left' });
-                    const now = yield* Clock.currentTimeMillis;
-                    const session = yield* inTenant(openOidcSession(claims, now + 3_600_000));
-                    expect(session).toBe(claims.session);
-                    const accepted = yield* authenticate(login.access_token);
-                    expect(accepted).toMatchObject({
-                        _tag: 'Right',
-                        right: {
-                            caller: { subject: human, session, tenant: tenantA, kind: 'human' },
-                            issuer,
-                            sessionExpiresAt: now + 3_600_000,
-                        },
-                    });
-
-                    // Forged signature, client-credential token without a provider session, and another tenant all fail.
-                    const [h, p, s] = login.access_token.split('.');
-                    const signature = defined(s, 'access token signature');
-                    const forged = `${h}.${p}.${signature.startsWith('A') ? `B${signature.slice(1)}` : `A${signature.slice(1)}`}`;
-                    // The runtime deliberately collapses verifier refusals; the adapter reports why.
-                    expect(yield* authenticate(forged)).toMatchObject({ left: { reason: 'identity-denied' } });
-                    expect(yield* Effect.flip(verifier.verify(Redacted.make(forged)))).toMatchObject({
-                        reason: 'invalid',
-                    });
-                    const service = yield* token({ grant_type: 'client_credentials' });
-                    expect(yield* authenticate(service.access_token)).toMatchObject({ _tag: 'Left' });
-                    expect(yield* Effect.flip(verifier.verify(Redacted.make(service.access_token)))).toMatchObject({
-                        reason: 'missing-session',
-                    });
-                    expect(yield* authenticate(login.access_token, b)).toMatchObject({ _tag: 'Left' });
-
-                    // Revoking the Eventiva session denies the still-unexpired provider token immediately.
-                    yield* inTenant(closeOidcSession(session));
-                    expect(yield* authenticate(login.access_token)).toMatchObject({ _tag: 'Left' });
-
-                    // A new provider login gets a new session; deactivating membership still denies it.
-                    const relogin = yield* token({
-                        grant_type: 'password',
-                        username: user.username,
-                        password: defined(user.credentials[0], 'fixture user credential').value,
-                    });
-                    const reclaims = yield* verifier.verify(Redacted.make(relogin.access_token));
-                    expect(reclaims.session).not.toBe(session);
-                    yield* inTenant(openOidcSession(reclaims, now + 3_600_000));
-                    expect(yield* authenticate(relogin.access_token)).toMatchObject({ _tag: 'Right' });
-                    yield* inTenant(
-                        Effect.gen(
-                            /** Deprovision membership through the trusted store. */ function* () {
-                                // Retain the valid token and session so subsequent rejection proves a fresh membership check.
-                                const store = yield* IdentityStore;
-                                const membership = defined(yield* store.get('membership', human), 'stored membership');
-                                yield* store.put(
-                                    'membership',
-                                    { ...membership.value, active: false },
-                                    membership.version
-                                );
-                            }
-                        )
-                    );
-                    expect(yield* authenticate(relogin.access_token)).toMatchObject({ _tag: 'Left' });
-
-                    // A verifier configured for another audience refuses the same real token.
-                    const otherAudience = yield* makeOidcVerifier({
-                        issuer,
-                        audience: 'other-api',
-                        clients: [client.clientId],
-                        algorithms: ['ES256'],
-                        allowInsecureLoopback: true,
-                    });
-                    expect(yield* Effect.flip(otherAudience.verify(Redacted.make(relogin.access_token)))).toMatchObject(
-                        {
+                        // Forged signature, client-credential token without a provider session, and another tenant all fail.
+                        const [h, p, s] = login.access_token.split('.');
+                        const signature = defined(s, 'access token signature');
+                        const forged = `${h}.${p}.${signature.startsWith('A') ? `B${signature.slice(1)}` : `A${signature.slice(1)}`}`;
+                        // The runtime deliberately collapses verifier refusals; the adapter reports why.
+                        expect(yield* authenticate(forged)).toMatchObject({ left: { reason: 'identity-denied' } });
+                        expect(yield* Effect.flip(verifier.verify(Redacted.make(forged)))).toMatchObject({
                             reason: 'invalid',
-                        }
-                    );
-                }
-            )
-    );
-});
+                        });
+                        const service = yield* token({ grant_type: 'client_credentials' });
+                        expect(yield* authenticate(service.access_token)).toMatchObject({ _tag: 'Left' });
+                        expect(yield* Effect.flip(verifier.verify(Redacted.make(service.access_token)))).toMatchObject({
+                            reason: 'missing-session',
+                        });
+                        expect(yield* authenticate(login.access_token, b)).toMatchObject({ _tag: 'Left' });
+
+                        // Revoking the Eventiva session denies the still-unexpired provider token immediately.
+                        yield* inTenant(closeOidcSession(session));
+                        expect(yield* authenticate(login.access_token)).toMatchObject({ _tag: 'Left' });
+
+                        // A new provider login gets a new session; deactivating membership still denies it.
+                        const relogin = yield* token({
+                            grant_type: 'password',
+                            username: user.username,
+                            password: defined(user.credentials[0], 'fixture user credential').value,
+                        });
+                        const reclaims = yield* verifier.verify(Redacted.make(relogin.access_token));
+                        expect(reclaims.session).not.toBe(session);
+                        yield* inTenant(openOidcSession(reclaims, now + 3_600_000));
+                        expect(yield* authenticate(relogin.access_token)).toMatchObject({ _tag: 'Right' });
+                        yield* inTenant(
+                            Effect.gen(
+                                /** Deprovision membership through the trusted store. */ function* () {
+                                    // Retain the valid token and session so subsequent rejection proves a fresh membership check.
+                                    const store = yield* IdentityStore;
+                                    const membership = defined(
+                                        yield* store.get('membership', human),
+                                        'stored membership'
+                                    );
+                                    yield* store.put(
+                                        'membership',
+                                        { ...membership.value, active: false },
+                                        membership.version
+                                    );
+                                }
+                            )
+                        );
+                        expect(yield* authenticate(relogin.access_token)).toMatchObject({ _tag: 'Left' });
+
+                        // A verifier configured for another audience refuses the same real token.
+                        const otherAudience = yield* makeOidcVerifier({
+                            issuer,
+                            audience: 'other-api',
+                            clients: [client.clientId],
+                            algorithms: ['ES256'],
+                            allowInsecureLoopback: true,
+                        });
+                        expect(
+                            yield* Effect.flip(otherAudience.verify(Redacted.make(relogin.access_token)))
+                        ).toMatchObject({
+                            reason: 'invalid',
+                        });
+                    }
+                )
+        );
+    }
+);

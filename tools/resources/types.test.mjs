@@ -178,38 +178,41 @@ const buildCases = () => {
 const compileCases = once(buildCases);
 
 for (const [index, [name, , code]] of cases.entries())
-    await test(`resource compiler contract: ${name}`, /** Compile the case against the real contracts and expect its exact diagnostic, or none. */ () => {
-        const { path, diagnostics } = compileCases().get(index);
-        assert.equal(
-            diagnostics.length,
-            code === undefined ? 0 : 1,
-            ts.formatDiagnosticsWithColorAndContext(diagnostics, {
-                /**
-                 * Report the repository root as the working directory, so paths print relative to it.
-                 *
-                 * @returns {string} The repository root.
-                 */
-                getCurrentDirectory: () => root,
-                /**
-                 * Keep file names as given, since the test paths are already canonical.
-                 *
-                 * @param {string} file - A diagnostic's file name.
-                 * @returns {string} The same name.
-                 */
-                getCanonicalFileName: (file) => file,
-                /**
-                 * Separate formatted diagnostics with a line feed.
-                 *
-                 * @returns {string} A single newline character.
-                 */
-                getNewLine: () => '\n',
-            })
-        );
-        if (code !== undefined) {
-            assert.equal(diagnostics[0].code, code);
-            assert.equal(diagnostics[0].file.fileName, path);
+    await test(
+        `resource compiler contract: ${name}`,
+        /** Compile the case against the real contracts and expect its exact diagnostic, or none. */ () => {
+            const { path, diagnostics } = compileCases().get(index);
+            assert.equal(
+                diagnostics.length,
+                code === undefined ? 0 : 1,
+                ts.formatDiagnosticsWithColorAndContext(diagnostics, {
+                    /**
+                     * Report the repository root as the working directory, so paths print relative to it.
+                     *
+                     * @returns {string} The repository root.
+                     */
+                    getCurrentDirectory: () => root,
+                    /**
+                     * Keep file names as given, since the test paths are already canonical.
+                     *
+                     * @param {string} file - A diagnostic's file name.
+                     * @returns {string} The same name.
+                     */
+                    getCanonicalFileName: (file) => file,
+                    /**
+                     * Separate formatted diagnostics with a line feed.
+                     *
+                     * @returns {string} A single newline character.
+                     */
+                    getNewLine: () => '\n',
+                })
+            );
+            if (code !== undefined) {
+                assert.equal(diagnostics[0].code, code);
+                assert.equal(diagnostics[0].file.fileName, path);
+            }
         }
-    });
+    );
 
 /** The most syntax nodes one audited file may hold; a larger tree fails the audit rather than being cut short. */
 const MAX_AUDIT_NODES = 2_000_000;
@@ -324,112 +327,121 @@ const anyDeclarations = (files) => {
     return findings;
 };
 
-await test('owned resource TypeScript and emitted contract declarations contain no erasure or unsafe assertions', /** Audit the resource sources, every resource test source and the declaration the contracts module actually emits. */ () => {
-    const tests = readdirSync(join(root, 'tests/resources/src'))
-        .filter(
-            /**
-             * Keep TypeScript sources, so a new spec or helper is audited without being listed here.
-             *
-             * @param {string} name - One entry of the resource test source directory.
-             * @returns {boolean} Whether it is a TypeScript source.
-             */
-            (name) => name.endsWith('.ts')
-        )
-        .map(
-            /**
-             * Address the test source from the repository root.
-             *
-             * @param {string} name - One TypeScript source name.
-             * @returns {string} Its root-relative path.
-             */
-            (name) => `tests/resources/src/${name}`
-        );
-    assert.ok(tests.includes('tests/resources/src/resource.spec.ts'));
-    assert.ok(tests.includes('tests/resources/src/crm-organisation.spec.ts'));
-    for (const path of [
-        'packages/contracts/src/resource.ts',
-        'packages/runtime/src/resource.ts',
-        'packages/integrations/sql/src/resource.ts',
-        ...tests,
-    ])
-        preciseTypes(path, readFileSync(join(root, path), 'utf8'));
-    assert.deepEqual(
-        anyDeclarations(
-            tests.map(
+await test(
+    'owned resource TypeScript and emitted contract declarations contain no erasure or unsafe assertions',
+    /** Audit the resource sources, every resource test source and the declaration the contracts module actually emits. */ () => {
+        const tests = readdirSync(join(root, 'tests/resources/src'))
+            .filter(
                 /**
-                 * Address the test source absolutely for the checker program.
+                 * Keep TypeScript sources, so a new spec or helper is audited without being listed here.
                  *
-                 * @param {string} source - One root-relative resource test source.
-                 * @returns {string} Its absolute path.
+                 * @param {string} name - One entry of the resource test source directory.
+                 * @returns {boolean} Whether it is a TypeScript source.
                  */
-                (source) => join(root, source)
+                (name) => name.endsWith('.ts')
             )
-        ),
-        []
-    );
-    const path = join(root, 'packages/contracts/src/resource.ts');
-    const program = ts.createProgram([path], {
-        ...options,
-        noEmit: false,
-        declaration: true,
-        emitDeclarationOnly: true,
-    });
-    assert.equal(ts.getPreEmitDiagnostics(program).length, 0);
-    let declarations = 0;
-    /**
-     * Audit the emitted contracts declaration in memory instead of writing it to disk.
-     *
-     * @param {string} name - The path the declaration would be written to.
-     * @param {string} text - The emitted declaration text.
-     */
-    const writeFile = (name, text) => {
-        if (name.endsWith('/contracts/src/resource.d.ts')) {
-            preciseTypes(name, text);
-            declarations++;
-        }
-    };
-    const result = program.emit(undefined, writeFile);
-    assert.equal(result.emitSkipped, false);
-    assert.equal(result.diagnostics.length, 0);
-    assert.equal(declarations, 1);
-});
-
-await test('strict type audit rejects erasure, casts, non-null, placeholders and suppressions', /** Prove the audit fails each unsafe shape and passes a precise one. */ () => {
-    for (const source of [
-        'type T = any',
-        'type T = unknown',
-        'type T = object',
-        'type T = {}',
-        'type T = Object',
-        'type T = Function',
-        'const x = value as string',
-        'const x = value!',
-        '// @ts-ignore\nconst x = 1',
-    ])
-        assert.throws(
-            /** Audit one unsafe snippet, which must fail. */ () => {
-                preciseTypes('negative.ts', source);
-            }
+            .map(
+                /**
+                 * Address the test source from the repository root.
+                 *
+                 * @param {string} name - One TypeScript source name.
+                 * @returns {string} Its root-relative path.
+                 */
+                (name) => `tests/resources/src/${name}`
+            );
+        assert.ok(tests.includes('tests/resources/src/resource.spec.ts'));
+        assert.ok(tests.includes('tests/resources/src/crm-organisation.spec.ts'));
+        for (const path of [
+            'packages/contracts/src/resource.ts',
+            'packages/runtime/src/resource.ts',
+            'packages/integrations/sql/src/resource.ts',
+            ...tests,
+        ])
+            preciseTypes(path, readFileSync(join(root, path), 'utf8'));
+        assert.deepEqual(
+            anyDeclarations(
+                tests.map(
+                    /**
+                     * Address the test source absolutely for the checker program.
+                     *
+                     * @param {string} source - One root-relative resource test source.
+                     * @returns {string} Its absolute path.
+                     */
+                    (source) => join(root, source)
+                )
+            ),
+            []
         );
-    preciseTypes('positive.ts', 'type T = {readonly value:string}; const x = {value:"one"} as const');
-});
-
-await test('checked type audit rejects inferred any bindings and accepts precise inference', /** Prove the checker pass fails an evolving and inherited `any` that the syntactic audit passes. */ () => {
-    mkdirSync(join(root, '.amp/in'), { recursive: true });
-    const directory = mkdtempSync(join(root, '.amp/in/resource-any-'));
-    try {
-        const negative = join(directory, 'negative.ts');
-        const positive = join(directory, 'positive.ts');
-        const leak = "let probe;\nprobe = JSON.parse('1');\nexport const leaked = probe;\n";
-        writeFileSync(negative, leak);
-        writeFileSync(positive, "const value: number = JSON.parse('1');\nexport const kept = value + 1;\n");
-        preciseTypes(negative, leak);
-        assert.deepEqual(anyDeclarations([negative]), [`${negative}:1: probe`, `${negative}:3: leaked`]);
-        assert.deepEqual(anyDeclarations([positive]), []);
-    } finally {
-        rmSync(directory, { recursive: true, force: true });
+        const path = join(root, 'packages/contracts/src/resource.ts');
+        const program = ts.createProgram([path], {
+            ...options,
+            noEmit: false,
+            declaration: true,
+            emitDeclarationOnly: true,
+        });
+        assert.equal(ts.getPreEmitDiagnostics(program).length, 0);
+        let declarations = 0;
+        /**
+         * Audit the emitted contracts declaration in memory instead of writing it to disk.
+         *
+         * @param {string} name - The path the declaration would be written to.
+         * @param {string} text - The emitted declaration text.
+         */
+        const writeFile = (name, text) => {
+            if (name.endsWith('/contracts/src/resource.d.ts')) {
+                preciseTypes(name, text);
+                declarations++;
+            }
+        };
+        const result = program.emit(undefined, writeFile);
+        assert.equal(result.emitSkipped, false);
+        assert.equal(result.diagnostics.length, 0);
+        assert.equal(declarations, 1);
     }
-});
+);
+
+await test(
+    'strict type audit rejects erasure, casts, non-null, placeholders and suppressions',
+    /** Prove the audit fails each unsafe shape and passes a precise one. */ () => {
+        for (const source of [
+            'type T = any',
+            'type T = unknown',
+            'type T = object',
+            'type T = {}',
+            'type T = Object',
+            'type T = Function',
+            'const x = value as string',
+            'const x = value!',
+            '// @ts-ignore\nconst x = 1',
+        ])
+            assert.throws(
+                /** Audit one unsafe snippet, which must fail. */ () => {
+                    preciseTypes('negative.ts', source);
+                }
+            );
+        preciseTypes('positive.ts', 'type T = {readonly value:string}; const x = {value:"one"} as const');
+    }
+);
+
+await test(
+    'checked type audit rejects inferred any bindings and accepts precise inference',
+    /** Prove the checker pass fails an evolving and inherited `any` that the syntactic audit passes. */ () => {
+        mkdirSync(join(root, '.amp/in'), { recursive: true });
+        const directory = mkdtempSync(join(root, '.amp/in/resource-any-'));
+        try {
+            const negative = join(directory, 'negative.ts');
+            const positive = join(directory, 'positive.ts');
+            const leak = "let probe;\nprobe = JSON.parse('1');\nexport const leaked = probe;\n";
+            writeFileSync(negative, leak);
+            writeFileSync(positive, "const value: number = JSON.parse('1');\nexport const kept = value + 1;\n");
+            preciseTypes(negative, leak);
+            assert.deepEqual(anyDeclarations([negative]), [`${negative}:1: probe`, `${negative}:3: leaked`]);
+            assert.deepEqual(anyDeclarations([positive]), []);
+        } finally {
+            rmSync(directory, { recursive: true, force: true });
+        }
+    }
+);
 
 await test(
     'every active tracked tsconfig enforces strict type flags and ESLint rejects explicit any',

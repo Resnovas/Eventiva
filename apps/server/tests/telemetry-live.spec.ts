@@ -111,9 +111,7 @@ const consentGatedExport = () =>
                         const bytes = Buffer.from(await new Response(options?.body).arrayBuffer());
                         bodies.push({
                             url: String(url),
-                            body: (bytes[0] === 31 && bytes[1] === 139 ? gunzipSync(bytes) : bytes).toString(
-                                'utf8'
-                            ),
+                            body: (bytes[0] === 31 && bytes[1] === 139 ? gunzipSync(bytes) : bytes).toString('utf8'),
                         });
                         return new Response('{}', { status: 200 });
                     }
@@ -174,114 +172,117 @@ const consentGatedExport = () =>
         configured()
     );
 
-describe('non-production request export composition', /** Exercise real SQL consent plus both actual serializers without contacting a vendor using fixture credentials. */ () => {
-    it.scoped(
-        'caps an explicit consent grant at session expiry and rejects expired, stale and unauthenticated changes',
-        /** Read actual SQL results so an unconditional accepting consent callback cannot satisfy the contract. */ () =>
-            Effect.gen(
-                /** Independently chosen short deadline differs from the command hour cap. */ function* () {
-                    // The short session isolates the expiry cap, while revision reuse probes stale-grant resurrection after revoke.
-                    const short = Effect.succeed({ ...session, sessionExpiresAt: 5000 });
-                    expect(yield* updateTelemetryConsent(binding, short, true, null)).toEqual({
-                        expiresAt: 5000,
-                        version: 0,
-                    });
-                    expect(yield* updateTelemetryConsent(binding, short, false, 0)).toEqual({
-                        expiresAt: 0,
-                        version: 1,
-                    });
-                    expect(Exit.isFailure(yield* Effect.exit(updateTelemetryConsent(binding, short, true, 0)))).toBe(
-                        true
-                    );
-                    expect(
-                        Exit.isFailure(
-                            yield* Effect.exit(
-                                updateTelemetryConsent(
-                                    binding,
-                                    Effect.succeed({ ...session, sessionExpiresAt: 0 }),
-                                    true,
-                                    1
+describe(
+    'non-production request export composition',
+    /** Exercise real SQL consent plus both actual serializers without contacting a vendor using fixture credentials. */ () => {
+        it.scoped(
+            'caps an explicit consent grant at session expiry and rejects expired, stale and unauthenticated changes',
+            /** Read actual SQL results so an unconditional accepting consent callback cannot satisfy the contract. */ () =>
+                Effect.gen(
+                    /** Independently chosen short deadline differs from the command hour cap. */ function* () {
+                        // The short session isolates the expiry cap, while revision reuse probes stale-grant resurrection after revoke.
+                        const short = Effect.succeed({ ...session, sessionExpiresAt: 5000 });
+                        expect(yield* updateTelemetryConsent(binding, short, true, null)).toEqual({
+                            expiresAt: 5000,
+                            version: 0,
+                        });
+                        expect(yield* updateTelemetryConsent(binding, short, false, 0)).toEqual({
+                            expiresAt: 0,
+                            version: 1,
+                        });
+                        expect(
+                            Exit.isFailure(yield* Effect.exit(updateTelemetryConsent(binding, short, true, 0)))
+                        ).toBe(true);
+                        expect(
+                            Exit.isFailure(
+                                yield* Effect.exit(
+                                    updateTelemetryConsent(
+                                        binding,
+                                        Effect.succeed({ ...session, sessionExpiresAt: 0 }),
+                                        true,
+                                        1
+                                    )
                                 )
                             )
-                        )
-                    ).toBe(true);
-                    const denied = yield* Effect.flip(
-                        updateTelemetryConsent(binding, Effect.fail('PRIVATE-ISSUER-CANARY'), true, 1)
-                    );
-                    expect(String(denied)).not.toContain('PRIVATE-ISSUER-CANARY');
-                }
-            ).pipe(Effect.provide(storage), configured())
-    );
+                        ).toBe(true);
+                        const denied = yield* Effect.flip(
+                            updateTelemetryConsent(binding, Effect.fail('PRIVATE-ISSUER-CANARY'), true, 1)
+                        );
+                        expect(String(denied)).not.toContain('PRIVATE-ISSUER-CANARY');
+                    }
+                ).pipe(Effect.provide(storage), configured())
+        );
 
-    it.scopedLive(
-        'denies missing consent, exports minimized events/traces, then blocks the same sink after durable revocation',
-        consentGatedExport
-    );
+        it.scopedLive(
+            'denies missing consent, exports minimized events/traces, then blocks the same sink after durable revocation',
+            consentGatedExport
+        );
 
-    it.scopedLive(
-        'keeps every independent local, environment, classification, identity, remote and credential gate closed',
-        /** An outbound trap makes accidental network access fail rather than count as a successful denial. */ () =>
-            Effect.gen(
-                /** Test gates with all other accepting dependencies present wherever the path reaches them. */ function* () {
-                    // Change one gate at a time against valid stored consent; an unrelated missing grant must not explain denial.
-                    const requests: string[] = [];
-                    vi.stubGlobal(
-                        'fetch',
-                        vi.fn<typeof fetch>(
-                            /** Do not send fixture credentials to the public internet, even for a regression. */ (
-                                url
-                            ) => {
-                                // Record the forbidden attempt before rejecting so a swallowed transport error cannot pass as prevention.
-                                requests.push(String(url));
-                                return Promise.reject(new Error('unexpected network'));
-                            }
-                        )
-                    );
-                    const enabled = Flags.of({
-                        /** Explicit policy only for this composition test, never wired into a local executable. */ evaluate:
-                            (flag) => Effect.succeed({ ...safeDefault(flag), value: true }),
-                    });
-                    yield* updateTelemetryConsent(binding, Effect.succeed(session), true, null);
-                    for (const scenario of [
-                        { values: { ...defaults, telemetry_enabled: 'false' } },
-                        { values: { ...defaults, telemetry_enabled: 'invalid' } },
-                        { values: { ...defaults, EVENTIVA_ENVIRONMENT: 'production' } },
-                        { values: { ...defaults, EVENTIVA_ENVIRONMENT: '' } },
-                        { optIn: false },
-                        { scope: { ...binding, destinationId: '019a95c0-0000-7000-8000-000000000012' } },
-                        { scope: { ...binding, profile: 'vault' as const } },
-                        { scope: { ...binding, operation: 'financial' as const } },
-                        { who: { ...session, caller: { ...caller, tenant: telemetryTenants.staging.tenantId } } },
-                        { who: { ...session, caller: { ...caller, kind: 'service' as const } } },
-                        { values: { ...defaults, TELEMETRY_CORRELATION_ROOT_KEY: '' } },
-                        { values: { ...defaults, POSTHOG_API_KEY: '' } },
-                        { values: { ...defaults, POSTHOG_HOST: 'https://other.invalid' } },
-                        { remote: false },
-                    ]) {
-                        const effect = Layer.build(
-                            requestTelemetryLayer(
-                                scenario.scope ?? binding,
-                                Effect.succeed(scenario.who ?? session),
-                                scenario.optIn ?? true,
-                                policy
-                            )
-                        ).pipe(
-                            Effect.provideService(
-                                Flags,
-                                scenario.remote === false
-                                    ? {
-                                          /** Remote denial must remain independent of local configuration and stored consent. */ evaluate:
-                                              (flag) => Effect.succeed(safeDefault(flag)),
-                                      }
-                                    : enabled
+        it.scopedLive(
+            'keeps every independent local, environment, classification, identity, remote and credential gate closed',
+            /** An outbound trap makes accidental network access fail rather than count as a successful denial. */ () =>
+                Effect.gen(
+                    /** Test gates with all other accepting dependencies present wherever the path reaches them. */ function* () {
+                        // Change one gate at a time against valid stored consent; an unrelated missing grant must not explain denial.
+                        const requests: string[] = [];
+                        vi.stubGlobal(
+                            'fetch',
+                            vi.fn<typeof fetch>(
+                                /** Do not send fixture credentials to the public internet, even for a regression. */ (
+                                    url
+                                ) => {
+                                    // Record the forbidden attempt before rejecting so a swallowed transport error cannot pass as prevention.
+                                    requests.push(String(url));
+                                    return Promise.reject(new Error('unexpected network'));
+                                }
                             )
                         );
-                        expect(
-                            Exit.isFailure(yield* Effect.exit(effect.pipe(configured(scenario.values ?? defaults))))
-                        ).toBe(true);
+                        const enabled = Flags.of({
+                            /** Explicit policy only for this composition test, never wired into a local executable. */ evaluate:
+                                (flag) => Effect.succeed({ ...safeDefault(flag), value: true }),
+                        });
+                        yield* updateTelemetryConsent(binding, Effect.succeed(session), true, null);
+                        for (const scenario of [
+                            { values: { ...defaults, telemetry_enabled: 'false' } },
+                            { values: { ...defaults, telemetry_enabled: 'invalid' } },
+                            { values: { ...defaults, EVENTIVA_ENVIRONMENT: 'production' } },
+                            { values: { ...defaults, EVENTIVA_ENVIRONMENT: '' } },
+                            { optIn: false },
+                            { scope: { ...binding, destinationId: '019a95c0-0000-7000-8000-000000000012' } },
+                            { scope: { ...binding, profile: 'vault' as const } },
+                            { scope: { ...binding, operation: 'financial' as const } },
+                            { who: { ...session, caller: { ...caller, tenant: telemetryTenants.staging.tenantId } } },
+                            { who: { ...session, caller: { ...caller, kind: 'service' as const } } },
+                            { values: { ...defaults, TELEMETRY_CORRELATION_ROOT_KEY: '' } },
+                            { values: { ...defaults, POSTHOG_API_KEY: '' } },
+                            { values: { ...defaults, POSTHOG_HOST: 'https://other.invalid' } },
+                            { remote: false },
+                        ]) {
+                            const effect = Layer.build(
+                                requestTelemetryLayer(
+                                    scenario.scope ?? binding,
+                                    Effect.succeed(scenario.who ?? session),
+                                    scenario.optIn ?? true,
+                                    policy
+                                )
+                            ).pipe(
+                                Effect.provideService(
+                                    Flags,
+                                    scenario.remote === false
+                                        ? {
+                                              /** Remote denial must remain independent of local configuration and stored consent. */ evaluate:
+                                                  (flag) => Effect.succeed(safeDefault(flag)),
+                                          }
+                                        : enabled
+                                )
+                            );
+                            expect(
+                                Exit.isFailure(yield* Effect.exit(effect.pipe(configured(scenario.values ?? defaults))))
+                            ).toBe(true);
+                        }
+                        expect(requests).toHaveLength(0);
                     }
-                    expect(requests).toHaveLength(0);
-                }
-            ).pipe(Effect.provide(storage), configured())
-    );
-});
+                ).pipe(Effect.provide(storage), configured())
+        );
+    }
+);

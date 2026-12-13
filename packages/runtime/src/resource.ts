@@ -75,7 +75,8 @@ const activeCatalog = (provider: ResourceProvider) =>
             const catalog = new Map<string, ResourceDefinition>();
             for (const input of provider.definitions) {
                 const definition = yield* validateDefinition(input);
-                if (catalog.has(definition.id)) return yield* failure('invalid-definition', 'Duplicate active resource');
+                if (catalog.has(definition.id))
+                    return yield* failure('invalid-definition', 'Duplicate active resource');
                 catalog.set(definition.id, definition);
             }
             return catalog;
@@ -136,16 +137,20 @@ const resolve = (context: ResourceContext, input: Resource, operation: ResourceO
  * @returns The effect's result, with infrastructure failures translated to resource failures.
  */
 const transaction = <A, E, R>(context: ResourceContext, effect: Effect.Effect<A, E, R>) =>
-    context.storage.transaction(effect).pipe(
-        Effect.mapError(
-            /** Translate only infrastructure failure; caller effects retain their declared error contract. */ (cause) =>
-                cause instanceof StorageFailure
-                    ? cause.operation === 'resource-provider-boundary'
-                        ? failure('denied', 'Resource operation cannot inherit an unowned SQL transaction')
-                        : failure('storage', 'Resource transaction failed', cause)
-                    : cause
-        )
-    );
+    context.storage
+        .transaction(effect)
+        .pipe(
+            Effect.mapError(
+                /** Translate only infrastructure failure; caller effects retain their declared error contract. */ (
+                    cause
+                ) =>
+                    cause instanceof StorageFailure
+                        ? cause.operation === 'resource-provider-boundary'
+                            ? failure('denied', 'Resource operation cannot inherit an unowned SQL transaction')
+                            : failure('storage', 'Resource transaction failed', cause)
+                        : cause
+            )
+        );
 /**
  * Revalidate driver data through the requested active field types while preserving stored record metadata.
  *
@@ -220,7 +225,8 @@ const queryRecords = <F extends Fields>(context: ResourceContext, resource: Reso
             const rows = yield* context.driver.query(definition, request);
             return yield* Effect.forEach(
                 rows,
-                /** Validate each returned row without changing the driver's page order. */ (row) => record(resource, row)
+                /** Validate each returned row without changing the driver's page order. */ (row) =>
+                    record(resource, row)
             );
         }
     ).pipe(Effect.withSpan('resource.query', { captureStackTrace: false }));
@@ -247,12 +253,15 @@ const createRecord = <F extends Fields>(
             const data = yield* decodeResource(resource, value);
             return yield* transaction(
                 context,
-                context.driver.write(definition, id, 0, data).pipe(
-                    Effect.flatMap(
-                        /** Validate the persisted result before allowing the creation transaction to finish. */ (row) =>
-                            record(resource, row)
+                context.driver
+                    .write(definition, id, 0, data)
+                    .pipe(
+                        Effect.flatMap(
+                            /** Validate the persisted result before allowing the creation transaction to finish. */ (
+                                row
+                            ) => record(resource, row)
+                        )
                     )
-                )
             );
         }
     ).pipe(Effect.withSpan('resource.create', { captureStackTrace: false }));
@@ -295,7 +304,10 @@ const updateRecord = <F extends Fields>(
                             ...previous.value,
                             ...changes,
                         });
-                        return yield* record(resource, yield* context.driver.write(definition, id, change.revision, value));
+                        return yield* record(
+                            resource,
+                            yield* context.driver.write(definition, id, change.revision, value)
+                        );
                     }
                 )
             );

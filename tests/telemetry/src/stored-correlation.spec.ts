@@ -140,9 +140,9 @@ const requireLiveConsentOnEveryUse = () =>
             yield* general.authorize(binding, 'log');
             yield* correlated.authorize(binding, token);
             expect(Exit.isFailure(yield* Effect.exit(issuer.issue(false)))).toBe(true);
-            expect(
-                Exit.isFailure(yield* Effect.exit(general.authorize({ ...binding, generation: 2 }, 'flush')))
-            ).toBe(true);
+            expect(Exit.isFailure(yield* Effect.exit(general.authorize({ ...binding, generation: 2 }, 'flush')))).toBe(
+                true
+            );
             for (const changed of [
                 { grant: false },
                 { subject: Redacted.make('another') },
@@ -186,114 +186,120 @@ const requireLiveConsentOnEveryUse = () =>
         }
     ).pipe(Effect.withConfigProvider(config()));
 
-
-describe('root-derived persistent-policy correlation', /** Test custody and release contracts independently of network or PostHog availability. */ () => {
-    it.effect(
-        'matches independent HKDF vector and separates every custody dimension at the UTC boundary',
-        /**
-         * Derive via the public key port; never assert an oracle obtained from the implementation.
-         *
-         * @returns The scenario that checks the HKDF vector, scope separation and epoch rollover.
-         */
-        () =>
-            Effect.gen(
-                /** A stable root yields stable runner output only for the same exact current scope. */ function* () {
-                    // A fixed independent vector catches shared derivation bugs; one-dimension changes test separation and epoch rollover.
-                    const a = yield* rootCorrelationKeys;
-                    const b = yield* rootCorrelationKeys;
-                    const expected = 'db601d61517e8bf69c2b0e5ed74ecf5c66534c2899148c55ed006277965962ed';
-                    expect(Buffer.from(Redacted.value((yield* a.get(scope)).material)).toString('hex')).toBe(expected);
-                    expect(Redacted.value((yield* b.get(scope)).material)).toEqual(
-                        Redacted.value((yield* a.get(scope)).material)
-                    );
-                    for (const other of [
-                        { ...scope, environment: 'staging' as const },
-                        { ...scope, tenantId: TenantId.make('019a95c0-0000-7000-8000-000000000002') },
-                        { ...scope, destinationId: '019a95c0-0000-7000-8000-000000000012' },
-                        { ...scope, purpose: 'analytics' },
-                    ])
-                        expect(Buffer.from(Redacted.value((yield* a.get(other)).material)).toString('hex')).not.toBe(
+describe(
+    'root-derived persistent-policy correlation',
+    /** Test custody and release contracts independently of network or PostHog availability. */ () => {
+        it.effect(
+            'matches independent HKDF vector and separates every custody dimension at the UTC boundary',
+            /**
+             * Derive via the public key port; never assert an oracle obtained from the implementation.
+             *
+             * @returns The scenario that checks the HKDF vector, scope separation and epoch rollover.
+             */
+            () =>
+                Effect.gen(
+                    /** A stable root yields stable runner output only for the same exact current scope. */ function* () {
+                        // A fixed independent vector catches shared derivation bugs; one-dimension changes test separation and epoch rollover.
+                        const a = yield* rootCorrelationKeys;
+                        const b = yield* rootCorrelationKeys;
+                        const expected = 'db601d61517e8bf69c2b0e5ed74ecf5c66534c2899148c55ed006277965962ed';
+                        expect(Buffer.from(Redacted.value((yield* a.get(scope)).material)).toString('hex')).toBe(
                             expected
                         );
-                    expect(Exit.isFailure(yield* Effect.exit(a.get({ ...scope, environment: 'test' })))).toBe(true);
-                    expect(Exit.isFailure(yield* Effect.exit(a.get({ ...scope, epoch: 1 })))).toBe(true);
-                    yield* TestClock.adjust(correlationEpochMs - 1);
-                    yield* a.get(scope);
-                    yield* TestClock.adjust(1);
-                    expect(Exit.isFailure(yield* Effect.exit(a.get(scope)))).toBe(true);
-                    expect(
-                        Buffer.from(Redacted.value((yield* a.get({ ...scope, epoch: 1 })).material)).toString('hex')
-                    ).not.toBe(expected);
-                }
-            ).pipe(Effect.withConfigProvider(config()))
-    );
-
-    it.effect(
-        'fails closed for missing, short, malformed and unrelated roots',
-        /**
-         * Configuration failures expose only a bounded safe reason, never a root or decoder cause.
-         *
-         * @returns The scenario that tries each malformed root and inspects the safe failure.
-         */
-        () =>
-            Effect.gen(
-                /** Malformed material must not silently produce a weaker or empty HMAC key. */ function* () {
-                    // Inspect safe failure text as well as denial so malformed root material cannot leak through decoder diagnostics.
-                    for (const root of ['', '0'.repeat(63), 'g'.repeat(64), 'x-secret-canary']) {
-                        const failure = yield* Effect.flip(
-                            rootCorrelationKeys.pipe(Effect.withConfigProvider(config('staging', root)))
+                        expect(Redacted.value((yield* b.get(scope)).material)).toEqual(
+                            Redacted.value((yield* a.get(scope)).material)
                         );
-                        expect(failure.reason).toBe('configuration');
-                        expect(String(failure)).not.toContain(root || 'TELEMETRY');
+                        for (const other of [
+                            { ...scope, environment: 'staging' as const },
+                            { ...scope, tenantId: TenantId.make('019a95c0-0000-7000-8000-000000000002') },
+                            { ...scope, destinationId: '019a95c0-0000-7000-8000-000000000012' },
+                            { ...scope, purpose: 'analytics' },
+                        ])
+                            expect(
+                                Buffer.from(Redacted.value((yield* a.get(other)).material)).toString('hex')
+                            ).not.toBe(expected);
+                        expect(Exit.isFailure(yield* Effect.exit(a.get({ ...scope, environment: 'test' })))).toBe(true);
+                        expect(Exit.isFailure(yield* Effect.exit(a.get({ ...scope, epoch: 1 })))).toBe(true);
+                        yield* TestClock.adjust(correlationEpochMs - 1);
+                        yield* a.get(scope);
+                        yield* TestClock.adjust(1);
+                        expect(Exit.isFailure(yield* Effect.exit(a.get(scope)))).toBe(true);
+                        expect(
+                            Buffer.from(Redacted.value((yield* a.get({ ...scope, epoch: 1 })).material)).toString('hex')
+                        ).not.toBe(expected);
                     }
-                    expect(
-                        (yield* Effect.flip(
-                            rootCorrelationKeys.pipe(Effect.withConfigProvider(ConfigProvider.fromMap(new Map())))
-                        )).reason
-                    ).toBe('configuration');
-                }
-            )
-    );
+                ).pipe(Effect.withConfigProvider(config()))
+        );
 
-    it.scoped(
-        'requires live consent and identity on every issue and release, including expiry during SQL suspension',
-        requireLiveConsentOnEveryUse
-    );
+        it.effect(
+            'fails closed for missing, short, malformed and unrelated roots',
+            /**
+             * Configuration failures expose only a bounded safe reason, never a root or decoder cause.
+             *
+             * @returns The scenario that tries each malformed root and inspects the safe failure.
+             */
+            () =>
+                Effect.gen(
+                    /** Malformed material must not silently produce a weaker or empty HMAC key. */ function* () {
+                        // Inspect safe failure text as well as denial so malformed root material cannot leak through decoder diagnostics.
+                        for (const root of ['', '0'.repeat(63), 'g'.repeat(64), 'x-secret-canary']) {
+                            const failure = yield* Effect.flip(
+                                rootCorrelationKeys.pipe(Effect.withConfigProvider(config('staging', root)))
+                            );
+                            expect(failure.reason).toBe('configuration');
+                            expect(String(failure)).not.toContain(root || 'TELEMETRY');
+                        }
+                        expect(
+                            (yield* Effect.flip(
+                                rootCorrelationKeys.pipe(Effect.withConfigProvider(ConfigProvider.fromMap(new Map())))
+                            )).reason
+                        ).toBe('configuration');
+                    }
+                )
+        );
 
-    it.effect(
-        'has no accepting production issuer even with a root and explicit stored grant',
-        /**
-         * The new composition cannot bypass the existing production hold.
-         *
-         * @returns The scenario that builds the layer under production settings and expects failure.
-         */
-        () =>
-            Effect.gen(
-                /** No permissive input can install the real issuer under a production environment. */ function* () {
-                    // Supply valid root and consent controls so production policy, not missing prerequisites, explains construction failure.
-                    const keys = yield* rootCorrelationKeys;
-                    const result = yield* Effect.exit(
-                        Effect.scoped(
-                            Layer.build(storedCorrelationLayer(binding, identity, keys, Effect.succeed(identity))).pipe(
-                                Effect.provideService(TelemetryConsent, {
-                                    /**
-                                     * Explicit test grant isolates deployment denial from absent consent.
-                                     *
-                                     * @returns An effect yielding a grant that lasts as long as the identity.
-                                     */
-                                    get: () => Effect.succeed({ version: 0, expiresAt: identity.expiresAt }),
-                                    /**
-                                     * No test path mutates durable policy.
-                                     *
-                                     * @returns An effect that succeeds without storing anything.
-                                     */
-                                    put: () => Effect.void,
-                                })
+        it.scoped(
+            'requires live consent and identity on every issue and release, including expiry during SQL suspension',
+            requireLiveConsentOnEveryUse
+        );
+
+        it.effect(
+            'has no accepting production issuer even with a root and explicit stored grant',
+            /**
+             * The new composition cannot bypass the existing production hold.
+             *
+             * @returns The scenario that builds the layer under production settings and expects failure.
+             */
+            () =>
+                Effect.gen(
+                    /** No permissive input can install the real issuer under a production environment. */ function* () {
+                        // Supply valid root and consent controls so production policy, not missing prerequisites, explains construction failure.
+                        const keys = yield* rootCorrelationKeys;
+                        const result = yield* Effect.exit(
+                            Effect.scoped(
+                                Layer.build(
+                                    storedCorrelationLayer(binding, identity, keys, Effect.succeed(identity))
+                                ).pipe(
+                                    Effect.provideService(TelemetryConsent, {
+                                        /**
+                                         * Explicit test grant isolates deployment denial from absent consent.
+                                         *
+                                         * @returns An effect yielding a grant that lasts as long as the identity.
+                                         */
+                                        get: () => Effect.succeed({ version: 0, expiresAt: identity.expiresAt }),
+                                        /**
+                                         * No test path mutates durable policy.
+                                         *
+                                         * @returns An effect that succeeds without storing anything.
+                                         */
+                                        put: () => Effect.void,
+                                    })
+                                )
                             )
-                        )
-                    );
-                    expect(Exit.isFailure(result)).toBe(true);
-                }
-            ).pipe(Effect.withConfigProvider(config('production')))
-    );
-});
+                        );
+                        expect(Exit.isFailure(result)).toBe(true);
+                    }
+                ).pipe(Effect.withConfigProvider(config('production')))
+        );
+    }
+);

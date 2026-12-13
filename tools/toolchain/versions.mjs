@@ -22,8 +22,8 @@
  * Run without flags to print pinned and active versions, or with --check to also fail when a pin disagrees.
  */
 
-import { execFileSync } from 'node:child_process'
-import { readFileSync } from 'node:fs'
+import { execFileSync } from 'node:child_process';
+import { readFileSync } from 'node:fs';
 
 /**
  * Read a repository file as trimmed UTF-8 text.
@@ -31,23 +31,23 @@ import { readFileSync } from 'node:fs'
  * @param {string} file - The path relative to the repository root.
  * @returns {string} The file's contents without surrounding whitespace.
  */
-const read = (file) => readFileSync(file, 'utf8').trim()
-const pkg = JSON.parse(read('package.json'))
+const read = (file) => readFileSync(file, 'utf8').trim();
+const pkg = JSON.parse(read('package.json'));
 
-const node = /^>=(\d+\.\d+\.\d+) <\d+$/.exec(pkg.engines?.node ?? '')?.[1]
-const pnpm = /^pnpm@(\d+\.\d+\.\d+)$/.exec(pkg.packageManager ?? '')?.[1]
+const node = /^>=(\d+\.\d+\.\d+) <\d+$/.exec(pkg.engines?.node ?? '')?.[1];
+const pnpm = /^pnpm@(\d+\.\d+\.\d+)$/.exec(pkg.packageManager ?? '')?.[1];
 
-const problems = []
-if (!node) problems.push('package.json engines.node must be ">=X.Y.Z <N"')
-if (!pnpm) problems.push('package.json packageManager must be "pnpm@X.Y.Z"')
+const problems = [];
+if (!node) problems.push('package.json engines.node must be ">=X.Y.Z <N"');
+if (!pnpm) problems.push('package.json packageManager must be "pnpm@X.Y.Z"');
 
 const pins = {
     '.node-version': read('.node-version'),
     '.nvmrc': read('.nvmrc'),
     '.tool-versions': /^nodejs (\S+)$/m.exec(read('.tool-versions'))?.[1],
-}
+};
 for (const [file, value] of Object.entries(pins)) {
-    if (value !== node) problems.push(`${file} pins Node ${value ?? '(none)'}, package.json engines.node pins ${node}`)
+    if (value !== node) problems.push(`${file} pins Node ${value ?? '(none)'}, package.json engines.node pins ${node}`);
 }
 
 /**
@@ -57,18 +57,18 @@ for (const [file, value] of Object.entries(pins)) {
  */
 const activePnpmVersion = () => {
     try {
-        return execFileSync('pnpm', ['--version'], { encoding: 'utf8', shell: process.platform === 'win32' }).trim()
+        return execFileSync('pnpm', ['--version'], { encoding: 'utf8', shell: process.platform === 'win32' }).trim();
     } catch (error) {
-        if (!error || typeof error !== 'object' || error.code !== 'ENOENT') throw error
-        return '(not on PATH)'
+        if (!error || typeof error !== 'object' || error.code !== 'ENOENT') throw error;
+        return '(not on PATH)';
     }
-}
-const activePnpm = activePnpmVersion()
+};
+const activePnpm = activePnpmVersion();
 
-console.log(`Node ${node} pinned, ${process.versions.node} active`)
-console.log(`pnpm ${pnpm} pinned, ${activePnpm} active`)
+console.log(`Node ${node} pinned, ${process.versions.node} active`);
+console.log(`pnpm ${pnpm} pinned, ${activePnpm} active`);
 
 if (process.argv.includes('--check') && problems.length > 0) {
-    for (const problem of problems) console.error(`toolchain: ${problem}`)
-    process.exit(1)
+    for (const problem of problems) console.error(`toolchain: ${problem}`);
+    process.exit(1);
 }

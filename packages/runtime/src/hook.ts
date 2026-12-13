@@ -157,7 +157,9 @@ const drainRegistration = (registration: HookRegistration) =>
             registration.permits.withPermits(registration.declaration.concurrency)(
                 Ref.update(
                     registration.services.entries,
-                    /** Remove only this registration's ownership, never a newer replacement with the same pin. */ (all) =>
+                    /** Remove only this registration's ownership, never a newer replacement with the same pin. */ (
+                        all
+                    ) =>
                         all.get(registration.id) !== registration.active
                             ? all
                             : new Map(
@@ -183,7 +185,8 @@ const publishRegistration = (registration: HookRegistration) =>
             /** Admit at most one live registration for the exact generation pin under the registry lock. */ function* () {
                 // The duplicate check and publication must share one permit to prevent concurrent duplicate owners.
                 const { entries } = registration.services;
-                if ((yield* Ref.get(entries)).has(registration.id)) return yield* new HookDenied({ reason: 'duplicate' });
+                if ((yield* Ref.get(entries)).has(registration.id))
+                    return yield* new HookDenied({ reason: 'duplicate' });
                 yield* Ref.update(
                     entries,
                     /** Publish a fresh map while retaining every unrelated registration. */ (all) =>

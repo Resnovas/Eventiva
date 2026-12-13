@@ -141,181 +141,181 @@ const verifySurfaceParity = () =>
         }
     );
 
-describe('portable action inventory', /** Cover schema-free published metadata, provider conversion and exact consumer surface parity. */ () => {
-    it.effect(
-        'keeps compatible defaults and explicit policy metadata without handlers or Effect schemas',
-        /**
-         * Exercise portable inventory construction with read, queued write and sensitive external fixtures.
-         *
-         * @returns The Effect that runs these assertions.
-         */
-        () =>
-            Effect.gen(
-                /** Verify policy defaults, JSON transport and the empty inventory service shape without runtime handlers. */ function* () {
-                    // The projection checks publication metadata separately from source Effect schemas and handlers.
-                    expect(read).toMatchObject({ approval: 'none', risk: 'routine', sensitive: false });
-                    const inventory = yield* validateInventory(specs);
-                    expect(
-                        inventory.map(
-                            /**
-                             * Select only policy fields so default and explicit policies can be compared directly.
-                             *
-                             * @param entry - One validated inventory entry.
-                             * @returns The entry's identifier and policy fields.
-                             */
-                            (entry) => ({
-                                id: entry.id,
-                                approval: entry.approval,
-                                risk: entry.risk,
-                                sensitive: entry.sensitive,
-                            })
-                        )
-                    ).toEqual([
-                        { id: 'events.get', approval: 'none', risk: 'routine', sensitive: false },
-                        { id: 'events.create', approval: 'confirm', risk: 'capacity', sensitive: false },
-                        { id: 'payments.refund', approval: 'always', risk: 'financial', sensitive: true },
-                    ]);
-                    expect(JSON.parse(JSON.stringify(inventory))).toEqual(inventory);
-                    expect(Object.keys(inventory[0] ?? {})).not.toContain('input');
-                    expect(yield* validateInventory([])).toEqual([]);
-                    expect(ActionInventory.key).toBe('@eventiva/contracts/ActionInventory');
-                    const service = ActionInventory.of({
-                        /**
-                         * Supply an empty inventory without requiring a registered runtime host.
-                         *
-                         * @returns An Effect that succeeds with no actions.
-                         */
-                        list: () => Effect.succeed([]),
-                        /**
-                         * Model an absent action lookup without introducing a service failure.
-                         *
-                         * @returns An Effect that succeeds with no action.
-                         */
-                        find: () => Effect.succeed(Option.none()),
-                    });
-                    expect(service).toHaveProperty('find');
-                }
-            )
-    );
-
-    // Enumerating the contract keeps newly supported providers in snapshot coverage without a second provider list.
-    for (const provider of Provider.literals) {
+describe(
+    'portable action inventory',
+    /** Cover schema-free published metadata, provider conversion and exact consumer surface parity. */ () => {
         it.effect(
-            `snapshots read, write and external schemas for ${provider}`,
+            'keeps compatible defaults and explicit policy metadata without handlers or Effect schemas',
             /**
-             * Build the same action inventory for each supported provider snapshot.
+             * Exercise portable inventory construction with read, queued write and sensitive external fixtures.
              *
              * @returns The Effect that runs these assertions.
              */
             () =>
                 Effect.gen(
-                    /** Pin provider input/output schemas with stable action identifiers for comparison. */ function* () {
-                        // Project the same validated inventory per provider so snapshots expose wire-schema differences only.
+                    /** Verify policy defaults, JSON transport and the empty inventory service shape without runtime handlers. */ function* () {
+                        // The projection checks publication metadata separately from source Effect schemas and handlers.
+                        expect(read).toMatchObject({ approval: 'none', risk: 'routine', sensitive: false });
                         const inventory = yield* validateInventory(specs);
                         expect(
                             inventory.map(
                                 /**
-                                 * Isolate the selected provider's wire schemas while preserving their owning action identity.
+                                 * Select only policy fields so default and explicit policies can be compared directly.
                                  *
                                  * @param entry - One validated inventory entry.
-                                 * @returns The entry's identifier with the selected provider's schemas.
+                                 * @returns The entry's identifier and policy fields.
                                  */
-                                (entry) => ({ id: entry.id, ...entry.providerSchemas[provider] })
+                                (entry) => ({
+                                    id: entry.id,
+                                    approval: entry.approval,
+                                    risk: entry.risk,
+                                    sensitive: entry.sensitive,
+                                })
                             )
-                        ).toMatchSnapshot();
+                        ).toEqual([
+                            { id: 'events.get', approval: 'none', risk: 'routine', sensitive: false },
+                            { id: 'events.create', approval: 'confirm', risk: 'capacity', sensitive: false },
+                            { id: 'payments.refund', approval: 'always', risk: 'financial', sensitive: true },
+                        ]);
+                        expect(JSON.parse(JSON.stringify(inventory))).toEqual(inventory);
+                        expect(Object.keys(inventory[0] ?? {})).not.toContain('input');
+                        expect(yield* validateInventory([])).toEqual([]);
+                        expect(ActionInventory.key).toBe('@eventiva/contracts/ActionInventory');
+                        const service = ActionInventory.of({
+                            /**
+                             * Supply an empty inventory without requiring a registered runtime host.
+                             *
+                             * @returns An Effect that succeeds with no actions.
+                             */
+                            list: () => Effect.succeed([]),
+                            /**
+                             * Model an absent action lookup without introducing a service failure.
+                             *
+                             * @returns An Effect that succeeds with no action.
+                             */
+                            find: () => Effect.succeed(Option.none()),
+                        });
+                        expect(service).toHaveProperty('find');
                     }
                 )
         );
-    }
 
-    it.effect(
-        'reports typed duplicate names even when versions differ',
-        /**
-         * Exercise name uniqueness independently of action version differences.
-         *
-         * @returns The Effect that runs these assertions.
-         */
-        () =>
-            Effect.gen(
-                /** Verify a repeated canonical action name produces a typed error naming that action. */ function* () {
-                    // Changing only version proves a new version does not create a second dispatch name.
-                    const error = yield* Effect.flip(validateDefinitions([read, { ...read, version: 2 }]));
-                    expect(error).toBeInstanceOf(DuplicateAction);
-                    expect(error).toMatchObject({ action: 'events.get' });
-                }
-            )
-    );
+        // Enumerating the contract keeps newly supported providers in snapshot coverage without a second provider list.
+        for (const provider of Provider.literals) {
+            it.effect(
+                `snapshots read, write and external schemas for ${provider}`,
+                /**
+                 * Build the same action inventory for each supported provider snapshot.
+                 *
+                 * @returns The Effect that runs these assertions.
+                 */
+                () =>
+                    Effect.gen(
+                        /** Pin provider input/output schemas with stable action identifiers for comparison. */ function* () {
+                            // Project the same validated inventory per provider so snapshots expose wire-schema differences only.
+                            const inventory = yield* validateInventory(specs);
+                            expect(
+                                inventory.map(
+                                    /**
+                                     * Isolate the selected provider's wire schemas while preserving their owning action identity.
+                                     *
+                                     * @param entry - One validated inventory entry.
+                                     * @returns The entry's identifier with the selected provider's schemas.
+                                     */
+                                    (entry) => ({ id: entry.id, ...entry.providerSchemas[provider] })
+                                )
+                            ).toMatchSnapshot();
+                        }
+                    )
+            );
+        }
 
-    for (const [field, value] of [
-        ['_tag', 'WrongSpec'],
-        ['name', 'Invalid'],
-        ['version', 0],
-        ['version', 1.1],
-        ['version', Infinity],
-        ['description', ''],
-        ['description', ' \n '],
-        ['description', undefined],
-        ['permission', undefined],
-        ['permission', ''],
-        ['permission', 'invalid'],
-        ['approval', 'sometimes'],
-        ['risk', 'dangerous'],
-        ['sensitive', 'yes'],
-        ['sideEffect', 'mutation'],
-        ['offline', 'eventually'],
-        ['input', undefined],
-        ['output', {}],
-    ] as const) {
         it.effect(
-            `refuses invalid ${field}: ${String(value)}`,
+            'reports typed duplicate names even when versions differ',
             /**
-             * Check each malformed definition field against an otherwise valid read action.
+             * Exercise name uniqueness independently of action version differences.
              *
              * @returns The Effect that runs these assertions.
              */
             () =>
                 Effect.gen(
-                    /** Require typed definition rejection to identify the deliberately corrupted field. */ function* () {
-                        // The assertion bypass deliberately simulates untyped input; validation must not trust static ActionSpec types.
-                        const spec = { ...read, [field]: value } as ActionSpec;
-                        const error = yield* Effect.flip(validateInventory([spec]));
-                        expect(error).toBeInstanceOf(InvalidActionDefinition);
-                        expect(error).toMatchObject({ field });
+                    /** Verify a repeated canonical action name produces a typed error naming that action. */ function* () {
+                        // Changing only version proves a new version does not create a second dispatch name.
+                        const error = yield* Effect.flip(validateDefinitions([read, { ...read, version: 2 }]));
+                        expect(error).toBeInstanceOf(DuplicateAction);
+                        expect(error).toMatchObject({ action: 'events.get' });
                     }
                 )
         );
-    }
 
-    it.effect(
-        'propagates unsupported input and output schemas rather than publishing an incomplete inventory',
-        /**
-         * Exercise unsupported schema propagation and the distinct allowance for scalar outputs.
-         *
-         * @returns The Effect that runs these assertions.
-         */
-        () =>
-            Effect.gen(
-                /** Reject unsupported roots rather than publishing partial schemas while retaining supported scalar outputs. */ function* () {
-                    // Object-shaped tool inputs are mandatory even though outputs may be scalar.
-                    for (const spec of [
-                        { ...read, input: Schema.Unknown },
-                        { ...read, output: Schema.Unknown },
-                        { ...read, input: Schema.String },
-                        { ...read, input: Schema.Array(Schema.String) },
-                    ]) {
-                        expect(yield* Effect.flip(validateInventory([spec]))).toBeInstanceOf(UnsupportedSchema);
+        for (const [field, value] of [
+            ['_tag', 'WrongSpec'],
+            ['name', 'Invalid'],
+            ['version', 0],
+            ['version', 1.1],
+            ['version', Infinity],
+            ['description', ''],
+            ['description', ' \n '],
+            ['description', undefined],
+            ['permission', undefined],
+            ['permission', ''],
+            ['permission', 'invalid'],
+            ['approval', 'sometimes'],
+            ['risk', 'dangerous'],
+            ['sensitive', 'yes'],
+            ['sideEffect', 'mutation'],
+            ['offline', 'eventually'],
+            ['input', undefined],
+            ['output', {}],
+        ] as const) {
+            it.effect(
+                `refuses invalid ${field}: ${String(value)}`,
+                /**
+                 * Check each malformed definition field against an otherwise valid read action.
+                 *
+                 * @returns The Effect that runs these assertions.
+                 */
+                () =>
+                    Effect.gen(
+                        /** Require typed definition rejection to identify the deliberately corrupted field. */ function* () {
+                            // The assertion bypass deliberately simulates untyped input; validation must not trust static ActionSpec types.
+                            const spec = { ...read, [field]: value } as ActionSpec;
+                            const error = yield* Effect.flip(validateInventory([spec]));
+                            expect(error).toBeInstanceOf(InvalidActionDefinition);
+                            expect(error).toMatchObject({ field });
+                        }
+                    )
+            );
+        }
+
+        it.effect(
+            'propagates unsupported input and output schemas rather than publishing an incomplete inventory',
+            /**
+             * Exercise unsupported schema propagation and the distinct allowance for scalar outputs.
+             *
+             * @returns The Effect that runs these assertions.
+             */
+            () =>
+                Effect.gen(
+                    /** Reject unsupported roots rather than publishing partial schemas while retaining supported scalar outputs. */ function* () {
+                        // Object-shaped tool inputs are mandatory even though outputs may be scalar.
+                        for (const spec of [
+                            { ...read, input: Schema.Unknown },
+                            { ...read, output: Schema.Unknown },
+                            { ...read, input: Schema.String },
+                            { ...read, input: Schema.Array(Schema.String) },
+                        ]) {
+                            expect(yield* Effect.flip(validateInventory([spec]))).toBeInstanceOf(UnsupportedSchema);
+                        }
+                        const scalarOutput = yield* validateInventory([{ ...read, output: Schema.String }]);
+                        expect(scalarOutput[0]?.providerSchemas.google.output.type).toBe('string');
                     }
-                    const scalarOutput = yield* validateInventory([{ ...read, output: Schema.String }]);
-                    expect(scalarOutput[0]?.providerSchemas.google.output.type).toBe('string');
-                }
-            )
-    );
+                )
+        );
 
-    it.effect(
-        'checks exact surface parity and required surfaces',
-        verifySurfaceParity
-    );
-});
+        it.effect('checks exact surface parity and required surfaces', verifySurfaceParity);
+    }
+);
 
 /**
  * Exercise constraint preservation alongside malformed, conflicting and provider-incompatible refinements.
@@ -335,14 +335,10 @@ const verifyConstraintConversion = () =>
             expect(yield* make(Schema.Number.pipe(Schema.greaterThan(0)), 'anthropic')).toMatchObject({
                 exclusiveMinimum: 0,
             });
-            expect(
-                yield* make(Schema.Array(Schema.Boolean).pipe(Schema.minItems(2)), 'anthropic')
-            ).toMatchObject({
+            expect(yield* make(Schema.Array(Schema.Boolean).pipe(Schema.minItems(2)), 'anthropic')).toMatchObject({
                 minItems: 2,
             });
-            expect(
-                yield* make(Schema.Number.pipe(Schema.between(0, 20), Schema.int()), 'openai')
-            ).toMatchObject({
+            expect(yield* make(Schema.Number.pipe(Schema.between(0, 20), Schema.int()), 'openai')).toMatchObject({
                 type: 'integer',
                 minimum: 0,
                 maximum: 20,
@@ -397,9 +393,7 @@ const verifyConstraintConversion = () =>
             expect(yield* Effect.flip(make(illegal, 'openai'))).toMatchObject({
                 reason: 'Unsupported boolean keyword: pattern',
             });
-            expect(
-                yield* Effect.flip(make(Schema.String.pipe(Schema.pattern(/abc/i)), 'openai'))
-            ).toMatchObject({
+            expect(yield* Effect.flip(make(Schema.String.pipe(Schema.pattern(/abc/i)), 'openai'))).toMatchObject({
                 reason: 'Regular expression flags are unsupported',
             });
             const empty = Schema.String.pipe(
@@ -453,102 +447,110 @@ const verifyConstraintConversion = () =>
         }
     );
 
-describe('conservative provider JSON Schema', /** Cover the intentionally bounded cross-provider schema vocabulary and typed refusals. */ () => {
-    it.effect(
-        'flattens object composition and preserves optional keys, nested enums and annotations',
-        /**
-         * Exercise supported composed input conversion without broadening provider schema support.
-         *
-         * @returns The Effect that runs these assertions.
-         */
-        () =>
-            Effect.gen(
-                /** Verify composition flattens required fields while retaining optional properties and descriptions. */ function* () {
-                    // Flattening must preserve requiredness; optional notes must not become a required tool argument.
-                    const output = yield* make(write.input, 'openai');
-                    expect(output.required).toEqual(['title', 'category', 'capacity']);
-                    expect(output).not.toHaveProperty('allOf');
-                    expect(output.properties?.notes?.type).toBe('string');
-                    const named = Schema.Struct({
-                        value: Schema.String.annotations({ description: 'A useful value.' }),
-                    });
-                    expect((yield* make(named, 'anthropic')).properties?.value?.description).toBe('A useful value.');
-                }
-            )
-    );
-
-    // Construct real Effect schema nodes: conversion must reject runtime-only shapes before publishing wire JSON.
-    for (const [label, schema] of [
-        ['root object union', Schema.Union(Schema.Struct({ a: Schema.String }), Schema.Struct({ b: Schema.String }))],
-        ['root enum', Schema.Literal('a', 'b')],
-        ['nested general union', Schema.Struct({ value: Schema.Union(Schema.String, Schema.Number) })],
-        ['mixed enum', Schema.Struct({ value: Schema.Literal('a', 1) })],
-        ['nullable enum', Schema.Struct({ value: Schema.NullOr(Schema.Literal('a')) })],
-        ['bigint enum', Schema.Struct({ value: Schema.Literal(1n, 2n) })],
-        ['bigint literal', Schema.Literal(1n)],
-        ['nonfinite literal', Schema.Literal(Infinity)],
-        ['unknown', Schema.Unknown],
-        ['undefined', Schema.Undefined],
-        ['never', Schema.Never],
-        ['record', Schema.Record({ key: Schema.String, value: Schema.String })],
-        ['symbol key', Schema.Struct({ [Symbol.for('private')]: Schema.String })],
-        ['tuple', Schema.Tuple(Schema.String)],
-        ['empty tuple', Schema.Tuple()],
-        ['transform', Schema.NumberFromString],
-        [
-            'suspend',
-            Schema.suspend(
-                /**
-                 * Defer a scalar schema solely to exercise rejection of suspended schema nodes.
-                 *
-                 * @returns The deferred string schema.
-                 */
-                () => Schema.String
-            ),
-        ],
-        [
-            'custom filter',
-            Schema.String.pipe(
-                Schema.filter(
-                    /**
-                     * Supply a runtime-only restriction with no portable JSON Schema representation.
-                     *
-                     * @param value - The decoded string under test.
-                     * @returns Whether the value is allowed.
-                     */
-                    (value) => value !== 'secret'
-                )
-            ),
-        ],
-        ['override', Schema.String.annotations({ jsonSchema: { type: 'number' } })],
-    ] as const) {
+describe(
+    'conservative provider JSON Schema',
+    /** Cover the intentionally bounded cross-provider schema vocabulary and typed refusals. */ () => {
         it.effect(
-            `rejects ${label} with a typed path and provider`,
+            'flattens object composition and preserves optional keys, nested enums and annotations',
             /**
-             * Exercise each unsupported schema against every provider profile.
+             * Exercise supported composed input conversion without broadening provider schema support.
              *
              * @returns The Effect that runs these assertions.
              */
             () =>
                 Effect.gen(
-                    /** Require typed unsupported-schema failures to identify both the provider and a rooted schema path. */ function* () {
-                        // A provider-specific failure must remain diagnosable instead of silently dropping an unsupported node.
-                        for (const provider of Provider.literals) {
-                            const result = yield* Effect.either(make(schema, provider));
-                            expect(Either.isLeft(result)).toBe(true);
-                            if (Either.isLeft(result)) {
-                                expect(result.left).toBeInstanceOf(UnsupportedSchema);
-                                expect(result.left.provider).toBe(provider);
-                                expect(result.left.path.startsWith('$')).toBe(true);
-                            }
-                        }
+                    /** Verify composition flattens required fields while retaining optional properties and descriptions. */ function* () {
+                        // Flattening must preserve requiredness; optional notes must not become a required tool argument.
+                        const output = yield* make(write.input, 'openai');
+                        expect(output.required).toEqual(['title', 'category', 'capacity']);
+                        expect(output).not.toHaveProperty('allOf');
+                        expect(output.properties?.notes?.type).toBe('string');
+                        const named = Schema.Struct({
+                            value: Schema.String.annotations({ description: 'A useful value.' }),
+                        });
+                        expect((yield* make(named, 'anthropic')).properties?.value?.description).toBe(
+                            'A useful value.'
+                        );
                     }
                 )
         );
-    }
 
-    it.effect(
-        'preserves supported constraints and rejects profile-incompatible or conflicting constraints',
-        verifyConstraintConversion
-    );
-});
+        // Construct real Effect schema nodes: conversion must reject runtime-only shapes before publishing wire JSON.
+        for (const [label, schema] of [
+            [
+                'root object union',
+                Schema.Union(Schema.Struct({ a: Schema.String }), Schema.Struct({ b: Schema.String })),
+            ],
+            ['root enum', Schema.Literal('a', 'b')],
+            ['nested general union', Schema.Struct({ value: Schema.Union(Schema.String, Schema.Number) })],
+            ['mixed enum', Schema.Struct({ value: Schema.Literal('a', 1) })],
+            ['nullable enum', Schema.Struct({ value: Schema.NullOr(Schema.Literal('a')) })],
+            ['bigint enum', Schema.Struct({ value: Schema.Literal(1n, 2n) })],
+            ['bigint literal', Schema.Literal(1n)],
+            ['nonfinite literal', Schema.Literal(Infinity)],
+            ['unknown', Schema.Unknown],
+            ['undefined', Schema.Undefined],
+            ['never', Schema.Never],
+            ['record', Schema.Record({ key: Schema.String, value: Schema.String })],
+            ['symbol key', Schema.Struct({ [Symbol.for('private')]: Schema.String })],
+            ['tuple', Schema.Tuple(Schema.String)],
+            ['empty tuple', Schema.Tuple()],
+            ['transform', Schema.NumberFromString],
+            [
+                'suspend',
+                Schema.suspend(
+                    /**
+                     * Defer a scalar schema solely to exercise rejection of suspended schema nodes.
+                     *
+                     * @returns The deferred string schema.
+                     */
+                    () => Schema.String
+                ),
+            ],
+            [
+                'custom filter',
+                Schema.String.pipe(
+                    Schema.filter(
+                        /**
+                         * Supply a runtime-only restriction with no portable JSON Schema representation.
+                         *
+                         * @param value - The decoded string under test.
+                         * @returns Whether the value is allowed.
+                         */
+                        (value) => value !== 'secret'
+                    )
+                ),
+            ],
+            ['override', Schema.String.annotations({ jsonSchema: { type: 'number' } })],
+        ] as const) {
+            it.effect(
+                `rejects ${label} with a typed path and provider`,
+                /**
+                 * Exercise each unsupported schema against every provider profile.
+                 *
+                 * @returns The Effect that runs these assertions.
+                 */
+                () =>
+                    Effect.gen(
+                        /** Require typed unsupported-schema failures to identify both the provider and a rooted schema path. */ function* () {
+                            // A provider-specific failure must remain diagnosable instead of silently dropping an unsupported node.
+                            for (const provider of Provider.literals) {
+                                const result = yield* Effect.either(make(schema, provider));
+                                expect(Either.isLeft(result)).toBe(true);
+                                if (Either.isLeft(result)) {
+                                    expect(result.left).toBeInstanceOf(UnsupportedSchema);
+                                    expect(result.left.provider).toBe(provider);
+                                    expect(result.left.path.startsWith('$')).toBe(true);
+                                }
+                            }
+                        }
+                    )
+            );
+        }
+
+        it.effect(
+            'preserves supported constraints and rejects profile-incompatible or conflicting constraints',
+            verifyConstraintConversion
+        );
+    }
+);

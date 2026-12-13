@@ -223,10 +223,9 @@ const acceptingHost = (sideEffect: 'write' | 'read') =>
                         spec,
                         /** Stage only mutation effects; an approved read still needs successful use and durable audit. */
                         ({ amount }) =>
-                            (sideEffect === 'write'
-                                ? ledger.stage('domain', { amount })
-                                : Effect.void
-                            ).pipe(Effect.as(amount))
+                            (sideEffect === 'write' ? ledger.stage('domain', { amount }) : Effect.void).pipe(
+                                Effect.as(amount)
+                            )
                     ),
                 ],
             });
@@ -451,8 +450,11 @@ const registerAcceptingLifecycleCases = (): void => {
     }
 };
 
-describe('registered approval preparation', /** Review uses the execution registry without creating proof or invoking handlers. */ () => {
-    registerPreparationCases();
-    registerLifetimeCases();
-    registerAcceptingLifecycleCases();
-});
+describe(
+    'registered approval preparation',
+    /** Review uses the execution registry without creating proof or invoking handlers. */ () => {
+        registerPreparationCases();
+        registerLifetimeCases();
+        registerAcceptingLifecycleCases();
+    }
+);

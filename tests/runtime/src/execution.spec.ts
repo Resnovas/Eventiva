@@ -49,29 +49,32 @@ import {
     TestClock,
 } from 'effect';
 
-it('canonicalizes JSON without executing object or array getters or Proxy get traps', /** Probe hostile accessors and malformed JSON without permitting user-code execution. */ () => {
-    // Accessor canaries distinguish descriptor inspection from executing untrusted property access.
-    let reads = 0;
-    /** Count forbidden getter/trap execution and expose a recognizable canary if called. */
-    const getter = () => {
-        reads += 1;
-        return 'getter-secret';
-    };
-    const object = Object.defineProperty({}, 'secret', { enumerable: true, get: getter });
-    const array = Object.defineProperty([0], '0', { enumerable: true, get: getter });
-    const proxied = new Proxy({ value: 7 }, { get: getter });
-    expect(canonicalJson(object)).toEqual(Either.left('non-json-input'));
-    expect(canonicalJson(array)).toEqual(Either.left('non-json-input'));
-    expect(canonicalJson(proxied)).toEqual(Either.right('{"value":7}'));
-    expect(reads).toBe(0);
-    const cyclic: Array<JsonValue> = [];
-    cyclic.push(cyclic);
-    for (const value of [undefined, new Date(0), Number.NaN, { nested: undefined }, cyclic, new Array<number>(1)])
-        expect(canonicalJson(value)).toEqual(Either.left('non-json-input'));
-    expect(canonicalJson({ z: [3, null, true], a: { b: 'x' } })).toEqual(
-        Either.right('{"a":{"b":"x"},"z":[3,null,true]}')
-    );
-});
+it(
+    'canonicalizes JSON without executing object or array getters or Proxy get traps',
+    /** Probe hostile accessors and malformed JSON without permitting user-code execution. */ () => {
+        // Accessor canaries distinguish descriptor inspection from executing untrusted property access.
+        let reads = 0;
+        /** Count forbidden getter/trap execution and expose a recognizable canary if called. */
+        const getter = () => {
+            reads += 1;
+            return 'getter-secret';
+        };
+        const object = Object.defineProperty({}, 'secret', { enumerable: true, get: getter });
+        const array = Object.defineProperty([0], '0', { enumerable: true, get: getter });
+        const proxied = new Proxy({ value: 7 }, { get: getter });
+        expect(canonicalJson(object)).toEqual(Either.left('non-json-input'));
+        expect(canonicalJson(array)).toEqual(Either.left('non-json-input'));
+        expect(canonicalJson(proxied)).toEqual(Either.right('{"value":7}'));
+        expect(reads).toBe(0);
+        const cyclic: Array<JsonValue> = [];
+        cyclic.push(cyclic);
+        for (const value of [undefined, new Date(0), Number.NaN, { nested: undefined }, cyclic, new Array<number>(1)])
+            expect(canonicalJson(value)).toEqual(Either.left('non-json-input'));
+        expect(canonicalJson({ z: [3, null, true], a: { b: 'x' } })).toEqual(
+            Either.right('{"a":{"b":"x"},"z":[3,null,true]}')
+        );
+    }
+);
 
 /** Build distinct humans sharing tenant/session fixtures for approval-binding checks. */
 const person = (id: string): CallerIdentity => ({
@@ -245,166 +248,171 @@ const denied = (result: InvocationResult, reason: string) => {
     expect(failure(result)).toMatchObject({ reason });
 };
 
-describe('A1: transaction integrity through ActionHost', /** Register host transaction, replay and rollback cases. */ () => {
-    // Apply the same failure matrix to writes and external intents so outbox staging cannot escape rollback coverage.
-    for (const sideEffect of ['write', 'external'] as const) {
-        it.scoped(
-            `commits ${sideEffect} state/history/outbox/receipt/dedup once under concurrent replay`,
-            /** Submit concurrent identical mutations against one scoped host. */ () =>
-                Effect.gen(
-                    /** Require one committed execution but a distinct receipt for every request. */ function* () {
-                        // Only domain work is deduplicated; every concurrent caller still receives a receipt.
-                        const t = yield* setup();
-                        const results = yield* Effect.all(
-                            Array.from(
-                                { length: 12 },
-                                /** Submit identical intent without waiting for earlier requests. */ () =>
-                                    t.execute(`fixture.${sideEffect}`)
-                            ),
-                            { concurrency: 'unbounded' }
-                        );
-                        expect(
-                            results.every(
-                                /** Require original and replay requests alike to succeed. */ (result) =>
-                                    Exit.isSuccess(result.result)
-                            )
-                        ).toBe(true);
-                        expect(
-                            results.filter(
-                                /** Identify the sole request that actually committed work. */ (result) =>
-                                    !result.replayed
-                            )
-                        ).toHaveLength(1);
-                        expect(yield* Ref.get(t.calls)).toBe(1);
-                        const state = yield* Ref.get(t.h.state);
-                        expect(state.domain).toEqual([input]);
-                        expect(state.history).toHaveLength(1);
-                        expect(state.outbox).toHaveLength(sideEffect === 'external' ? 1 : 0);
-                        expect(state.dedup.size).toBe(1);
-                        expect(state.receipts).toHaveLength(12);
-                        expect(
-                            new Set(
-                                state.receipts.map(
-                                    /** Compare request identities independently of shared domain work. */ (receipt) =>
-                                        receipt.id
+describe(
+    'A1: transaction integrity through ActionHost',
+    /** Register host transaction, replay and rollback cases. */ () => {
+        // Apply the same failure matrix to writes and external intents so outbox staging cannot escape rollback coverage.
+        for (const sideEffect of ['write', 'external'] as const) {
+            it.scoped(
+                `commits ${sideEffect} state/history/outbox/receipt/dedup once under concurrent replay`,
+                /** Submit concurrent identical mutations against one scoped host. */ () =>
+                    Effect.gen(
+                        /** Require one committed execution but a distinct receipt for every request. */ function* () {
+                            // Only domain work is deduplicated; every concurrent caller still receives a receipt.
+                            const t = yield* setup();
+                            const results = yield* Effect.all(
+                                Array.from(
+                                    { length: 12 },
+                                    /** Submit identical intent without waiting for earlier requests. */ () =>
+                                        t.execute(`fixture.${sideEffect}`)
+                                ),
+                                { concurrency: 'unbounded' }
+                            );
+                            expect(
+                                results.every(
+                                    /** Require original and replay requests alike to succeed. */ (result) =>
+                                        Exit.isSuccess(result.result)
                                 )
-                            ).size
-                        ).toBe(12);
-                        for (const result of results) expect(state.receipts).toContainEqual(result.receipt);
+                            ).toBe(true);
+                            expect(
+                                results.filter(
+                                    /** Identify the sole request that actually committed work. */ (result) =>
+                                        !result.replayed
+                                )
+                            ).toHaveLength(1);
+                            expect(yield* Ref.get(t.calls)).toBe(1);
+                            const state = yield* Ref.get(t.h.state);
+                            expect(state.domain).toEqual([input]);
+                            expect(state.history).toHaveLength(1);
+                            expect(state.outbox).toHaveLength(sideEffect === 'external' ? 1 : 0);
+                            expect(state.dedup.size).toBe(1);
+                            expect(state.receipts).toHaveLength(12);
+                            expect(
+                                new Set(
+                                    state.receipts.map(
+                                        /** Compare request identities independently of shared domain work. */ (
+                                            receipt
+                                        ) => receipt.id
+                                    )
+                                ).size
+                            ).toBe(12);
+                            for (const result of results) expect(state.receipts).toContainEqual(result.receipt);
+                        }
+                    )
+            );
+
+            for (const behavior of ['fail', 'defect', 'interrupt'] as const) {
+                it.scoped(
+                    `rolls back ${sideEffect} staged writes and dedup on handler ${behavior}`,
+                    /** Exercise rollback for the selected handler failure channel. */ () =>
+                        Effect.gen(
+                            /** Require failure to discard staged work without consuming the mutation key. */ function* () {
+                                const t = yield* setup();
+                                const result = yield* t.execute(`fixture.${sideEffect}`, { ...input, behavior });
+                                expect(result.receipt.outcome).toBe(
+                                    behavior === 'fail' ? 'failed' : behavior === 'interrupt' ? 'interrupted' : 'defect'
+                                );
+                                const state = yield* Ref.get(t.h.state);
+                                expect(state.domain).toEqual([]);
+                                expect(state.history).toEqual([]);
+                                expect(state.outbox).toEqual([]);
+                                expect(state.dedup.size).toBe(0);
+                                expect(state.receipts).toEqual([result.receipt]);
+                                // A failed key was not consumed, so a corrected attempt may succeed.
+                                expect(Exit.isSuccess((yield* t.execute(`fixture.${sideEffect}`)).result)).toBe(true);
+                            }
+                        )
+                );
+            }
+        }
+
+        it.scoped(
+            'keeps staged writes invisible until commit, including an external outbox command',
+            /** Pause a mutation between staging and commit. */ () =>
+                Effect.gen(
+                    /** Inspect committed state during the wait, then require publication after release. */ function* () {
+                        // The entry barrier proves staging occurred before inspecting visibility.
+                        const t = yield* setup();
+                        const pending = yield* t
+                            .execute('fixture.external', { ...input, behavior: 'wait' })
+                            .pipe(Effect.fork);
+                        yield* Deferred.await(t.entered);
+                        expect(yield* Ref.get(t.h.state)).toMatchObject({
+                            domain: [],
+                            history: [],
+                            outbox: [],
+                            receipts: [],
+                        });
+                        yield* Deferred.succeed(t.release, undefined);
+                        expect(Exit.isSuccess((yield* Fiber.join(pending)).result)).toBe(true);
+                        expect((yield* Ref.get(t.h.state)).outbox).toHaveLength(1);
                     }
                 )
         );
 
-        for (const behavior of ['fail', 'defect', 'interrupt'] as const) {
-            it.scoped(
-                `rolls back ${sideEffect} staged writes and dedup on handler ${behavior}`,
-                /** Exercise rollback for the selected handler failure channel. */ () =>
-                    Effect.gen(
-                        /** Require failure to discard staged work without consuming the mutation key. */ function* () {
-                            const t = yield* setup();
-                            const result = yield* t.execute(`fixture.${sideEffect}`, { ...input, behavior });
-                            expect(result.receipt.outcome).toBe(
-                                behavior === 'fail' ? 'failed' : behavior === 'interrupt' ? 'interrupted' : 'defect'
-                            );
-                            const state = yield* Ref.get(t.h.state);
-                            expect(state.domain).toEqual([]);
-                            expect(state.history).toEqual([]);
-                            expect(state.outbox).toEqual([]);
-                            expect(state.dedup.size).toBe(0);
-                            expect(state.receipts).toEqual([result.receipt]);
-                            // A failed key was not consumed, so a corrected attempt may succeed.
-                            expect(Exit.isSuccess((yield* t.execute(`fixture.${sideEffect}`)).result)).toBe(true);
-                        }
-                    )
-            );
-        }
+        it.scoped(
+            'rolls back an interrupted in-flight transaction and releases the key lock',
+            /** Interrupt only after the handler has staged work. */ () =>
+                Effect.gen(
+                    /** Require rollback and key-lock cleanup to allow a corrected same-key attempt. */ function* () {
+                        // Await entry so cancellation exercises transaction cleanup, not merely preflight interruption.
+                        const t = yield* setup();
+                        const pending = yield* t
+                            .execute('fixture.external', { ...input, behavior: 'wait' })
+                            .pipe(Effect.fork);
+                        yield* Deferred.await(t.entered);
+                        yield* Fiber.interrupt(pending);
+                        const state = yield* Ref.get(t.h.state);
+                        expect(state.domain).toEqual([]);
+                        expect(state.history).toEqual([]);
+                        expect(state.outbox).toEqual([]);
+                        expect(state.dedup.size).toBe(0);
+                        expect(
+                            state.receipts.map(
+                                /** Compare interruption accounting independently of generated receipt IDs. */ (
+                                    receipt
+                                ) => receipt.outcome
+                            )
+                        ).toEqual(['interrupted']);
+                        expect(Exit.isSuccess((yield* t.execute('fixture.external')).result)).toBe(true);
+                    }
+                )
+        );
+
+        it.scoped(
+            'rejects changed input under a committed key without rerunning the handler',
+            /** Reuse a committed key with changed batch content. */ () =>
+                Effect.gen(
+                    /** Require conflict rather than executing substituted intent or overwriting committed state. */ function* () {
+                        // Change batch membership after a real commit; a missing-key refusal would not exercise deduplication.
+                        const t = yield* setup();
+                        yield* t.execute('fixture.write');
+                        denied(
+                            yield* t.execute('fixture.write', { ...input, items: ['ticket-c'] }),
+                            'idempotency-conflict'
+                        );
+                        expect(yield* Ref.get(t.calls)).toBe(1);
+                        expect((yield* Ref.get(t.h.state)).domain).toEqual([input]);
+                    }
+                )
+        );
+
+        it.scoped(
+            'requires a mutation key but not a read key, and invoke projects execute results',
+            /** Compare read and mutation requirements through both host entry points. */ () =>
+                Effect.gen(
+                    /** Require mutation keys while allowing unkeyed reads and output-only invocation. */ function* () {
+                        const t = yield* setup();
+                        denied(yield* t.execute('fixture.write', input, {}), 'idempotency-key-required');
+                        expect(yield* t.invoke('fixture.read', input, {})).toEqual({ count: 2 });
+                        expect(yield* t.invoke('fixture.write')).toEqual({ count: 2 });
+                        // Invocation accounting includes the refused mutation, not just the two successful results.
+                        expect((yield* Ref.get(t.h.state)).receipts).toHaveLength(3);
+                    }
+                )
+        );
     }
-
-    it.scoped(
-        'keeps staged writes invisible until commit, including an external outbox command',
-        /** Pause a mutation between staging and commit. */ () =>
-            Effect.gen(
-                /** Inspect committed state during the wait, then require publication after release. */ function* () {
-                    // The entry barrier proves staging occurred before inspecting visibility.
-                    const t = yield* setup();
-                    const pending = yield* t
-                        .execute('fixture.external', { ...input, behavior: 'wait' })
-                        .pipe(Effect.fork);
-                    yield* Deferred.await(t.entered);
-                    expect(yield* Ref.get(t.h.state)).toMatchObject({
-                        domain: [],
-                        history: [],
-                        outbox: [],
-                        receipts: [],
-                    });
-                    yield* Deferred.succeed(t.release, undefined);
-                    expect(Exit.isSuccess((yield* Fiber.join(pending)).result)).toBe(true);
-                    expect((yield* Ref.get(t.h.state)).outbox).toHaveLength(1);
-                }
-            )
-    );
-
-    it.scoped(
-        'rolls back an interrupted in-flight transaction and releases the key lock',
-        /** Interrupt only after the handler has staged work. */ () =>
-            Effect.gen(
-                /** Require rollback and key-lock cleanup to allow a corrected same-key attempt. */ function* () {
-                    // Await entry so cancellation exercises transaction cleanup, not merely preflight interruption.
-                    const t = yield* setup();
-                    const pending = yield* t
-                        .execute('fixture.external', { ...input, behavior: 'wait' })
-                        .pipe(Effect.fork);
-                    yield* Deferred.await(t.entered);
-                    yield* Fiber.interrupt(pending);
-                    const state = yield* Ref.get(t.h.state);
-                    expect(state.domain).toEqual([]);
-                    expect(state.history).toEqual([]);
-                    expect(state.outbox).toEqual([]);
-                    expect(state.dedup.size).toBe(0);
-                    expect(
-                        state.receipts.map(
-                            /** Compare interruption accounting independently of generated receipt IDs. */ (receipt) =>
-                                receipt.outcome
-                        )
-                    ).toEqual(['interrupted']);
-                    expect(Exit.isSuccess((yield* t.execute('fixture.external')).result)).toBe(true);
-                }
-            )
-    );
-
-    it.scoped(
-        'rejects changed input under a committed key without rerunning the handler',
-        /** Reuse a committed key with changed batch content. */ () =>
-            Effect.gen(
-                /** Require conflict rather than executing substituted intent or overwriting committed state. */ function* () {
-                    // Change batch membership after a real commit; a missing-key refusal would not exercise deduplication.
-                    const t = yield* setup();
-                    yield* t.execute('fixture.write');
-                    denied(
-                        yield* t.execute('fixture.write', { ...input, items: ['ticket-c'] }),
-                        'idempotency-conflict'
-                    );
-                    expect(yield* Ref.get(t.calls)).toBe(1);
-                    expect((yield* Ref.get(t.h.state)).domain).toEqual([input]);
-                }
-            )
-    );
-
-    it.scoped(
-        'requires a mutation key but not a read key, and invoke projects execute results',
-        /** Compare read and mutation requirements through both host entry points. */ () =>
-            Effect.gen(
-                /** Require mutation keys while allowing unkeyed reads and output-only invocation. */ function* () {
-                    const t = yield* setup();
-                    denied(yield* t.execute('fixture.write', input, {}), 'idempotency-key-required');
-                    expect(yield* t.invoke('fixture.read', input, {})).toEqual({ count: 2 });
-                    expect(yield* t.invoke('fixture.write')).toEqual({ count: 2 });
-                    // Invocation accounting includes the refused mutation, not just the two successful results.
-                    expect((yield* Ref.get(t.h.state)).receipts).toHaveLength(3);
-                }
-            )
-    );
-});
+);
 
 /** One trusted adapter the isolation cases deliberately corrupt. */
 type IsolationAdapter = 'control' | 'authorizer' | 'policy';
@@ -443,7 +451,8 @@ const corruptTarget = (value: IsolationTarget) => {
     // Deliberately model a broken trusted adapter, not a real authorization implementation.
     for (const target of value.targets) {
         Object.defineProperty(target, 'amount', { value: 999, configurable: true });
-        for (const item of target.items) Object.defineProperty(item, 'id', { value: 'substituted', configurable: true });
+        for (const item of target.items)
+            Object.defineProperty(item, 'id', { value: 'substituted', configurable: true });
         Object.defineProperty(target.items, '2', {
             value: { id: 'extra' },
             configurable: true,
@@ -510,11 +519,16 @@ const isolationHost = (
                 actions: [
                     implement(
                         action,
-                        /** Stage and return exactly the decoded target that the handler actually receives. */ (value) =>
+                        /** Stage and return exactly the decoded target that the handler actually receives. */ (
+                            value
+                        ) =>
                             Effect.gen(
                                 /** Count real work separately from receipts and replay release. */ function* () {
                                     // Stage the actual handler argument so substitution cannot hide behind an unrelated success value.
-                                    yield* Ref.update(calls, /** Count only handler entry, never replay. */ (count) => count + 1);
+                                    yield* Ref.update(
+                                        calls,
+                                        /** Count only handler entry, never replay. */ (count) => count + 1
+                                    );
                                     yield* h.ledger.stage('domain', value);
                                     return value;
                                 }
@@ -648,18 +662,25 @@ const isolationRuns = (f: Effect.Effect.Success<ReturnType<typeof isolationSetup
         }
     );
 
-describe('A1/A2: admitted input isolation', /** Register corrupting trusted-adapter controls, not external exploit scenarios. */ () => {
-    // Cross immediate and retained-reference corruption with independent adapters; either may expose a shared snapshot.
-    for (const adapter of ['control', 'authorizer', 'policy'] as const) {
-        for (const late of [false, true]) {
-            it.scoped(
-                `binds nested transformed input through ${adapter} ${late ? 'retained-reference wait' : 'immediate mutation'} and replay`,
-                /** Keep approval, hash, handler and volatile domain state tied to the original asymmetric target. */ () =>
-                    isolationSetup(adapter, late).pipe(Effect.flatMap(/** Drive the original and replayed execution. */ (f) => isolationRuns(f, late)))
-            );
+describe(
+    'A1/A2: admitted input isolation',
+    /** Register corrupting trusted-adapter controls, not external exploit scenarios. */ () => {
+        // Cross immediate and retained-reference corruption with independent adapters; either may expose a shared snapshot.
+        for (const adapter of ['control', 'authorizer', 'policy'] as const) {
+            for (const late of [false, true]) {
+                it.scoped(
+                    `binds nested transformed input through ${adapter} ${late ? 'retained-reference wait' : 'immediate mutation'} and replay`,
+                    /** Keep approval, hash, handler and volatile domain state tied to the original asymmetric target. */ () =>
+                        isolationSetup(adapter, late).pipe(
+                            Effect.flatMap(
+                                /** Drive the original and replayed execution. */ (f) => isolationRuns(f, late)
+                            )
+                        )
+                );
+            }
         }
     }
-});
+);
 
 /** Register invalid approval, bounded batch and exact-approval cases. */
 const registerApprovalBindingCases = (): void => {
@@ -984,11 +1005,14 @@ const registerRefreshedAuthorityCases = (): void => {
     );
 };
 
-describe('A2: live authority and exact human approval', /** Register approval-binding and refreshed-authority cases, including replay. */ () => {
-    registerApprovalBindingCases();
-    registerRiskAndReplayCases();
-    registerRefreshedAuthorityCases();
-});
+describe(
+    'A2: live authority and exact human approval',
+    /** Register approval-binding and refreshed-authority cases, including replay. */ () => {
+        registerApprovalBindingCases();
+        registerRiskAndReplayCases();
+        registerRefreshedAuthorityCases();
+    }
+);
 
 /** One admitted intent field a retained-reference attack rewrites. */
 type RetainedChange = 'deadline' | 'notBefore' | 'state' | 'version' | 'references';
@@ -1030,37 +1054,37 @@ const rewriteIntent = (intent: InvokeOptions, change: RetainedChange) => {
 const expectRetainedOutcome = (t: Setup, result: InvocationResult, change: RetainedChange, replay: boolean) =>
     Effect.gen(
         /** Count handler work, history and dedup entries against an independently derived expectation. */ function* () {
-        if (change === 'references' || change === 'notBefore') {
-            expect(result.result).toEqual(Exit.succeed({ count: 2 }));
-            expect(result.replayed).toBe(replay);
-            // A clean same-key retry must replay the original commit, not create redirected work.
-            yield* Ref.set(t.h.beforeIntegrity, Effect.void);
-            const original = yield* t.execute('fixture.write', input, {
-                idempotencyKey: 'key',
-                approvalId: 'approval',
-                mode: 'scheduled',
-                notBefore: 0,
-                deadline: 100,
-                expectedState: 'open',
-                expectedVersion: 'v1',
-            });
-            expect(original.result).toEqual(Exit.succeed({ count: 2 }));
-            expect(original.replayed).toBe(true);
-        } else
-            denied(
-                result,
-                {
-                    deadline: 'expired',
-                    state: 'state-conflict',
-                    version: 'version-conflict',
-                }[change]
-            );
-        const writes = change === 'references' || change === 'notBefore' || replay ? 1 : 0;
-        expect(yield* Ref.get(t.calls)).toBe(writes);
-        const state = yield* Ref.get(t.h.state);
-        expect(state.domain).toEqual(writes === 0 ? [] : [input]);
-        expect(state.history).toHaveLength(writes);
-        expect(state.dedup.size).toBe(writes);
+            if (change === 'references' || change === 'notBefore') {
+                expect(result.result).toEqual(Exit.succeed({ count: 2 }));
+                expect(result.replayed).toBe(replay);
+                // A clean same-key retry must replay the original commit, not create redirected work.
+                yield* Ref.set(t.h.beforeIntegrity, Effect.void);
+                const original = yield* t.execute('fixture.write', input, {
+                    idempotencyKey: 'key',
+                    approvalId: 'approval',
+                    mode: 'scheduled',
+                    notBefore: 0,
+                    deadline: 100,
+                    expectedState: 'open',
+                    expectedVersion: 'v1',
+                });
+                expect(original.result).toEqual(Exit.succeed({ count: 2 }));
+                expect(original.replayed).toBe(true);
+            } else
+                denied(
+                    result,
+                    {
+                        deadline: 'expired',
+                        state: 'state-conflict',
+                        version: 'version-conflict',
+                    }[change]
+                );
+            const writes = change === 'references' || change === 'notBefore' || replay ? 1 : 0;
+            expect(yield* Ref.get(t.calls)).toBe(writes);
+            const state = yield* Ref.get(t.h.state);
+            expect(state.domain).toEqual(writes === 0 ? [] : [input]);
+            expect(state.history).toHaveLength(writes);
+            expect(state.dedup.size).toBe(writes);
         }
     );
 
@@ -1230,10 +1254,13 @@ const registerRetainedIntentCases = (): void => {
     }
 };
 
-describe('A3: admitted intent isolation', /** Exercise policy substitution through public execution, not a private snapshot helper. */ () => {
-    registerScalarIntentCases();
-    registerRetainedIntentCases();
-});
+describe(
+    'A3: admitted intent isolation',
+    /** Exercise policy substitution through public execution, not a private snapshot helper. */ () => {
+        registerScalarIntentCases();
+        registerRetainedIntentCases();
+    }
+);
 
 /** One execution prerequisite revoked during an Integrity wait. */
 type WaitChange = 'identity' | 'permission' | 'approval' | 'deadline' | 'state' | 'dependency' | 'capacity';
@@ -1249,8 +1276,7 @@ const applyWaitChange = (t: Setup, change: WaitChange) =>
     Effect.gen(
         /** Leave every other gate satisfied so the denial reason has exactly one cause. */ function* () {
             if (change === 'identity') yield* Ref.set(t.h.identity, approver);
-            if (change === 'permission')
-                yield* Ref.set(t.h.authorization, { invoke: false, input: true });
+            if (change === 'permission') yield* Ref.set(t.h.authorization, { invoke: false, input: true });
             if (change === 'approval') yield* Ref.set(t.h.approvals, new Map());
             if (change === 'deadline') yield* TestClock.adjust(100);
             if (change === 'state')
@@ -1555,11 +1581,14 @@ const registerOfflineIntentCases = (): void => {
     }
 };
 
-describe('A3: delayed and guarded intent revalidation', /** Register wait-boundary, schedule and offline-intent safety cases. */ () => {
-    registerWaitRevalidationCases();
-    registerStaleIntentCases();
-    registerOfflineIntentCases();
-});
+describe(
+    'A3: delayed and guarded intent revalidation',
+    /** Register wait-boundary, schedule and offline-intent safety cases. */ () => {
+        registerWaitRevalidationCases();
+        registerStaleIntentCases();
+        registerOfflineIntentCases();
+    }
+);
 
 /** Register fail-closed audit outage, bounded recovery and receipt classification cases. */
 const registerAuditOutageCases = (): void => {
@@ -1703,10 +1732,9 @@ const registerOptionalTelemetryCases = (): void => {
                              * @returns The mode's write outcome after recording the attempt.
                              */
                             write: () =>
-                                Ref.update(
-                                    attempts,
-                                    /** Add one attempted record. */ (n) => n + 1
-                                ).pipe(Effect.zipRight(mode.write)),
+                                Ref.update(attempts, /** Add one attempted record. */ (n) => n + 1).pipe(
+                                    Effect.zipRight(mode.write)
+                                ),
                             flush: Effect.void,
                         });
                         const telemetry = telemetryLayer(
@@ -1758,7 +1786,10 @@ const registerOptionalTelemetryCases = (): void => {
     );
 };
 
-describe('A4: receipts, fail-closed audit and bounded recovery', /** Register audit availability, bounded recovery and receipt classification cases. */ () => {
-    registerAuditOutageCases();
-    registerOptionalTelemetryCases();
-});
+describe(
+    'A4: receipts, fail-closed audit and bounded recovery',
+    /** Register audit availability, bounded recovery and receipt classification cases. */ () => {
+        registerAuditOutageCases();
+        registerOptionalTelemetryCases();
+    }
+);

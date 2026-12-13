@@ -428,8 +428,7 @@ const refusesReleaseOnPendingClose = () =>
                  *
                  * @returns An effect that signals entry and waits until the test releases it.
                  */
-                authorize: () =>
-                    Deferred.succeed(entered, undefined).pipe(Effect.zipRight(Deferred.await(finish))),
+                authorize: () => Deferred.succeed(entered, undefined).pipe(Effect.zipRight(Deferred.await(finish))),
             });
             const scope = yield* Scope.make();
             const context = yield* Layer.build(
@@ -485,9 +484,9 @@ const preserveAdmittedScope = (adapter: 'control' | 'authority' | 'provider', op
                     // First establish a valid release; the defect concerns reuse, not invalid acquisition.
                     if (operation === 'flush') yield* sink.flush;
                     else yield* sink.write(record);
-                    expect(
-                        (yield* Effect.flip(sink.write({ ...record, profile: 'sensitive' }))).reason
-                    ).toBe('unavailable');
+                    expect((yield* Effect.flip(sink.write({ ...record, profile: 'sensitive' }))).reason).toBe(
+                        'unavailable'
+                    );
                     yield* sink.write(record);
                     yield* sink.flush;
                 }
@@ -511,12 +510,7 @@ const preserveAdmittedScope = (adapter: 'control' | 'authority' | 'provider', op
                                          *
                                          * @returns Nothing; the view is recorded and possibly corrupted.
                                          */
-                                        () =>
-                                            inspect(
-                                                scope,
-                                                'authority',
-                                                phase === 'flush' ? 'flush' : 'write'
-                                            )
+                                        () => inspect(scope, 'authority', phase === 'flush' ? 'flush' : 'write')
                                     ),
                             })
                         ),
@@ -570,126 +564,120 @@ const preserveAdmittedScope = (adapter: 'control' | 'authority' | 'provider', op
         }
     );
 
-describe('governed telemetry export', /** Register vendor-independent export authorization and privacy regressions. */ () => {
-    // Cross both adapter boundaries with both operations; the untouched control prevents vacuous universal denial.
-    for (const adapter of ['control', 'authority', 'provider'] as const) {
-        for (const operation of ['write', 'flush'] as const) {
-            it.effect(
-                `preserves admitted export scope after ${adapter} mutation during ${operation}`,
-                /**
-                 * Run the scope-preservation scenario for this adapter and operation.
-                 *
-                 * @returns The scenario that corrupts one adapter view and checks every later release.
-                 */
-                () => preserveAdmittedScope(adapter, operation)
-            );
+describe(
+    'governed telemetry export',
+    /** Register vendor-independent export authorization and privacy regressions. */ () => {
+        // Cross both adapter boundaries with both operations; the untouched control prevents vacuous universal denial.
+        for (const adapter of ['control', 'authority', 'provider'] as const) {
+            for (const operation of ['write', 'flush'] as const) {
+                it.effect(
+                    `preserves admitted export scope after ${adapter} mutation during ${operation}`,
+                    /**
+                     * Run the scope-preservation scenario for this adapter and operation.
+                     *
+                     * @returns The scenario that corrupts one adapter view and checks every later release.
+                     */
+                    () => preserveAdmittedScope(adapter, operation)
+                );
+            }
         }
+
+        it.effect(
+            'projects catalog text, drops every input attribute and preserves correlation with interchangeable providers',
+            /**
+             * Exercise the same safe projection for logs and spans.
+             *
+             * @returns The scenario that writes a log and a span carrying private data and checks the delivered projection.
+             */
+            () =>
+                Effect.gen(
+                    /** Verify only catalog text and correlation survive delivery to an arbitrary provider. */ function* () {
+                        // Both signals carry the same private canary, exposing signal-specific projection bypasses.
+                        for (const signal of ['log', 'span'] as const) {
+                            const records: Array<TelemetryRecord> = [];
+                            yield* Effect.gen(
+                                /** Write through the governed sink so assertions inspect the actual provider boundary. */ function* () {
+                                    const sink = yield* TelemetrySink;
+                                    yield* sink.write({ ...record, signal });
+                                    yield* sink.flush;
+                                }
+                            ).pipe(
+                                Effect.provide(
+                                    governedTelemetrySinkLayer(binding, policy).pipe(
+                                        Layer.provide(provider(records)),
+                                        Layer.provide(allow),
+                                        Layer.provide(enabled)
+                                    )
+                                )
+                            );
+                            expect(records).toEqual([{ ...record, signal, text: 'Completed.', attributes: {} }]);
+                            expect(JSON.stringify(records)).not.toContain('private-canary');
+                        }
+                    }
+                )
+        );
+
+        it.effect(
+            'defaults off and supplies an explicit default-deny authority',
+            /**
+             * Exercise independent flag and authority denials.
+             *
+             * @returns The scenario that denies the flag and the authority in turn and expects no delivery.
+             */
+            () =>
+                Effect.gen(
+                    /** Verify enabling one gate cannot bypass the other's safe default. */ function* () {
+                        // Enable the other prerequisite in each case so an unrelated denial cannot mask this gate.
+                        for (const dependencies of [
+                            Layer.merge(FlagsSafeDefaults, allow),
+                            Layer.merge(enabled, TelemetryExportDeny),
+                        ]) {
+                            const records: Array<TelemetryRecord> = [];
+                            yield* Effect.gen(
+                                /** Attempt both release paths while one required gate remains denied. */ function* () {
+                                    const sink = yield* TelemetrySink;
+                                    // Flush is independently authorized even when no write has been admitted.
+                                    expect((yield* Effect.flip(sink.write(record))).reason).toBe('unavailable');
+                                    expect((yield* Effect.flip(sink.flush)).reason).toBe('unavailable');
+                                }
+                            ).pipe(
+                                Effect.provide(
+                                    governedTelemetrySinkLayer(binding, policy).pipe(
+                                        Layer.provide(provider(records)),
+                                        Layer.provide(dependencies)
+                                    )
+                                )
+                            );
+                            expect(records).toEqual([]);
+                        }
+                    }
+                )
+        );
+
+        it.effect(
+            'never lets downgraded record classification override a protected static binding',
+            protectedBindingOverridesDowngrade
+        );
+
+        it.effect(
+            'rejects unregistered codes, malformed records and record classification mismatch',
+            rejectsMalformedRecords
+        );
+
+        it.effect(
+            'checks exact tenant, purpose and generation live and denies flush after grant or flag revocation',
+            checksLiveScopeAndRevocation
+        );
+
+        it.effect('rejects escaped sink handles after scope closure', rejectsEscapedSinkHandles);
+
+        it.effect(
+            'authorizes queued records at worker delivery, never releasing them on revoked shutdown flush',
+            authorizesQueuedRecordsAtDelivery
+        );
+
+        it.effect('rejects invalid static bindings and policy before export', rejectsInvalidStaticBindings);
+
+        it.effect('refuses release when its scope closes during a pending authorization', refusesReleaseOnPendingClose);
     }
-
-    it.effect(
-        'projects catalog text, drops every input attribute and preserves correlation with interchangeable providers',
-        /**
-         * Exercise the same safe projection for logs and spans.
-         *
-         * @returns The scenario that writes a log and a span carrying private data and checks the delivered projection.
-         */
-        () =>
-            Effect.gen(
-                /** Verify only catalog text and correlation survive delivery to an arbitrary provider. */ function* () {
-                    // Both signals carry the same private canary, exposing signal-specific projection bypasses.
-                    for (const signal of ['log', 'span'] as const) {
-                        const records: Array<TelemetryRecord> = [];
-                        yield* Effect.gen(
-                            /** Write through the governed sink so assertions inspect the actual provider boundary. */ function* () {
-                                const sink = yield* TelemetrySink;
-                                yield* sink.write({ ...record, signal });
-                                yield* sink.flush;
-                            }
-                        ).pipe(
-                            Effect.provide(
-                                governedTelemetrySinkLayer(binding, policy).pipe(
-                                    Layer.provide(provider(records)),
-                                    Layer.provide(allow),
-                                    Layer.provide(enabled)
-                                )
-                            )
-                        );
-                        expect(records).toEqual([{ ...record, signal, text: 'Completed.', attributes: {} }]);
-                        expect(JSON.stringify(records)).not.toContain('private-canary');
-                    }
-                }
-            )
-    );
-
-    it.effect(
-        'defaults off and supplies an explicit default-deny authority',
-        /**
-         * Exercise independent flag and authority denials.
-         *
-         * @returns The scenario that denies the flag and the authority in turn and expects no delivery.
-         */
-        () =>
-            Effect.gen(
-                /** Verify enabling one gate cannot bypass the other's safe default. */ function* () {
-                    // Enable the other prerequisite in each case so an unrelated denial cannot mask this gate.
-                    for (const dependencies of [
-                        Layer.merge(FlagsSafeDefaults, allow),
-                        Layer.merge(enabled, TelemetryExportDeny),
-                    ]) {
-                        const records: Array<TelemetryRecord> = [];
-                        yield* Effect.gen(
-                            /** Attempt both release paths while one required gate remains denied. */ function* () {
-                                const sink = yield* TelemetrySink;
-                                // Flush is independently authorized even when no write has been admitted.
-                                expect((yield* Effect.flip(sink.write(record))).reason).toBe('unavailable');
-                                expect((yield* Effect.flip(sink.flush)).reason).toBe('unavailable');
-                            }
-                        ).pipe(
-                            Effect.provide(
-                                governedTelemetrySinkLayer(binding, policy).pipe(
-                                    Layer.provide(provider(records)),
-                                    Layer.provide(dependencies)
-                                )
-                            )
-                        );
-                        expect(records).toEqual([]);
-                    }
-                }
-            )
-    );
-
-    it.effect(
-        'never lets downgraded record classification override a protected static binding',
-        protectedBindingOverridesDowngrade
-    );
-
-    it.effect(
-        'rejects unregistered codes, malformed records and record classification mismatch',
-        rejectsMalformedRecords
-    );
-
-    it.effect(
-        'checks exact tenant, purpose and generation live and denies flush after grant or flag revocation',
-        checksLiveScopeAndRevocation
-    );
-
-    it.effect(
-        'rejects escaped sink handles after scope closure',
-        rejectsEscapedSinkHandles
-    );
-
-    it.effect(
-        'authorizes queued records at worker delivery, never releasing them on revoked shutdown flush',
-        authorizesQueuedRecordsAtDelivery
-    );
-
-    it.effect(
-        'rejects invalid static bindings and policy before export',
-        rejectsInvalidStaticBindings
-    );
-
-    it.effect(
-        'refuses release when its scope closes during a pending authorization',
-        refusesReleaseOnPendingClose
-    );
-});
+);

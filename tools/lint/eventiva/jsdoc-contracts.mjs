@@ -138,7 +138,10 @@ export const jsdocContracts = {
                 ],
             },
         ],
-        'jsdoc/check-tag-names': ['error', { definedTags: ['fails', 'file', 'internal', 'agent-optimization'] }],
+        'jsdoc/check-tag-names': [
+            'error',
+            { definedTags: ['comment', 'fails', 'file', 'internal', 'agent-optimization'] },
+        ],
         'jsdoc/no-types': 'error',
         'jsdoc/valid-types': 'error',
         'jsdoc/require-template': 'error',
