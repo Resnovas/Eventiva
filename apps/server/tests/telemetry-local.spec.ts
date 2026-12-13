@@ -77,9 +77,10 @@ const oidcIssuer = 'https://telemetry-issuer.example.test';
  * Sign one access token for the fixture issuer with a real RSA key.
  *
  * @param privateKey - The fixture signing key.
+ * @param scope - Permissions granted by the fixture issuer.
  * @returns The unsigned header/claims prefix and the signed token.
  */
-const signedToken = (privateKey: ReturnType<typeof generateKeyPairSync>['privateKey']) => {
+const signedToken = (privateKey: ReturnType<typeof generateKeyPairSync>['privateKey'], scope = 'eventiva.invoke') => {
     const now = Math.floor(Date.now() / 1000);
     const header = Buffer.from(JSON.stringify({ alg: 'RS256', typ: 'at+jwt', kid: 'telemetry-test' })).toString(
         'base64url'
@@ -95,7 +96,7 @@ const signedToken = (privateKey: ReturnType<typeof generateKeyPairSync>['private
             nbf: now - 1,
             exp: now + 300,
             jti: 'telemetry-test-token',
-            scope: 'eventiva.invoke',
+            scope,
         })
     ).toString('base64url');
     const unsigned = `${header}.${claims}`;
@@ -230,6 +231,11 @@ const verifiedOnboarding = () =>
             expect(
                 Exit.isFailure(yield* Effect.exit(run('onboard', [['TELEMETRY_ACCESS_TOKEN', `${unsigned}.invalid`]])))
             ).toBe(true);
+            const restricted = signedToken(privateKey, 'fixture.read');
+            expect(
+                Exit.isFailure(yield* Effect.exit(run('onboard', [['TELEMETRY_ACCESS_TOKEN', restricted.token]])))
+            ).toBe(true);
+            expect((yield* run('onboard')).consent).toBeNull();
             expect((yield* run('onboard')).consent).toBeNull();
             expect((yield* run('status')).consent).toBeNull();
             expect((yield* run('grant')).consent?.version).toBe(0);

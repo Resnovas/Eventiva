@@ -69,6 +69,72 @@ const persistPending =
             })
             .pipe(Effect.as(value), Effect.orDie);
 
+/**
+ * Require matching registrations from both heartbeating runners with stale claims and new claims pending a heartbeat.
+ * An unreadable claim contributes no entity names, but still counts as a conflicting runner.
+ *
+ * @param sql - Private coordination database shared by the runners.
+ * @param join - Attempt to register a peer in its own scope.
+ * @returns The assertions for conflicting and missing registrations.
+ */
+const verifyRegistration = <E, R>(sql: SqlClient.SqlClient, join: Effect.Effect<void, E, R>) =>
+    Effect.gen(
+        /** Alter membership evidence while the original runner is still serving. */
+        function* () {
+            yield* sql`UPDATE eventiva_cluster_registrations SET fingerprint = 'different', entity_types = '["OtherWorkflow"]', claimed_at = 0`;
+            yield* sql`INSERT INTO eventiva_cluster_registrations (address, fingerprint, entity_types, claimed_at)
+                VALUES ('pending:1', 'other', 'bad-json', (EXTRACT(EPOCH FROM now()) * 1000)::bigint)`;
+            const mismatch = yield* Effect.flip(join);
+            expect(mismatch).toMatchObject({
+                _tag: 'ClusterRegistrationMismatch',
+                differentRunners: 2,
+                unrecordedRunners: 0,
+                missingEntityTypes: ['OtherWorkflow'],
+            });
+            yield* sql`DELETE FROM eventiva_cluster_registrations`;
+            expect(yield* Effect.flip(join)).toMatchObject({
+                differentRunners: 0,
+                unrecordedRunners: 1,
+                extraEntityTypes: [],
+            });
+        }
+    );
+
+/** Create an isolated migrated database whose lifetime surrounds every listener in the scenario. */
+const coordinationDatabase = Effect.gen(
+    /** Restrict the administrative connection to the loopback fixture and dispose of only the generated database. */
+    function* () {
+        const target = new URL(
+            process.env['STORAGE_TEST_POSTGRES_URL'] ?? 'postgres://postgres@127.0.0.1:5432/eventiva_test'
+        );
+        expect(['127.0.0.1', 'localhost', '[::1]']).toContain(target.hostname);
+        expect(target.pathname).toBe('/eventiva_test');
+        /** Bind an explicit database URL without changing the process-wide configuration provider. */
+        const pg = (url: string) =>
+            client.pipe(
+                Layer.provide(Layer.setConfigProvider(ConfigProvider.fromMap(new Map([['DATABASE_URL', url]]))))
+            );
+        const admin = Context.get(yield* Layer.build(pg(target.toString())), SqlClient.SqlClient);
+        const database = `cluster_test_${randomUUID().replaceAll('-', '')}_a`;
+        yield* admin`CREATE DATABASE ${admin(database)} TEMPLATE template0`;
+        yield* Effect.addFinalizer(
+            /** Terminate only our remaining sessions, leaving roleless autovacuum cleanup to plain DROP. */ () =>
+                admin`SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = ${database} AND usename = current_user AND pid <> pg_backend_pid()`.pipe(
+                    Effect.zipRight(admin`DROP DATABASE ${admin(database)}`),
+                    Effect.orDie
+                )
+        );
+        target.pathname = `/${database}`;
+        const connection = yield* Layer.build(pg(target.toString()));
+        const sql = Context.get(connection, SqlClient.SqlClient);
+        yield* migrate(
+            'postgres',
+            yield* load(fileURLToPath(new URL('../../../storage/migrations/postgres', import.meta.url)))
+        ).pipe(Effect.provideService(SqlClient.SqlClient, sql));
+        return { sql, connection };
+    }
+);
+
 describe(
     'SQL backend composition',
     /** Register real PostgreSQL composition coverage; this suite requires the disposable local test database. */ () => {
@@ -77,36 +143,7 @@ describe(
             /** Exercise Cluster dispatch and durable replay against isolated SQL storage rather than a local executor. */ () =>
                 Effect.gen(
                     /** Acquire a disposable database, register a tenant handler and verify failure boundaries after successful replay. */ function* () {
-                        const target = new URL(
-                            process.env['STORAGE_TEST_POSTGRES_URL'] ??
-                                'postgres://postgres@127.0.0.1:5432/eventiva_test'
-                        );
-                        expect(['127.0.0.1', 'localhost', '[::1]']).toContain(target.hostname);
-                        expect(target.pathname).toBe('/eventiva_test');
-                        /** Bind an explicit database URL without changing the process-wide configuration provider. */
-                        const pg = (url: string) =>
-                            client.pipe(
-                                Layer.provide(
-                                    Layer.setConfigProvider(ConfigProvider.fromMap(new Map([['DATABASE_URL', url]])))
-                                )
-                            );
-                        const admin = Context.get(yield* Layer.build(pg(target.toString())), SqlClient.SqlClient);
-                        const database = `cluster_test_${randomUUID().replaceAll('-', '')}_a`;
-                        yield* admin`CREATE DATABASE ${admin(database)} TEMPLATE template0`;
-                        yield* Effect.addFinalizer(
-                            /** Terminate only our remaining sessions, leaving roleless autovacuum cleanup to plain DROP. */ () =>
-                                admin`SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = ${database} AND usename = current_user AND pid <> pg_backend_pid()`.pipe(
-                                    Effect.zipRight(admin`DROP DATABASE ${admin(database)}`),
-                                    Effect.orDie
-                                )
-                        );
-                        target.pathname = `/${database}`;
-                        const connection = yield* Layer.build(pg(target.toString()));
-                        const sql = Context.get(connection, SqlClient.SqlClient);
-                        yield* migrate(
-                            'postgres',
-                            yield* load(fileURLToPath(new URL('../../../storage/migrations/postgres', import.meta.url)))
-                        ).pipe(Effect.provideService(SqlClient.SqlClient, sql));
+                        const { sql, connection } = yield* coordinationDatabase;
                         const h = yield* makeTestOnlyHarness(caller);
                         const failInitialization = yield* Ref.make(false);
                         const socket = yield* NodeSocketServer.make({ host: '127.0.0.1', port: 0 });
@@ -147,10 +184,16 @@ describe(
                                     });
                                 }
                             );
-                        const context = yield* Layer.build(
+                        /**
+                         * Give each runner a separate listener and layer scope while sharing the disposable coordination database.
+                         *
+                         * @param listener - Loopback socket owned by this runner.
+                         * @returns A backend over the fixture's SQL client and test-only dependencies.
+                         */
+                        const runner = (listener: typeof socket) =>
                             backend(profile, initialize, Effect.void, {
                                 security: h.TestOnly,
-                                preboundSocket: socket,
+                                preboundSocket: listener,
                             }).pipe(
                                 Layer.provide(
                                     sqlRouter(
@@ -171,8 +214,17 @@ describe(
                                 // request's authenticated tenant or transaction binding.
                                 Layer.provide(Layer.succeed(CurrentTenant, { id: TenantId.make(id(99)) })),
                                 Layer.provide(Layer.succeedContext(connection))
-                            )
-                        );
+                            );
+                        const unsupported = runner({
+                            ...socket,
+                            address: { _tag: 'UnixAddress', path: '/fixture.sock' },
+                        });
+                        expect(yield* Effect.flip(Effect.scoped(Layer.build(unsupported)))).toMatchObject({
+                            _tag: 'SocketServerError',
+                            reason: 'Open',
+                            cause: 'Cluster transport requires TCP',
+                        });
+                        const context = yield* Layer.build(runner(socket));
                         expect(Context.getOption(context, ActionHost)._tag).toBe('None');
                         const status = Context.get(context, ClusterStatus);
                         yield* status.snapshot.pipe(
@@ -208,6 +260,15 @@ describe(
                                 actions.execute({ ...request, caller: { ...caller, tenant: undefined } })
                             )
                         ).toMatchObject({ _tag: 'Left', left: { reason: 'audit-unavailable' } });
+                        const join = Effect.scoped(
+                            Effect.gen(
+                                /** Always release the candidate listener and its registration on failure. */ function* () {
+                                    const peer = yield* NodeSocketServer.make({ host: '127.0.0.1', port: 0 });
+                                    yield* Layer.build(runner(peer));
+                                }
+                            )
+                        );
+                        yield* verifyRegistration(sql, join);
                     }
                 ),
             30000

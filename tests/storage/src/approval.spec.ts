@@ -806,6 +806,15 @@ const rollBackOnAuditFailure =
                     _tag: 'Left',
                 });
                 expect((yield* f.proofs.get(record.id))?.usedAt).toBeNull();
+                expect(yield* Effect.flip(f.proofs.save(record, human, 'issued'))).toMatchObject({
+                    reason: 'conflict',
+                });
+                expect(
+                    yield* Effect.flip(f.proofs.save(record, { ...human, kind: 'service' }, 'issued'))
+                ).toMatchObject({ reason: 'denied' });
+                expect(yield* f.proofs.get(record.id)).toEqual(record);
+                yield* f.sql`UPDATE approval_proof SET body = ${JSON.stringify({ ...record, revision: 1 })} WHERE id = ${record.id}`;
+                expect(yield* Effect.flip(f.proofs.get(record.id))).toMatchObject({ reason: 'invalid' });
                 yield* f.sql`UPDATE approval_proof SET body = ${JSON.stringify({ ...record, stepUp: true })} WHERE id = ${record.id}`;
                 expect(yield* Effect.either(f.proofs.get(record.id))).toMatchObject({
                     _tag: 'Left',

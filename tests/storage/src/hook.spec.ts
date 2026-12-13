@@ -1980,6 +1980,53 @@ for (const dialect of ['sqlite', 'postgres'] as const)
         `${dialect} durable hook outbox`,
         /** Register durable hook admission, recovery, ordering and release contracts for both dialects. */ () => {
             it.scoped(
+                'distinguishes missing subscriptions, missing deliveries and inconsistent dead letters',
+                /** Exercise recovery using actual persisted subscription and settlement rows.
+                 * @returns An isolated outbox scenario for this dialect.
+                 */
+                () =>
+                    Effect.gen(
+                        /** A refusal must leave both the original dead letter and the redrive request reusable. */ function* () {
+                            const f = yield* fixture(dialect);
+                            const d = declaration();
+                            const allowed = Layer.succeed(HookOperatorPolicy, {
+                                /** Isolate storage outcomes from operator permission decisions. */
+                                authorize: () => Effect.void,
+                            });
+                            const inspect = f.recovery.deadLetters(d, null, 1).pipe(Effect.provide(allowed));
+                            const missing = f.recovery.replay(d, id(95), id(96)).pipe(Effect.provide(allowed));
+                            expect(yield* inspect).toEqual([]);
+                            expect(yield* Effect.flip(missing)).toMatchObject({ reason: 'invalid' });
+                            const restricted = { ...d, profiles: ['restricted'] as const };
+                            expect(
+                                yield* Effect.flip(f.store.transaction(f.outbox.stage(event(), [restricted])))
+                            ).toMatchObject({ reason: 'invalid' });
+                            yield* f.store.transaction(f.outbox.stage(event(), [d]));
+                            expect(yield* Effect.flip(missing)).toMatchObject({ reason: 'invalid' });
+                            const claim = yield* required(yield* f.outbox.claim(d, 0));
+                            const absent = { ...claim, idempotencyKey: id(95) };
+                            expect(yield* Effect.flip(f.outbox.settle(absent, { state: 'delivered' }))).toMatchObject({
+                                reason: 'lease-lost',
+                            });
+                            const dead = { state: 'dead-letter', reason: 'exhausted' } as const;
+                            yield* f.outbox.settle(claim, dead);
+                            expect(yield* Effect.flip(f.outbox.settle(claim, { state: 'delivered' }))).toMatchObject({
+                                reason: 'lease-lost',
+                            });
+                            const replay = f.recovery
+                                .replay(d, claim.idempotencyKey, id(97))
+                                .pipe(Effect.provide(allowed));
+                            yield* f.sql`UPDATE hook_delivery SET settlement = ${JSON.stringify({ state: 'delivered' })}`;
+                            expect(yield* Effect.flip(inspect)).toMatchObject({ reason: 'invalid' });
+                            expect(yield* Effect.flip(replay)).toMatchObject({ reason: 'invalid' });
+                            yield* f.sql`UPDATE hook_delivery SET settlement = ${JSON.stringify(dead)}`;
+                            expect(yield* replay).toBe(true);
+                            expect(yield* inspect).toEqual([]);
+                        }
+                    )
+            );
+
+            it.scoped(
                 'authorizes minimized dead-letter inspection and fences idempotent operator redrive',
                 authorizeDeadLetterRedrive(dialect)
             );

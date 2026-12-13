@@ -137,6 +137,9 @@ it.scopedLive(
                     )
                 ).toEqual([{ _tag: 'Text', text: 'released' }]);
                 expect(yield* read({ ...request, after: 0 })).toEqual([]);
+                expect(
+                    yield* Effect.flip(read({ ...request, caller: { ...caller, tenant: undefined } }))
+                ).toMatchObject({ reason: 'denied' });
                 const waiting = yield* pollAgentOutput({ ...request, after: 0 }).pipe(
                     Effect.provide(dependencies),
                     Effect.forkScoped

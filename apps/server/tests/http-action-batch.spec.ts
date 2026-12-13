@@ -511,7 +511,7 @@ interface RequestOptions {
     path?: string;
     method?: 'GET' | 'POST';
     authorization?: string;
-    contentType?: string;
+    contentType?: string | null;
 }
 
 /**
@@ -559,7 +559,7 @@ const requester =
                         'content-type': options.contentType ?? 'application/json',
                     }),
                     HttpClientRequest.setBody(
-                        options.method === 'GET'
+                        options.method === 'GET' || options.contentType === null
                             ? HttpBody.empty
                             : HttpBody.text(body, options.contentType ?? 'application/json')
                     )
@@ -746,6 +746,7 @@ const rejectsBeforeDispatch = (f: BatchFixture) =>
                 JSON.stringify({ calls: [{ action: write.name, input: {}, idempotencyKey: 'bad key' }] }),
             ])
                 expect(yield* f.request(body)).toEqual({ status: 400, text: '{"error":"invalid-request"}' });
+            expect(yield* f.request(envelope([1], 'type'), { contentType: null })).toMatchObject({ status: 400 });
             expect(yield* f.request(envelope([1], 'type'), { contentType: 'text/plain' })).toMatchObject({
                 status: 400,
             });

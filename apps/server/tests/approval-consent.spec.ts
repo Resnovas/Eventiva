@@ -443,14 +443,14 @@ type Fixture = Effect.Effect.Success<ReturnType<typeof fixture>>;
 /**
  * Complete a synthetic, already verified login on the human tenant's routed connection, opening the session and its receipt together.
  *
- * @param f - The running fixture.
+ * @param policy - Session policy layer supplied by the login composition.
  * @param routed - The fixture's tenant SQL router.
  * @param newSession - The session the login opens.
  * @param loginBefore - The clock reading taken before the login started.
  * @returns The opened session.
  */
 const openLinkedSession = (
-    f: Fixture,
+    policy: Fixture['policy'],
     routed: Context.Tag.Service<typeof TenantSqlRouter>,
     newSession: CallerIdentity['session'],
     loginBefore: number
@@ -476,8 +476,8 @@ const openLinkedSession = (
                                     scopes: [],
                                     session: newSession,
                                     clientId: 'fixture',
-                                    expiresAt: f.now + 60_000,
-                                    notBefore: f.now - 1,
+                                    expiresAt: loginBefore + 60_000,
+                                    notBefore: loginBefore - 1,
                                 });
                                 yield* storage.audit(id(51), {
                                     id: id(51),
@@ -499,7 +499,7 @@ const openLinkedSession = (
                         )
                     );
                 }
-            ).pipe(Effect.provide(f.policy))
+            ).pipe(Effect.provide(policy))
         )
         .pipe(Effect.provideService(Caller, human));
 
@@ -525,6 +525,10 @@ const exactIntentConsent =
                     principal: human,
                     writeKey: 'target-19',
                 };
+                for (const action of [prepareConsent.name, 'fixture.absent'])
+                    expect(
+                        yield* Effect.either(f.invoke(prepareConsent.name, { ...request, action }, `invalid-${action}`))
+                    ).toMatchObject({ _tag: 'Left' });
                 const preview = yield* Schema.decodeUnknown(reviewed)(
                     (yield* f.invoke(prepareConsent.name, request, 'prepare-1')).output
                 );
@@ -635,7 +639,12 @@ const livePolicyConsent =
                     ...human,
                     session: id(50),
                 }).session;
-                const opened = yield* openLinkedSession(f, routed, newSession, loginBefore);
+                const wrongRoute = f.policy.pipe(Layer.provide(Layer.succeed(CurrentTenant, { id: foreignTenant })));
+                expect(
+                    yield* Effect.flip(openLinkedSession(wrongRoute, routed, newSession, loginBefore))
+                ).toMatchObject({ _tag: 'SessionPolicyFailure', reason: 'tenant' });
+                expect(yield* owner.get('session', newSession)).toBeUndefined();
+                const opened = yield* openLinkedSession(f.policy, routed, newSession, loginBefore);
                 expect(opened).toBe(newSession);
                 const sessionExpiry = defined(yield* owner.get('session', newSession), 'opened session').value
                     .expiresAt;

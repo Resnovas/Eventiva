@@ -362,7 +362,19 @@ const rejectUnsafeConfiguration = () =>
         /** Verify validation never releases a partial request or exposes rejected configuration. */ function* () {
             // Reuse the transport across acquisition and record failures to expose even a single premature request.
             const http = transport();
+            for (const layer of [
+                otlpTelemetryLayer({ ...binding, generation: -1 }, Config.succeed(settings)),
+                otlpTelemetryLayer(binding, Config.fail('PRIVATE_SETTING')),
+            ]) {
+                const failure = yield* Effect.void.pipe(
+                    Effect.provide(layer.pipe(Layer.provide(http.layer))),
+                    Effect.flip
+                );
+                expect(failure.reason).toBe('configuration');
+                expect(JSON.stringify(failure)).not.toContain('PRIVATE_SETTING');
+            }
             for (const invalid of [
+                { ...settings, endpoint: Redacted.make('PRIVATE_MALFORMED_URL') },
                 { ...settings, endpoint: Redacted.make('http://collector.invalid/v1/traces') },
                 { ...settings, endpoint: Redacted.make('https://user:PRIVATE@collector.invalid/v1/traces') },
                 { ...settings, headers: Redacted.make('{"Authorization":"PRIVATE\\r\\nforged"}') },
@@ -400,6 +412,17 @@ const rejectUnsafeConfiguration = () =>
                     expect(
                         Exit.isFailure(yield* Effect.exit(provider.write({ ...binding, generation: 4 }, record)))
                     ).toBe(true);
+                    expect(yield* Effect.flip(provider.write({ ...binding, generation: -1 }, record))).toMatchObject({
+                        reason: 'unavailable',
+                    });
+                    expect(yield* Effect.flip(provider.write(binding, { ...record, code: '' }))).toMatchObject({
+                        reason: 'invalid-record',
+                    });
+                    expect(
+                        yield* Effect.flip(provider.write(binding, { ...record, profile: 'restricted' }))
+                    ).toMatchObject({
+                        reason: 'unavailable',
+                    });
                     for (const invalid of [
                         { ...record, traceId: '' },
                         { ...record, spanId: '0'.repeat(16) },

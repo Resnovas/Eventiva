@@ -408,6 +408,20 @@ const casRejectsStaleGuards =
                     );
                     expect(results.filter(Either.isRight)).toHaveLength(1);
                     expect(yield* s.get(id(10))).toMatchObject({ state: 'confirmed', version: 1 });
+                    yield* s.create(record(12));
+                    const transition = { next: 'confirmed', payload: null, machine };
+                    for (const leaseUntil of [now - 1, now]) {
+                        expect(
+                            yield* Effect.flip(s.compareAndSet(command(12, now), { ...transition, leaseUntil }))
+                        ).toMatchObject({ reason: 'expired' });
+                    }
+                    expect(yield* s.get(id(12))).toMatchObject({ state: 'pending', version: 0, leaseUntil: null });
+                    yield* s.compareAndSet(command(12, now), { ...transition, leaseUntil: now + 30_000 });
+                    expect(yield* s.get(id(12))).toMatchObject({
+                        state: 'confirmed',
+                        version: 1,
+                        leaseUntil: now + 30_000,
+                    });
                     yield* s.create({ ...record(11), leaseUntil: instant });
                     expect(
                         yield* Effect.either(
@@ -772,6 +786,9 @@ const migrationsReplaySafely =
                     const last = entries.at(-1);
                     expect(last).toBeDefined();
                     if (!last) return yield* Effect.dieMessage('Expected checked-in migrations');
+                    expect(yield* Effect.flip(migrate(dialect, [...entries, last]))).toMatchObject({
+                        operation: 'migration-order',
+                    });
                     const nextName = `${(Number(last.name.slice(0, 4)) + 1).toString().padStart(4, '0')}.sql`;
                     expect(
                         yield* Effect.either(
@@ -786,7 +803,8 @@ const migrationsReplaySafely =
                         )
                     ).toMatchObject({ left: { operation: 'migrate' } });
                     expect(Exit.isFailure(yield* Effect.exit(sql`SELECT * FROM bad_expansion`))).toBe(true);
-                    const expansion = 'CREATE TABLE expansion (id text PRIMARY KEY, optional_value text);';
+                    const expansion =
+                        'CREATE TABLE expansion (id text PRIMARY KEY, optional_value text);\n-- statement-breakpoint\n';
                     expect(
                         yield* Effect.either(
                             migrate(dialect, [...entries, { name: nextName, sql: expansion, checksum: 'wrong' }])

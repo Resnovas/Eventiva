@@ -349,6 +349,38 @@ const reason = <A, R>(effect: Effect.Effect<A, UiModuleFailure, R>) =>
     );
 
 it.effect(
+    'omits unpublished subtrees for a caller without a tenant',
+    /**
+     * Exercise the personal registration slot and prune the hidden subtree before projection.
+     *
+     * @returns A scoped registration without a tenant.
+     */
+    () => {
+        const { layer } = testServices();
+        const personal = Schema.decodeUnknownSync(CallerIdentity)({ ...caller, tenant: undefined });
+        return Effect.scoped(
+            Effect.gen(
+                /** Verify discovery and projected children agree on the personal screen. */ function* () {
+                    const registry = yield* DeclarativeRegistry;
+                    const definition = {
+                        ...fixture(),
+                        nodes: [
+                            sampleNode('screen', 'view', ['summary']),
+                            { ...sampleNode('summary', 'layout', ['private']), project: false },
+                            sampleNode('private', 'text'),
+                        ],
+                    };
+                    const screen = yield* registry.register(JSON.stringify(definition));
+                    expect(yield* registry.modules).toEqual(['sample']);
+                    expect((yield* screen.project).nodes).toMatchObject([{ id: 'screen', children: [] }]);
+                    expect(yield* registry.modules.pipe(Effect.provideService(Caller, caller))).toEqual([]);
+                }
+            )
+        ).pipe(Effect.provide(layer), Effect.provideService(Caller, personal));
+    }
+);
+
+it.effect(
     'publishes one masked UI/agent projection and invokes the canonical binding',
     /**
      * Check projection wire shape, secrecy, canonical dispatch and post-publication revocation together.
@@ -892,6 +924,28 @@ const invalid: ReadonlyArray<{
     readonly edit: (definition: UiModuleDefinition) => Json;
     readonly reason: UiModuleFailure['reason'];
 }> = [
+    {
+        name: 'non-view root',
+        /**
+         * Keep a rooted tree but refuse to use a layout as a top-level view.
+         *
+         * @param d - Valid screen definition.
+         * @returns A layout in the root slot.
+         */
+        edit: (d) => ({ ...d, nodes: [sampleNode('screen', 'layout')] }),
+        reason: 'invalid-definition',
+    },
+    {
+        name: 'action binding attached to a view',
+        /**
+         * Ensure that the registry only accepts bindings on controls.
+         *
+         * @param d - Valid screen definition.
+         * @returns A view carrying a valid action in an invalid position.
+         */
+        edit: (d) => ({ ...d, nodes: [{ ...sampleNode('screen', 'view'), binding }] }),
+        reason: 'invalid-definition',
+    },
     {
         name: 'unknown component',
         /**
@@ -1923,6 +1977,12 @@ it(
         ).toEqual(createElement('p', { role: 'status' }, 'Offline'));
         expect(DeclarativeModule({ ...props, renderers: [] })).toEqual(createElement('p', { role: 'status' }, ''));
         expect(DeclarativeModule({ ...props, projection: { ...projection, nodes: [] } })).toBeNull();
+        const root = projection.nodes[0];
+        if (root === undefined) throw new Error('Expected the screen fixture');
+        const dangling = { ...projection, nodes: [{ ...root, children: ['missing'] }] };
+        expect(DeclarativeModule({ ...props, projection: dangling })).toMatchObject({ props: { children: [null] } });
+        const cyclic = { ...projection, message: 'Unavailable', nodes: [{ ...root, children: ['screen'] }] };
+        expect(DeclarativeModule({ ...props, projection: cyclic })).toEqual(props.unavailable('Unavailable'));
     }
 );
 

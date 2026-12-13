@@ -435,7 +435,7 @@ interface RequestOptions {
     method?: 'GET' | 'POST';
     authorization?: string;
     body?: string;
-    contentType?: string;
+    contentType?: string | null;
     tenantHeader?: string;
 }
 
@@ -484,7 +484,7 @@ const requester =
                         'x-eventiva-tenant': options.tenantHeader ?? '',
                     }),
                     HttpClientRequest.setBody(
-                        options.method === 'GET'
+                        options.method === 'GET' || options.contentType === null
                             ? HttpBody.empty
                             : HttpBody.text(
                                   options.body ??
@@ -704,6 +704,7 @@ const refusesUnavailableAndMalformed = (f: HttpFixture, documentText: string) =>
                     text: '{"error":"unavailable"}',
                 });
             }
+            expect(yield* f.request(writePath, { contentType: null })).toMatchObject({ status: 400 });
             expect(yield* f.request(writePath, { contentType: 'text/plain' })).toMatchObject({ status: 400 });
         }
     );

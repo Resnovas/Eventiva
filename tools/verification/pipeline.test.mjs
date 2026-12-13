@@ -400,7 +400,13 @@ const { createTaskGraph } = req('./node_modules/nx/dist/src/tasks-runner/create-
             ).stdout
         );
     const before = await hashes(fixture());
+    const runtimeOnly = [
+        'tests/storage/src/hook-producer.spec.ts',
+        'tests/storage/src/approval.spec.ts',
+        'apps/server/tests/approval-consent.spec.ts',
+    ];
     const paths = [
+        ...runtimeOnly,
         'tests/resources/src/inventory-location.spec.ts',
         'tests/telemetry/src/telemetry.spec.ts',
         'tests/ui-modules/src/declarative-module.spec.tsx',
@@ -409,7 +415,7 @@ const { createTaskGraph } = req('./node_modules/nx/dist/src/tasks-runner/create-
         'tests/runtime/src/trust.spec.ts',
     ];
     /**
-     * Mutate one reused spec in its own copy, require both affected hashes to change, then restore it.
+     * Mutate one reused spec in its own copy, require the consuming targets to change, then restore it.
      *
      * @param {string} path - A spec another project's test target reuses.
      * @returns {Promise<void>} Settles once the mutation and its restoration are checked.
@@ -422,7 +428,8 @@ const { createTaskGraph } = req('./node_modules/nx/dist/src/tasks-runner/create-
         assert.notEqual(changed, source, `Select a real public assertion in ${path}.`);
         writeFileSync(file, changed);
         const after = await hashes(cwd);
-        assert.notEqual(after[0], before[0], `Hash the reused spec ${path}; use dependency default inputs, not production.`);
+        if (runtimeOnly.includes(path)) assert.equal(after[0], before[0], `Contracts do not execute ${path}.`);
+        else assert.notEqual(after[0], before[0], `Hash the reused spec ${path}; use dependency default inputs, not production.`);
         if (!path.startsWith('tests/ui-modules/')) assert.notEqual(after[1], before[1], `Hash the runtime spec input ${path}.`);
         writeFileSync(file, source);
         assert.deepEqual(await hashes(cwd), before, `Restoring ${path} must restore both hashes.`);
