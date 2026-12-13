@@ -115,6 +115,8 @@ it(
         expect(accepts(exact)).toBe(true);
         expect(accepts(exact + 'a')).toBe(false);
         expect(accepts('\\'.repeat(1_048_576))).toBe(false);
+        expect(accepts('a'.repeat(2 * 1024 * 1024 - 2))).toBe(true);
+        expect(accepts('a'.repeat(2 * 1024 * 1024 + 1))).toBe(false);
         expect(accepts({ a: exact })).toBe(false);
         expect(accepts(new Array<number>(10_000).fill(0))).toBe(true);
         expect(accepts(new Array<number>(10_001).fill(0))).toBe(false);
