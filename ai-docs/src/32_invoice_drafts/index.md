@@ -27,9 +27,10 @@ These are bounded engineering/storage limits, not financial approval or tax rule
 Keep identities and invocation inputs detached; policy gets disposable views,
 with live reauthorization before/after SQL contention. Refuse canonical identity
 mismatch instead of switching captured tenant providers. The protected execution
-seam is unchanged; this is not a global host/caller/replay fix. Successful shared
-replays still use existing host admission without rerunning handler Resource
-checks. Recover lost acknowledgement using original key/input; changed retries
+seam is unchanged; this is not a global host/caller fix. Successful shared
+replays do not rerun the handler, but the host repeats every Resource check the
+original handler passed (EVE-300), so withdrawn Resource access denies replay
+with `resource-denied`. Recover lost acknowledgement using original key/input; changed retries
 conflict, stable stored receipts are distinct from fresh attempt audit receipts.
 
 No statutory issue/send/approval/number/PDF/legal snapshot/hold, provider or sandbox
