@@ -15,13 +15,13 @@
             }
         },
         "test": {
-            "cache": false,
+            "cache": true,
             "dependsOn": ["cluster-conformance", "module-run-conformance"],
             "inputs": ["...", "migrations", "postgresFixture"]
         },
         "module-run-conformance": {
             "executor": "nx:run-commands",
-            "cache": false,
+            "cache": true,
             "dependsOn": ["build", "^build"],
             "inputs": ["default", "^default", "migrations", "postgresFixture"],
             "options": {
@@ -30,7 +30,7 @@
         },
         "cluster-conformance": {
             "executor": "nx:run-commands",
-            "cache": false,
+            "cache": true,
             "dependsOn": ["build", "^build"],
             "inputs": ["default", "^default", "migrations", "postgresFixture"],
             "options": {

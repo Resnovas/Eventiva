@@ -295,6 +295,34 @@ await test('CI runs every verification gate in a job the application check requi
     );
 });
 
+/**
+ * Jonathan allowed the database suites to replay from the cache (EVE-412, 2026-12-15) only while the
+ * database is prepared identically each time. So every cacheable target a suite's test runs must hash
+ * the migrations and the fixture definition, and the fixture must pin its image by digest.
+ */
+await test('cached database targets hash the migrations and the digest-pinned fixture', /** Guard the resolved Nx configuration, not the raw project files. */ () => {
+    const fixture = readFileSync(new URL('../../.github/actions/postgres/action.yml', import.meta.url), 'utf8');
+    assert.match(fixture, /docker\.io\/library\/postgres:[\w.-]+@sha256:[0-9a-f]{64}/, 'The fixture image is pinned by digest.');
+    assert.deepEqual(nx.namedInputs.postgresFixture, ['{workspaceRoot}/.github/actions/postgres/action.yml']);
+    for (const project of databaseSuites) {
+        const { targets } = JSON.parse(
+            execFileSync(process.execPath, ['node_modules/nx/dist/bin/nx.js', 'show', 'project', project, '--json'], {
+                cwd: resolve(import.meta.dirname, '../..'),
+                encoding: 'utf8',
+                env: { ...process.env, NX_DAEMON: 'false', NX_NO_CLOUD: 'true', NX_TUI: 'false' },
+            })
+        );
+        const names = ['test'];
+        for (const dep of targets.test.dependsOn ?? []) if (typeof dep === 'string' && !dep.startsWith('^')) names.push(dep);
+        for (const name of names) {
+            const target = targets[name];
+            if (target.cache !== true) continue;
+            for (const input of ['migrations', 'postgresFixture'])
+                assert.ok(target.inputs.includes(input), `${project}:${name} is cached, so it must hash ${input}.`);
+        }
+    }
+});
+
 await test('CI fails Node deprecations and preserves application warning logs', /** Exercise the flag inherited by child processes in both workflows. */ async () => {
     const options = workflow('workflows/ci.yml').env.NODE_OPTIONS;
     const house = workflow('workflows/smartcloud.yml').jobs['house-check'];
