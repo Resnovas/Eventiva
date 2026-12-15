@@ -16,7 +16,9 @@
 # pushes also run it in the static job.
 # Nx Cloud holds the remote cache. The read-write token lives only in the
 # nx-cloud-write environment, which smartcloud restricts to main, and only the
-# static and test jobs of a push to main select it. Every other run gets the
+# static and test jobs of a push to main select it; the Nx Cloud Workers that
+# run the static job's build, lint and typecheck (EVE-412) write with the
+# static job's token, as Jonathan approved on 2026-12-14. Every other run gets the
 # read-only repository token, or no cloud at all when it has none (forks), so
 # PR code never publishes to a cache a trusted run restores (EVE-299). No EAS,
 # no deployment and no PostHog ingestion.
@@ -101,6 +103,11 @@ jobs:
             NX_SKIP_NX_CACHE: ${{ github.event_name == 'merge_group' }}
             NX_CLOUD_ACCESS_TOKEN: ${{ secrets.NX_CLOUD_ACCESS_TOKEN }}
             NX_NO_CLOUD: ${{ secrets.NX_CLOUD_ACCESS_TOKEN == '' }}
+            # The static job's own Nx Cloud run. Every job of a workflow run otherwise shares one,
+            # and whichever job reaches Nx Cloud first fixes its settings, so another job could
+            # start it without Workers. Nx forwards NX_* variables to Workers itself.
+            NX_CI_EXECUTION_ID: ${{ github.run_id }}-${{ github.run_attempt }}-static
+            NX_CLOUD_CONTINUOUS_ASSIGNMENT: 'true'
         steps:
             # A push runs the root check below, whose documentation ratchet needs full history.
             - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -109,6 +116,15 @@ jobs:
                   fetch-depth: ${{ github.event_name == 'push' && '0' || '2' }}
 
             - uses: ./.github/actions/setup
+
+            # Nx Cloud Workers (EVE-412, .nx/workflows/) run build, lint and typecheck; every other
+            # step stays here. It runs before any other Nx command, which would fix the run's settings
+            # first. A fork has no token, so it runs every task here. NODE_OPTIONS is a hash input and
+            # must reach the Workers; nothing else does. Workers stop once lint and typecheck finish,
+            # or when this job ends, fails or is cancelled.
+            - name: Start Nx Cloud Workers
+              if: env.NX_NO_CLOUD != 'true'
+              run: pnpm exec nx start-ci-run --distribute-on=.nx/workflows/distribution-config.yaml --stop-workers-after=build,lint,typecheck --with-env-vars=NODE_OPTIONS
 
             # house check runs this on every event, but smartcloud cancels an in-progress push
             # run when main moves again, which would let the next push trust an unchecked base.
@@ -352,7 +368,15 @@ jobs:
 
             - uses: ./.github/actions/setup
 
-            - name: Propose fixes for failed tasks
+            # The static job runs its own Nx Cloud run on Workers; the other jobs share the default one.
+            - name: Propose fixes for failed static tasks
+              if: needs.static.result == 'failure'
+              env:
+                  NX_CI_EXECUTION_ID: ${{ github.run_id }}-${{ github.run_attempt }}-static
+              run: pnpm exec nx fix-ci
+
+            - name: Propose fixes for failed test and smoke tasks
+              if: always() && (needs.test.result == 'failure' || needs.smoke.result == 'failure')
               run: pnpm exec nx fix-ci
 
     # The required context. It runs even when a job above fails or is cancelled,

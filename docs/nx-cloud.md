@@ -14,7 +14,7 @@ Nx Cloud picks the first credential it finds:
 
 ## Who writes to the shared cache
 
-Only CI writes: the static and test jobs of a push to `main`, with the token in the `nx-cloud-write` environment. Jonathan decided this on 2026-11-29. Machines set up by this guide (workstations, T3 worktrees, agent sandboxes and Amp orbs) only read, and so do pull requests when they are authenticated. Pull requests (Dependabot's included) and the merge queue use `read-only` tokens, and the merge queue also skips the cache. A fork pull request has no token, so CI sets `NX_NO_CLOUD=true` and the run uses no remote cache. A clone with no login or token gets the **Default access level**, `none`. Every machine still keeps its own local cache.
+Only CI writes: the static and test jobs of a push to `main`, with the token in the `nx-cloud-write` environment. Jonathan decided this on 2026-11-29. The Nx Cloud Workers that run the static job's build, lint and typecheck write with that job's token; Jonathan approved this on 2026-12-14 because the repository still decides who writes ([CI Workers](#ci-workers-eve-412)). Machines set up by this guide (workstations, T3 worktrees, agent sandboxes and Amp orbs) only read, and so do pull requests when they are authenticated. Pull requests (Dependabot's included) and the merge queue use `read-only` tokens, and the merge queue also skips the cache. A fork pull request has no token, so CI sets `NX_NO_CLOUD=true` and the run uses no remote cache. A clone with no login or token gets the **Default access level**, `none`. Every machine still keeps its own local cache.
 
 Machines do not write because a cache hit replays a task without running it, and the task hash cannot see every piece of machine state. The clearest case here is the `prepare` script, `effect-language-service patch`, which patches the installed TypeScript. A machine installed with `--ignore-scripts`, as the house check does, typechecks with unpatched TypeScript and misses the Effect diagnostics. That typecheck still has the same hash, so if that machine could write, CI would replay its pass. The package `build` and `typecheck` targets also do not hash the Node version (see [your workstation](#your-workstation)). Keeping writes in CI also keeps the `ci.yml` header's rule that pull-request code never publishes to a cache a trusted run restores.
 
@@ -58,7 +58,60 @@ Orbs are short-lived and cannot keep a login, so they use a token.
 
 ### CI
 
-EVE-395 wired the workflow ([CI scope](foundation.md#ci-scope-eve-395)): the `read-only` repository token for pull requests, the merge queue and manual runs, the Dependabot secret for Dependabot pull requests, and on a push to `main` the `nx-cloud-write` environment token for the static and test jobs. Its `self-healing` job runs `nx fix-ci` on a failed pull request. This change edits no workflow.
+EVE-395 wired the workflow ([CI scope](foundation.md#ci-scope-eve-395)): the `read-only` repository token for pull requests, the merge queue and manual runs, the Dependabot secret for Dependabot pull requests, and on a push to `main` the `nx-cloud-write` environment token for the static and test jobs. Its `self-healing` job runs `nx fix-ci` on a failed pull request. EVE-412 moved the static job's distributable tasks onto Nx Cloud Workers, described next.
+
+## CI Workers (EVE-412)
+
+The static job of `.github/workflows/ci.yml` runs `nx start-ci-run` right after installing, and Nx Cloud Workers then run its `build`, `lint` and `typecheck` tasks. Every other step and job stays on the GitHub runner. The job keeps its own Nx Cloud run (`NX_CI_EXECUTION_ID` ends in `-static`), because the first job to reach Nx Cloud fixes a run's settings, and every job of a workflow run otherwise shares one. `.nx/workflows/agents.yaml` holds the launch template and `.nx/workflows/distribution-config.yaml` sets 1, 2 or 3 Workers by change size. A pull request that changes either file runs the full pipeline.
+
+### What runs where
+
+| Work                                                                                                                                   | Where         | Why                                                                                                                                                    |
+| -------------------------------------------------------------------------------------------------------------------------------------- | ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| scope: checkout, migration policy, security scan, classification                                                                       | GitHub runner | Coordinator work; no Nx tasks.                                                                                                                         |
+| static: `nx run-many -t build`, then `lint typecheck`                                                                                  | Workers       | Cacheable Nx tasks. Typecheck depends on build in the task graph, and lint passes with no build outputs, so the graph models the order.                |
+| static: push root check, timing benchmark, `nx sync:check`, `nx format:check`, task selection, boundaries, regressions, registry check | GitHub runner | Not Nx tasks. The boundary checks read the build outputs Nx returns to the job. The benchmark is a CPU-timing ratio and runs before any task starts.   |
+| test groups (storage, runtime, contracts, resources, server)                                                                           | GitHub runner | Each needs the PostgreSQL fixture. Standard Workers have no Docker without a paid add-on, and the EVE-299 fixture approval covers GitHub runners only. |
+| test (other)                                                                                                                           | GitHub runner | The telemetry suites have timing budgets, so `--parallel=1` is a real global serialization, not a concurrency limit.                                   |
+| smoke                                                                                                                                  | GitHub runner | Runs uncached with Chromium, and Workers need cacheable tasks.                                                                                         |
+| features                                                                                                                               | GitHub runner | Owner-approved evidence run: PostgreSQL, `NX_NO_CLOUD=true` and an artifact upload.                                                                    |
+| self-healing, application check                                                                                                        | GitHub runner | Status and reporting.                                                                                                                                  |
+
+`nx.json`'s `"parallel": 2` now applies per Worker. No assignment rules are set.
+
+### Worker toolchain
+
+- [x] Image `ubuntu22.04-node24.14-v1` on `docker_linux_amd64/large` (4 vCPU, 8 GB).
+- [x] Node 24.22.3 from `.nvmrc`, installed by the `install-node` step.
+- [x] pnpm 12.18.0 from `packageManager`, activated with Corepack. The step fails when Node or pnpm differ from the repository.
+- [x] `pnpm install --frozen-lockfile` with scripts, so `prepare` patches TypeScript for the Effect diagnostics, as in `.github/actions/setup`.
+- [x] Only the pnpm store is cached, keyed on `pnpm-lock.yaml` with `main` as the fallback branch. pnpm checks each package against the lockfile's hashes, and node_modules is never cached, so pull request code cannot seed what main restores.
+- [x] Every shared step is pinned to the `nrwl/nx-cloud-workflows` v6.1.1 commit `5655c2bc5ccb62a86fdb036daa9db961720e1bc9`.
+- No Chromium, PostgreSQL or Docker: no distributed task needs them.
+
+### Environment and secrets
+
+- [x] `NX_CLOUD_ACCESS_TOKEN` and other `NX_*` variables reach Workers through Nx itself. On a push to `main` that is the `nx-cloud-write` token, which Jonathan approved on 2026-12-14; everywhere else it is the `read-only` token.
+- [x] `NODE_OPTIONS` (`--throw-deprecation`) is forwarded with `--with-env-vars`, because `sharedGlobals` hashes it and tasks must run with it.
+- [x] `NX_CLOUD_CONTINUOUS_ASSIGNMENT=true` is set on the static job.
+- [x] Nothing else is forwarded: no `auto`, no `GITHUB_*` or other CI platform identifiers, no other secrets.
+- [x] A fork has no token, so `NX_NO_CLOUD=true` skips the start step and the static job runs every task itself.
+
+### Shutdown
+
+`--stop-workers-after=build,lint,typecheck` lists every target the static job distributes, so Workers stop once its lint and typecheck command has been requested and finishes. Nx Cloud also ends the run when the job ends, fails or is cancelled, and `--stop-workers-on-failure` defaults to on. Each command waits for its tasks, so the run needs no `--require-explicit-completion` or `complete-ci-run`.
+
+### Validation
+
+Done locally: the workflow, launch template and distribution file parse; `tools/verification/pipeline.test.mjs` checks the start step comes before any other Nx command, forwards only `NODE_OPTIONS`, stops after the three targets and keeps its own run; it also checks the image, the commit pins and the frozen install, and fails when a step is unpinned or `auto` is forwarded. `ci-scope.test.mjs` checks that `.nx/workflows/` forces a full run.
+
+Still needed, from a trial CI run on the pull request:
+
+- [ ] Workers start, install and run build, lint and typecheck, and the boundary checks see the returned build outputs.
+- [ ] The merge-queue run, which skips the cache, still gets build outputs back. If it does not, keep the merge queue on the GitHub runner.
+- [ ] Self-healing reads the `-static` run on a failed pull request.
+- [ ] `nx-cloud validate --workflow-file=.nx/workflows/agents.yaml` passes in CI once the file is committed.
+- [ ] Credit use stays inside the 50,000 monthly credits. A large Worker costs 20 credits a minute, so three Workers for ten minutes cost 600. December used 20,844 by the 14th.
 
 ## Show a cache hit
 

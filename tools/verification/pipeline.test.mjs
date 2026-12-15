@@ -295,6 +295,92 @@ await test('CI runs every verification gate in a job the application check requi
     );
 });
 
+/**
+ * EVE-412 moves only the static job's build, lint and typecheck onto Nx Cloud Workers. The Workers run
+ * must start before any other Nx command, own its Nx Cloud run, forward only the hash-relevant
+ * NODE_OPTIONS, and stop after the targets it runs; Workers use the pinned image and steps.
+ */
+await test('Nx Cloud Workers run only the static job, in their own run, on a pinned template', /** Guard the parsed workflow and launch template, never a text match a comment could satisfy. */ () => {
+    const { jobs } = workflow('workflows/ci.yml');
+    const start = jobs.static.steps.findIndex(
+        /**
+         * Find the Workers start.
+         *
+         * @param {object} step - One parsed step.
+         * @returns {boolean} Whether it starts the Nx Cloud run.
+         */
+        (step) => /nx start-ci-run/.test(step.run ?? '')
+    );
+    assert.ok(start > 0, 'static starts a Workers run.');
+    const step = jobs.static.steps[start];
+    assert.equal(step.if, "env.NX_NO_CLOUD != 'true'", 'A fork without a token runs every task on the runner.');
+    for (const flag of [
+        '--distribute-on=.nx/workflows/distribution-config.yaml',
+        '--stop-workers-after=build,lint,typecheck',
+        '--with-env-vars=NODE_OPTIONS',
+    ])
+        assert.ok(step.run.split(' ').includes(flag), flag);
+    assert.doesNotMatch(step.run, /auto|GITHUB_/, 'Forward only what tasks hash, never CI platform identifiers.');
+    for (const earlier of jobs.static.steps.slice(0, start))
+        assert.doesNotMatch(earlier.run ?? '', /\bnx\b/, 'No Nx command may reach Nx Cloud before the Workers run starts.');
+    assert.equal(jobs.static.env.NX_CLOUD_CONTINUOUS_ASSIGNMENT, 'true');
+    assert.equal(jobs.static.env.NX_CI_EXECUTION_ID, '${{ github.run_id }}-${{ github.run_attempt }}-static');
+    for (const [name, job] of Object.entries(jobs)) {
+        if (name === 'static' || name === 'self-healing') continue;
+        assert.equal(job.env?.NX_CI_EXECUTION_ID, undefined, `${name} keeps the shared run, never the Workers run.`);
+        assert.doesNotMatch(runs(job), /start-ci-run/, `${name} stays on the GitHub runner.`);
+    }
+    assert.ok(
+        jobs['self-healing'].steps.some(
+            /**
+             * Find the static run's self-healing.
+             *
+             * @param {object} candidate - One parsed step.
+             * @returns {boolean} Whether it proposes fixes for the Workers run.
+             */
+            (candidate) => candidate.run === 'pnpm exec nx fix-ci' && candidate.env?.NX_CI_EXECUTION_ID === jobs.static.env.NX_CI_EXECUTION_ID
+        ),
+        "Self-healing reads the static job's own run."
+    );
+});
+
+/**
+ * Parse one Nx Cloud Workers file under `.nx/workflows/`.
+ *
+ * @param {string} file - A file name in that directory.
+ * @returns {object} The parsed document.
+ */
+const workersFile = (file) => {
+    const { parse } = createRequire(import.meta.resolve('nx/package.json'))('yaml');
+    return parse(readFileSync(new URL(`../../.nx/workflows/${file}`, import.meta.url), 'utf8'));
+};
+
+/**
+ * Assert one launch template uses the agreed image, commit-pinned steps and a scripted frozen install.
+ *
+ * @param {string} name - The key in `launch-templates` that Workers counts refer to.
+ * @param {{ image: string, 'init-steps': Array<{ name?: string, uses?: string, script?: string, inputs?: { paths?: string } }> }} template - The parsed template.
+ * @returns {void} Nothing; a mismatch fails the assertion.
+ */
+const assertLaunchTemplate = (name, template) => {
+    assert.equal(template.image, 'ubuntu22.04-node24.14-v1', name);
+    let scripts = '';
+    for (const step of template['init-steps']) {
+        if (step.uses) assert.match(step.uses, /^nrwl\/nx-cloud-workflows\/[0-9a-f]{40}\//, `${name}: pin ${step.name} to a commit.`);
+        assert.doesNotMatch(JSON.stringify(step.inputs ?? {}), /node_modules/, `${name}: pull request code never seeds a node_modules cache.`);
+        scripts += `${step.script ?? ''}\n`;
+    }
+    assert.match(scripts, /pnpm install --frozen-lockfile/, `${name} installs with scripts, so TypeScript carries the Effect patch.`);
+    assert.doesNotMatch(scripts, /--ignore-scripts/, name);
+};
+
+await test('every Workers count names a pinned launch template', /** Guard the parsed Workers files the static job distributes on. */ () => {
+    const templates = workersFile('agents.yaml')['launch-templates'];
+    for (const count of Object.values(workersFile('distribution-config.yaml')['distribute-on']))
+        assert.ok(count.split(' ')[1] in templates, `${count} names a defined template.`);
+    for (const [name, template] of Object.entries(templates)) assertLaunchTemplate(name, template);
+});
+
 await test('CI fails Node deprecations and preserves application warning logs', /** Exercise the flag inherited by child processes in both workflows. */ async () => {
     const options = workflow('workflows/ci.yml').env.NODE_OPTIONS;
     const house = workflow('workflows/smartcloud.yml').jobs['house-check'];
