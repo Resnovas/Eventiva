@@ -109,8 +109,11 @@ type FencingControls = Effect.Effect.Success<typeof fencingControls>;
 /** Compose real A1 storage around a synthetic handler with observable domain/history/outbox effects. */
 const fencedHost = (store: Storage['Type'], c: FencingControls) =>
     Effect.gen(
-        /** Host and durable owner close over exactly the same Storage service. */ function* () {
-            // Independent owners share the physical database, not host services or transaction context.
+        /**
+         * Host and durable owner close over exactly the same Storage service.
+         *
+         * Independent owners share the physical database, not host services or transaction context.
+         */ function* () {
             const { revoked, hold, entered, release, fail } = c;
             const services = Layer.mergeAll(
                 FlagsSafeDefaults,
@@ -186,8 +189,13 @@ const fencedHost = (store: Storage['Type'], c: FencingControls) =>
                             value,
                         }) =>
                             Effect.gen(
-                                /** All successful evidence must roll back together when either ownership or execution fails. */ function* () {
-                                    // Fail only after domain/history/outbox work, making partial rollback visible to the independent observer.
+                                /**
+                                 * All successful evidence must roll back together when either ownership or execution
+                                 * fails.
+                                 *
+                                 * Fail only after domain/history/outbox work, making partial rollback visible to the
+                                 * independent observer.
+                                 */ function* () {
                                     yield* store.create({
                                         id: recordId,
                                         state: 'pending',
@@ -269,8 +277,11 @@ const fixture = (dialect: Dialect) =>
             } else {
                 const directory = yield* Effect.acquireRelease(
                     Effect.sync(
-                        /** Keep disposable files under the orb backup tree, not shared temporary storage. */ () => {
-                            // Each independent SQLite connection must address this same uniquely owned file.
+                        /**
+                         * Keep disposable files under the orb backup tree, not shared temporary storage.
+                         *
+                         * Each independent SQLite connection must address this same uniquely owned file.
+                         */ () => {
                             mkdirSync('.amp/in/orb-backup', { recursive: true });
                             return mkdtempSync('.amp/in/orb-backup/fencing-');
                         }
@@ -359,8 +370,12 @@ const registerStaleOwnerCases = (dialect: Dialect): void => {
         `rejects stale writes/replay/output and preserves atomic rollback on ${dialect}`,
         /** Exercise observable public host and persistence contracts with independent owners. */ () =>
             Effect.gen(
-                /** Ownership transfer is committed before the surviving old owner is released to invoke. */ function* () {
-                    // Use exactly the original input for stale replay, otherwise input-conflict could conceal a missing epoch check.
+                /**
+                 * Ownership transfer is committed before the surviving old owner is released to invoke.
+                 *
+                 * Use exactly the original input for stale replay, otherwise input-conflict could conceal a missing
+                 * epoch check.
+                 */ function* () {
                     const f = yield* fixture(dialect);
                     yield* f.first.acceptRun(tenant, runId, { definition: 'old' }, f.snapshot);
                     const old = yield* f.first.claimRun(tenant, runId, 0, 'old-incarnation');
@@ -474,7 +489,13 @@ const registerTakeoverCases = (dialect: Dialect): void => {
         `orders transactions before takeover and preserves immutable acceptance on ${dialect}`,
         /** Distinguish a committed takeover from merely attempting to acquire its lock. */ () =>
             Effect.gen(
-                /** The owner transaction starts first and holds the fence until all business evidence commits. */ function* () {
+                /**
+                 * The owner transaction starts first and holds the fence until all business evidence commits.
+                 *
+                 * The synchronous SQLite driver refuses a competing BEGIN IMMEDIATE; failure is not a takeover.
+                 * Derive synthetic incompatible history after the real head so adding a valid migration cannot collide
+                 * here.
+                 */ function* () {
                     const f = yield* fixture(dialect);
                     yield* f.first.acceptRun(tenant, runId, { exact: 31 }, f.snapshot);
                     const old = yield* f.first.claimRun(tenant, runId, 0, 'first');
@@ -490,7 +511,6 @@ const registerTakeoverCases = (dialect: Dialect): void => {
                         expect(yield* result.result).toBe(40);
                         expect((yield* Fiber.join(transfer)).epoch).toBe(2);
                     } else {
-                        // The synchronous SQLite driver refuses a competing BEGIN IMMEDIATE; failure is not a takeover.
                         const transfer = yield* Effect.either(f.second.claimRun(tenant, runId, 1, 'second'));
                         expect(Either.isLeft(transfer)).toBe(true);
                         yield* Deferred.succeed(f.release, undefined);
@@ -511,7 +531,6 @@ const registerTakeoverCases = (dialect: Dialect): void => {
                         )
                     ).toBe(true);
                     expect(yield* f.second.getRun(tenant, id(8))).toBeUndefined();
-                    // Derive synthetic incompatible history after the real head so adding a valid migration cannot collide here.
                     const [latest] = yield* f.b<{
                         name: string;
                     }>`SELECT name FROM storage_migration ORDER BY name DESC LIMIT 1`;
@@ -534,8 +553,11 @@ const registerTakeoverCases = (dialect: Dialect): void => {
 
 describe(
     'tenant-local authoritative run fences',
-    /** Test both real engines; missing PostgreSQL must fail, never skip. */ () => {
-        // Run the same observable contract against actual drivers, not an in-memory transaction simulation.
+    /**
+     * Test both real engines; missing PostgreSQL must fail, never skip.
+     *
+     * Run the same observable contract against actual drivers, not an in-memory transaction simulation.
+     */ () => {
         for (const dialect of ['sqlite', 'postgres'] as const) {
             registerStaleOwnerCases(dialect);
             registerTakeoverCases(dialect);

@@ -72,8 +72,11 @@ it.scoped(
     'product dispatch rechecks live policy while incompatible provider discovery fails closed',
     /** This isolated host fixture proves the new specifications' policy metadata, not stock or persistence. */ () =>
         Effect.gen(
-            /** Vary independent policy controls against the same registered inventory and wire entry point. */ function* () {
-                // Rebuilding the host after each revocation would hide cached-authority defects.
+            /**
+             * Vary independent policy controls against the same registered inventory and wire entry point.
+             *
+             * Rebuilding the host after each revocation would hide cached-authority defects.
+             */ function* () {
                 const fixture = yield* makeTestOnlyHarness(caller);
                 const enabled = yield* Ref.make<boolean | null>(null);
                 const permissions = yield* Ref.make<ReadonlySet<string>>(new Set(['inventory.catalogue.read']));
@@ -116,8 +119,12 @@ it.scoped(
                         ),
                 });
                 yield* Effect.gen(
-                    /** Synthetic handlers isolate authorization; real tenant-storage cases are a separate acceptance layer. */ function* () {
-                        // Missing flag configuration is the first refusal control, before any explicit test enablement.
+                    /**
+                     * Synthetic handlers isolate authorization; real tenant-storage cases are a separate acceptance
+                     * layer.
+                     *
+                     * Missing flag configuration is the first refusal control, before any explicit test enablement.
+                     */ function* () {
                         const host = yield* ActionHost;
                         const inventory = yield* ActionInventory;
                         const module = {
@@ -206,8 +213,13 @@ it.scoped(
 /** Bind only disposable loopback PostgreSQL or isolated file-backed SQLite; never accept a production test target. */
 const database = (dialect: Dialect) =>
     Effect.gen(
-        /** Keep a fresh database for each tenant; SQL's persisted tenant binding is intentionally one tenant per database. */ function* () {
-            // Database creation/drop is allowed only for a disposable loopback fixture, never a configured external service.
+        /**
+         * Keep a fresh database for each tenant; SQL's persisted tenant binding is intentionally one tenant per
+         * database.
+         *
+         * Database creation/drop is allowed only for a disposable loopback fixture, never a configured external
+         * service.
+         */ function* () {
             /** Read the same existing configuration boundary as storage conformance tests. */
             const pg = (url: string) =>
                 client.pipe(
@@ -300,8 +312,11 @@ const productAuthority = ({ permitted }: ProductControls) =>
         /** A policy observer must not be able to rewrite the handler's private input by retaining its target. */
         check: (_who, _action, target) =>
             Effect.sync(
-                /** Simulate a mutating adapter only for an independently asserted canary. */ () => {
-                    // This catches nested handler aliases even if the common host isolates its earlier policy checks.
+                /**
+                 * Simulate a mutating adapter only for an independently asserted canary.
+                 *
+                 * This catches nested handler aliases even if the common host isolates its earlier policy checks.
+                 */ () => {
                     if (Schema.is(CreateProduct.input)(target) && target.product.sku === 'ISOLATED')
                         Reflect.set(target.product, 'sku', 'MUTATED');
                 }
@@ -390,8 +405,12 @@ const faultingProvider = (
                 Effect.tap(
                     /** Force two first-guard reads to see absence before either PostgreSQL transaction initializes it. */ () =>
                         Effect.gen(
-                            /** Coordinate only the racing PostgreSQL guard reads. */ function* () {
-                                // Coordinate absent reads explicitly; a timer-dependent race could miss unsafe initialization.
+                            /**
+                             * Coordinate only the racing PostgreSQL guard reads.
+                             *
+                             * Coordinate absent reads explicitly; a timer-dependent race could miss unsafe
+                             * initialization.
+                             */ function* () {
                                 if (!race || resource !== declarations.guard.id) return;
                                 yield* raceGuardRead(c);
                             }
@@ -401,8 +420,11 @@ const faultingProvider = (
         /** Write real retained state before optional synthetic post-write failure. */
         write: (resource, key, revision, value) =>
             Effect.gen(
-                /** Inject only at the provider port; all successful writes and transaction rollback remain real SQL. */ function* () {
-                    // Retry faults precede CAS; rollback faults follow actual product/history writes.
+                /**
+                 * Inject only at the provider port; all successful writes and transaction rollback remain real SQL.
+                 *
+                 * Retry faults precede CAS; rollback faults follow actual product/history writes.
+                 */ function* () {
                     const mode = yield* Ref.get(c.fault);
                     if (resource.id === declarations.guard.id) yield* beforeGuardWrite(c, mode);
                     const written = yield* base.driver.write(resource, key, revision, value);
@@ -460,8 +482,11 @@ type ProductEnv = ReturnType<typeof productEnv>;
  */
 const productHost = (env: ProductEnv, sql: typeof SqlClient.SqlClient.Service, who = caller, inject = false) =>
     Effect.gen(
-        /** Install the exact same product definitions in each synthetic tenant's private database. */ function* () {
-            // Independent hosts share durable state, not an in-memory product map or runtime lock.
+        /**
+         * Install the exact same product definitions in each synthetic tenant's private database.
+         *
+         * Independent hosts share durable state, not an in-memory product map or runtime lock.
+         */ function* () {
             const { dialect, declarations, definitions, c, flags, authority } = env;
             yield* migrateResources(dialect, who.tenant, definitions, {
                 kind: 'additive',
@@ -533,8 +558,11 @@ const fields = {
  */
 const productSetup = (dialect: Dialect) =>
     Effect.gen(
-        /** Build fresh controls and two independently registered hosts over one database. */ function* () {
-            // Fault controls live outside SQL rollback so a revoked grant stays revoked when an attempt retries.
+        /**
+         * Build fresh controls and two independently registered hosts over one database.
+         *
+         * Fault controls live outside SQL rollback so a revoked grant stays revoked when an attempt retries.
+         */ function* () {
             const db = yield* database(dialect);
             const declarations = yield* productResources;
             const c = yield* productControls;

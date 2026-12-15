@@ -47,12 +47,15 @@ it.scoped(
     'default approval lookup denies a fixture-valid opaque id while a supplied test provider permits replay',
     /** Compare the real unavailable provider with an explicitly volatile accepting control through public host execution. */ () =>
         Effect.gen(
-            /** Isolate approval availability from otherwise identical identity, policy, handler and audit fixtures. */ function* () {
+            /**
+             * Isolate approval availability from otherwise identical identity, policy, handler and audit fixtures.
+             *
+             * The same id has valid fixture evidence in both cases. Only the selected lookup service changes.
+             */ function* () {
                 const unavailable = yield* Approvals.pipe(Effect.provide(FailClosed));
                 for (const accepting of [false, true]) {
                     const h = yield* makeTestOnlyHarness(human);
                     const calls = yield* Ref.make(0);
-                    // The same id has valid fixture evidence in both cases. Only the selected lookup service changes.
                     yield* Ref.set(
                         h.approvals,
                         new Map([

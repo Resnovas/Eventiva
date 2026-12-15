@@ -52,12 +52,20 @@ const registerDispatchCases = (): void => {
         'a registered surface reaches the canonical inventory and its authorized dispatch',
         /** Install the test-only identity and invocation harness. */ () =>
             Effect.gen(
-                /** Compare one registered action's discovery metadata with its actual dispatch. */ function* () {
-                    // Both discovery and dispatch receive one host fixture, preventing a metadata-only stand-in from proving parity.
+                /**
+                 * Compare one registered action's discovery metadata with its actual dispatch.
+                 *
+                 * Both discovery and dispatch receive one host fixture, preventing a metadata-only stand-in from
+                 * proving parity.
+                 */ function* () {
                     const fixture = yield* makeTestOnlyHarness(shellCaller);
                     yield* Effect.gen(
-                        /** Verify discovery and invocation share the canonical registration. */ function* () {
-                            // Validate the advertised surface before dispatch so discoverability alone cannot satisfy parity.
+                        /**
+                         * Verify discovery and invocation share the canonical registration.
+                         *
+                         * Validate the advertised surface before dispatch so discoverability alone cannot satisfy
+                         * parity.
+                         */ function* () {
                             const host = yield* ActionHost;
                             const inventory = yield* ActionInventory;
                             const module = {
@@ -118,8 +126,11 @@ const registerDispatchCases = (): void => {
         'never executes a disposed registration after waiting for Integrity',
         /** Pause invocation at Integrity while its registration is disposed. */ () =>
             Effect.gen(
-                /** Establish deterministic disposal ordering without timers. */ function* () {
-                    // Hold execution before Integrity releases admission, allowing registration disposal to win the race.
+                /**
+                 * Establish deterministic disposal ordering without timers.
+                 *
+                 * Hold execution before Integrity releases admission, allowing registration disposal to win the race.
+                 */ function* () {
                     const fixture = yield* makeTestOnlyHarness(shellCaller);
                     const waiting = yield* Deferred.make<void>();
                     const resume = yield* Deferred.make<void>();
@@ -128,8 +139,12 @@ const registerDispatchCases = (): void => {
                         Deferred.succeed(waiting, undefined).pipe(Effect.zipRight(Deferred.await(resume)))
                     );
                     yield* Effect.gen(
-                        /** Verify resumed execution rechecks registration before staging a write. */ function* () {
-                            // Keep registration in a separate scope so closing it does not itself interrupt the pending invocation.
+                        /**
+                         * Verify resumed execution rechecks registration before staging a write.
+                         *
+                         * Keep registration in a separate scope so closing it does not itself interrupt the pending
+                         * invocation.
+                         */ function* () {
                             const host = yield* ActionHost;
                             const registration = yield* Scope.make();
                             const Write = define('parity.write', {
@@ -187,8 +202,12 @@ const registerDiscoveryCases = (): void => {
         'discovery uses live authorization and flags and follows scoped module disposal',
         /** Exercise independent live discovery gates and registration lifetime. */ () =>
             Effect.gen(
-                /** Build independently mutable policy and flag controls for inventory queries. */ function* () {
-                    // Independent controls detect discovery implementations that consult only one gate or cache their first answer.
+                /**
+                 * Build independently mutable policy and flag controls for inventory queries.
+                 *
+                 * Independent controls detect discovery implementations that consult only one gate or cache their first
+                 * answer.
+                 */ function* () {
                     const fixture = yield* makeTestOnlyHarness(shellCaller);
                     const allowed = yield* Ref.make(true);
                     const enabled = yield* Ref.make(true);
@@ -228,14 +247,23 @@ const registerDiscoveryCases = (): void => {
                             ),
                     });
                     yield* Effect.gen(
-                        /** Verify disposal and identity revocation remain visible outside registration scope. */ function* () {
-                            // Query after registration scope exit to distinguish disposed metadata from temporarily hidden actions.
+                        /**
+                         * Verify disposal and identity revocation remain visible outside registration scope.
+                         *
+                         * Query after registration scope exit to distinguish disposed metadata from temporarily hidden
+                         * actions.
+                         */ function* () {
                             const host = yield* ActionHost;
                             const inventory = yield* ActionInventory;
                             yield* Effect.scoped(
                                 Effect.gen(
-                                    /** Toggle authorization and flag independently while the optional action remains registered. */ function* () {
-                                        // Restore authorization before disabling the flag so each empty result has exactly one cause.
+                                    /**
+                                     * Toggle authorization and flag independently while the optional action remains
+                                     * registered.
+                                     *
+                                     * Restore authorization before disabling the flag so each empty result has exactly
+                                     * one cause.
+                                     */ function* () {
                                         yield* host.register({
                                             manifest: {
                                                 format: 1,
@@ -290,8 +318,12 @@ const registerDiscoveryCases = (): void => {
         'rejects incompatible metadata and every missing registered surface',
         /** Compare missing and version-incompatible advertised surfaces. */ () =>
             Effect.gen(
-                /** Verify parity validation rejects absence and mismatched versions independently. */ function* () {
-                    // Keep name and permission valid in the second case so version mismatch cannot borrow missing-surface rejection.
+                /**
+                 * Verify parity validation rejects absence and mismatched versions independently.
+                 *
+                 * Keep name and permission valid in the second case so version mismatch cannot borrow missing-surface
+                 * rejection.
+                 */ function* () {
                     const inventory = yield* validateInventory([Status]);
                     const missing = yield* Effect.flip(validateParity(inventory, {}, ['server']));
                     expect(missing._tag).toBe('InventoryParityError');

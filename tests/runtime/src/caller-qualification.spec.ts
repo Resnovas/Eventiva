@@ -53,8 +53,11 @@ const fixture = (
     moduleMode: 'none' | 'benign' | 'conflicting' = 'none'
 ) =>
     Effect.gen(
-        /** Record independent policy and handler observations without supplying Caller through a module-specific bridge. */ function* () {
-            // A readable test digest and volatile transaction isolate this acceptance question from production adapters.
+        /**
+         * Record independent policy and handler observations without supplying Caller through a module-specific bridge.
+         *
+         * A readable test digest and volatile transaction isolate this acceptance question from production adapters.
+         */ function* () {
             const harness = yield* makeTestOnlyHarness(initial);
             const observations = yield* Ref.make<ReadonlyArray<CallerIdentity>>([]);
             const entries = yield* Ref.make(0);
@@ -153,8 +156,13 @@ const fixture = (
                             action,
                             /** Observe ambient Caller without declaring a module-owned Caller dependency or capturing registration identity. */ () =>
                                 Effect.gen(
-                                    /** Count actual work and stage its identity observations under the same test Integrity owner. */ function* () {
-                                        // Optional service lookup is the public Effect mechanism already used by settings' handler boundary.
+                                    /**
+                                     * Count actual work and stage its identity observations under the same test
+                                     * Integrity owner.
+                                     *
+                                     * Optional service lookup is the public Effect mechanism already used by settings'
+                                     * handler boundary.
+                                     */ function* () {
                                         const caller = Option.getOrNull(yield* Effect.serviceOption(Caller));
                                         const module = Option.getOrNull(yield* Effect.serviceOption(ModuleMarker));
                                         const transaction = Option.getOrNull(
@@ -194,17 +202,29 @@ const fixture = (
         }
     );
 
-/** Register the equal and substituted resolution cases for reads and writes. */
+/**
+ * Register the equal and substituted resolution cases for reads and writes.
+ *
+ * Cross reads/mutations with equal/substituted resolution: otherwise skipped handlers or a replay-only path could hide
+ * the split.
+ */
 const registerResolutionCases = (): void => {
-    // Cross reads/mutations with equal/substituted resolution: otherwise skipped handlers or a replay-only path could hide the split.
     for (const sideEffect of ['read', 'write'] as const) {
         for (const substitution of [false, true]) {
             it.scoped(
                 `${sideEffect}: ${substitution ? 'uses resolved canonical identity rather than presented identity' : 'uses invocation identity rather than registration identity'}`,
                 /** Compare successful handler output, policy and persisted evidence through the real executor. */ () =>
                     Effect.gen(
-                        /** Require successful positive controls so a denial or missing service cannot masquerade as identity propagation. */ function* () {
-                            // Current production resolution preserves identity fields; only the substitution branch deliberately violates that equality.
+                        /**
+                         * Require successful positive controls so a denial or missing service cannot masquerade as
+                         * identity propagation.
+                         *
+                         * Current production resolution preserves identity fields; only the substitution branch
+                         * deliberately violates that equality.
+                         * Replay returns historical output, but its new receipt must use the fresh admitted session.
+                         * Vary tenant and principal independently: changing both would not detect a key omitting either
+                         * one.
+                         */ function* () {
                             const canonical = substitution ? resolved : presented;
                             const f = yield* fixture(sideEffect, canonical);
                             const first = yield* f.execute();
@@ -230,7 +250,6 @@ const registerResolutionCases = (): void => {
                                 expect([...state.dedup.keys()]).toEqual([
                                     JSON.stringify([canonical.tenant, canonical.subject, f.action.name, 1, 'same-key']),
                                 ]);
-                                // Replay returns historical output, but its new receipt must use the fresh admitted session.
                                 const refreshed = { ...canonical, session: person('08').session };
                                 yield* Ref.set(f.harness.identity, refreshed);
                                 const refreshedReplay = yield* f.execute(refreshed);
@@ -238,7 +257,6 @@ const registerResolutionCases = (): void => {
                                 expect(refreshedReplay.receipt.caller).toEqual(refreshed);
                                 expect(refreshedReplay.replayed).toBe(true);
                                 expect(yield* Ref.get(f.entries)).toBe(1);
-                                // Vary tenant and principal independently: changing both would not detect a key omitting either one.
                                 for (const other of [
                                     { ...canonical, tenant: person('05').tenant },
                                     { ...canonical, subject: person('05').subject },
@@ -264,10 +282,15 @@ const registerResolutionCases = (): void => {
                 `${sideEffect}: canonical Caller wins with ${moduleMode} once-built module services`,
                 /** Cross module precedence with both executor branches and independent invocation identities. */ () =>
                     Effect.gen(
-                        /** Preserve captured non-Caller services and transaction-local context without rebuilding the module. */ function* () {
+                        /**
+                         * Preserve captured non-Caller services and transaction-local context without rebuilding the
+                         * module.
+                         *
+                         * Distinct new requests must see fresh canonical identity rather than the first invocation's
+                         * closure.
+                         */ function* () {
                             const f = yield* fixture(sideEffect, resolved, moduleMode);
                             const expected = [];
-                            // Distinct new requests must see fresh canonical identity rather than the first invocation's closure.
                             for (const canonical of [resolved, person('06')]) {
                                 yield* Ref.set(f.harness.identity, canonical);
                                 const key = canonical.session;
@@ -305,9 +328,13 @@ const registerSubstitutionCases = (): void => {
         'rolls back canonical module-backed writes when identity changes after the handler',
         /** Contrast denied post-handler authority with recovery and once-only replay on the same public key. */ () =>
             Effect.gen(
-                /** Keep staged domain/history/outbox and successful dedup evidence absent after commit denial. */ function* () {
+                /**
+                 * Keep staged domain/history/outbox and successful dedup evidence absent after commit denial.
+                 *
+                 * Delay the session change until after staging: a preflight denial would not prove transaction
+                 * rollback.
+                 */ function* () {
                     const f = yield* fixture('write', resolved, 'conflicting');
-                    // Delay the session change until after staging: a preflight denial would not prove transaction rollback.
                     yield* Ref.set(
                         f.afterHandler,
                         Ref.set(f.harness.identity, { ...resolved, session: person('07').session })
@@ -351,8 +378,12 @@ const registerSubstitutionCases = (): void => {
         'preserves an already-canonical delegated caller through handler execution and replay',
         /** Supply matching presented/resolved agent identity as the production-compatible delegation control. */ () =>
             Effect.gen(
-                /** Require successful delegated work rather than treating approval rejection as propagation proof. */ function* () {
-                    // The explicit trusted policy permits this routine agent; it is not a production grant or approval-store test.
+                /**
+                 * Require successful delegated work rather than treating approval rejection as propagation proof.
+                 *
+                 * The explicit trusted policy permits this routine agent; it is not a production grant or
+                 * approval-store test.
+                 */ function* () {
                     const f = yield* fixture('write', resolved);
                     const first = yield* f.execute(resolved);
                     const replay = yield* f.execute(resolved);
@@ -372,9 +403,14 @@ const registerSubstitutionCases = (): void => {
             `denies ${field} substitution after Integrity admission wait`,
             /** Change one resolved identity field only after successful preflight, with the handler still unentered. */ () =>
                 Effect.gen(
-                    /** Require the established identity tuple to stay stable across lock waits without silently rerouting work. */ function* () {
+                    /**
+                     * Require the established identity tuple to stay stable across lock waits without silently
+                     * rerouting work.
+                     *
+                     * This deterministic adapter barrier runs after preflight; the normal successful cases above
+                     * validate the same fixture.
+                     */ function* () {
                         const f = yield* fixture('write', presented);
-                        // This deterministic adapter barrier runs after preflight; the normal successful cases above validate the same fixture.
                         const changed: CallerIdentity = { ...presented, [field]: resolved[field] };
                         yield* Ref.set(f.harness.beforeIntegrity, Ref.set(f.harness.identity, changed));
                         const result = yield* f.execute();

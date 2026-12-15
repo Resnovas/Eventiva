@@ -32,8 +32,10 @@ import { Cause, Context, Deferred, Effect, Exit, Fiber, Layer, Option, Ref, Sche
 /** Declare a schema-backed handler failure so encoding can be distinguished from undeclared defects. */
 class LimitReached extends Schema.TaggedError<LimitReached>()('LimitReached', { limit: Schema.Int }) {}
 
-// Input and output use transforming schemas, so a host that skips decoding or
-// encoding returns visibly different values.
+/**
+ * Doubling action whose input and output use transforming schemas, so a host that skips decoding or encoding returns
+ * visibly different values.
+ */
 const Double = define('test.double', {
     version: 1,
     description: 'Double a number.',
@@ -111,8 +113,10 @@ const allowAll = Layer.succeed(Authorizer, {
         Effect.void,
     /** Admit decoded targets in tests that exercise unrelated host behavior. */ check: () => Effect.void,
 });
-// These existing host/lifecycle cases are independent of durable platform adapters.
-// Use the explicitly volatile fixture, never a fallback in ActionHostLive.
+/**
+ * Volatile invocation services for host and lifecycle cases that are independent of durable platform adapters. Use
+ * the explicitly volatile fixture, never a fallback in ActionHostLive.
+ */
 const invocationServices = Layer.merge(
     Layer.unwrapScoped(
         Effect.map(
@@ -140,8 +144,11 @@ const registerWireCases = (): void => {
         'decodes wire input, runs the handler and encodes the output',
         /** Invoke a transforming schema through the real host boundary. */ () =>
             Effect.gen(
-                /** Require numeric handler computation between wire-string decoding and output encoding. */ function* () {
-                    // A string on the wire must become a number only inside the handler, then return to wire form.
+                /**
+                 * Require numeric handler computation between wire-string decoding and output encoding.
+                 *
+                 * A string on the wire must become a number only inside the handler, then return to wire form.
+                 */ function* () {
                     const calls = yield* Ref.make(0);
                     const actions = yield* ActionHost;
                     yield* actions.register(counted(calls));
@@ -155,8 +162,11 @@ const registerWireCases = (): void => {
         'rejects invalid input and unknown actions without running a handler',
         /** Exercise invalid wire input and absent action discovery. */ () =>
             Effect.gen(
-                /** Require typed preflight rejection without any handler execution. */ function* () {
-                    // Separate lookup and decoding failures must both leave the shared handler counter untouched.
+                /**
+                 * Require typed preflight rejection without any handler execution.
+                 *
+                 * Separate lookup and decoding failures must both leave the shared handler counter untouched.
+                 */ function* () {
                     const calls = yield* Ref.make(0);
                     const actions = yield* ActionHost;
                     yield* actions.register(counted(calls));
@@ -173,8 +183,12 @@ const registerWireCases = (): void => {
         'encodes a declared error and treats an undeclared failure as a defect',
         /** Compare schema-declared failure with deliberate handler-contract violation. */ () =>
             Effect.gen(
-                /** Require declared errors to encode while undeclared failures remain defects. */ function* () {
-                    // The never assertion deliberately violates the handler contract to exercise the defensive host boundary.
+                /**
+                 * Require declared errors to encode while undeclared failures remain defects.
+                 *
+                 * The never assertion deliberately violates the handler contract to exercise the defensive host
+                 * boundary.
+                 */ function* () {
                     const calls = yield* Ref.make(0);
                     const actions = yield* ActionHost;
                     yield* actions.register(counted(calls));
@@ -219,8 +233,11 @@ const registerWireCases = (): void => {
         'refuses a flagged action while its flag is off, before decoding or running it',
         /** Supply invalid input to a disabled action as an ordering probe. */ () =>
             Effect.gen(
-                /** Require flag denial to precede schema decoding and handler execution. */ function* () {
-                    // Deliberately malformed input would expose decoding if the availability gate ran too late.
+                /**
+                 * Require flag denial to precede schema decoding and handler execution.
+                 *
+                 * Deliberately malformed input would expose decoding if the availability gate ran too late.
+                 */ function* () {
                     const calls = yield* Ref.make(0);
                     const actions = yield* ActionHost;
                     yield* actions.register(counted(calls));
@@ -235,7 +252,12 @@ const registerWireCases = (): void => {
         'keeps invalid input, handler defects and non-JSON output out of returned diagnostics',
         /** Inject private canaries at input, handler and encoded-output boundaries. */ () =>
             Effect.gen(
-                /** Require public diagnostics to omit payload and defect secrets while preserving outcome classification. */ function* () {
+                /**
+                 * Require public diagnostics to omit payload and defect secrets while preserving outcome
+                 * classification.
+                 *
+                 * The fixture's TEST-ONLY digest deliberately contains canonical input, not a production hash.
+                 */ function* () {
                     const actions = yield* ActionHost;
                     const calls = yield* Ref.make(0);
                     yield* actions.register(counted(calls));
@@ -266,7 +288,6 @@ const registerWireCases = (): void => {
                     });
                     const invalid = yield* actions.execute(Double.name, { value: 'input-secret-canary' });
                     expect(invalid.receipt.outcome).toBe('denied');
-                    // The fixture's TEST-ONLY digest deliberately contains canonical input, not a production hash.
                     expect(JSON.stringify(invalid.result)).not.toContain('input-secret-canary');
                     for (const name of [Defect.name, NonJson.name]) {
                         const result = yield* actions.execute(name, {});
@@ -289,8 +310,11 @@ const registerGatingCases = (): void => {
         'runs a flagged action once its flag is on',
         /** Use explicit enablement as the positive gated-action control. */ () =>
             Effect.gen(
-                /** Require enabled keyed mutation to reach its handler exactly once. */ function* () {
-                    // Explicit enablement is the positive control against an implementation that refuses every mutation.
+                /**
+                 * Require enabled keyed mutation to reach its handler exactly once.
+                 *
+                 * Explicit enablement is the positive control against an implementation that refuses every mutation.
+                 */ function* () {
                     const calls = yield* Ref.make(0);
                     const actions = yield* ActionHost;
                     yield* actions.register(counted(calls));
@@ -304,8 +328,11 @@ const registerGatingCases = (): void => {
         'gates every action of a module behind the module flag',
         /** Apply a disabled module flag to an otherwise ungated action. */ () =>
             Effect.gen(
-                /** Require module-level availability policy to cover all registered actions. */ function* () {
-                    // test.double has no action flag, so only the module flag can explain its unavailability.
+                /**
+                 * Require module-level availability policy to cover all registered actions.
+                 *
+                 * test.double has no action flag, so only the module flag can explain its unavailability.
+                 */ function* () {
                     const calls = yield* Ref.make(0);
                     const actions = yield* ActionHost;
                     yield* actions.register({
@@ -322,8 +349,11 @@ const registerGatingCases = (): void => {
         'runs the handler inside the span action.<name>',
         /** Observe the current span from inside an invoked handler. */ () =>
             Effect.gen(
-                /** Require the host to install the action span and action-name attribute before handler entry. */ function* () {
-                    // Read tracing from the invoked handler rather than accepting a span fabricated by the test harness.
+                /**
+                 * Require the host to install the action span and action-name attribute before handler entry.
+                 *
+                 * Read tracing from the invoked handler rather than accepting a span fabricated by the test harness.
+                 */ function* () {
                     const Traced = define('test.traced', {
                         version: 3,
                         description: 'Reports its span.',
@@ -376,8 +406,12 @@ const registerManifestCases = (): void => {
         'registers all of a module or none of it',
         /** Attempt a module combining a fresh action with a conflicting action. */ () =>
             Effect.gen(
-                /** Require duplicate-action rejection to leave the complete prior registry unchanged. */ function* () {
-                    // Place the fresh binding before the conflict so incremental publication cannot hide behind early refusal.
+                /**
+                 * Require duplicate-action rejection to leave the complete prior registry unchanged.
+                 *
+                 * Place the fresh binding before the conflict so incremental publication cannot hide behind early
+                 * refusal.
+                 */ function* () {
                     const calls = yield* Ref.make(0);
                     const actions = yield* ActionHost;
                     yield* actions.register(counted(calls));
@@ -422,8 +456,11 @@ const registerManifestCases = (): void => {
         'rejects manifests that disagree with their implementations',
         /** Compare action, flag and manifest-shape mismatches through registration. */ () =>
             Effect.gen(
-                /** Require every invalid module to fail without publishing any action. */ function* () {
-                    // Error categories alone cannot distinguish the direction of a declaration/implementation mismatch.
+                /**
+                 * Require every invalid module to fail without publishing any action.
+                 *
+                 * Error categories alone cannot distinguish the direction of a declaration/implementation mismatch.
+                 */ function* () {
                     const actions = yield* ActionHost;
                     const calls = yield* Ref.make(0);
                     const [double] = counted(calls).actions;
@@ -485,8 +522,11 @@ const registerRemovalCases = (): void => {
         'rejects invalid action names, empty descriptions and a second registration of a module',
         /** Exercise malformed action metadata and duplicate module identity. */ () =>
             Effect.gen(
-                /** Require canonical names, useful descriptions and unique module registration. */ function* () {
-                    // A valid registration between refusals distinguishes malformed metadata from an unusable registry.
+                /**
+                 * Require canonical names, useful descriptions and unique module registration.
+                 *
+                 * A valid registration between refusals distinguishes malformed metadata from an unusable registry.
+                 */ function* () {
                     const actions = yield* ActionHost;
                     /** Vary only metadata under validation while keeping schemas and side-effect policy valid. */
                     const spec = (name: string, description: string) =>
@@ -545,14 +585,20 @@ const registerRemovalCases = (): void => {
         'removes a module when its scope closes, so it can register again',
         /** Open and close explicit registration scopes under a live host. */ () =>
             Effect.gen(
-                /** Require scope finalization to remove action discovery and permit a later registration. */ function* () {
-                    // Keep the host alive outside registration scope so removal is observable before host shutdown.
+                /**
+                 * Require scope finalization to remove action discovery and permit a later registration.
+                 *
+                 * Keep the host alive outside registration scope so removal is observable before host shutdown.
+                 */ function* () {
                     const calls = yield* Ref.make(0);
                     const actions = yield* ActionHost;
                     yield* Effect.scoped(
                         Effect.gen(
-                            /** Assert actions are discoverable only while their registration scope is open. */ function* () {
-                                // Discovery here is the positive control for the empty registry observed after scope exit.
+                            /**
+                             * Assert actions are discoverable only while their registration scope is open.
+                             *
+                             * Discovery here is the positive control for the empty registry observed after scope exit.
+                             */ function* () {
                                 yield* actions.register(counted(calls));
                                 expect(yield* actions.actions).toEqual(['test.double', 'test.gated']);
                             }
@@ -576,7 +622,6 @@ describe(
     }
 );
 
-// Records what the authoriser saw, and denies according to the given rules.
 /** Log coarse and target checks while applying independently configurable denial predicates. */
 const recording = (
     seen: Ref.Ref<ReadonlyArray<string>>,
@@ -633,13 +678,21 @@ describe(
             'refuses an unauthorised caller before decoding, so invalid input is not revealed',
             /** Use malformed input to probe the coarse authorization boundary. */ () =>
                 Effect.gen(
-                    /** Require caller denial before decoding can reveal input validity or invoke a handler. */ function* () {
-                        // The gate log and zero handler count independently rule out target checks or execution after coarse denial.
+                    /**
+                     * Require caller denial before decoding can reveal input validity or invoke a handler.
+                     *
+                     * The gate log and zero handler count independently rule out target checks or execution after
+                     * coarse denial.
+                     */ function* () {
                         const seen = yield* Ref.make<ReadonlyArray<string>>([]);
                         const calls = yield* Ref.make(0);
                         const run = Effect.gen(
-                            /** Register the valid module and submit invalid input under the injected denial policy. */ function* () {
-                                // Keep registration valid: the invocation must fail on caller authority, not module admission.
+                            /**
+                             * Register the valid module and submit invalid input under the injected denial policy.
+                             *
+                             * Keep registration valid: the invocation must fail on caller authority, not module
+                             * admission.
+                             */ function* () {
                                 const actions = yield* ActionHost;
                                 yield* actions.register(counted(calls));
                                 return yield* Effect.flip(actions.invoke('test.double', { value: 21 }));
@@ -667,14 +720,22 @@ describe(
             'checks the decoded input and never runs the handler for a refused target',
             /** Compare allowed and refused targets under one decoded-input policy. */ () =>
                 Effect.gen(
-                    /** Require target checks on decoded values and no handler entry for refused targets. */ function* () {
+                    /**
+                     * Require target checks on decoded values and no handler entry for refused targets.
+                     *
+                     * The policy sees the decoded number, not the wire string.
+                     */ function* () {
                         const seen = yield* Ref.make<ReadonlyArray<string>>([]);
                         const calls = yield* Ref.make(0);
                         /** Admit only decoded numeric targets below ten; the host schema establishes this fixture shape. */
                         const small = (input: unknown) => (input as { readonly value: number }).value < 10;
                         const results = yield* Effect.gen(
-                            /** Invoke the same registered action with one allowed and one forbidden wire value. */ function* () {
-                                // Reuse one registration so the different outcomes depend on decoded targets, not fixture changes.
+                            /**
+                             * Invoke the same registered action with one allowed and one forbidden wire value.
+                             *
+                             * Reuse one registration so the different outcomes depend on decoded targets, not fixture
+                             * changes.
+                             */ function* () {
                                 const actions = yield* ActionHost;
                                 yield* actions.register(counted(calls));
                                 const allowed = yield* actions.invoke('test.double', { value: '4' });
@@ -684,7 +745,6 @@ describe(
                         ).pipe(Effect.provide(hostWith(FlagsSafeDefaults, recording(seen, { target: small }))));
                         expect(results[0]).toEqual({ value: '8' });
                         expect(results[1]).toMatchObject({ _tag: 'Forbidden', reason: 'not this target' });
-                        // The policy sees the decoded number, not the wire string.
                         expect(yield* Ref.get(seen)).toEqual([
                             'invoke test.double',
                             'check {"value":4}',
@@ -700,13 +760,20 @@ describe(
             'does not consult the authoriser for an action whose flag is off',
             /** Observe authorizer entry while the action uses safe-default disablement. */ () =>
                 Effect.gen(
-                    /** Require availability gating to short-circuit both coarse and target authorization. */ function* () {
-                        // An empty authorizer log is stronger evidence of short-circuiting than the public error tag alone.
+                    /**
+                     * Require availability gating to short-circuit both coarse and target authorization.
+                     *
+                     * An empty authorizer log is stronger evidence of short-circuiting than the public error tag alone.
+                     */ function* () {
                         const seen = yield* Ref.make<ReadonlyArray<string>>([]);
                         const calls = yield* Ref.make(0);
                         const error = yield* Effect.gen(
-                            /** Register and invoke the disabled action under the recording authorizer. */ function* () {
-                                // Safe-default flags remain in force even though the injected authorizer would otherwise allow entry.
+                            /**
+                             * Register and invoke the disabled action under the recording authorizer.
+                             *
+                             * Safe-default flags remain in force even though the injected authorizer would otherwise
+                             * allow entry.
+                             */ function* () {
                                 const actions = yield* ActionHost;
                                 yield* actions.register(counted(calls));
                                 return yield* Effect.flip(actions.invoke('test.gated', {}));
@@ -722,8 +789,13 @@ describe(
             'reads the caller on every call',
             /** Reuse a registration while changing the caller service between invocations. */ () =>
                 Effect.gen(
-                    /** Require authorization to observe each invocation's caller rather than retaining registration identity. */ function* () {
-                        // Share the policy and module but vary Caller at invocation time to expose cached registration identity.
+                    /**
+                     * Require authorization to observe each invocation's caller rather than retaining registration
+                     * identity.
+                     *
+                     * Share the policy and module but vary Caller at invocation time to expose cached registration
+                     * identity.
+                     */ function* () {
                         const seen = yield* Ref.make<ReadonlyArray<string>>([]);
                         const calls = yield* Ref.make(0);
                         const onlyAlice = recording(seen, {
@@ -732,8 +804,11 @@ describe(
                             ) => caller.subject === alice.subject,
                         });
                         const [first, second] = yield* Effect.gen(
-                            /** Invoke under Alice and Bob independently without rebuilding the registered module. */ function* () {
-                                // Caller provision surrounds each invocation, not module registration.
+                            /**
+                             * Invoke under Alice and Bob independently without rebuilding the registered module.
+                             *
+                             * Caller provision surrounds each invocation, not module registration.
+                             */ function* () {
                                 const actions = yield* ActionHost;
                                 yield* actions.register(counted(calls));
                                 const asAlice = yield* actions
@@ -807,8 +882,11 @@ const registerLifecycleCases = (): void => {
         'builds a module layer once, serves its handlers from it and releases it after removing them',
         /** Keep the host alive while a module dependency scope opens and closes. */ () =>
             Effect.gen(
-                /** Require a single dependency acquisition and release only after handlers leave discovery. */ function* () {
-                    // Release inspects the still-live host registry, proving removal precedes dependency finalization.
+                /**
+                 * Require a single dependency acquisition and release only after handlers leave discovery.
+                 *
+                 * Release inspects the still-live host registry, proving removal precedes dependency finalization.
+                 */ function* () {
                     const log = yield* Ref.make<ReadonlyArray<string>>([]);
                     const actions = yield* ActionHost;
                     const layer = Layer.scoped(
@@ -821,8 +899,11 @@ const registerLifecycleCases = (): void => {
                                     'acquire',
                                 ]
                             ).pipe(Effect.as({ label: 'main' })),
-                            /** Inspect registry state at dependency release, after module removal. */ () =>
-                                // Actions are already gone when the layer is released.
+                            /**
+                             * Inspect registry state at dependency release, after module removal.
+                             *
+                             * Actions are already gone when the layer is released.
+                             */ () =>
                                 Effect.flatMap(
                                     actions.actions,
                                     /** Bind the registry snapshot observed during finalization into the release log. */ (
@@ -835,8 +916,12 @@ const registerLifecycleCases = (): void => {
                     );
                     yield* Effect.scoped(
                         Effect.gen(
-                            /** Invoke twice within one registration to detect accidental per-call layer acquisition. */ function* () {
-                                // Two successful calls must still produce only the single acquisition checked after scope exit.
+                            /**
+                             * Invoke twice within one registration to detect accidental per-call layer acquisition.
+                             *
+                             * Two successful calls must still produce only the single acquisition checked after scope
+                             * exit.
+                             */ function* () {
                                 yield* actions.register(storeModule(layer));
                                 expect(yield* actions.invoke('store.label', {})).toEqual({ label: 'main' });
                                 expect(yield* actions.invoke('store.label', {})).toEqual({ label: 'main' });
@@ -853,8 +938,12 @@ const registerLifecycleCases = (): void => {
         'releases what a failed layer acquired and registers nothing',
         /** Fail activation only after a scoped dependency has been acquired. */ () =>
             Effect.gen(
-                /** Require rollback cleanup, no published handlers and sanitized activation diagnostics. */ function* () {
-                    // Acquire before injecting failure; initial refusal would not exercise partially constructed layer cleanup.
+                /**
+                 * Require rollback cleanup, no published handlers and sanitized activation diagnostics.
+                 *
+                 * Acquire before injecting failure; initial refusal would not exercise partially constructed layer
+                 * cleanup.
+                 */ function* () {
                     const log = yield* Ref.make<ReadonlyArray<string>>([]);
                     const actions = yield* ActionHost;
                     const layer = Layer.scoped(
@@ -889,8 +978,11 @@ const registerLifecycleCases = (): void => {
         'never starts the layer of an invalid module',
         /** Give a malformed module a visibly effectful dependency layer. */ () =>
             Effect.gen(
-                /** Require manifest validation before any dependency acquisition side effect. */ function* () {
-                    // The layer is intentionally observable, so an empty log proves admission did not start it.
+                /**
+                 * Require manifest validation before any dependency acquisition side effect.
+                 *
+                 * The layer is intentionally observable, so an empty log proves admission did not start it.
+                 */ function* () {
                     const log = yield* Ref.make<ReadonlyArray<string>>([]);
                     const actions = yield* ActionHost;
                     const layer = Layer.effect(
@@ -920,7 +1012,10 @@ describe(
     }
 );
 
-// Share the same base declaration across registration scopes; ownership is established by admission, not fixture recreation.
+/**
+ * Event resource whose base declaration is shared across registration scopes; ownership is established by admission,
+ * not fixture recreation.
+ */
 const Event = Resource.make('events.event', {
     module: 'events',
     version: 1,
@@ -969,8 +1064,13 @@ const registerSchemaOwnershipCases = (): void => {
         'isolates admitted declarations and returned views until their own scopes close',
         /** Mutate ordinary typed fixture inputs and public views without casting away readonly contracts. */ () =>
             Effect.gen(
-                /** Preserve ownership, protection and exact value schemas despite unscoped caller mutations. */ function* () {
-                    // Independent scopes distinguish real unregistering from accidental declaration aliasing.
+                /**
+                 * Preserve ownership, protection and exact value schemas despite unscoped caller mutations.
+                 *
+                 * Independent scopes distinguish real unregistering from accidental declaration aliasing.
+                 * Reflection attempts writes through the public readonly view without manufacturing a mutable host
+                 * type.
+                 */ function* () {
                     const actions = yield* ActionHost;
                     const baseScope = yield* Scope.make();
                     const addonScope = yield* Scope.make();
@@ -1011,7 +1111,6 @@ const registerSchemaOwnershipCases = (): void => {
 
                     contributions.length = 0;
                     expect(fieldsOf(yield* actions.schema)).toEqual(['addon:limit', 'probe:title']);
-                    // Reflection attempts writes through the public readonly view without manufacturing a mutable host type.
                     for (const view of control.resources) {
                         Reflect.set(view.resource, 'security', 'baseline');
                         Reflect.set(view.resource, 'module', 'intruder');
@@ -1094,7 +1193,13 @@ const registerSchemaConflictCases = (): void => {
         'publishes the preflight schema snapshot after activation waits and rechecks concurrent conflicts',
         /** Use a deterministic layer barrier to mutate declarations between preflight and atomic publication. */ () =>
             Effect.gen(
-                /** Keep activation cleanup and latest-state composition authoritative without rereading caller declarations. */ function* () {
+                /**
+                 * Keep activation cleanup and latest-state composition authoritative without rereading caller
+                 * declarations.
+                 *
+                 * A valid preflight must still lose atomically if another registration takes its field while activation
+                 * waits.
+                 */ function* () {
                     const actions = yield* ActionHost;
                     yield* actions.register(events);
                     const entered = yield* Deferred.make<void>();
@@ -1158,7 +1263,6 @@ const registerSchemaConflictCases = (): void => {
                     expect(yield* Ref.get(releases)).toBe(1);
                     expect(fieldsOf(yield* actions.schema)).toEqual(['events:id', 'events:title']);
 
-                    // A valid preflight must still lose atomically if another registration takes its field while activation waits.
                     const conflictEntered = yield* Deferred.make<void>();
                     const conflictResume = yield* Deferred.make<void>();
                     const conflictLayer = Layer.scoped(
@@ -1214,18 +1318,29 @@ const registerSchemaTracingCases = (): void => {
         'adds resources and contributions with their module and removes them with it',
         /** Nest contributor registration inside its base resource scope. */ () =>
             Effect.gen(
-                /** Require contribution cleanup to preserve base fields until their own module closes. */ function* () {
-                    // Nested scopes expose contributor removal separately from removal of the resource owner.
+                /**
+                 * Require contribution cleanup to preserve base fields until their own module closes.
+                 *
+                 * Nested scopes expose contributor removal separately from removal of the resource owner.
+                 */ function* () {
                     const actions = yield* ActionHost;
                     yield* Effect.scoped(
                         Effect.gen(
-                            /** Hold base resources open across contributor registration and removal. */ function* () {
-                                // Keep the owner alive while the contributor closes to distinguish field removal from resource removal.
+                            /**
+                             * Hold base resources open across contributor registration and removal.
+                             *
+                             * Keep the owner alive while the contributor closes to distinguish field removal from
+                             * resource removal.
+                             */ function* () {
                                 yield* actions.register(events);
                                 yield* Effect.scoped(
                                     Effect.gen(
-                                        /** Verify contributed ownership while both modules are registered. */ function* () {
-                                            // The ticket-owned field must be visible before its later absence can prove scoped removal.
+                                        /**
+                                         * Verify contributed ownership while both modules are registered.
+                                         *
+                                         * The ticket-owned field must be visible before its later absence can prove
+                                         * scoped removal.
+                                         */ function* () {
                                             yield* actions.register(tickets({ ticketLimit: Field.integer() }));
                                             expect(fieldsOf(yield* actions.schema)).toEqual([
                                                 'events:id',
@@ -1248,8 +1363,11 @@ const registerSchemaTracingCases = (): void => {
         'refuses a conflicting contribution and registers none of that module',
         /** Attempt to contribute an already owned base field name. */ () =>
             Effect.gen(
-                /** Require schema conflict to reject the whole module, including its unrelated action bindings. */ function* () {
-                    // Actions and existing field ownership are independent atomicity controls for the rejected contributor.
+                /**
+                 * Require schema conflict to reject the whole module, including its unrelated action bindings.
+                 *
+                 * Actions and existing field ownership are independent atomicity controls for the rejected contributor.
+                 */ function* () {
                     const actions = yield* ActionHost;
                     yield* actions.register(events);
                     const error = yield* Effect.flip(actions.register(tickets({ title: Field.text() })));
@@ -1269,8 +1387,11 @@ const registerSchemaTracingCases = (): void => {
         'requires every resource to be listed in the manifest and owned by the module',
         /** Exercise missing declarations, missing definitions, foreign ownership and orphan contributions. */ () =>
             Effect.gen(
-                /** Require manifest/resource agreement and a registered target owner before contribution admission. */ function* () {
-                    // Exercise both declaration directions separately; an orphan target is a different ownership failure.
+                /**
+                 * Require manifest/resource agreement and a registered target owner before contribution admission.
+                 *
+                 * Exercise both declaration directions separately; an orphan target is a different ownership failure.
+                 */ function* () {
                     const actions = yield* ActionHost;
                     const unlisted = yield* Effect.flip(
                         actions.register({ ...events, manifest: manifest('events', []) })

@@ -235,8 +235,13 @@ const fixtureServices = (auth: Authority, res: ResourceFixture, c: Controls, con
             /** Approval may change while the handler holds a SQL transaction; prior inspection is not a capability. */
             inspect: (current) =>
                 Effect.gen(
-                    /** Derive consumed preconditions from actual SQL state, not call counts or an assumed execution phase. */ function* () {
-                        // A successful handler changes this row; checking its old version again would reject legitimate work.
+                    /**
+                     * Derive consumed preconditions from actual SQL state, not call counts or an assumed execution
+                     * phase.
+                     *
+                     * A successful handler changes this row; checking its old version again would reject legitimate
+                     * work.
+                     */ function* () {
                         const row = consumesPreconditions ? yield* resources.get(domain, recordId) : undefined;
                         return {
                             approval: (yield* Ref.get(required)) ? ('confirm' as const) : ('none' as const),
@@ -340,7 +345,13 @@ const registeredHost = (
                             value
                         ) =>
                             Effect.gen(
-                                /** All writes join the exact Resources/Integrity owner; a final denial must undo both histories and dedup. */ function* () {
+                                /**
+                                 * All writes join the exact Resources/Integrity owner; a final denial must undo both
+                                 * histories and dedup.
+                                 *
+                                 * Hold after the real provider has written state/history, not before the mutation
+                                 * begins.
+                                 */ function* () {
                                     yield* Ref.update(
                                         entries,
                                         /** Count handler entry independently from successful commits and replay receipts. */ (
@@ -359,7 +370,6 @@ const registeredHost = (
                                             { id: role, name: 'Synthetic commit writer', grants: [] },
                                             0
                                         );
-                                    // Hold after the real provider has written state/history, not before the mutation begins.
                                     if (yield* Ref.get(hold)) {
                                         yield* Deferred.succeed(arrived, undefined);
                                         yield* Deferred.await(release);
@@ -382,8 +392,11 @@ const registeredHost = (
 const persistedState = (sql: SqlClient.SqlClient, res: ResourceFixture) => {
     const { resources, domain, guard } = res;
     return Effect.gen(
-        /** Failed-attempt audit is allowed; no successful mutation receipt or domain/guard evidence may survive denial. */ function* () {
-            // Query persisted evidence after the public invocation finishes, never the staged in-flight transaction.
+        /**
+         * Failed-attempt audit is allowed; no successful mutation receipt or domain/guard evidence may survive denial.
+         *
+         * Query persisted evidence after the public invocation finishes, never the staged in-flight transaction.
+         */ function* () {
             const domainHistory = yield* resources.history(domain, recordId);
             const guardHistory = yield* resources.history(guard, guardId);
             const outbox = yield* sql<{ id: string }>`SELECT id FROM command_outbox ORDER BY id`;
@@ -412,9 +425,13 @@ const persistedState = (sql: SqlClient.SqlClient, res: ResourceFixture) => {
 /** Compose actual SQL identity, Resources, paired Integrity/Audit and the public ActionHost around a synthetic mutation. */
 const fixture = (dialect: Dialect, initiallyRequired: boolean, consumesPreconditions = false) =>
     Effect.gen(
-        /** A barrier after real domain/guard writes isolates the post-handler gate from pre-handler authorization. */ function* () {
+        /**
+         * A barrier after real domain/guard writes isolates the post-handler gate from pre-handler authorization.
+         *
+         * PostgreSQL owns a unique disposable database; SQLite uses its real transactional engine, not an in-memory
+         * ledger mock.
+         */ function* () {
             yield* TestClock.setTime(1000);
-            // PostgreSQL owns a unique disposable database; SQLite uses its real transactional engine, not an in-memory ledger mock.
             const sql = yield* database(dialect);
             const auth = yield* authority(sql);
             const res = yield* resourceFixture(dialect, sql);
@@ -437,16 +454,24 @@ const fixture = (dialect: Dialect, initiallyRequired: boolean, consumesPrecondit
         }
     );
 
-/** Register the approval-change and permission-loss rollback cases for one dialect. */
+/**
+ * Register the approval-change and permission-loss rollback cases for one dialect.
+ *
+ * Each case owns a database so prior proof or deduplication evidence cannot mask a missing gate.
+ */
 const registerRollbackCases = (dialect: Dialect): void => {
-    // Each case owns a database so prior proof or deduplication evidence cannot mask a missing gate.
     for (const change of ['raise', 'revoke'] as const)
         it.scoped(
             `rolls back staged domain/guard/success evidence when approval ${change}s during handler wait`,
             /** A pre-handler-only check wrongly succeeds and leaves both resource histories committed. */ () =>
                 Effect.gen(
-                    /** Confirm refusal, sanitized evidence and deliberate same-intent recovery without automatic mutation retry. */ function* () {
-                        // Start with authority that permits real writes, then revoke only while the transaction is held open.
+                    /**
+                     * Confirm refusal, sanitized evidence and deliberate same-intent recovery without automatic
+                     * mutation retry.
+                     *
+                     * Start with authority that permits real writes, then revoke only while the transaction is held
+                     * open.
+                     */ function* () {
                         const f = yield* fixture(dialect, change === 'revoke');
                         const options = change === 'revoke' ? { approvalId: 'human-proof' } : {};
                         const pending = yield* Effect.fork(f.execute('original', options));
@@ -563,9 +588,14 @@ const registerCommitBoundaryCases = (dialect: Dialect): void => {
             `rolls back staged effects at the exclusive ${window} expiry during handler wait`,
             /** A proof or invocation valid on admission must remain valid when its SQL changes are about to commit. */ () =>
                 Effect.gen(
-                    /** Advance only the deterministic trusted clock after the actual writes, not before handler admission. */ function* () {
+                    /**
+                     * Advance only the deterministic trusted clock after the actual writes, not before handler
+                     * admission.
+                     *
+                     * Holding the handler after writes makes expiry a commit-boundary failure, not an admission
+                     * refusal.
+                     */ function* () {
                         const f = yield* fixture(dialect, true);
-                        // Holding the handler after writes makes expiry a commit-boundary failure, not an admission refusal.
                         const pending = yield* Effect.fork(
                             f.execute('expiry', {
                                 approvalId: 'human-proof',
@@ -604,7 +634,12 @@ const registerCommitBoundaryCases = (dialect: Dialect): void => {
         'permits unchanged human approval and preserves original durable commit under replay and later revocation',
         /** Extra checks must not reject valid proofs, run mutations on replay or replace original success evidence. */ () =>
             Effect.gen(
-                /** Exercise an authorized proof across the same barrier and a denied replay after success. */ function* () {
+                /**
+                 * Exercise an authorized proof across the same barrier and a denied replay after success.
+                 *
+                 * Denied/authorized replay may append invocation audit, never domain history, outbox or the original
+                 * action commit.
+                 */ function* () {
                     const f = yield* fixture(dialect, true);
                     const options = { approvalId: 'human-proof' };
                     const pending = yield* Effect.fork(f.execute('stable', options));
@@ -633,7 +668,6 @@ const registerCommitBoundaryCases = (dialect: Dialect): void => {
                     expect(inspect(denied)).not.toContain(canary);
                     yield* Ref.set(f.approved, true);
                     expect(Exit.isSuccess((yield* f.execute('stable', options)).result)).toBe(true);
-                    // Denied/authorized replay may append invocation audit, never domain history, outbox or the original action commit.
                     const after = yield* f.state;
                     expect(after.domainHistory).toEqual(saved.domainHistory);
                     expect(after.guardHistory).toEqual(saved.guardHistory);
@@ -649,7 +683,11 @@ const registerCommitBoundaryCases = (dialect: Dialect): void => {
         'commits authorized self-mutation without reapplying consumed state/version/capacity preconditions',
         /** Commit-time freshness must not turn an expected successful state transition into an optimistic conflict. */ () =>
             Effect.gen(
-                /** Preserve full pre-mutation and replay checks while allowing the new transaction's own effects. */ function* () {
+                /**
+                 * Preserve full pre-mutation and replay checks while allowing the new transaction's own effects.
+                 *
+                 * Replay keeps its existing admission semantics; the original optimistic state is no longer current.
+                 */ function* () {
                     const f = yield* fixture(dialect, true, true);
                     const options = { approvalId: 'human-proof', expectedVersion: '0', expectedState: 'ready' };
                     const pending = yield* Effect.fork(f.execute('transition', options));
@@ -662,7 +700,6 @@ const registerCommitBoundaryCases = (dialect: Dialect): void => {
                     expect(saved.domainHistory).toHaveLength(1);
                     expect(saved.guardHistory).toHaveLength(1);
                     expect(saved.commits).toHaveLength(1);
-                    // Replay keeps its existing admission semantics; the original optimistic state is no longer current.
                     const replay = yield* f.execute('transition', options);
                     expect(Exit.isFailure(replay.result) && replay.result.cause).toMatchObject({
                         _tag: 'Fail',

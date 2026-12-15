@@ -116,8 +116,11 @@ const definition = (
     layer: Layer.scoped(
         KernelModule,
         Effect.gen(
-            /** Track resource ownership separately from public lifecycle hook execution. */ function* () {
-                // Independent acquisition/release evidence detects telemetry that changes cleanup behavior.
+            /**
+             * Track resource ownership separately from public lifecycle hook execution.
+             *
+             * Independent acquisition/release evidence detects telemetry that changes cleanup behavior.
+             */ function* () {
                 yield* Effect.acquireRelease(
                     Effect.sync(
                         /** Record acquisition with exact module version identity. */ () =>
@@ -158,8 +161,11 @@ const composition = (specs: ReadonlyArray<KernelManifest>): PlatformComposition 
 /** Drive one module through public startup transitions to readiness. */
 const start = (kernel: typeof Kernel.Service, module: ModuleDefinition) =>
     Effect.gen(
-        /** Exercise real transition spans rather than manually constructing telemetry. */ function* () {
-            // Public lifecycle calls establish the trace hierarchy against actual state transitions.
+        /**
+         * Exercise real transition spans rather than manually constructing telemetry.
+         *
+         * Public lifecycle calls establish the trace hierarchy against actual state transitions.
+         */ function* () {
             const spec = yield* kernel.register(module);
             yield* kernel.validate(spec.id);
             yield* kernel.install(spec.id);
@@ -178,8 +184,12 @@ const collect = <A, E>(
     mode: 'enabled' | 'disabled' | 'outage' = 'enabled'
 ) =>
     Effect.gen(
-        /** Install an observable sink without allowing exporter failure to replace lifecycle outcomes. */ function* () {
-            // Capture before injecting sink failure so outage mode can compare the same projected records with lifecycle results.
+        /**
+         * Install an observable sink without allowing exporter failure to replace lifecycle outcomes.
+         *
+         * Capture before injecting sink failure so outage mode can compare the same projected records with lifecycle
+         * results.
+         */ function* () {
             const records = yield* Ref.make<ReadonlyArray<TelemetryRecord>>([]);
             const telemetry = telemetryLayer(
                 { messages, attributes: { 'eventiva.kernel.outcome': outcomes } },
@@ -207,11 +217,17 @@ const collect = <A, E>(
                 )
             );
             return yield* Effect.gen(
-                /** Close the kernel before the final telemetry drain and health observation. */ function* () {
-                    // Module finalizers emit release spans, so the final snapshot must be taken after kernel scope closure.
+                /**
+                 * Close the kernel before the final telemetry drain and health observation.
+                 *
+                 * Module finalizers emit release spans, so the final snapshot must be taken after kernel scope closure.
+                 */ function* () {
                     const snapshot = Effect.gen(
-                        /** Drain pending records before returning an in-scenario telemetry snapshot. */ function* () {
-                            // Tolerate a failing drain in outage mode while retaining records for structural assertions.
+                        /**
+                         * Drain pending records before returning an in-scenario telemetry snapshot.
+                         *
+                         * Tolerate a failing drain in outage mode while retaining records for structural assertions.
+                         */ function* () {
                             const control = yield* TelemetryControl;
                             yield* Effect.either(control.flush);
                             return yield* Ref.get(records);
@@ -234,9 +250,12 @@ const spansFor = (records: ReadonlyArray<TelemetryRecord>, code: keyof typeof me
     records.filter(/** Match only the requested lifecycle operation code. */ (record) => record.code === code);
 /** Extract bounded outcome metadata while tolerating an absent expected span. */
 const outcomeOf = (record: TelemetryRecord | undefined) => record?.attributes['eventiva.kernel.outcome'];
-/** Require bounded span projection and reject every private fixture canary. */
+/**
+ * Require bounded span projection and reject every private fixture canary.
+ *
+ * Validate the whole projection, not just canary absence, so unexpected metadata keys cannot escape unnoticed.
+ */
 const sanitized = (records: ReadonlyArray<TelemetryRecord>) => {
-    // Validate the whole projection, not just canary absence, so unexpected metadata keys cannot escape unnoticed.
     expect(records.length).toBeGreaterThan(0);
     for (const record of records) {
         expect(record.signal).toBe('span');
@@ -256,8 +275,11 @@ type TelemetryMode = 'enabled' | 'disabled' | 'outage';
 const resolvingConsumer = Layer.effect(
     KernelModule,
     Effect.gen(
-        /** Resolve a private service through the consumer's injected capability environment. */ function* () {
-            // Resolve a real secret-bearing service so sanitization is tested against reachable data, not invented labels.
+        /**
+         * Resolve a private service through the consumer's injected capability environment.
+         *
+         * Resolve a real secret-bearing service so sanitization is tested against reachable data, not invented labels.
+         */ function* () {
             const environment = yield* KernelEnvironment;
             expect(yield* environment.resolve('private-requirement', Schema.String)).toBe('PRIVATE_SECRET');
             return KernelModule.of({
@@ -276,8 +298,12 @@ for (const mode of ['enabled', 'disabled', 'outage'] as const) {
         `observes private provider selection and authorized resolution with telemetry ${mode}`,
         /** Exercise capability resolution under this exporter mode. */ () =>
             Effect.gen(
-                /** Verify provider selection traces disclose outcomes without private binding metadata. */ function* () {
-                    // Keep secret service contents and binding names distinct so projection checks cover both data and metadata.
+                /**
+                 * Verify provider selection traces disclose outcomes without private binding metadata.
+                 *
+                 * Keep secret service contents and binding names distinct so projection checks cover both data and
+                 * metadata.
+                 */ function* () {
                     const events: Array<string> = [];
                     const base = manifest('private-base', {
                         provides: [{ name: 'private-instance', capability: 'private-capability', version: '1.0.0' }],
@@ -295,8 +321,12 @@ for (const mode of ['enabled', 'disabled', 'outage'] as const) {
                     const { records, health, flushed } = yield* collect(
                         /** Inspect selection traces before final kernel disposal adds cleanup spans. */ (snapshot) =>
                             Effect.gen(
-                                /** Compare internal selection, denied access and authorized public resolution. */ function* () {
-                                    // Snapshot before denied access so authorization failure must add no provider-selection trace.
+                                /**
+                                 * Compare internal selection, denied access and authorized public resolution.
+                                 *
+                                 * Snapshot before denied access so authorization failure must add no provider-selection
+                                 * trace.
+                                 */ function* () {
                                     const kernel = yield* Kernel;
                                     yield* kernel.compose({ ...composition([feature, base]), bindings: [binding] }, [
                                         definition(base, events, {
@@ -367,15 +397,21 @@ for (const mode of ['enabled', 'disabled', 'outage'] as const) {
  */
 const leaseOwnership = (snapshot: Snapshot, events: Array<string>, spec: KernelManifest, mode: TelemetryMode) =>
     Effect.gen(
-        /** Start a serving version before testing independent workflow ownership. */ function* () {
-            // Keep registration alive across the shorter lease scope to distinguish lease release from module teardown.
+        /**
+         * Start a serving version before testing independent workflow ownership.
+         *
+         * Keep registration alive across the shorter lease scope to distinguish lease release from module teardown.
+         */ function* () {
             const kernel = yield* Kernel;
             const before = yield* start(kernel, definition(spec, events));
             const candidate = definition({ ...spec, version: '1.0.1' }, events);
             yield* Effect.scoped(
                 Effect.gen(
-                    /** Verify repeated scope closure releases a lease once and permits replacement. */ function* () {
-                        // Own the lease in a separate scope so explicit closure can be observed before replacement.
+                    /**
+                     * Verify repeated scope closure releases a lease once and permits replacement.
+                     *
+                     * Own the lease in a separate scope so explicit closure can be observed before replacement.
+                     */ function* () {
                         const owner = yield* Effect.acquireRelease(
                             Scope.make(),
                             /** Ensure the independently created owner closes even on assertion failure. */ (scope) =>
@@ -417,8 +453,11 @@ for (const mode of ['enabled', 'disabled', 'outage'] as const) {
         `observes scoped lease admission and exactly one owning-scope release with telemetry ${mode}`,
         /** Trace workflow lease ownership under this exporter mode. */ () =>
             Effect.gen(
-                /** Verify lease spans and real resource releases remain consistent across exporter health. */ function* () {
-                    // Compare tracked module finalizers with telemetry to detect behavioral coupling to sink availability.
+                /**
+                 * Verify lease spans and real resource releases remain consistent across exporter health.
+                 *
+                 * Compare tracked module finalizers with telemetry to detect behavioral coupling to sink availability.
+                 */ function* () {
                     const events: Array<string> = [];
                     const spec = manifest('private-feature');
                     const { records, health, flushed } = yield* collect(
@@ -466,14 +505,21 @@ const rejectedAdmission = (
     scenario: 'denied' | 'not-ready'
 ) =>
     Effect.gen(
-        /** Arrange the precise admission failure while keeping subsequent cleanup authorized. */ function* () {
-            // Denial uses a serving module; invalid-state rejection uses only registration, isolating the two gates.
+        /**
+         * Arrange the precise admission failure while keeping subsequent cleanup authorized.
+         *
+         * Denial uses a serving module; invalid-state rejection uses only registration, isolating the two gates.
+         */ function* () {
             const kernel = yield* Kernel;
             if (scenario === 'denied') yield* start(kernel, definition(spec, events));
             else yield* kernel.register(definition(spec, events));
             yield* Effect.scoped(
                 Effect.gen(
-                    /** Verify rejected admission does not pin module mutation until scope exit. */ function* () {
+                    /**
+                     * Verify rejected admission does not pin module mutation until scope exit.
+                     *
+                     * Mutation must succeed before this rejected attempt's scope closes.
+                     */ function* () {
                         const attempt = kernel.workflow(spec.id);
                         expect(
                             yield* Effect.either(
@@ -496,7 +542,6 @@ const rejectedAdmission = (
                         );
                         expect(spansFor(yield* snapshot, 'kernel.workflow.acquire').map(outcomeOf)).toEqual(['failed']);
                         expect(spansFor(yield* snapshot, 'kernel.workflow.release')).toEqual([]);
-                        // Mutation must succeed before this rejected attempt's scope closes.
                         if (scenario === 'denied') yield* kernel.deactivate(spec.id);
                         yield* kernel.unregister(spec.id);
                     }
@@ -511,8 +556,12 @@ for (const scenario of ['denied', 'not-ready'] as const) {
         `observes rejected ${scenario} lease admission without a release or leaked lease`,
         /** Attempt lease admission with denied authority or a nonready module. */ () =>
             Effect.gen(
-                /** Verify rejected admission emits failure without creating lease ownership. */ function* () {
-                    // Inspect after collection closes its scope; a spurious lease could otherwise appear harmless until cleanup.
+                /**
+                 * Verify rejected admission emits failure without creating lease ownership.
+                 *
+                 * Inspect after collection closes its scope; a spurious lease could otherwise appear harmless until
+                 * cleanup.
+                 */ function* () {
                     const events: Array<string> = [];
                     const spec = manifest('private-feature');
                     const { records } = yield* collect(
@@ -558,20 +607,32 @@ it.effect(
     'traces real compose descendants without invented registration and closes every module once',
     /** Compose and dispose a dependent pair through public APIs. */ () =>
         Effect.gen(
-            /** Verify actual compose child spans and exactly-once module finalization. */ function* () {
-                // Compare telemetry hierarchy with independently tracked hooks so synthetic spans cannot substitute for real transitions.
+            /**
+             * Verify actual compose child spans and exactly-once module finalization.
+             *
+             * Compare telemetry hierarchy with independently tracked hooks so synthetic spans cannot substitute for
+             * real transitions.
+             */ function* () {
                 const events: Array<string> = [];
                 const base = manifest('private-base');
                 const feature = manifest('private-feature', { dependencies: [{ id: base.id, version: base.version }] });
                 const { records } = yield* collect(
                     Effect.gen(
-                        /** Verify nested composition scope removal before the final telemetry snapshot. */ function* () {
-                            // The collector outlives composition ownership so finalization spans are included in the snapshot.
+                        /**
+                         * Verify nested composition scope removal before the final telemetry snapshot.
+                         *
+                         * The collector outlives composition ownership so finalization spans are included in the
+                         * snapshot.
+                         */ function* () {
                             const kernel = yield* Kernel;
                             const initial = yield* Effect.scoped(
                                 Effect.gen(
-                                    /** Compare emitted and repeated readiness while both modules remain registered. */ function* () {
-                                        // Repeated readiness shares a generation but must not fabricate a second readiness publication.
+                                    /**
+                                     * Compare emitted and repeated readiness while both modules remain registered.
+                                     *
+                                     * Repeated readiness shares a generation but must not fabricate a second readiness
+                                     * publication.
+                                     */ function* () {
                                         const receipt = yield* kernel.compose(composition([feature, base]), [
                                             definition(feature, events),
                                             definition(base, events),
@@ -618,13 +679,21 @@ for (const scenario of ['updated', 'restart-required', 'candidate-failed'] as co
         `reports ${scenario} from a real update without inventing candidate transition operations`,
         /** Exercise an actual update outcome rather than fabricated trace input. */ () =>
             Effect.gen(
-                /** Verify update traces agree with resource acquisition, release and serving generation. */ function* () {
+                /**
+                 * Verify update traces agree with resource acquisition, release and serving generation.
+                 *
+                 * Candidate hooks execute inside update, not as independent public transitions.
+                 */ function* () {
                     const events: Array<string> = [];
                     const spec = manifest('private-feature');
                     const { records } = yield* collect(
                         Effect.gen(
-                            /** Compare candidate update outcomes against the original serving receipt. */ function* () {
-                                // Candidate readiness failure must release only the candidate; restart-only metadata must never acquire it.
+                            /**
+                             * Compare candidate update outcomes against the original serving receipt.
+                             *
+                             * Candidate readiness failure must release only the candidate; restart-only metadata must
+                             * never acquire it.
+                             */ function* () {
                                 const kernel = yield* Kernel;
                                 const before = yield* start(kernel, definition(spec, events));
                                 const candidate = definition(
@@ -702,7 +771,6 @@ for (const scenario of ['updated', 'restart-required', 'candidate-failed'] as co
                     expect(spansFor(records, 'kernel.update').map(outcomeOf)).toEqual([
                         scenario === 'candidate-failed' ? 'failed' : scenario,
                     ]);
-                    // Candidate hooks execute inside update, not as independent public transitions.
                     for (const code of [
                         'kernel.register',
                         'kernel.validate',
@@ -725,14 +793,22 @@ for (const scenario of ['denied', 'invalid-config'] as const) {
         `rejects ${scenario} before compose publication or acquisition`,
         /** Exercise composition authorization or configuration preflight rejection. */ () =>
             Effect.gen(
-                /** Verify failed composition traces contain no fabricated startup or cleanup operations. */ function* () {
-                    // Correlate absence of resource events with absent lifecycle spans; tracing must not invent rollback for unacquired modules.
+                /**
+                 * Verify failed composition traces contain no fabricated startup or cleanup operations.
+                 *
+                 * Correlate absence of resource events with absent lifecycle spans; tracing must not invent rollback
+                 * for unacquired modules.
+                 */ function* () {
                     const events: Array<string> = [];
                     const spec = manifest('private-feature');
                     const { records } = yield* collect(
                         Effect.gen(
-                            /** Fail before module publication using denied authority or invalid configuration. */ function* () {
-                                // Keep the module implementation valid so failure must occur in the selected pre-acquisition gate.
+                            /**
+                             * Fail before module publication using denied authority or invalid configuration.
+                             *
+                             * Keep the module implementation valid so failure must occur in the selected
+                             * pre-acquisition gate.
+                             */ function* () {
                                 const kernel = yield* Kernel;
                                 const module = {
                                     ...definition(spec, events),
@@ -804,13 +880,20 @@ it.effect(
     'keeps interrupted validation an interruption and never acquires a module',
     /** Interrupt validation only after its preflight body enters. */ () =>
         Effect.gen(
-            /** Verify interruption trace outcomes preserve cancellation and avoid resource acquisition. */ function* () {
-                // Cancellation is not a typed module failure, and preflight interruption has no resource owner to release.
+            /**
+             * Verify interruption trace outcomes preserve cancellation and avoid resource acquisition.
+             *
+             * Cancellation is not a typed module failure, and preflight interruption has no resource owner to release.
+             */ function* () {
                 const events: Array<string> = [];
                 const { records } = yield* collect(
                     Effect.gen(
-                        /** Suspend validation with observable finalization before canceling its fiber. */ function* () {
-                            // The entry barrier ensures interruption exercises an active validator rather than canceling before admission.
+                        /**
+                         * Suspend validation with observable finalization before canceling its fiber.
+                         *
+                         * The entry barrier ensures interruption exercises an active validator rather than canceling
+                         * before admission.
+                         */ function* () {
                             const kernel = yield* Kernel;
                             const entered = yield* Deferred.make<void>();
                             const finalized = yield* Ref.make(false);
@@ -852,13 +935,21 @@ it.effect(
     'traces recovery children while retrying the failed install and releasing both acquisitions exactly once',
     /** Fail installation once before recovering through public lifecycle operations. */ () =>
         Effect.gen(
-            /** Verify recovery child spans correlate with real install retry and resource cleanup. */ function* () {
-                // Event counts independently witness both acquisitions; matching span names alone would not prove actual recovery.
+            /**
+             * Verify recovery child spans correlate with real install retry and resource cleanup.
+             *
+             * Event counts independently witness both acquisitions; matching span names alone would not prove actual
+             * recovery.
+             */ function* () {
                 const events: Array<string> = [];
                 const { records } = yield* collect(
                     Effect.gen(
-                        /** Inspect failed installation state before retrying recovery. */ function* () {
-                            // Count attempts independently of spans so recovery must execute installation again rather than only report success.
+                        /**
+                         * Inspect failed installation state before retrying recovery.
+                         *
+                         * Count attempts independently of spans so recovery must execute installation again rather than
+                         * only report success.
+                         */ function* () {
                             const kernel = yield* Kernel;
                             const attempts = yield* Ref.make(0);
                             const spec = manifest('private-feature');
@@ -931,13 +1022,21 @@ it.effect(
     'observes failed release without losing resource cleanup, unregistration or retirement results',
     /** Defect deactivation while retaining observable resource finalizers. */ () =>
         Effect.gen(
-            /** Verify failed release spans do not prevent unregistration or independent retirement. */ function* () {
-                // Compare a failing module with independent successful retirement to detect cleanup aborted by the first failure.
+            /**
+             * Verify failed release spans do not prevent unregistration or independent retirement.
+             *
+             * Compare a failing module with independent successful retirement to detect cleanup aborted by the first
+             * failure.
+             */ function* () {
                 const events: Array<string> = [];
                 const { records } = yield* collect(
                     Effect.gen(
-                        /** Exercise failed deactivation cleanup before retiring an independent module. */ function* () {
-                            // Check cleanup immediately after failed deactivation so later unregistration cannot conceal a leaked resource.
+                        /**
+                         * Exercise failed deactivation cleanup before retiring an independent module.
+                         *
+                         * Check cleanup immediately after failed deactivation so later unregistration cannot conceal a
+                         * leaked resource.
+                         */ function* () {
                             const kernel = yield* Kernel;
                             const feature = manifest('private-feature');
                             yield* start(
@@ -994,15 +1093,23 @@ it.effect(
     'rolls back a partially installed composition and exposes its failed child and root',
     /** Fail dependent installation after its prerequisite starts. */ () =>
         Effect.gen(
-            /** Verify rollback telemetry distinguishes successful prerequisite work from the failed composition. */ function* () {
-                // The base genuinely starts before its dependent fails, so rollback must preserve that successful child outcome.
+            /**
+             * Verify rollback telemetry distinguishes successful prerequisite work from the failed composition.
+             *
+             * The base genuinely starts before its dependent fails, so rollback must preserve that successful child
+             * outcome.
+             */ function* () {
                 const events: Array<string> = [];
                 const base = manifest('private-base');
                 const feature = manifest('private-feature', { dependencies: [{ id: base.id, version: base.version }] });
                 const { records } = yield* collect(
                     Effect.gen(
-                        /** Verify installation failure leaves no registered composition members. */ function* () {
-                            // Assert registry rollback while the collector's kernel scope is still live, not after automatic disposal.
+                        /**
+                         * Verify installation failure leaves no registered composition members.
+                         *
+                         * Assert registry rollback while the collector's kernel scope is still live, not after
+                         * automatic disposal.
+                         */ function* () {
                             const kernel = yield* Kernel;
                             expect(
                                 yield* Effect.either(
@@ -1048,13 +1155,21 @@ for (const mode of ['enabled', 'disabled', 'outage'] as const) {
         `preserves real lifecycle results and finalizers with telemetry ${mode}`,
         /** Compare actual lifecycle behavior under this exporter mode. */ () =>
             Effect.gen(
-                /** Verify telemetry health changes neither readiness receipts nor exactly-once finalizers. */ function* () {
-                    // Assert business outcomes before exporter health so a sink outage cannot stand in for a lifecycle failure.
+                /**
+                 * Verify telemetry health changes neither readiness receipts nor exactly-once finalizers.
+                 *
+                 * Assert business outcomes before exporter health so a sink outage cannot stand in for a lifecycle
+                 * failure.
+                 */ function* () {
                     const events: Array<string> = [];
                     const { records, value, health, flushed } = yield* collect(
                         Effect.gen(
-                            /** Return readiness only after its short registration scope has finalized. */ function* () {
-                                // Separate registration disposal from collector shutdown so exporter health cannot mask leaked registry ownership.
+                            /**
+                             * Return readiness only after its short registration scope has finalized.
+                             *
+                             * Separate registration disposal from collector shutdown so exporter health cannot mask
+                             * leaked registry ownership.
+                             */ function* () {
                                 const kernel = yield* Kernel;
                                 const spec = manifest('private-feature');
                                 const receipt = yield* Effect.scoped(start(kernel, definition(spec, events)));

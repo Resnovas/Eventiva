@@ -124,8 +124,12 @@ void [provided, swapped, empty, needsStore, output, failure, Other, noError, che
 
 it(
     'preserves schema and service inference and rejects incompatible action implementations without suppressions',
-    /** Compile positive and negative action bindings together so each rejected contract has a real diagnostic. */ () => {
-        // Keep fixture text unchanged: line offsets below attribute one diagnostic to each negative case.
+    /**
+     * Compile positive and negative action bindings together so each rejected contract has a real diagnostic.
+     *
+     * Keep fixture text unchanged: line offsets below attribute one diagnostic to each negative case.
+     * The patched compiler additionally diagnoses missing Effect errors/environments.
+     */ () => {
         const root = fileURLToPath(new URL('../../../', import.meta.url));
         const filename = `${root}tests/runtime/src/action-type-fixture.ts`;
         const negatives = [
@@ -216,7 +220,6 @@ it(
             2345, 2375, 2375, 2375, 2345, 2322, 2375, 2322, 2322, 2322, 2322, 2322, 2322, 2345, 2375, 2322, 2322, 2322,
             2322, 2345, 2345, 2345,
         ]);
-        // The patched compiler additionally diagnoses missing Effect errors/environments.
         expect(
             observed
                 .filter(
