@@ -43,7 +43,11 @@ describe(
             'enforces promise checks across source, tests and tools',
             /** Check both refused and handled promises using real workspace paths. */ () => {
                 const floatingPromise = 'export const run = (): void => { Promise.resolve(1); };\n';
-                for (const file of ['packages/contracts/src/action.ts', 'apps/server/src/main.ts', 'packages/runtime/src/telemetry.ts']) {
+                for (const file of [
+                    'packages/contracts/src/action.ts',
+                    'apps/server/src/main.ts',
+                    'packages/runtime/src/telemetry.ts',
+                ]) {
                     const [floating] = typedRuleIds(file, [floatingPromise]);
                     expect(floating, file).toContain('@typescript-eslint/no-floating-promises');
                 }

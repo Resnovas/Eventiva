@@ -1005,7 +1005,6 @@ describe(
     }
 );
 
-
 const maxWalkDepth = 32;
 
 /**

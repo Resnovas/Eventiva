@@ -59,4 +59,6 @@ const lintProbes = async (root, { file, codes }) => {
     return results;
 };
 
-process.stdout.write(JSON.stringify(await lintProbes(join(import.meta.dirname, '../../..'), JSON.parse(readFileSync(0, 'utf8')))));
+process.stdout.write(
+    JSON.stringify(await lintProbes(join(import.meta.dirname, '../../..'), JSON.parse(readFileSync(0, 'utf8'))))
+);
