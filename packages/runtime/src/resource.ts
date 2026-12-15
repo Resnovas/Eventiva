@@ -133,10 +133,13 @@ const check = (context: ResourceContext, id: string, operation: ResourceOperatio
             yield* context.authorize(caller.value, id, operation);
             const log = yield* FiberRef.get(accessLog);
             if (Option.isSome(log))
-                yield* Ref.update(log.value, (entries) => [
-                    ...entries,
-                    { provider: context.key, resource: id, operation },
-                ]);
+                yield* Ref.update(
+                    log.value,
+                    /** Append the passed check under this provider's stored key. */ (entries) => [
+                        ...entries,
+                        { provider: context.key, resource: id, operation },
+                    ]
+                );
         }
     );
 
@@ -154,7 +157,14 @@ export const recordResourceAccess = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
         /** Scope a fresh log to this run so nested mutations keep their own evidence. */ function* () {
             const log = yield* Ref.make<ReadonlyArray<ResourceAccess>>([]);
             const value = yield* Effect.locally(effect, accessLog, Option.some(log));
-            const unique = new Map((yield* Ref.get(log)).map((access) => [JSON.stringify(access), access]));
+            const unique = new Map(
+                (yield* Ref.get(log)).map(
+                    /** Key each access by its whole value so repeated checks are stored once. */ (access) => [
+                        JSON.stringify(access),
+                        access,
+                    ]
+                )
+            );
             return { value, accesses: [...unique.values()] };
         }
     );
@@ -456,11 +466,13 @@ export const resourceRuntime = (
                             liveProviders.set(key, (liveProviders.get(key) ?? new Set()).add(context))
                     ),
                     /** Forget this composition so a stored access cannot reach a released policy. */ () =>
-                        Effect.sync(() => {
-                            const contexts = liveProviders.get(key);
-                            contexts?.delete(context);
-                            if (contexts?.size === 0) liveProviders.delete(key);
-                        })
+                        Effect.sync(
+                            /** Drop the key once no composition of it remains. */ () => {
+                                const contexts = liveProviders.get(key);
+                                contexts?.delete(context);
+                                if (contexts?.size === 0) liveProviders.delete(key);
+                            }
+                        )
                 );
                 return resourcesOf(context);
             }
