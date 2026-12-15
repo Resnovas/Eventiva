@@ -257,7 +257,17 @@ const historicalFixture = (t, text = contextualSource) => {
     const git = (...args) =>
         execFileSync(
             'git',
-            ['-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.test', '-c', 'commit.gpgsign=false', ...args],
+            [
+                '-c',
+                'core.hooksPath=/dev/null',
+                '-c',
+                'user.name=Fixture',
+                '-c',
+                'user.email=fixture@example.test',
+                '-c',
+                'commit.gpgsign=false',
+                ...args,
+            ],
             { cwd: root, encoding: 'utf8' }
         ).trim();
     const file = 'packages/a.ts';

@@ -25,7 +25,7 @@ const root = resolve(import.meta.dirname, '../..');
 const run = promisify(execFile);
 const TSC_COMMAND = /^tsc -p (\S+) --noEmit$/;
 /** How many tsc processes list files at once; each holds a whole TypeScript program in memory. */
-const PROGRAMS_AT_ONCE = 4;
+const PROGRAMS_AT_ONCE = 2;
 
 /**
  * List the workspace source files TypeScript reads for one configuration, the same way the task runs it.

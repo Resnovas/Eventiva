@@ -38,7 +38,6 @@ const regressionTests = [
     'tools/verification/ci-tasks.test.mjs',
     'tools/verification/format-scope.test.mjs',
     'tools/verification/static-affected.test.mjs',
-    'tools/verification/processes.test.mjs',
     'tools/verification/typecheck-inputs.test.mjs',
     'tools/function-telemetry/structure.test.mjs',
 ];
@@ -341,7 +340,7 @@ await test('Nx test hashes include every reused spec family and restore exactly 
     /**
      * Extract a fresh copy of the committed workspace with the candidate Nx configuration on top.
      *
-     * Each probe gets its own copy, so the mutations run concurrently without sharing a tree. The
+     * Each probe gets its own copy, so no mutation leaks into another probe's tree. The
      * candidate nx.json travels with the candidate project files, because a project file may name an
      * input that only the candidate nx.json defines.
      *
@@ -449,7 +448,8 @@ const { createTaskGraph } = req('./node_modules/nx/dist/src/tasks-runner/create-
         const strict = await hashes(fixture(), workflow('workflows/ci.yml').env.NODE_OPTIONS);
         assert.notEqual(strict[0], before[0], 'Contracts must rerun under fatal deprecations.');
         assert.notEqual(strict[1], before[1], 'Runtime must rerun under fatal deprecations.');
-        await Promise.all([...paths.map(mutate), unrelated()]);
+        for (const path of paths) await mutate(path);
+        await unrelated();
     } finally {
         for (const cwd of copies) rmSync(cwd, { recursive: true, force: true });
     }

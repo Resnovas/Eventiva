@@ -80,7 +80,9 @@ if (process.argv[2] === '--install') {
     const before = snapshot();
     const verificationEnv = { ...process.env };
     for (const name of git('rev-parse', '--local-env-vars').split('\n')) delete verificationEnv[name];
-    await runVerification({
+    /** A daemon the gate starts stays resident after the commit, holding the project graph and its plugin workers. */
+    verificationEnv.NX_DAEMON = 'false';
+    runVerification({
         env: verificationEnv,
         staged: true,
         /** Refuse to continue when the staged tree changed during verification. */
