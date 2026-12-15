@@ -2,6 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-11-21
+- Revised: 2026-12-10 (EVE-371, metadata-only tool-call analytics)
 - Owners: Platform & Distributed Runtime
 
 ## Context
@@ -25,18 +26,26 @@ Eventiva runs long-lived AI agent workflows and cluster RPCs on `@effect/cluster
    - Within a tenant, agent runs and cached outputs are scoped strictly to the exact canonical principal that submitted the run.
    - Access policy is checked live on every control request, step boundary (including replay), and streamed output page or poll iteration, never bypassed by workflow completion (`apps/server/src/agent-run.ts`, `apps/server/src/agent-output.ts`).
    - `Status` and `Interrupt` reconstruct Workflow execution IDs solely from persisted tenant-accepted run definitions rather than trusting bearer-supplied execution IDs.
-   - The agent output stream persists only explicitly emitted model text and minimal `StepCompleted` metadata, never implicitly copying tool inputs or outputs.
+   - The agent output stream persists only explicitly emitted model text and minimal `StepCompleted` metadata, never implicitly copying tool inputs or outputs. Tool-call analytics (decision 7) does not change this stream.
 5. **Module-run exact artifact verification and epoch fencing**:
    - Run artifact resolution validates materialized `ServerModule` manifests against every pinned module ID/version and verifies unique provider instance bindings, failing closed with `RunRecoveryRequired` on any mismatch (`apps/server/src/module-run.ts`).
    - Module-bound runs verify exact retained artifacts before advancing tenant-local ownership epochs, bind one fence token per workflow attempt, and never let a transported fence token grant authority or select executables (`apps/server/src/agent-run.ts`, `apps/server/src/backend.ts`, `apps/server/src/cluster-actions.ts`).
 6. **Cooperative workflow interrupts and two-tier cluster verification**:
    - In `@effect/cluster` 0.60.5, workflow interrupt signals are cooperative and observed on suspension or failure rather than preemptively aborting an already-executing `Activity` (`apps/server/tests/two-runners.mjs`).
    - Cluster verification splits strictly between volatile in-memory unit fixtures (dispatch and protocol policy only) and real multi-process OS/IPC PostgreSQL harnesses (ownership, failover, and crash recovery) that fail hard if bootstrap dependencies are absent (`apps/server/tests/cluster.spec.ts`, `apps/server/tests/two-runners.mjs`).
+7. **Metadata-only agent tool-call analytics (revised 2026-12-10, EVE-371)**:
+   - Jonathan's 10 Dec 2026 decision keeps tool-call information for analytics as allow-listed metadata only. It replaces the 1 Dec default of full masked payloads, which was never implemented.
+   - Each agent `Action` step runs inside one `gen_ai.execute_tool` span whose only attributes are `gen_ai.operation.name` (`execute_tool`), `gen_ai.tool.type` (`function`), a canonical `gen_ai.tool.name` and, on failure, a closed `error.type` class (`denied`, `unavailable`, `stale` or `_OTHER`). Timing and the succeeded or failed outcome come from the span itself (`apps/server/src/agent-run.ts`, `packages/contracts/src/telemetry.ts`).
+   - Tool inputs and outputs, raw or redacted, previews, denial or error text, screen or context content, secrets, and run, tenant, principal, session or entity identifiers are never span attributes.
+   - The span leaves the process only through the central minimizing telemetry layer, which exports declared codes and exact allow-listed attribute values. A tool name must pass both the canonical action-name check at the source and the deployment's allow-list (`toolCallTelemetryPolicy`).
+   - Capture comes from the server's own Activity execution of the accepted, tenant-stored run, never from client-sent history, and replayed Activities emit nothing.
+   - Not decided here: redacted payload analytics (deferred, not approved), conversation and transcript history, retention periods, egress to external agents (EVE-358) and any per-tenant analytics policy.
 
 ## Consequences
 
 - Transaction-pooled PostgreSQL deployments never stall on pinned session advisory locks.
 - Stale serialized identities, bearer execution IDs, or transported fence tokens cannot bypass live authorization or cross tenant/principal boundaries.
+- Tool-call analytics use OpenTelemetry GenAI names with no vendor dependency in core. The governed external export still drops every attribute, so external backends such as PostHog receive only the span code, timing, status and trace identifiers until an owner decision widens it. Calls cannot yet be grouped by run or report sizes, tokens or cost.
 
 ## References
 
@@ -49,3 +58,6 @@ Eventiva runs long-lived AI agent workflows and cluster RPCs on `@effect/cluster
 - `apps/server/src/module-run.ts`
 - `apps/server/tests/cluster.spec.ts`
 - `apps/server/tests/two-runners.mjs`
+- `apps/server/tests/agent-run.spec.ts`
+- `packages/contracts/src/telemetry.ts`
+- [Agent tool-call analytics](../agent-tool-call-analytics.md)
