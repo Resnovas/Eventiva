@@ -2,7 +2,7 @@
 
 How Eventiva's canonical Effect Schema converts to and from Zod, Valibot, ArkType, TypeBox, JSON Schema and Standard Schema, and what each path loses. This record answers Plane EVE-361 (GitHub mirror [Resnovas/Eventiva#1201](https://github.com/Resnovas/Eventiva/issues/1201)) under the schema interop epic EVE-359. It feeds the converter foundation (EVE-362), the optional Zod converter (EVE-353) and the optional-integration rule (EVE-357).
 
-- Status: spike outcome. Everything below is a proposal or a measured reading until the owner accepts it on Plane. Nothing here decides architecture.
+- Status: spike outcome. One owner decision is recorded: the strict lossy-conversion policy of 2026-12-10 (section 4.1). Everything else is a proposal or a measured reading until the owner accepts it on Plane.
 - Date: 2026-12-10. Experiments ran 2026-11-30 to 2026-12-01; verification and this write-up finished 2026-12-10.
 - Owner direction (Jonathan, 2026-11-30, recorded on EVE-359): every schema language is an optional integration, a simple conversion module from our Effect Schema to the other library and back. Core modules and first-party code stay on Effect Schema only.
 - Governing decision: INT-1, "First-party code stays Effect-native; other ecosystems only through optional interop integrations" (Plane page, accepted 2026-11-30; repository record proposed as ADR-0009 in draft PR [#1205](https://github.com/Resnovas/Eventiva/pull/1205)). This record follows INT-1 and names its open cases instead of settling them.
@@ -12,12 +12,13 @@ How Eventiva's canonical Effect Schema converts to and from Zod, Valibot, ArkTyp
 
 1. **What Effect 3.22.5 already gives us.** `Schema.standardSchemaV1` validates exactly like Effect (38 of 38 cases), so every consumer that only needs Standard Schema validation needs no converter. `JSONSchema.make` is silently lossy: at best 24 of 38 cases exact, 12 silent losses, 2 throws. Effect 3.22.5 has no Standard JSON Schema extension, and that is now the main tool-schema contract (MCP SDK v2, AI SDK 7, OpenAI Agents, Mastra, CopilotKit v2, LangChain, TanStack AI).
 2. **How each converter should be built: a direct, fail-closed walk of the definitions, never a JSON Schema hop.** No maintained package converts Effect Schema to or from any of the four libraries. Every JSON-Schema route inherits `JSONSchema.make`'s drops and adds bridge bugs (17 to 23 exact, 13 to 19 silent). Direct walkers reached 24 to 30 exact with loud failures for the rest (table in section 2). The verifiers showed that "0 silent" holds only on the original corpus, so the fixtures now carry the nine edge cases that broke them.
-3. **Reverse direction: practical for the declarative subset only.** Refinement predicates, transforms, codecs and overwrites are closures and cannot be converted. Zod 4, ArkType and TypeBox brands leave no runtime trace, so their loss cannot even be detected. The recommendation is that every loss toward Effect fails loudly, because the converted schema decodes untrusted input. Opaque wrapping of the foreign validator is excluded by INT-1 section 4.4.
-4. **Build order** (section 5): the contract and a fail-closed, dialect-aware JSON Schema export; a Standard JSON Schema bridge; a fail-closed JSON Schema importer; Zod 4 only when an MCP SDK v1 or similar Zod-only consumer is chosen. Valibot, ArkType and Zod 3 are not worth building now; TypeBox is ergonomics only. Beyond the four libraries, the JSON Schema importer is the one extra module worth building: it covers AG-UI client tools, remote MCP servers, Pydantic-shaped schemas and every library that exports Standard JSON Schema.
-5. **Contract** (section 6): `toTarget` and `fromTarget`, a fidelity report of `$`-rooted losses with an impact class, and a `ConversionError` that never contains input values, all independent of the Effect major version.
-6. **Effect 4** (section 9): the version-neutral contract survives. Every AST walker, including `packages/contracts/src/json-schema.ts`, must be rewritten, and Effect 4's native JSON Schema is still not a safe interchange.
-7. **Pre-existing defects found** (section 10): an empty `Schema.Struct({})` action input accepts any non-null value while Eventiva advertises a closed object, and Effect's `startsWith`, `endsWith`, `includes` and `Lowercased` annotations produce wrong patterns that `json-schema.ts` passes on to providers.
-8. **Needs the owner** (section 11): the lossy-conversion policy (an INT-1 open case), whether a converter may expose the foreign library's schema type to other interop integrations (INT-1 section 4.7), and where the fail-closed JSON Schema export and importer live, given that first-party code cannot depend on an interop integration.
+3. **Reverse direction: practical for the declarative subset only.** Refinement predicates, transforms, codecs and overwrites are closures and cannot be converted. Zod 4, ArkType and TypeBox brands leave no runtime trace, so their loss cannot even be detected. Opaque wrapping of the foreign validator is excluded by INT-1 section 4.4.
+4. **Decided 2026-12-10: strict by default** (section 4). A conversion that cannot preserve a validation rule is refused, a rule that is specified must be followed correctly, and nothing widens or narrows silently. Strict is absolute for every inbound conversion. For exports, an explicit per-export exception for named, reviewed constraints is designed (section 4.2) but not enabled; enabling it needs a further owner decision.
+5. **Build order** (section 5): the contract and a fail-closed, dialect-aware JSON Schema export; a Standard JSON Schema bridge; a fail-closed JSON Schema importer; Zod 4 only when an MCP SDK v1 or similar Zod-only consumer is chosen. Valibot, ArkType and Zod 3 are not worth building now; TypeBox is ergonomics only. Beyond the four libraries, the JSON Schema importer is the one extra module worth building: it covers AG-UI client tools, remote MCP servers, Pydantic-shaped schemas and every library that exports Standard JSON Schema.
+6. **Contract** (section 6): `toTarget` and `fromTarget`, a fidelity report, and a `ConversionError` that names each unsupported rule by code, rule identifier and `$`-rooted path without disclosing input values, all independent of the Effect major version.
+7. **Effect 4** (section 9): the version-neutral contract survives. Every AST walker, including `packages/contracts/src/json-schema.ts`, must be rewritten, and Effect 4's native JSON Schema is still not a safe interchange.
+8. **Pre-existing defects found** (section 10): an empty `Schema.Struct({})` action input accepts any non-null value while Eventiva advertises a closed object, and Effect's `startsWith`, `endsWith`, `includes` and `Lowercased` annotations produce wrong patterns that `json-schema.ts` passes on to providers.
+9. **Still needs the owner** (section 11): how inbound objects that strip extra keys are handled under the strict rule, whether a converter may expose the foreign library's schema type to other interop integrations (INT-1 section 4.7), where the fail-closed JSON Schema export and importer live (first-party code cannot depend on an interop integration), and, before any export exception is enabled, who reviews one and where the approved list is kept.
 
 ## Method
 
@@ -102,7 +103,7 @@ No maintained package converts Effect Schema directly to or from Zod, Valibot, A
 
 Adding any of these to an Eventiva package needs owner approval under AI-12, inside a `capability:interop` project only.
 
-## 4. Lossy-conversion policy (recommendation)
+## 4. Lossy-conversion policy (owner decision, 2026-12-10)
 
 What the reverse direction loses, by construct:
 
@@ -117,14 +118,87 @@ What the reverse direction loses, by construct:
 | Objects accepting arrays or extra keys | strip by default                                 | `v.record` accepts arrays                    | objects accept arrays   | open unless set        | Yes                         |
 | Error messages and paths               | Effect's own after conversion                    | static messages map                          | echoes raw input values | Ajv-style              | Partly                      |
 
-Recommended policy, which needs the owner's decision because INT-1 lists "converting a foreign schema in a way that drops or widens a constraint" as an open case:
+### 4.1 Decision
 
-1. **Fail closed by default, both directions.** Every unrepresentable or lossy construct raises `ConversionError` at registration, never silently degrades.
-2. **Toward Eventiva (`fromTarget`): no loss that widens or reshapes is ever accepted.** The result becomes the Effect Schema that decodes untrusted input before `ActionHost` authorizes it, so a dropped refinement would let through input the tool author meant to reject. Only metadata losses (annotations, messages) may be accepted, and undetectable brand loss is documented.
-3. **Toward the foreign library (`toTarget`): named losses may be accepted explicitly.** Losses that widen or lose only metadata are acceptable, because the foreign schema is advisory and `ActionHost` decodes again with Effect (INT-1 section 4.4). A loss that narrows (empty structs, non-finite numbers) is never accepted. Transformations always describe the encoded wire side, never the decoded side.
-4. **No embedding and no opaque wrapping by default.** Embedding Effect decode inside a foreign schema is runtime-exact but makes that library's own JSON export silently lossy or throw. Wrapping a foreign validator in Effect is forbidden by INT-1 section 4.4.
-5. **Never route Effect to a foreign library through `JSONSchema.make`.** It caps at 24 of 38 and is silent.
-6. **Never trust a built-in annotation as exact without the compiler's checks.** That means escaping or rejecting metacharacter patterns, refusing regex flags and cloning `RegExp` objects, adding safe-integer bounds, rejecting decimal `multipleOf` where the target uses a floating-point remainder, flagging astral-character length semantics and special-casing the empty struct.
+INT-1 listed "converting a foreign schema in a way that drops or widens a constraint" as an open case. The owner answered it on 2026-12-10:
+
+- **Live voice answer** (Jonathan, relayed to this session through T3 Code; an agent's relay, not text the owner wrote): "we should refuse it by default, and make sure that ... if a rule is specified, that it's followed correctly." He was offered a choice between refusing any conversion that cannot preserve a validation rule and exporting a weakened schema with a warning because Eventiva validates again downstream. He chose refusal.
+- **Follow-up selection the same day**: in a picker contrasting "reject any lossy conversion" with "let exports omit named constraints only if Eventiva validates the result again", he selected "Design explicit export exceptions".
+- **Reconciled reading** (this record's, for the owner to confirm): strict is the default and applies to every inbound conversion without exception. An explicit per-export exception is to be designed (section 4.2), not enabled. No exception implementation is approved.
+
+Rules in force:
+
+1. **Refuse by default, both directions.** A rule the target cannot preserve exactly raises `ConversionError` when the inventory is built. Nothing degrades silently.
+2. **A specified rule is followed correctly.** A conversion that succeeds accepts exactly what the reference accepts on every sample, edge cases included, and yields the same decoded value. Using Effect's built-in annotation verbatim where it is wrong (section 10) fails this rule.
+3. **No silent widening or narrowing**, in either direction.
+4. **Inbound (`fromTarget`) is strict without exception.** Its result is the schema that decodes untrusted input before `ActionHost` authorizes it.
+5. **Diagnostics name the unsupported rule without disclosing values.** Each refusal carries the converter, direction, loss code, a rule identifier from a fixed vocabulary and the `$`-rooted path. It never contains an input value or a schema-supplied literal such as a pattern source, enum member or default value.
+6. **No blanket lossy mode, no embedding of Effect code inside foreign schemas, no opaque wrapping** (INT-1 section 4.4), no route through `JSONSchema.make`, and no trust in a built-in annotation without the compiler's checks: escape or refuse metacharacter patterns, refuse regex flags and clone `RegExp` objects, add safe-integer bounds, refuse decimal `multipleOf` where the target uses a floating-point remainder, refuse or match astral-character length semantics, and special-case the empty struct.
+
+Reading, for confirmation: brands and annotations carry no validation rule (the runtime check is the base schema), so their loss is reported in the fidelity report, never silently, but does not by itself force refusal.
+
+### 4.2 Export exception (designed, not enabled)
+
+An exception exists only toward a foreign consumer (`toTarget`) and only when every condition below holds; otherwise the conversion is refused. Until the owner enables exceptions, a converter refuses any supplied exception with rule `exception.disabled`.
+
+1. **Explicit and per export.** One exception record per exported schema and consumer. There is no global, per-integration or blanket lossy switch.
+2. **Named, reviewed constraints only.** The record lists each omitted constraint by rule identifier and path, and cites its review. Any loss not listed is refused.
+3. **Capability-bound.** The record names the consumer and the version range that cannot express the constraint. A different consumer or version is refused.
+4. **Widening omissions only.** An exception may omit a constraint the consumer cannot express, so the export accepts more. Narrowing or reshaping is never excepted.
+5. **The original schema is retained and enforced before any action.** The export is bound to the action's own `spec.input`. The integration passes the raw wire input to `ActionHost`, which decodes it with that original schema before authorization and before the handler runs. If that binding or route cannot be established when the integration is composed, conversion fails closed with rule `revalidation.missing`.
+6. **Structured warning and report.** The fidelity report lists every omission (code, rule, path, impact `widens`, exception id, consumer, version range), and a structured warning without payload values is emitted when the export is built.
+7. **Never claims equivalence.** `exact` is false whenever an exception applies, and no API, document, report or log describes the export as equivalent or exact.
+8. **Never part of security or permission logic.** Authorization, approval, masking and permission code never read exception records, and an exception cannot relax any check that those depend on.
+
+### 4.3 Acceptance cases for strict rejection
+
+Each converter runs these through the conformance suite (section 7) in default mode. "Refuse" means a `ConversionError` that names the listed code and path and satisfies D1 to D3.
+
+Toward the foreign library (`toTarget`), over `fixtures.ts`:
+
+| ID  | Cases                                                                                                                                                                                                            | Acceptance                                                                                                                                                                               |
+| --- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| A1  | `refine-opaque-predicate`                                                                                                                                                                                        | Always refuse: `refinement.opaque` at `$`. No converter can know the predicate, and embedding is not approved.                                                                           |
+| A2  | `transform-number-from-string`, `transform-date`, `transform-trim`, `transform-custom`, `transform-in-struct` (`$.startsAt`, `$.price`), `optional-to-option` (`$.note`), `bigint-from-string`                   | Refuse with `transformation`, unless the target has a built-in proven equal on every sample, decoded value included (for example Valibot `v.trim` for `Schema.Trim`).                    |
+| A3  | `bigint-from-self`, `symbol`, `number-non-finite`                                                                                                                                                                | JSON-based targets refuse with `non-json`. In-process targets accept exactly (NaN and the infinities included) or refuse.                                                                |
+| A4  | `default-decoding` (`$.visibility`), `optional-fields`                                                                                                                                                           | Preserve the decoded default and the optional-versus-undefined distinction exactly, or refuse with `default.decoding` or `optional.undefined`.                                           |
+| A5  | `struct-excess-property`, `struct-empty`                                                                                                                                                                         | Reject the extra key exactly as `ActionHost` does; accept every non-nullish value for the empty struct. A closed empty object narrows, so refuse instead.                                |
+| A6  | `int`, `refine-starts-with-metachar`, `refine-ends-with-metachar`, `refine-includes-metachar`, `refine-lowercased-non-ascii`, `refine-decimal-multiple-of`, `refine-length-astral`, `refine-pattern-global-flag` | Follow the rule exactly (safe-integer bounds, escaped literals, full lower-case semantics, decimal-aware divisor, UTF-16 lengths, no stateful regex) or refuse. Every sample must agree. |
+| A7  | every other case                                                                                                                                                                                                 | Exact on every sample, or refuse with `target.unsupported`.                                                                                                                              |
+| A8  | `brand-string`, `brand-refined`, `annotations`, `default-constructor`                                                                                                                                            | Acceptance must be exact; any brand, annotation or constructor-default loss is listed as `metadata` in the report, never dropped silently.                                               |
+
+Toward Eventiva (`fromTarget`), over native fixtures written in each integration's own test project (restricted libraries never enter first-party code):
+
+| ID  | Foreign construct                                                                                                                                                              | Acceptance                                                                                                                                 |
+| --- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------ |
+| B1  | Predicate refinements: Zod `.refine`, `.superRefine`, custom `.check`; Valibot `v.check`, `v.custom`, `rawCheck`; ArkType predicates; TypeBox `Refine`                         | Refuse: `refinement.opaque`.                                                                                                               |
+| B2  | Transforms and codecs: Zod `.transform`, `z.codec`, `.overwrite`, `.preprocess`, `.catch`, `.prefault`; Valibot `v.transform`, `rawTransform`; ArkType morphs; TypeBox `Codec` | Refuse: `transformation`.                                                                                                                  |
+| B3  | Async validation, input-dependent `v.lazy` getters, unknown kinds, checks or formats, regex flags                                                                              | Refuse: `target.unsupported`.                                                                                                              |
+| B4  | Number and integer semantics: Zod `z.number` (rejects NaN), Valibot `v.integer` and TypeBox `Integer` without safe bounds, decimal `multipleOf`                                | Map to an Effect schema that accepts exactly the same values, or refuse. Mapping `z.number` to `Schema.Number` widens and fails this case. |
+| B5  | Objects and records that accept arrays (Valibot `v.record`, ArkType objects)                                                                                                   | Match exactly or refuse.                                                                                                                   |
+| B6  | Objects that strip or keep extra keys (Zod `z.object`, Pydantic without `additionalProperties: false`)                                                                         | Strict reading: refuse, because `ActionHost` rejects keys the foreign schema accepts (narrowing). See section 11, decision 2.              |
+| B7  | Every supported construct (for example `z.guid` to `Schema.UUID`, Valibot `safeInteger` to `Schema.Int`)                                                                       | Agrees with the real foreign library on every sample, tested in the integration's test project.                                            |
+| B8  | Any exception supplied to `fromTarget`                                                                                                                                         | Refuse: `exception.disabled` now, and always refused inbound.                                                                              |
+
+Diagnostics, for every refusal in both tables:
+
+| ID  | Acceptance                                                                                                                                                                                |
+| --- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| D1  | `ConversionError.losses` is non-empty; each entry has converter, direction, code, rule and `$`-rooted path.                                                                               |
+| D2  | No sample value and no schema-supplied literal appears anywhere in the error. The fixtures' samples, plus canary strings placed in patterns, enum members and defaults, are searched for. |
+| D3  | Loss order is deterministic and independent of property order.                                                                                                                            |
+
+Export-exception design, checked once exceptions are enabled (until then only E0 applies):
+
+| ID  | Acceptance                                                                                                                      |
+| --- | ------------------------------------------------------------------------------------------------------------------------------- |
+| E0  | Any supplied exception is refused with `exception.disabled`.                                                                    |
+| E1  | An exception for a constraint it does not name, or without a review reference, is refused.                                      |
+| E2  | A consumer or version outside the record's range is refused.                                                                    |
+| E3  | An exception that would narrow or reshape is refused.                                                                           |
+| E4  | Without a proven binding to the action's `spec.input` and the `ActionHost` route, conversion fails with `revalidation.missing`. |
+| E5  | With an exception, `exact` is false, every omission is reported, and one structured warning without payload values is emitted.  |
+| E6  | Authorization, approval, masking and permission code has no dependency on exception data (a static boundary check).             |
 
 ## 5. Build order
 
@@ -160,6 +234,7 @@ export type LossCode =
 export interface Loss {
     readonly code: LossCode;
     readonly path: string;
+    readonly rule: string;
     readonly impact: 'widens' | 'narrows' | 'reshapes' | 'metadata';
     readonly reason: string;
 }
@@ -177,9 +252,16 @@ export class ConversionError extends Data.TaggedError('ConversionError')<{
     readonly losses: ReadonlyArray<Loss>;
 }> {}
 
+export interface ExportException {
+    readonly id: string;
+    readonly consumer: { readonly id: string; readonly versions: string };
+    readonly omits: ReadonlyArray<{ readonly rule: string; readonly path: string }>;
+    readonly review: string;
+}
+
 export interface ConvertOptions {
-    readonly accept?: ReadonlyArray<LossCode>;
     readonly dialect?: 'draft-2020-12' | 'draft-07';
+    readonly exception?: ExportException;
 }
 
 export interface Converted<T> {
@@ -202,8 +284,9 @@ export interface Converter<Target> {
 
 Rules:
 
-- `path` is rooted at `$` (`$.venue.city`, `$.tags[]`); `reason` is fixed text, as in `UnsupportedSchema`. Neither contains an input value or a schema-supplied string beyond the failing path.
-- `exact` is true only when `losses` is empty. The report lists every loss; `ConversionError.losses` lists the unaccepted ones and is never empty. `fromTarget` honours `accept` only for `metadata` losses (section 4).
+- `path` is rooted at `$` (`$.venue.city`, `$.tags[]`); `rule` is an identifier from the converter's fixed vocabulary (for example `filter`, `transformation`, `pattern-flags`, `decimal-multiple-of`, `zod.refine`, `exception.disabled`, `revalidation.missing`); `reason` is fixed text, as in `UnsupportedSchema`. None of them contains an input value or a schema-supplied literal (section 4.1, rule 5).
+- Default behaviour is strict (section 4.1): there is no option that accepts a loss. `exact` is true only when `losses` is empty. A success may carry only `metadata` losses (brands, annotations, constructor defaults); every other loss refuses, and `ConversionError.losses` is never empty.
+- `exception` is the designed export exception (section 4.2). It is not enabled: until the owner enables it, `toTarget` refuses any supplied exception with rule `exception.disabled`, and `fromTarget` always refuses one.
 - Impact: `widens` accepts input the reference rejects, `narrows` rejects input it accepts, `reshapes` changes the decoded value, and `metadata` loses only annotations, brands or messages.
 - The interchange between the Effect adapter and a converter is an Eventiva-owned JSON Schema profile plus its loss list, and a Standard Schema v1 handle, never Effect's native JSON Schema.
 - The Effect adapter checks `Schema.isSchema` against its own `effect` copy before converting, and never dispatches on `~standard.vendor === 'effect'`, which both Effect majors report.
@@ -227,9 +310,9 @@ tests/integrations/schema-<library>/src/<library>.spec.ts   one per later conver
 
 INT-1 section 7 and its consequence 12 keep spike output out of first-party code, so the corpus is written fresh in the integration from this record, not copied into a first-party project. For each converter and fixture, `runConformance` checks:
 
-1. `toTarget` succeeds or fails with `ConversionError`; a failure names only the case's declared loss codes, plus `target.unsupported`.
-2. An exact success agrees with the reference on every JSON-representable sample. A success with accepted losses may disagree only in the direction its impact allows.
-3. `fromTarget(toTarget(schema))` agrees with the original on every sample and yields the same JSON Schema profile, unless losses were reported.
+1. `toTarget` succeeds or fails with `ConversionError`; a failure names only the case's declared loss codes, plus `target.unsupported`. The strict-rejection cases A1 to A8, B1 to B8, D1 to D3 and E0 (section 4.3) are part of the suite.
+2. A success agrees with the reference on every applicable sample and may report only `metadata` losses. There is no accepted-loss mode.
+3. `fromTarget(toTarget(schema))` agrees with the original on every sample and yields the same JSON Schema profile, apart from reported `metadata` losses.
 4. **No silent loss:** a disagreement without a matching reported loss fails the suite. This is the rule that catches every lossy-silent row in section 2.
 5. No sample value appears in any `reason`; the samples act as canaries.
 6. Output is deterministic and independent of property order.
@@ -241,7 +324,7 @@ The nine cases added by verification (`struct-empty`, `refine-starts-with-metach
 
 - **Authority stays with Effect at the `ActionHost` boundary.** `implement(...).prepare` decodes wire input with `spec.input` and `onExcessProperty: 'error'`, authorizes on the decoded value, and only then runs the handler. No converter sits between wire input and `prepare`, and `ActionHost` authorization does not change.
 - **Outbound schemas are advisory.** A schema converted for a foreign tool describes the encoded wire contract. Integrations pass the raw wire input to Eventiva, never the foreign library's parsed or transformed output (INT-1 section 4.4: a converted schema is never the security boundary).
-- **Inbound schemas are converted to Effect Schema before they validate anything** (INT-1 section 2.4), and losses that widen are refused (section 4). How a Zod-defined community tool joins the inventory, and which schema decodes its input, remain INT-1 open cases for the owner.
+- **Inbound schemas are converted to Effect Schema before they validate anything** (INT-1 section 2.4), and inbound conversion is strict without exception (section 4.1). How a Zod-defined community tool joins the inventory, and which schema decodes its input, remain INT-1 open cases for the owner.
 - **Admission stays code-free.** Converters read schema definitions, never input values, at registration. The result is a structural Effect Schema, so the inventory still compiles provider schemas without executing predicates (ADR-0003).
 - **Foreign schema documents are untrusted data.** Importers define properties with `Object.defineProperty` (no `__proto__` pollution), bound `$ref` depth and reject non-local or cyclic references they cannot represent, refuse regex flags and invalid patterns, cap enum and document size, and never echo schema-supplied strings. ArkType error messages echo raw input values (`(was "...")`), which an integration must not forward.
 
@@ -268,10 +351,13 @@ Both should be filed on Plane by the owner or with the owner's go-ahead; this sp
 
 ## 11. Decisions needed from the owner
 
-1. **Lossy-conversion policy** (INT-1 open case "converting a foreign schema in a way that drops or widens a constraint"). Recommendation: section 4. `fromTarget` never accepts a widening or reshaping loss; `toTarget` may accept named widening or metadata losses with a report; nothing narrows silently.
-2. **Foreign types in a converter's API** (INT-1 section 4.7). May `schema-zod` and its siblings return and accept the foreign library's schema object, for use only by other `capability:interop` integrations that list them? Recommendation: yes, for `schema-*` converters only, with plain JSON and canonical types everywhere else. Otherwise a Zod converter can emit only JSON Schema, which MCP SDK v1 rejects.
-3. **Where the JSON Schema export and importer live.** EVE-362 puts the JSON Schema and Standard Schema bridges in `schema-core`, but INT-1 section 2.2 forbids first-party code from depending on an interop integration. First-party code needs both: a first-party MCP server (INT-1 section 6), provider tool schemas, and foreign JSON Schema converted before it validates (section 2.4). Recommendation: generalise `packages/contracts/src/json-schema.ts` in place (an open format with no new dependency) for the dialect-aware export and build the importer beside it; `schema-core` keeps only the converter contract and the conformance driver. Whether the compiler should accept recursion belongs in the same decision.
-4. **How this record lands.** Following the EVE-358 precedent (its record lives on Plane; PR #1207 closed unmerged), attach this directory to EVE-361 and fill the Outcome field, with no pull request.
+1. **Lossy-conversion policy: decided 2026-12-10** (section 4.1). Strict by default and for every inbound conversion; export exceptions designed (section 4.2), not enabled. Still open within it:
+    - **Enabling export exceptions**: who reviews an exception, where the approved list is kept, and which consumer and version comes first. Nothing is enabled until the owner decides this.
+    - **Confirm the reconciled reading**: brands, annotations and constructor defaults count as metadata (reported, not refused), as section 4.1 states.
+2. **Inbound objects that strip or keep extra keys** (acceptance case B6). Under the strict reading, most Zod `z.object` tools and Pydantic-shaped schemas would be refused, because `ActionHost` rejects keys the foreign schema accepts. That blocks the Zod item's acceptance test unless the community tool uses `z.strictObject`. Options: (a) refuse, the strict reading; (b) convert to `ActionHost`'s reject-extra-keys contract and report it as a named narrowing. Recommendation: (b), because the difference only rejects input before any foreign code sees it. It needs the owner's word because rule 3 forbids silent narrowing, and (b) is the one place where a reported narrowing would be allowed.
+3. **Foreign types in a converter's API** (INT-1 section 4.7). May `schema-zod` and its siblings return and accept the foreign library's schema object, for use only by other `capability:interop` integrations that list them? Recommendation: yes, for `schema-*` converters only, with plain JSON and canonical types everywhere else. Otherwise a Zod converter can emit only JSON Schema, which MCP SDK v1 rejects.
+4. **Where the JSON Schema export and importer live.** EVE-362 puts the JSON Schema and Standard Schema bridges in `schema-core`, but INT-1 section 2.2 forbids first-party code from depending on an interop integration. First-party code needs both: a first-party MCP server (INT-1 section 6), provider tool schemas, and foreign JSON Schema converted before it validates (section 2.4). Recommendation: generalise `packages/contracts/src/json-schema.ts` in place (an open format with no new dependency) for the dialect-aware export and build the importer beside it; `schema-core` keeps only the converter contract and the conformance driver. Whether the compiler should accept recursion belongs in the same decision.
+5. **How this record lands.** Following the EVE-358 precedent (its record lives on Plane; PR #1207 closed unmerged), attach this directory to EVE-361 and fill the Outcome field, with no pull request.
 
 ## Evidence and limits
 
