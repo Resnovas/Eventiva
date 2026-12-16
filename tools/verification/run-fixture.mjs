@@ -112,15 +112,17 @@ export function fixture({ pipeline = false } = {}) {
     const parent = resolve(import.meta.dirname, '../../.amp/in/orb-backup/test-output/verification-fixtures');
     mkdirSync(parent, { recursive: true });
     const cwd = mkdtempSync(join(parent, 'run-'));
+    const env = { PATH: process.env.PATH, HOME: cwd };
 
     /**
-     * Run Git in the fixture repository.
+     * Run Git in the fixture repository with the fixture's own home, so a contributor's global hooks path never
+     * runs the house hooks inside the fixture.
      *
      * @param {...string} args - The Git arguments.
      * @returns {string} Git's trimmed output.
      */
     const git = (...args) =>
-        execFileSync('git', args, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
+        execFileSync('git', args, { cwd, encoding: 'utf8', env, stdio: ['ignore', 'pipe', 'pipe'] }).trim();
     git('init', '--quiet');
     git('config', 'user.name', 'Synthetic Fixture');
     git('config', 'user.email', 'fixture@example.invalid');
@@ -138,7 +140,6 @@ export function fixture({ pipeline = false } = {}) {
         '-m',
         'synthetic baseline'
     );
-    const env = { PATH: process.env.PATH, HOME: cwd };
 
     /**
      * Run one copied verification tool in the fixture.
