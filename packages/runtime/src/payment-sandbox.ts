@@ -98,6 +98,8 @@ const issueInvoice = (merchant: SandboxMerchant, command: IssueCommand): Provide
 /**
  * Validate and publish one cumulative refund against a paid or partially refunded invoice.
  *
+ * Cumulative integer allocation makes split refunds converge; the final refund returns the exact full fee.
+ *
  * @param merchant - The acquisition's private state.
  * @param command - The refund command.
  * @returns The refunded provider invoice, or the bounded refusal.
@@ -113,7 +115,6 @@ const refundInvoice = (merchant: SandboxMerchant, command: RefundCommand): Provi
         refunded > total
     )
         return new InvoiceProviderFailure({ reason: 'conflict' });
-    // Cumulative integer allocation makes split refunds converge; the final refund returns the exact full fee.
     const value: ProviderInvoice = {
         ...record.value,
         state: refunded === total ? 'refunded' : 'partially-refunded',
@@ -136,7 +137,11 @@ const applyCommand = (
     command: InvoiceCommand
 ): Effect.Effect<ProviderInvoice, InvoiceProviderFailure> =>
     Effect.suspend(
-        /** Keep read-back, replay and transition checks in the same synchronous critical section. */
+        /**
+         * Keep read-back, replay and transition checks in the same synchronous critical section.
+         *
+         * Decoding canonicalizes property order before fingerprinting; keys bind the operation and complete payload.
+         */
         () => {
             if (!merchant.available) return Effect.fail(new InvoiceProviderFailure({ reason: 'unavailable' }));
             const scopedConnection = command.operation === 'issue' ? command.connection : command.mapping.connection;
@@ -148,7 +153,6 @@ const applyCommand = (
                     ? Effect.succeed(copyInvoice(record.value))
                     : Effect.fail(new InvoiceProviderFailure({ reason: 'not-found' }));
             }
-            // Decoding canonicalizes property order before fingerprinting; keys bind the operation and complete payload.
             const input = JSON.stringify(command);
             const previous = merchant.commands.get(command.key);
             if (previous)
@@ -172,9 +176,12 @@ const applyCommand = (
  */
 const settleInvoice = (merchant: SandboxMerchant, mapping: InvoiceMapping) =>
     Effect.suspend(
-        /** A fake confirmation changes only one exact stored mapping, never the issue snapshot. */
+        /**
+         * A fake confirmation changes only one exact stored mapping, never the issue snapshot.
+         *
+         * Only open invoices advance to paid; repeated confirmation must preserve refunded state.
+         */
         () => {
-            // Only open invoices advance to paid; repeated confirmation must preserve refunded state.
             if (!merchant.available) return Effect.fail(new InvoiceProviderFailure({ reason: 'unavailable' }));
             const record = lookupRecord(merchant, mapping);
             if (!record) return Effect.fail(new InvoiceProviderFailure({ reason: 'not-found' }));
@@ -193,9 +200,13 @@ const settleInvoice = (merchant: SandboxMerchant, mapping: InvoiceMapping) =>
 export const fakeInvoiceProviderLayer = (merchant: { readonly connection: string; readonly supplier: string }) =>
     Layer.effectContext(
         Effect.sync(
-            /** Own private records and idempotency snapshots for this Layer acquisition only. */
+            /**
+             * Own private records and idempotency snapshots for this Layer acquisition only.
+             *
+             * Each acquired fake isolates merchant records and replay results; no state survives a new layer
+             * acquisition.
+             */
             () => {
-                // Each acquired fake isolates merchant records and replay results; no state survives a new layer acquisition.
                 const state: SandboxMerchant = {
                     connection: merchant.connection,
                     supplier: merchant.supplier,

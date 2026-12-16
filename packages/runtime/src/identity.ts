@@ -87,9 +87,12 @@ const readTarget = <Input>(spec: ActionSpec, input: Input): string | undefined =
     return undefined;
 };
 
-/** Only this module's resource grammar is known here. Other modules need their own explicit target policy. */
+/**
+ * Only this module's resource grammar is known here. Other modules need their own explicit target policy.
+ *
+ * Action names select the grammar, but only a matching schema permits reading a caller-supplied target field.
+ */
 const target = <Input>(spec: ActionSpec, input: Input): string | undefined =>
-    // Action names select the grammar, but only a matching schema permits reading a caller-supplied target field.
     fixedTarget(spec) ?? profileTarget(spec, input) ?? writeTarget(spec, input) ?? readTarget(spec, input);
 
 /** The tenant-routed trusted identity store every identity check reads. */
@@ -108,8 +111,11 @@ type SessionDelegation = NonNullable<SessionRecord['delegation']>;
  */
 const active = (store: IdentityStoreService, subject: SubjectId) =>
     Effect.gen(
-        /** Reject a deactivated principal or tenant membership even if the other record remains active. */ function* () {
-            // Principal activation alone cannot confer membership in this routed organization.
+        /**
+         * Reject a deactivated principal or tenant membership even if the other record remains active.
+         *
+         * Principal activation alone cannot confer membership in this routed organization.
+         */ function* () {
             const principal = yield* store.get('principal', subject);
             const membership = yield* store.get('membership', subject);
             if (!principal?.value.active || !membership?.value.active) return yield* denied();
@@ -183,12 +189,16 @@ const verifyDelegatingHuman = (store: IdentityStoreService, delegation: SessionD
  */
 const refresh = (store: IdentityStoreService, tenant: string, presented: CallerIdentity) =>
     Effect.gen(
-        /** Lock trusted identity state before checking session lifetime and independently active delegating human authority. */ function* () {
+        /**
+         * Lock trusted identity state before checking session lifetime and independently active delegating human
+         * authority.
+         *
+         * Keep authority observations under the store lock so revocation cannot be bypassed by mixing record versions.
+         */ function* () {
             const caller = yield* Schema.decodeUnknown(CallerIdentity)(presented, {
                 onExcessProperty: 'error',
             }).pipe(Effect.mapError(denied));
             if (caller.tenant !== tenant) return yield* denied();
-            // Keep authority observations under the store lock so revocation cannot be bypassed by mixing record versions.
             yield* store.lock;
             const now = yield* Clock.currentTimeMillis;
             const session = (yield* store.get('session', caller.session))?.value;
@@ -218,8 +228,11 @@ const refresh = (store: IdentityStoreService, tenant: string, presented: CallerI
  */
 const grantsFor = (store: IdentityStoreService, subject: SubjectId) =>
     Effect.gen(
-        /** Resolve the union of membership/team roles from trusted storage rather than request-carried roles. */ function* () {
-            // Resolve role definitions live: retaining a role id must not preserve permissions removed from that role.
+        /**
+         * Resolve the union of membership/team roles from trusted storage rather than request-carried roles.
+         *
+         * Resolve role definitions live: retaining a role id must not preserve permissions removed from that role.
+         */ function* () {
             const { membership } = yield* active(store, subject);
             const teams = yield* store.teams(subject);
             const roles = [
@@ -259,8 +272,12 @@ const authorize = (
     resource?: string
 ) =>
     Effect.gen(
-        /** Revalidate session authority before intersecting current principal, human and delegated grants. */ function* () {
-            // Delegation narrows authority; it cannot union the agent's grants with otherwise unavailable human permissions.
+        /**
+         * Revalidate session authority before intersecting current principal, human and delegated grants.
+         *
+         * Delegation narrows authority; it cannot union the agent's grants with otherwise unavailable human
+         * permissions.
+         */ function* () {
             const live = yield* refresh(scope.store, scope.tenant, caller);
             const own = yield* grantsFor(scope.store, caller.subject);
             if (!permits(own, spec.permission, resource)) return yield* denied();
@@ -283,8 +300,11 @@ const authorize = (
 /** Build inside a routed tenant. No presented principal, role, membership or delegation claim is authoritative. */
 export const identitySecurity = Layer.unwrapEffect(
     Effect.gen(
-        /** Bind identity refresh, discovery and target policy to one tenant-routed trusted identity store. */ function* () {
-            // Store routing is established at composition, never inferred from a presented token or tenant claim.
+        /**
+         * Bind identity refresh, discovery and target policy to one tenant-routed trusted identity store.
+         *
+         * Store routing is established at composition, never inferred from a presented token or tenant claim.
+         */ function* () {
             const store = yield* IdentityStore;
             const tenant = yield* CurrentTenant;
             if (store.tenant !== tenant.id) return yield* denied();
@@ -304,9 +324,13 @@ export const identitySecurity = Layer.unwrapEffect(
                 Layer.succeed(Authorizer, {
                     /** Check discovery-level permission before input decoding, without claiming authorization for a concrete target. */
                     canInvoke: (caller, spec) => authorize(scope, caller, spec),
-                    /** Require this module's explicit decoded-target grammar; unknown module actions need a separate target policy. */
+                    /**
+                     * Require this module's explicit decoded-target grammar; unknown module actions need a separate
+                     * target policy.
+                     *
+                     * Discovery permission is insufficient when no module-owned resource target can be established.
+                     */
                     check: (caller, spec, input) => {
-                        // Discovery permission is insufficient when no module-owned resource target can be established.
                         const resource = target(spec, input);
                         return resource === undefined
                             ? Effect.fail(new Forbidden({ action: spec.name, reason: 'resource-policy-required' }))
@@ -405,12 +429,15 @@ const claimsDenied = (claims: typeof VerifiedTokenClaims.Type, expected: TokenPo
  */
 const federatedSession = (store: IdentityStoreService, claims: typeof VerifiedTokenClaims.Type) =>
     Effect.gen(
-        /** Resolve the federated identity namespace before reading any tenant record. */ function* () {
+        /**
+         * Resolve the federated identity namespace before reading any tenant record.
+         *
+         * The session may outlive this short-lived token; the resolver still requires it to be live and the subject's.
+         */ function* () {
             const subject = yield* store.lookup({ issuer: claims.issuer, subject: claims.subject });
             if (subject === undefined) return yield* denied();
             const principal = (yield* store.get('principal', subject))?.value;
             const session = (yield* store.get('session', claims.session))?.value;
-            // The session may outlive this short-lived token; the resolver still requires it to be live and the subject's.
             if (principal === undefined || session === undefined || session.subject !== subject) return yield* denied();
             return { subject, principal, session };
         }
@@ -429,8 +456,11 @@ export const authenticateTokenSession = (
     StandardsTokenVerifier | IdentityStore | CurrentTenant | IdentityResolver
 > =>
     Effect.gen(
-        /** Bind verified external token claims to configured issuer/audience/scopes and live tenant identity records. */ function* () {
-            // Verification establishes token provenance, not tenant routing or current session/delegation authority.
+        /**
+         * Bind verified external token claims to configured issuer/audience/scopes and live tenant identity records.
+         *
+         * Verification establishes token provenance, not tenant routing or current session/delegation authority.
+         */ function* () {
             const verifier = yield* StandardsTokenVerifier;
             const store = yield* IdentityStore;
             const tenant = yield* CurrentTenant;
@@ -581,8 +611,11 @@ const structureBindings = (store: IdentityStoreService) => [
             expectedVersion,
         }) =>
             Effect.gen(
-                /** Keep membership reference checks and the write within the host-provided mutation transaction. */ function* () {
-                    // Membership must not create implicit principals or roles merely by naming them.
+                /**
+                 * Keep membership reference checks and the write within the host-provided mutation transaction.
+                 *
+                 * Membership must not create implicit principals or roles merely by naming them.
+                 */ function* () {
                     yield* requireRecord(store, 'principal', value.id);
                     for (const role of value.roles) yield* requireRecord(store, 'role', role);
                     return yield* put(store, 'membership', value, expectedVersion);
@@ -601,8 +634,11 @@ const structureBindings = (store: IdentityStoreService) => [
             expectedVersion,
         }) =>
             Effect.gen(
-                /** Validate team associations before the version-checked write in the host's mutation transaction. */ function* () {
-                    // A team cannot bootstrap authority by referencing identities or roles absent from the tenant store.
+                /**
+                 * Validate team associations before the version-checked write in the host's mutation transaction.
+                 *
+                 * A team cannot bootstrap authority by referencing identities or roles absent from the tenant store.
+                 */ function* () {
                     for (const member of value.members) yield* requireRecord(store, 'membership', member);
                     for (const role of value.roles) yield* requireRecord(store, 'role', role);
                     return yield* put(store, 'team', value, expectedVersion);
@@ -630,8 +666,11 @@ const profileAndReadBindings = (store: IdentityStoreService) => [
             expectedVersion,
         }) =>
             Effect.gen(
-                /** Check profile ownership has a membership record before storing the public profile value. */ function* () {
-                    // A profile cannot introduce a new tenant principal through an otherwise authorized profile write.
+                /**
+                 * Check profile ownership has a membership record before storing the public profile value.
+                 *
+                 * A profile cannot introduce a new tenant principal through an otherwise authorized profile write.
+                 */ function* () {
                     yield* requireRecord(store, 'membership', value.id);
                     return yield* put(store, 'profile', value, expectedVersion);
                 }
@@ -661,11 +700,15 @@ const profileAndReadBindings = (store: IdentityStoreService) => [
 
 /** Registered once per routed tenant host. Store and durable Integrity must capture the same SQL client. */
 export const identityModule = Effect.gen(
-    /** Assemble tenant-bound identity actions whose mutations join the host's durable transaction owner. */ function* () {
+    /**
+     * Assemble tenant-bound identity actions whose mutations join the host's durable transaction owner.
+     *
+     * Handlers close over the routed store, but ActionHost still owns invocation authorization and atomic mutation
+     * execution.
+     */ function* () {
         const store = yield* IdentityStore;
         const tenant = yield* CurrentTenant;
         if (store.tenant !== tenant.id) return yield* denied();
-        // Handlers close over the routed store, but ActionHost still owns invocation authorization and atomic mutation execution.
         return {
             manifest: identityManifest(),
             actions: [...structureBindings(store), ...profileAndReadBindings(store)],

@@ -92,8 +92,11 @@ const activeCatalog = (provider: ResourceProvider) =>
  */
 const check = (context: ResourceContext, id: string, operation: ResourceOperation) =>
     Effect.gen(
-        /** Reject absent or cross-tenant context before resource authorization can grant access. */ function* () {
-            // Provider routing is fixed at composition; neither ambient service may select another tenant's driver.
+        /**
+         * Reject absent or cross-tenant context before resource authorization can grant access.
+         *
+         * Provider routing is fixed at composition; neither ambient service may select another tenant's driver.
+         */ function* () {
             const caller = yield* Effect.serviceOption(Caller);
             const current = yield* Effect.serviceOption(CurrentTenant);
             if (
@@ -116,14 +119,17 @@ const check = (context: ResourceContext, id: string, operation: ResourceOperatio
  */
 const resolve = (context: ResourceContext, input: Resource, operation: ResourceOperation) =>
     Effect.gen(
-        /** Validate requested structure and policy before comparing it with the provider's active canonical declaration. */ function* () {
-            // Matching an id alone cannot permit an older or independently altered field schema to reach the driver.
+        /**
+         * Validate requested structure and policy before comparing it with the provider's active canonical declaration.
+         *
+         * Matching an id alone cannot permit an older or independently altered field schema to reach the driver.
+         * Give drivers the detached validated request, never the catalogue that admits later calls.
+         */ function* () {
             const requested = yield* validateDefinition(input);
             yield* check(context, requested.id, operation);
             const definition = context.catalog.get(requested.id);
             if (!definition || canonicalDefinition(definition) !== canonicalDefinition(requested))
                 return yield* failure('schema-mismatch', 'Only the active composed declaration can access resources');
-            // Give drivers the detached validated request, never the catalogue that admits later calls.
             return requested;
         }
     );
@@ -183,8 +189,11 @@ const recordId = (id: string) => decode(UuidV7, id);
  */
 const getRecord = <F extends Fields>(context: ResourceContext, resource: Resource<F>, id: string) =>
     Effect.gen(
-        /** Check policy and identifier before reading, then validate any stored value against the active resource. */ function* () {
-            // Authorization precedes lookup so record existence cannot bypass tenant/resource policy.
+        /**
+         * Check policy and identifier before reading, then validate any stored value against the active resource.
+         *
+         * Authorization precedes lookup so record existence cannot bypass tenant/resource policy.
+         */ function* () {
             yield* resolve(context, resource, 'read');
             yield* recordId(id);
             const row = yield* context.driver.get(resource.id, id);
@@ -213,8 +222,11 @@ const QueryRequest = Schema.Struct({
  */
 const queryRecords = <F extends Fields>(context: ResourceContext, resource: Resource<F>, query: ResourceQuery<F>) =>
     Effect.gen(
-        /** Reject unknown fields, invalid filter values and out-of-range paging before asking the driver. */ function* () {
-            // The portable field codec, not a driver's coercion behavior, defines legal equality values.
+        /**
+         * Reject unknown fields, invalid filter values and out-of-range paging before asking the driver.
+         *
+         * The portable field codec, not a driver's coercion behavior, defines legal equality values.
+         */ function* () {
             const definition = yield* resolve(context, resource, 'read');
             const request = yield* decode(QueryRequest, query);
             if (request.where) {
@@ -246,8 +258,11 @@ const createRecord = <F extends Fields>(
     value: ResourceValue<F>
 ) =>
     Effect.gen(
-        /** Authorize and validate before atomically writing a new record and decoding its stored result. */ function* () {
-            // Revision zero is a creation precondition; the driver must reject replacement of an existing record.
+        /**
+         * Authorize and validate before atomically writing a new record and decoding its stored result.
+         *
+         * Revision zero is a creation precondition; the driver must reject replacement of an existing record.
+         */ function* () {
             const definition = yield* resolve(context, resource, 'write');
             yield* recordId(id);
             const data = yield* decodeResource(resource, value);
@@ -286,8 +301,11 @@ const updateRecord = <F extends Fields>(
     change: RecordChange<F>
 ) =>
     Effect.gen(
-        /** Validate mutation intent before entering the provider transaction's read/merge/compare-and-set boundary. */ function* () {
-            // Patch decoding permits omitted required fields, but never makes the final stored value a partial record.
+        /**
+         * Validate mutation intent before entering the provider transaction's read/merge/compare-and-set boundary.
+         *
+         * Patch decoding permits omitted required fields, but never makes the final stored value a partial record.
+         */ function* () {
             const definition = yield* resolve(context, resource, 'write');
             yield* recordId(id);
             yield* decode(Schema.Number.pipe(Schema.int(), Schema.between(1, 2147483646)), change.revision);
@@ -295,8 +313,13 @@ const updateRecord = <F extends Fields>(
             return yield* transaction(
                 context,
                 Effect.gen(
-                    /** Reject stale/missing rows and validate the complete merged value before the revision-checked write. */ function* () {
-                        // Read/merge/write share a transaction; the write's revision precondition still guards concurrent changes.
+                    /**
+                     * Reject stale/missing rows and validate the complete merged value before the revision-checked
+                     * write.
+                     *
+                     * Read/merge/write share a transaction; the write's revision precondition still guards concurrent
+                     * changes.
+                     */ function* () {
                         const previous = yield* context.driver.get(resource.id, id);
                         if (!previous || previous.revision !== change.revision)
                             return yield* failure('conflict', 'Missing record or stale revision');
@@ -332,8 +355,12 @@ const resourcesOf = (context: ResourceContext) =>
         /** Return authorized append-only history as stored, without decoding old values through today's field schema. */
         history: (resource, id) =>
             Effect.gen(
-                /** Require history-specific policy and a valid id before exposing driver history. */ function* () {
-                    // History is not a current-record read: historical entries retain the schemas/version pins that wrote them.
+                /**
+                 * Require history-specific policy and a valid id before exposing driver history.
+                 *
+                 * History is not a current-record read: historical entries retain the schemas/version pins that wrote
+                 * them.
+                 */ function* () {
                     yield* resolve(context, resource, 'history');
                     yield* recordId(id);
                     return yield* context.driver.history(resource.id, id);
@@ -342,8 +369,11 @@ const resourcesOf = (context: ResourceContext) =>
         /** Authorize wildcard transaction scope and run the supplied effect under this provider's atomic storage owner. */
         transaction: (effect) =>
             Effect.gen(
-                /** Require transaction authority before entering the provider's storage transaction. */ function* () {
-                    // Check the wildcard transaction capability before the driver can reuse or acquire a transaction.
+                /**
+                 * Require transaction authority before entering the provider's storage transaction.
+                 *
+                 * Check the wildcard transaction capability before the driver can reuse or acquire a transaction.
+                 */ function* () {
                     yield* check(context, '*', 'transaction');
                     return yield* transaction(context, effect);
                 }
@@ -363,8 +393,12 @@ export const resourceRuntime = (
     Layer.effect(
         Resources,
         Effect.gen(
-            /** Build a validated active-definition catalogue and enforce tenant/policy checks before driver access. */ function* () {
-                // A named provider may expose only its validated active composed definitions, never arbitrary caller-supplied schemas.
+            /**
+             * Build a validated active-definition catalogue and enforce tenant/policy checks before driver access.
+             *
+             * A named provider may expose only its validated active composed definitions, never arbitrary
+             * caller-supplied schemas.
+             */ function* () {
                 yield* decode(ResourceProviderIdentity, provider.identity);
                 const { tenant, driver, storage } = provider;
                 const catalog = yield* activeCatalog(provider);

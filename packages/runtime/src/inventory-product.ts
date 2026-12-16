@@ -37,8 +37,11 @@ import { IdentityResolver } from './invocation.ts';
 
 /** Declare the private product and serialization guard together; only common product actions may mutate either resource. */
 export const productResources = Effect.gen(
-    /** Retain canonical SKU separately from presentation; the guard's revision is the lock, not its boolean payload. */ function* () {
-        // Existing Resources has no unique-field contract; a separate guard must serialize uniqueness reads.
+    /**
+     * Retain canonical SKU separately from presentation; the guard's revision is the lock, not its boolean payload.
+     *
+     * Existing Resources has no unique-field contract; a separate guard must serialize uniqueness reads.
+     */ function* () {
         const products = yield* declareResource({
             id: 'inventory.product',
             owner: 'inventory',
@@ -134,8 +137,11 @@ const refreshProductAuthority = <S extends ActionSpec>(
     encoded: string
 ) =>
     Effect.gen(
-        /** Recheck on transaction entry and after lock waits; no admitted policy snapshot grants lasting access. */ function* () {
-            // Waiting for a guard or retry can outlive a grant, so admission alone is insufficient.
+        /**
+         * Recheck on transaction entry and after lock waits; no admitted policy snapshot grants lasting access.
+         *
+         * Waiting for a guard or retry can outlive a grant, so admission alone is insufficient.
+         */ function* () {
             const caller = yield* context.identity.resolve(presented);
             if (identityChanged(caller, presented, context.tenant.id))
                 return yield* Effect.fail({ _tag: 'ProductUnavailable' } as const);
@@ -177,6 +183,8 @@ const lockProducts = (context: ProductContext) =>
 /**
  * Authorize fresh identity inside each transaction before taking the guard; arbitrary failures never become retryable conflicts.
  *
+ * Only CAS conflicts retry a complete transaction, at most four total attempts. Storage/deadlock failures fail closed.
+ *
  * @param context - The module's trusted infrastructure.
  * @param request - The invocation's specification, input and write mode.
  * @param work - The handler body.
@@ -188,19 +196,26 @@ const runProduct = <S extends ActionSpec, A, E>(
     work: Effect.Effect<A, E, Caller | CurrentTenant>
 ) =>
     Effect.gen(
-        /** Refuse session or tenant changes rather than redirect a captured provider to a newly resolved tenant. */ function* () {
+        /**
+         * Refuse session or tenant changes rather than redirect a captured provider to a newly resolved tenant.
+         *
+         * Policy observers receive disposable decoded targets, never the metadata subsequently persisted.
+         */ function* () {
             const ambient = yield* Effect.serviceOption(Caller);
             if (Option.isNone(ambient)) return yield* Effect.fail({ _tag: 'ProductUnavailable' } as const);
             const presented = ambient.value;
-            // Policy observers receive disposable decoded targets, never the metadata subsequently persisted.
             const encoded = yield* Schema.encode(Schema.parseJson(request.spec.input))(request.input);
             const authorize = refreshProductAuthority(context, request.spec, presented, encoded);
             const caller = yield* authorize;
             return yield* context.resources
                 .transaction(
                     Effect.gen(
-                        /** Always acquire the tenant singleton before any product read/write, including first initialization. */ function* () {
-                            // Every mutation uses guard-first ordering; uniqueness reads cannot precede it.
+                        /**
+                         * Always acquire the tenant singleton before any product read/write, including first
+                         * initialization.
+                         *
+                         * Every mutation uses guard-first ordering; uniqueness reads cannot precede it.
+                         */ function* () {
                             if (request.write === true) yield* lockProducts(context);
                             yield* authorize;
                             return yield* work;
@@ -210,7 +225,6 @@ const runProduct = <S extends ActionSpec, A, E>(
                 .pipe(Effect.provideService(Caller, caller), Effect.provideService(CurrentTenant, context.tenant));
         }
     ).pipe(
-        // Only CAS conflicts retry a complete transaction, at most four total attempts. Storage/deadlock failures fail closed.
         Effect.retry({
             times: 3,
             /** Never retry policy, domain or arbitrary storage failure. */
@@ -233,8 +247,11 @@ const runProduct = <S extends ActionSpec, A, E>(
  */
 const existing = (context: ProductContext, id: string, revision?: number) =>
     Effect.gen(
-        /** Archive is terminal in this slice and cannot be changed through metadata replacement. */ function* () {
-            // Edits require a current revision, while historical reads intentionally retain archived access.
+        /**
+         * Archive is terminal in this slice and cannot be changed through metadata replacement.
+         *
+         * Edits require a current revision, while historical reads intentionally retain archived access.
+         */ function* () {
             const row = yield* context.resources.get(context.products, id);
             if (!row) return yield* Effect.fail({ _tag: 'ProductNotFound' } as const);
             if (revision !== undefined && row.revision !== revision)
@@ -276,8 +293,11 @@ const unique = (context: ProductContext, sku: string, own?: string) =>
  */
 const createProduct = (context: ProductContext, input: Input<typeof CreateProduct>) =>
     Effect.gen(
-        /** Preserve client identity without permitting replacement. */ function* () {
-            // Even a matching SKU cannot turn create into replacement of an existing identity.
+        /**
+         * Preserve client identity without permitting replacement.
+         *
+         * Even a matching SKU cannot turn create into replacement of an existing identity.
+         */ function* () {
             if (yield* context.resources.get(context.products, input.id))
                 return yield* Effect.fail({ _tag: 'RevisionConflict' } as const);
             yield* unique(context, input.product.sku);
@@ -300,8 +320,11 @@ const createProduct = (context: ProductContext, input: Input<typeof CreateProduc
  */
 const updateProduct = (context: ProductContext, input: Input<typeof UpdateProduct>) =>
     Effect.gen(
-        /** A failed duplicate rename rolls back the guard as well as the product. */ function* () {
-            // Revision and new-key checks share the guard so a stale rename cannot displace another product.
+        /**
+         * A failed duplicate rename rolls back the guard as well as the product.
+         *
+         * Revision and new-key checks share the guard so a stale rename cannot displace another product.
+         */ function* () {
             yield* existing(context, input.id, input.revision);
             yield* unique(context, input.product.sku, input.id);
             return yield* output(
@@ -322,8 +345,11 @@ const updateProduct = (context: ProductContext, input: Input<typeof UpdateProduc
  */
 const archiveProduct = (context: ProductContext, input: Input<typeof ArchiveProduct>) =>
     Effect.gen(
-        /** Archive uses the same lock order as creation and rename. */ function* () {
-            // Retain the row and canonical key to prevent misleading reuse after archival.
+        /**
+         * Archive uses the same lock order as creation and rename.
+         *
+         * Retain the row and canonical key to prevent misleading reuse after archival.
+         */ function* () {
             yield* existing(context, input.id, input.revision);
             return yield* output(
                 yield* context.resources.update(context.products, input.id, input.revision, { archived: true })
@@ -340,8 +366,11 @@ const archiveProduct = (context: ProductContext, input: Input<typeof ArchiveProd
  */
 const listProducts = (context: ProductContext, input: Input<typeof ListProducts>) =>
     Effect.gen(
-        /** Exact category uses the existing single-field portable query; never invent SQL predicates. */ function* () {
-            // Advance by raw rows, not visible rows, or an archive-filtered page could lose its continuation.
+        /**
+         * Exact category uses the existing single-field portable query; never invent SQL predicates.
+         *
+         * Advance by raw rows, not visible rows, or an archive-filtered page could lose its continuation.
+         */ function* () {
             const rows = yield* context.resources.query(context.products, {
                 limit: input.limit,
                 ...(input.after ? { after: input.after } : {}),
@@ -364,8 +393,11 @@ const listProducts = (context: ProductContext, input: Input<typeof ListProducts>
  * Register the returned module on that route's common ActionHost; this is not an alternate invocation surface.
  */
 export const productModule = Effect.gen(
-    /** Capture trusted routing capabilities, not caller-supplied tenant or backend selection. */ function* () {
-        // Capture infrastructure only: caller authority must remain per-invocation and revocable.
+    /**
+     * Capture trusted routing capabilities, not caller-supplied tenant or backend selection.
+     *
+     * Capture infrastructure only: caller authority must remain per-invocation and revocable.
+     */ function* () {
         const resources = yield* Resources;
         const tenant = yield* CurrentTenant;
         const identity = yield* IdentityResolver;

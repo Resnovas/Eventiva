@@ -78,13 +78,14 @@ interface ExecutionCheck {
  * Reject an execution window that is not yet open, already closed, unbounded for a scheduled call or deadline-free
  * for live production.
  *
+ * Offline and scheduled intent cannot relax live state checks or manufacture a valid execution window.
+ *
  * @param spec - The action specification.
  * @param intent - The decoded caller intent.
  * @param now - The current time.
  * @returns The denial reason, or undefined when the window allows execution now.
  */
 const windowDenial = (spec: ActionSpec, intent: InvokeOptions, now: number): string | undefined => {
-    // Offline and scheduled intent cannot relax live state checks or manufacture a valid execution window.
     if (intent.notBefore !== undefined && now < intent.notBefore) return 'not-before';
     if (intent.deadline !== undefined && now >= intent.deadline) return 'expired';
     if (intent.mode === 'scheduled' && (intent.notBefore === undefined || intent.deadline === undefined))
@@ -115,6 +116,8 @@ const offlineDenial = (spec: ActionSpec, intent: InvokeOptions): string | undefi
 /**
  * Reject admission when the live resource state, dependencies or capacity differ from what the caller expects.
  *
+ * These are pre-mutation assertions, not postconditions: the handler may legitimately advance or consume them.
+ *
  * @param intent - The decoded caller intent.
  * @param live - The trusted live policy observation.
  * @param phase - Admission checks state; commit does not, because the handler may consume it.
@@ -125,7 +128,6 @@ const stateDenial = (
     live: ExecutionRequirements,
     phase: 'admission' | 'commit'
 ): string | undefined => {
-    // These are pre-mutation assertions, not postconditions: the handler may legitimately advance or consume them.
     if (phase !== 'admission') return undefined;
     if (intent.expectedVersion !== undefined && intent.expectedVersion !== live.currentVersion)
         return 'version-conflict';
@@ -252,11 +254,14 @@ const checkExecution = (check: ExecutionCheck): Effect.Effect<boolean, Invocatio
         }
     );
 
-/** Classify execution for receipts without exposing handler payloads, arbitrary defects or cause text. */
+/**
+ * Classify execution for receipts without exposing handler payloads, arbitrary defects or cause text.
+ *
+ * Only typed declared handler failures are business failures; untyped causes remain defects and gates are denials.
+ */
 const outcome = <A>(exit: Exit.Exit<A, InvocationError>): Receipt['outcome'] => {
     if (Exit.isSuccess(exit)) return 'succeeded';
     if (Cause.isInterruptedOnly(exit.cause)) return 'interrupted';
-    // Only typed declared handler failures are business failures; untyped causes remain defects and gates are denials.
     const error = Cause.failureOption(exit.cause);
     if (Option.isNone(error)) return 'defect';
     return error.value._tag === 'ActionFailed' ? 'failed' : 'denied';
@@ -328,7 +333,13 @@ const receiptFor = <A>(invocation: Invocation, exit: Exit.Exit<A, InvocationErro
  */
 const admit = (invocation: Invocation) =>
     Effect.gen(
-        /** Resolve current authority before preparation, then authorize the decoded target before execution. */ function* () {
+        /**
+         * Resolve current authority before preparation, then authorize the decoded target before execution.
+         *
+         * Intent contains only decoded scalars. Keep it private: each policy inspection receives a disposable view,
+         * never the values we enforce.
+         * Reparse private canonical bytes for each provider call; it cannot mutate a later lookup's target.
+         */ function* () {
             const { services, action } = invocation;
             invocation.caller = yield* services.identity.resolve(invocation.presented);
             const entry = yield* invocation.lookup;
@@ -346,10 +357,7 @@ const admit = (invocation: Invocation) =>
             yield* prepared.authorize(services.authorizer, invocation.caller);
             const canonical = yield* prepared.canonicalInput;
             invocation.inputHash = yield* services.digest.digest(canonical, action);
-            // Intent contains only decoded scalars. Keep it private: each policy
-            // inspection receives a disposable view, never the values we enforce.
             const live = yield* prepared.inspect(services.policy, invocation.caller, { ...intent });
-            // Reparse private canonical bytes for each provider call; it cannot mutate a later lookup's target.
             const approvalTarget = Schema.decode(JsonDocumentText)(canonical).pipe(
                 Effect.orDie,
                 Effect.map(
@@ -404,10 +412,14 @@ const sameIdentity = (current: CallerIdentity, admitted: CallerIdentity) =>
  */
 const revalidate = (invocation: Invocation, admitted: Admitted, phase: 'admission' | 'commit') =>
     Effect.gen(
-        /** Recheck captured action, identity and current policy at the selected transaction boundary. */ function* () {
+        /**
+         * Recheck captured action, identity and current policy at the selected transaction boundary.
+         *
+         * A refreshed grant may change, but it cannot silently substitute another principal, tenant or session.
+         * A policy relaxation cannot erase consent that already authorized this accepting attempt.
+         */ function* () {
             const { services, action } = invocation;
             const currentCaller = yield* services.identity.resolve(invocation.presented);
-            // A refreshed grant may change, but it cannot silently substitute another principal, tenant or session.
             if (!sameIdentity(currentCaller, invocation.caller))
                 return yield* new InvocationDenied({
                     action,
@@ -430,7 +442,6 @@ const revalidate = (invocation: Invocation, admitted: Admitted, phase: 'admissio
                 target: admitted.approvalTarget,
                 phase,
             });
-            // A policy relaxation cannot erase consent that already authorized this accepting attempt.
             admitted.proofRequired = required || admitted.proofRequired;
             yield* services.audit.ready(action);
         }
@@ -445,9 +456,12 @@ const revalidate = (invocation: Invocation, admitted: Admitted, phase: 'admissio
  */
 const consumeProof = (invocation: Invocation, admitted: Admitted) =>
     Effect.gen(
-        /** Only accepting work consumes proof; fresh replay lookup does not create another lifecycle decision. */
+        /**
+         * Only accepting work consumes proof; fresh replay lookup does not create another lifecycle decision.
+         *
+         * A failed use remains inside the paired transaction and rolls back domain and success evidence.
+         */
         function* () {
-            // A failed use remains inside the paired transaction and rolls back domain and success evidence.
             if (admitted.proofRequired && admitted.intent.approvalId !== undefined)
                 yield* invocation.services.approvals
                     .use(admitted.intent.approvalId, yield* admitted.approvalTarget)
@@ -464,9 +478,12 @@ const consumeProof = (invocation: Invocation, admitted: Admitted) =>
  */
 const acceptApprovedRead = (invocation: Invocation, admitted: Admitted) =>
     Effect.gen(
-        /** Approved reads have no dedup replay, but proof use and their successful audit still commit together. */
+        /**
+         * Approved reads have no dedup replay, but proof use and their successful audit still commit together.
+         *
+         * Neither handler waits nor a failed audit may consume a pending human consent.
+         */
         function* () {
-            // Neither handler waits nor a failed audit may consume a pending human consent.
             yield* revalidate(invocation, admitted, 'admission');
             const output = yield* admitted.run;
             yield* revalidate(invocation, admitted, 'commit');
@@ -504,11 +521,14 @@ const executeRead = (invocation: Invocation, admitted: Admitted) =>
  */
 const mutationBody = (invocation: Invocation, admitted: Admitted) =>
     Effect.gen(
-        /** Produce mutation output and success evidence inside the integrity adapter's atomic transaction. */ function* () {
-            // Revalidate inside the transaction callback because waiting for its lock can expire earlier authority.
+        /**
+         * Produce mutation output and success evidence inside the integrity adapter's atomic transaction.
+         *
+         * Revalidate inside the transaction callback because waiting for its lock can expire earlier authority.
+         * Handler waits can outlive approval, grants or deadlines; denial here rolls back the paired transaction.
+         */ function* () {
             yield* revalidate(invocation, admitted, 'admission');
             const output = yield* admitted.run;
-            // Handler waits can outlive approval, grants or deadlines; denial here rolls back the paired transaction.
             yield* revalidate(invocation, admitted, 'commit');
             yield* consumeProof(invocation, admitted);
             return {
@@ -603,15 +623,18 @@ const spoolAllowed = (invocation: Invocation) => {
  */
 const finalizeInvocation = <A>(invocation: Invocation, exit: Exit.Exit<A, InvocationError>) =>
     Effect.gen(
-        /** Retain bounded invocation evidence even when lookup, execution or interruption prevents a normal result. */ function* () {
+        /**
+         * Retain bounded invocation evidence even when lookup, execution or interruption prevents a normal result.
+         *
+         * An accepting mutation or approved read already committed its successful receipt with proof use. A replay is a
+         * new invocation and needs a new audit record after live revalidation.
+         */ function* () {
             const committed = invocation.committed;
             const accepted = committed !== undefined && !committed.replayed && Exit.isSuccess(exit);
             const current =
                 accepted && committed !== undefined
                     ? committed.receipt
                     : receiptFor(invocation, exit, yield* Clock.currentTimeMillis);
-            // An accepting mutation or approved read already committed its successful receipt with proof use.
-            // A replay is a new invocation and needs a new audit record after live revalidation.
             const persisted = accepted
                 ? ('durable' as const)
                 : yield* invocation.services.audit.record(current, spoolAllowed(invocation));

@@ -154,11 +154,12 @@ const settingsValid = (config: TelemetrySettings) =>
 /**
  * Enqueue an already minimized record synchronously, dropping on capacity rather than blocking application logging.
  *
+ * Logger/tracer callbacks cannot await backpressure; overflow is a counted drop, not a second unbounded buffer.
+ *
  * @param pipeline - The layer whose queue and counters change.
  * @param record - The minimized record.
  */
 const offer = (pipeline: TelemetryPipeline, record: TelemetryRecord): void => {
-    // Logger/tracer callbacks cannot await backpressure; overflow is a counted drop, not a second unbounded buffer.
     if (!pipeline.config.enabled || pipeline.health.closed) return;
     if (pipeline.queue.unsafeOffer(record))
         pipeline.health = { ...pipeline.health, accepted: pipeline.health.accepted + 1 };
@@ -172,7 +173,12 @@ const offer = (pipeline: TelemetryPipeline, record: TelemetryRecord): void => {
  */
 const deliverOne = (pipeline: TelemetryPipeline) =>
     Effect.gen(
-        /** Deliver one minimized record with a bounded wait and notify flush waiters even when the write fails. */ function* () {
+        /**
+         * Deliver one minimized record with a bounded wait and notify flush waiters even when the write fails.
+         *
+         * Failed writes still complete their queue position so flush can finish with a failure rather than wait
+         * forever.
+         */ function* () {
             const record = yield* Queue.take(pipeline.queue);
             const result = yield* pipeline.sink.write(record).pipe(
                 Effect.timeoutFail({
@@ -182,7 +188,6 @@ const deliverOne = (pipeline: TelemetryPipeline) =>
                 }),
                 Effect.exit
             );
-            // Failed writes still complete their queue position so flush can finish with a failure rather than wait forever.
             pipeline.health = {
                 ...pipeline.health,
                 completed: pipeline.health.completed + 1,
@@ -256,8 +261,11 @@ const shutdown = (
     flush: Effect.Effect<void, TelemetrySinkFailure>
 ) =>
     Effect.gen(
-        /** Record final flush failure without preventing worker interruption and queue shutdown. */ function* () {
-            // Stop accepting records first; teardown must drain a fixed set instead of racing new application logs.
+        /**
+         * Record final flush failure without preventing worker interruption and queue shutdown.
+         *
+         * Stop accepting records first; teardown must drain a fixed set instead of racing new application logs.
+         */ function* () {
             pipeline.health = { ...pipeline.health, closed: true };
             const result = yield* Effect.exit(flush);
             pipeline.health = { ...pipeline.health, shutdownFailed: Exit.isFailure(result) };
@@ -281,6 +289,8 @@ const allowed = <Value>(policy: TelemetryPolicy, key: string, value: Value): val
 /**
  * Copy only statically allowlisted string key/value pairs; arbitrary annotations never become exporter attributes.
  *
+ * Validate both dimension and value; checking a key alone would leak user-controlled annotation strings.
+ *
  * @param policy - The decoded telemetry policy.
  * @param entries - The candidate key/value pairs.
  * @returns The allowlisted attributes.
@@ -289,7 +299,6 @@ const attributes = (
     policy: TelemetryPolicy,
     entries: Iterable<readonly [string, string]>
 ): Readonly<Record<string, string>> => {
-    // Validate both dimension and value; checking a key alone would leak user-controlled annotation strings.
     const safe: Record<string, string> = {};
     for (const [key, value] of entries) {
         if (allowed(policy, key, value)) safe[key] = value;
@@ -359,12 +368,13 @@ const logAnnotations = <Value>(
 /**
  * Minimize opaque Effect logging input into a closed record without stringifying arbitrary messages or causes.
  *
+ * A recognized single code selects static text; neither user message objects nor Cause payloads are traversed.
+ *
  * @template Message - Effect's opaque log message type.
  * @param pipeline - The layer receiving the record.
  * @param options - The opaque Effect log input.
  */
 const logRecord = <Message>(pipeline: TelemetryPipeline, options: Logger.Logger.Options<Message>): void => {
-    // A recognized single code selects static text; neither user message objects nor Cause payloads are traversed.
     const rawCode = Schema.is(Schema.Tuple(TelemetryRecord.fields.code))(options.message) ? options.message[0] : '';
     const context = FiberRefs.getOrDefault(options.context, FiberRef.currentContext);
     const span = Context.getOption(context, Tracer.ParentSpan);
@@ -414,11 +424,12 @@ const captureAttribute =
      * when invalid, and any other key is kept only when it is an allowlisted string value. Nothing reaches the native
      * span.
      *
+     * Profile is control metadata, not an exportable free-text attribute; arbitrary vendor values remain private.
+     *
      * @param key - The attribute key the caller set.
      * @param value - The caller's untrusted attribute value.
      */
     (key, value) => {
-        // Profile is control metadata, not an exportable free-text attribute; arbitrary vendor values remain private.
         if (key === 'eventiva.profile')
             capture.profile = Schema.is(TelemetryRecord.fields.profile)(value) ? value : 'vault';
         else if (allowed(policy, key, value)) capture.approved.set(key, value);
@@ -437,13 +448,14 @@ const spanEnd =
      * End the span at most once: later calls do nothing. The native span always receives a void Exit, and the offered
      * record carries only the success bit of `exit`, never its value or cause.
      *
+     * Native end must never inspect the action's Exit value/cause; only its success bit enters our record.
+     *
      * @param end - The end clock reading, in nanoseconds.
      * @param exit - The traced effect's Exit, read only for success or failure.
      */
     (end, exit) => {
         const capture = origin.capture;
         if (capture.ended) return;
-        // Native end must never inspect the action's Exit value/cause; only its success bit enters our record.
         capture.ended = true;
         span.end(end, Exit.void);
         offer(pipeline, {
@@ -478,13 +490,16 @@ const minimizedSpan =
      * Open a native span from minimized inputs only: a sanitized name, a parent rebuilt from validated identifiers, an
      * empty context and no links. The returned span captures attributes privately and drops caller events and links.
      *
+     * Only minimized identifiers may reach an ambient vendor tracer, never a parent object (attributes/status/Exit) or
+     * a caller-supplied Context carrying secrets.
+     * Vendor callback values are narrowed here, never exposed on the service boundary.
+     * No untrusted attributes/events/links or Exit payload reach the underlying tracer/exporter.
+     *
      * @param args - Effect's span arguments: name, parent, context, links, start time, kind and options.
      * @returns The minimized span wrapping the native one.
      */
     (...args) => {
         const [name, parent, , , start, kind, options] = args;
-        // Only minimized identifiers may reach an ambient vendor tracer, never a parent
-        // object (attributes/status/Exit) or a caller-supplied Context carrying secrets.
         const safeParent = Option.map(
             parent,
             /** Rebuild an external parent from validated identifiers, not its potentially sensitive status/attributes. */ (
@@ -495,7 +510,6 @@ const minimizedSpan =
             captureStackTrace: false,
         });
         const capture: SpanCapture = { approved: new Map<string, string>(), profile: 'baseline', ended: false };
-        // Vendor callback values are narrowed here, never exposed on the service boundary.
         const attribute = captureAttribute(pipeline.policy, capture);
         if (options?.attributes !== undefined) {
             attribute('eventiva.profile', options.attributes['eventiva.profile'] ?? 'baseline');
@@ -507,7 +521,6 @@ const minimizedSpan =
             get status() {
                 return span.status;
             },
-            // No untrusted attributes/events/links or Exit payload reach the underlying tracer/exporter.
             attribute,
             /** Discard caller events so opaque event payloads never reach the native tracer. */
             event: () => undefined,
@@ -537,8 +550,12 @@ const installedLayer = (
     return Layer.mergeAll(
         Layer.scopedDiscard(
             Effect.gen(
-                /** Replace scoped tracer/logger together so all signals in this scope pass the same minimizing policy. */ function* () {
-                    // Both FiberRefs share this scope; restoring only one would leave a different policy on another signal path.
+                /**
+                 * Replace scoped tracer/logger together so all signals in this scope pass the same minimizing policy.
+                 *
+                 * Both FiberRefs share this scope; restoring only one would leave a different policy on another signal
+                 * path.
+                 */ function* () {
                     yield* Effect.withTracerScoped(tracer);
                     yield* Effect.locallyScoped(FiberRef.currentLoggers, HashSet.make(logger));
                 }

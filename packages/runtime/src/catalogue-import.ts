@@ -141,12 +141,13 @@ const csvStep = (state: CsvState, csv: string, index: number): number | undefine
 /**
  * Split a source into raw rows of fields; delimiters are structural only outside quotes.
  *
+ * Delimiters are structural only outside quotes; fields remain literal private data, never spreadsheet formulas.
+ *
  * @param csv - The source without its byte-order mark.
  * @returns The rows, or undefined when quoting or line breaks are malformed.
  */
 const splitCsv = (csv: string): Array<Array<string>> | undefined => {
     const state: CsvState = { rows: [], fields: [], field: '', quoted: false, closed: false };
-    // Delimiters are structural only outside quotes; fields remain literal private data, never spreadsheet formulas.
     for (let index = 0; index < csv.length; index++) {
         const consumed = csvStep(state, csv, index);
         if (consumed === undefined) return undefined;
@@ -162,7 +163,11 @@ const parseCsv = (
     input: string
 ): Effect.Effect<ReadonlyArray<readonly [string, string, string, string, string]>, StockImportFailure> =>
     Effect.suspend(
-        /** Parse one complete source or refuse it; never guess column alignment after malformed quoting. */ () => {
+        /**
+         * Parse one complete source or refuse it; never guess column alignment after malformed quoting.
+         *
+         * Validate fixed field counts into tuples rather than asserting array indexes are present downstream.
+         */ () => {
             if (input.length > 1_000_000) return Effect.fail(new StockImportFailure({ reason: 'invalid-csv' }));
             const rows = splitCsv(input.startsWith('\uFEFF') ? input.slice(1) : input);
             if (
@@ -176,7 +181,6 @@ const parseCsv = (
                 )
             )
                 return Effect.fail(new StockImportFailure({ reason: 'invalid-csv' }));
-            // Validate fixed field counts into tuples rather than asserting array indexes are present downstream.
             return Schema.decodeUnknown(
                 Schema.Array(Schema.Tuple(Schema.String, Schema.String, Schema.String, Schema.String, Schema.String))
             )(rows.slice(1), { onExcessProperty: 'error' }).pipe(
@@ -198,8 +202,13 @@ export const prepareStockImport = (
     references: JsonValue
 ): Effect.Effect<StockImportPreparation, StockImportFailure, CurrentTenant | StockImportSources> =>
     Effect.gen(
-        /** Snapshot public inputs before the authority lookup can suspend, then validate its tenant-bound source response. */ function* () {
-            // Detach references before source IO; a retained request must not change the reviewed match while loading rights.
+        /**
+         * Snapshot public inputs before the authority lookup can suspend, then validate its tenant-bound source
+         * response.
+         *
+         * Detach references before source IO; a retained request must not change the reviewed match while loading
+         * rights.
+         */ function* () {
             const id = yield* Schema.decodeUnknown(Schema.UUID)(sourceId).pipe(
                 Effect.mapError(
                     /** Discard parser context; public error channels must never echo submitted values. */ () =>
@@ -252,7 +261,11 @@ export const prepareStockImport = (
 /** Recheck coherent rights and content after each authority suspension; return detached strictly decoded source data. */
 const checkedSource = (id: string) =>
     Effect.gen(
-        /** Validate routing and exact clock boundaries before any private projection or source digest can escape. */ function* () {
+        /**
+         * Validate routing and exact clock boundaries before any private projection or source digest can escape.
+         *
+         * Neither an earlier preview nor a committed row grants lasting rights to source data.
+         */ function* () {
             const tenant = (yield* CurrentTenant).id;
             const authority = yield* StockImportSources;
             const source = yield* Schema.decodeUnknown(StockImportSource)(yield* authority.load(tenant, id)).pipe(
@@ -264,7 +277,6 @@ const checkedSource = (id: string) =>
             if (source.csv.length > 1_000_000) return yield* new StockImportFailure({ reason: 'invalid-csv' });
             const now = yield* Clock.currentTimeMillis;
             const evidence = source.evidence;
-            // Neither an earlier preview nor a committed row grants lasting rights to source data.
             if (
                 source.id !== id ||
                 source.tenant !== tenant ||
@@ -280,8 +292,11 @@ const checkedSource = (id: string) =>
 
 /** Only normalized scalar records are persisted; import owns no product or stock resource. */
 export const importResources = Effect.gen(
-    /** Bind immutable review provenance separately from mutable row progress and optimistic plan revision. */ function* () {
-        // Normalize into scalar declarations so import does not invent a generic JSON field or bypass Resources validation.
+    /**
+     * Bind immutable review provenance separately from mutable row progress and optimistic plan revision.
+     *
+     * Normalize into scalar declarations so import does not invent a generic JSON field or bypass Resources validation.
+     */ function* () {
         const plans = yield* declareResource({
             id: 'inventory-import.plan',
             owner: 'inventory-import',
@@ -455,8 +470,12 @@ const sourceChanged = (plan: Plan | undefined, hash: string, stagingSource: stri
  */
 const validateImport = (ctx: ImportModuleContext, id: string, caller: CallerIdentity, stagingSource?: string) =>
     Effect.gen(
-        /** A refreshed source cannot silently replace reviewed bytes, evidence identity or expiry under the same source ID. */ function* () {
-            // A source ID is only a lookup key: immutable reviewed bytes and evidence are separately digest-bound.
+        /**
+         * A refreshed source cannot silently replace reviewed bytes, evidence identity or expiry under the same source
+         * ID.
+         *
+         * A source ID is only a lookup key: immutable reviewed bytes and evidence are separately digest-bound.
+         */ function* () {
             if (caller.tenant !== ctx.tenant.id || !(yield* importFlagsOn(ctx)))
                 return yield* Effect.fail(refused('denied'));
             const plan = yield* ctx.resources.get(ctx.plans, id);
@@ -475,8 +494,11 @@ const validateImport = (ctx: ImportModuleContext, id: string, caller: CallerIden
  */
 const readPlanRows = (ctx: ImportModuleContext, plan: Plan) =>
     Effect.gen(
-        /** Consume the cursor until a short page; the page bound follows from the row bound. */ function* () {
-            // Resource queries cap each page at 100; failing to consume the cursor would silently drop accepted rows.
+        /**
+         * Consume the cursor until a short page; the page bound follows from the row bound.
+         *
+         * Resource queries cap each page at 100; failing to consume the cursor would silently drop accepted rows.
+         */ function* () {
             const found: Array<PlanRow> = [];
             let after: string | undefined;
             for (let pageNumber = 0; pageNumber < maxRowPages; pageNumber++) {
@@ -554,10 +576,14 @@ const importPlanPayload = (plan: Plan, found: Array<PlanRow>) => ({
  */
 const planOutput = (ctx: ImportModuleContext, plan: Plan) =>
     Effect.gen(
-        /** Exact count and row membership are internal integrity invariants, not caller-controlled filters. */ function* () {
+        /**
+         * Exact count and row membership are internal integrity invariants, not caller-controlled filters.
+         *
+         * PostgreSQL READ COMMITTED is not a repeatable snapshot: refuse if a row/plan transition crossed the paged
+         * read.
+         */ function* () {
             const found = yield* readPlanRows(ctx, plan);
             if (found.length !== plan.value.total) return yield* Effect.fail(refused('unavailable'));
-            // PostgreSQL READ COMMITTED is not a repeatable snapshot: refuse if a row/plan transition crossed the paged read.
             const current = yield* ctx.resources.get(ctx.plans, plan.id);
             if (current?.revision !== plan.revision) return yield* Effect.fail(refused('conflict'));
             return yield* Schema.decodeUnknown(ImportPlan)(importPlanPayload(plan, found));
@@ -581,9 +607,12 @@ interface ImportPreparation {
  */
 const recheckImport = (scope: ImportPreparation, caller: CallerIdentity) =>
     Effect.gen(
-        /** Post-wait authority cannot inherit an earlier source lookup's principal or gate snapshot. */ function* () {
+        /**
+         * Post-wait authority cannot inherit an earlier source lookup's principal or gate snapshot.
+         *
+         * Source access may suspend, so it must not be the last permission check before acknowledgement.
+         */ function* () {
             const { ctx, spec, prepared, target } = scope;
-            // Source access may suspend, so it must not be the last permission check before acknowledgement.
             yield* validateImport(ctx, target.id, caller, target.source);
             const fresh = yield* ctx.identity.resolve({ ...caller });
             if (actorKey(fresh) !== actorKey(caller) || !(yield* importFlagsOn(ctx)))
@@ -607,8 +636,11 @@ const guardImport = (scope: ImportPreparation): PreparedAction => {
         /** Recheck source rights on first execution, after host waits and on identical saved-result replay. */
         authorize: (authorizer, caller) =>
             Effect.gen(
-                /** Disposable authority prevents a mutating policy adapter from changing plan ownership. */ function* () {
-                    // Clear admission before a suspended or failed recheck so stale authority cannot reach the handler.
+                /**
+                 * Disposable authority prevents a mutating policy adapter from changing plan ownership.
+                 *
+                 * Clear admission before a suspended or failed recheck so stale authority cannot reach the handler.
+                 */ function* () {
                     admission.caller = undefined;
                     const snapshot = Object.freeze({ ...caller });
                     yield* prepared.authorize(authorizer, { ...snapshot });
@@ -627,8 +659,11 @@ const guardImport = (scope: ImportPreparation): PreparedAction => {
                 ? Effect.fail(new InvocationDenied({ action: spec.name, reason: 'row-key-required' }))
                 : prepared.inspect(policy, caller, intent),
         run: Effect.suspend(
-            /** Consume canonical authority once; the host still refreshes identity and policy before each run/replay. */ () => {
-                // Feature transactions deliberately join the outer Integrity owner, including nested product savepoints.
+            /**
+             * Consume canonical authority once; the host still refreshes identity and policy before each run/replay.
+             *
+             * Feature transactions deliberately join the outer Integrity owner, including nested product savepoints.
+             */ () => {
                 const caller = admission.caller;
                 admission.caller = undefined;
                 if (!caller) return Effect.dieMessage('Import requires canonical authorization.');
@@ -678,8 +713,11 @@ const bindImport = (
     /** Capture an immutable encoded target before any external authorizer can retain decoded references. */
     prepare: (wire) =>
         Effect.gen(
-            /** Scope canonical authority to this preparation and invalidate it before every potentially suspended check. */ function* () {
-                // Use the already snapshotted canonical input, never the mutable wire or a policy adapter's decoded view.
+            /**
+             * Scope canonical authority to this preparation and invalidate it before every potentially suspended check.
+             *
+             * Use the already snapshotted canonical input, never the mutable wire or a policy adapter's decoded view.
+             */ function* () {
                 const prepared = yield* binding.prepare(wire);
                 const encoded = yield* prepared.canonicalInput;
                 const target = yield* Schema.decode(
@@ -771,7 +809,11 @@ const stageRows = (
  */
 const stageImport = (ctx: ImportModuleContext, input: Input<typeof StageImport>) =>
     Effect.gen(
-        /** Source binding and product proposals are snapshots; all rows must match before any durable review exists. */ function* () {
+        /**
+         * Source binding and product proposals are snapshots; all rows must match before any durable review exists.
+         *
+         * All normalized rows and the plan share the outer success receipt's transaction owner.
+         */ function* () {
             const caller = yield* Caller;
             if (yield* ctx.resources.get(ctx.plans, input.id)) return yield* Effect.fail(refused('conflict'));
             const binding = yield* sourceBinding(ctx, input.source);
@@ -787,7 +829,6 @@ const stageImport = (ctx: ImportModuleContext, input: Input<typeof StageImport>)
                 input,
                 sourceDigest: binding.hash,
             }).pipe(Effect.flatMap(ctx.digest.digest));
-            // All normalized rows and the plan share the outer success receipt's transaction owner.
             yield* stageRows(ctx, input, preparation.rows);
             const evidence = binding.source.evidence;
             const plan = yield* ctx.resources.create(ctx.plans, input.id, {
@@ -818,8 +859,11 @@ const stageImport = (ctx: ImportModuleContext, input: Input<typeof StageImport>)
  */
 const cancelImport = (ctx: ImportModuleContext, input: Input<typeof CancelImport>) =>
     Effect.gen(
-        /** Compete with row confirmation through the plan CAS, not a second uncoordinated status store. */ function* () {
-            // A stale cancel must not hide a concurrently committed row; retain every earlier product and row revision.
+        /**
+         * Compete with row confirmation through the plan CAS, not a second uncoordinated status store.
+         *
+         * A stale cancel must not hide a concurrently committed row; retain every earlier product and row revision.
+         */ function* () {
             const plan = yield* ownedPlan(ctx, input.id, yield* Caller);
             if (plan.revision !== input.revision || plan.value.state !== 'staged')
                 return yield* Effect.fail(refused('conflict'));
@@ -841,7 +885,11 @@ const cancelImport = (ctx: ImportModuleContext, input: Input<typeof CancelImport
  */
 const applyImportRow = (ctx: ImportModuleContext, input: Input<typeof ApplyImportRow>) =>
     Effect.gen(
-        /** Plan CAS precedes product lock acquisition so cancel/apply use one lock order without partial progress. */ function* () {
+        /**
+         * Plan CAS precedes product lock acquisition so cancel/apply use one lock order without partial progress.
+         *
+         * The nested public host joins this provider's fiber-local SQL savepoints, including success receipts.
+         */ function* () {
             const caller = yield* Caller;
             const plan = yield* ownedPlan(ctx, input.id, caller);
             if (plan.value.state === 'cancelled') return yield* Effect.fail(refused('cancelled'));
@@ -859,7 +907,6 @@ const applyImportRow = (ctx: ImportModuleContext, input: Input<typeof ApplyImpor
                 state: plan.value.applied + 1 === plan.value.total ? 'metadata-applied' : 'staged',
             });
             yield* validateImport(ctx, input.id, caller);
-            // The nested public host joins this provider's fiber-local SQL savepoints, including success receipts.
             yield* ctx.host.invoke(
                 CreateProduct.name,
                 {
@@ -936,8 +983,12 @@ const importBindings = (ctx: ImportModuleContext): Array<ActionBinding> => [
 
 /** Compose an uninstalled import module on the SAME tenant Resources, durable Integrity and common host as products. */
 export const stockImportModule = Effect.gen(
-    /** Capture provider capabilities only; each prepared invocation captures its own refreshed canonical authority. */ function* () {
-        // The captured host and Resources must share the durable provider owner; sharing a database name alone is insufficient.
+    /**
+     * Capture provider capabilities only; each prepared invocation captures its own refreshed canonical authority.
+     *
+     * The captured host and Resources must share the durable provider owner; sharing a database name alone is
+     * insufficient.
+     */ function* () {
         const resources = yield* Resources;
         const tenant = { ...(yield* CurrentTenant) };
         const sources = yield* StockImportSources;

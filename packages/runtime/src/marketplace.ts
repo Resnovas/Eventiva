@@ -116,7 +116,15 @@ const grantDenied = (grant: ParticipantGrant, request: typeof ReadSnapshot.Type,
 /** Resolve session/delegation anew inside every serialized store transaction, including identical retries. */
 const authorize = (tx: MarketplaceTransaction, request: typeof ReadSnapshot.Type, action: 'read' | 'stage') =>
     Effect.gen(
-        /** Refresh identity and verify live participant grant/snapshot binding within the caller's serialized tenant transaction. */ function* () {
+        /**
+         * Refresh identity and verify live participant grant/snapshot binding within the caller's serialized tenant
+         * transaction.
+         *
+         * Refreshing authority cannot switch the presented principal/session or cross the current tenant route.
+         * Policy may inspect metadata, but cannot rewrite the private identity/version/replay binding.
+         * External authority checks may take time; a grant that expired while awaiting them cannot authorize this
+         * transaction.
+         */ function* () {
             const tenant = yield* CurrentTenant;
             const presented = yield* Caller;
             const resolver = yield* IdentityResolver;
@@ -128,7 +136,6 @@ const authorize = (tx: MarketplaceTransaction, request: typeof ReadSnapshot.Type
                     )
                 );
             const caller = yield* decode(CallerIdentity, resolved);
-            // Refreshing authority cannot switch the presented principal/session or cross the current tenant route.
             if (callerDenied(caller, presented, tenant.id, request.scope)) return yield* fail('denied');
             const rawGrant = yield* tx.grant(request.grant);
             if (rawGrant === undefined) return yield* fail('denied');
@@ -142,17 +149,18 @@ const authorize = (tx: MarketplaceTransaction, request: typeof ReadSnapshot.Type
             if (snapshot.id !== request.snapshot || !sameScope(snapshot.scope, request.scope))
                 return yield* fail('denied');
             const authority = yield* MarketplaceAuthority;
-            // Policy may inspect metadata, but cannot rewrite the private identity/version/replay binding.
             yield* authority.authorize({ ...caller }, copySnapshot(snapshot), action);
-            // External authority checks may take time; a grant that expired while awaiting them cannot authorize this transaction.
             if (grant.expiresAt <= (yield* Clock.currentTimeMillis)) return yield* fail('denied');
             return { caller, tenant: tenant.id, snapshot };
         }
     );
 
 const enabled = Effect.gen(
-    /** Deny marketplace metadata operations until the trusted feature evaluation enables the declared gate. */ function* () {
-        // Resolve the flag service on execution so retained operations do not preserve an earlier enablement decision.
+    /**
+     * Deny marketplace metadata operations until the trusted feature evaluation enables the declared gate.
+     *
+     * Resolve the flag service on execution so retained operations do not preserve an earlier enablement decision.
+     */ function* () {
         const flags = yield* Flags;
         if (!(yield* flags.evaluate(marketplaceFlag)).value) return yield* fail('disabled');
     }
@@ -161,8 +169,12 @@ const enabled = Effect.gen(
 /** Internal metadata read, not an exposed ActionHost action, transport or private-record release. */
 export const readSnapshot = (input: ReadSnapshotRequest) =>
     Effect.gen(
-        /** Decode metadata read intent and resolve permission inside the same transaction that reads its referenced records. */ function* () {
-            // Read and stage share the same rollout gate; metadata access does not bypass live participant authorization.
+        /**
+         * Decode metadata read intent and resolve permission inside the same transaction that reads its referenced
+         * records.
+         *
+         * Read and stage share the same rollout gate; metadata access does not bypass live participant authorization.
+         */ function* () {
             yield* enabled;
             const request = yield* decode(ReadSnapshot, input);
             const store = yield* MarketplaceStore;
@@ -182,16 +194,25 @@ export const readSnapshot = (input: ReadSnapshotRequest) =>
 /** Stage exactly one immutable local intent and matching outbox item, or neither. No remote side effects. */
 export const stageExchange = (input: StageExchangeRequest) =>
     Effect.gen(
-        /** Validate staging intent before entering the tenant store's atomic deduplication/outbox boundary. */ function* () {
-            // The store transaction owns publication: this orchestration must not invoke a remote exchange provider.
+        /**
+         * Validate staging intent before entering the tenant store's atomic deduplication/outbox boundary.
+         *
+         * The store transaction owns publication: this orchestration must not invoke a remote exchange provider.
+         */ function* () {
             yield* enabled;
             const request = yield* decode(StageExchange, input);
             const store = yield* MarketplaceStore;
             return yield* store.transaction(
                 /** Stage or replay against one serialized grant/snapshot/command view. */ (tx) =>
                     Effect.gen(
-                        /** Reauthorize identical retries and atomically persist a new intent with its matching local outbox command. */ function* () {
-                            // Authorization precedes replay lookup, so a saved command is not reusable authority after grant revocation.
+                        /**
+                         * Reauthorize identical retries and atomically persist a new intent with its matching local
+                         * outbox command.
+                         *
+                         * Authorization precedes replay lookup, so a saved command is not reusable authority after
+                         * grant revocation.
+                         * Each port owns its argument, never the other write's binding or the returned result.
+                         */ function* () {
                             const { caller, tenant, snapshot } = yield* authorize(tx, request, 'stage');
                             if (snapshot.sourceVersion !== request.expectedVersion) return yield* fail('conflict');
                             const intent: ExchangeIntent = {
@@ -209,7 +230,6 @@ export const stageExchange = (input: StageExchangeRequest) =>
                                 if (!sameIntent(checked, intent)) return yield* fail('conflict');
                                 return checked;
                             }
-                            // Each port owns its argument, never the other write's binding or the returned result.
                             yield* tx.insertIntent({ ...intent, snapshot: copySnapshot(snapshot) });
                             yield* tx.enqueue({ ...intent, snapshot: copySnapshot(snapshot) });
                             return intent;

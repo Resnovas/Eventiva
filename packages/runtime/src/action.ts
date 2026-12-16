@@ -97,6 +97,8 @@ const publishOutput = <S extends ActionSpec>(spec: DeclaredSpec<S>, output: Outp
 /**
  * Reconstruct isolated typed targets from private immutable wire bytes for every observer.
  *
+ * Round-trip the encoded representation, never the decoded domain object or shared schema AST.
+ *
  * @param spec - The specification being prepared.
  * @param handler - The implementation run after every live gate.
  * @param canonical - The canonical encoded input snapshot.
@@ -111,7 +113,6 @@ const prepareFromCanonical = <S extends ActionSpec, R>(
     handler: (input: Input<S>) => Effect.Effect<Output<S>, Failure<S>, R>,
     canonical: string
 ): PreparedAction<R> => {
-    // Round-trip the encoded representation, never the decoded domain object or shared schema AST.
     const fresh = Effect.suspend(
         /** Schema decoding can be eager; rerun it rather than sharing a successful decoded object. */ () =>
             Schema.decode(Schema.parseJson(spec.input))(canonical, {

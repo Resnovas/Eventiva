@@ -54,8 +54,12 @@ const canonicalCaller = (binding: ActionBinding): ActionBinding => ({
                         /** Clear earlier authority before every recheck, including an interrupted or failed authorization. */
                         authorize: (authorizer, caller) =>
                             Effect.suspend(
-                                /** Detach before an external authorizer can retain or mutate its argument. */ () => {
-                                    // Invalidate the previous grant before yielding so a failed recheck cannot leave reusable authority.
+                                /**
+                                 * Detach before an external authorizer can retain or mutate its argument.
+                                 *
+                                 * Invalidate the previous grant before yielding so a failed recheck cannot leave
+                                 * reusable authority.
+                                 */ () => {
                                     admitted = undefined;
                                     const attempt = ++generation;
                                     const snapshot = Object.freeze({ ...caller });
@@ -63,8 +67,13 @@ const canonicalCaller = (binding: ActionBinding): ActionBinding => ({
                                         Effect.tap(
                                             /** Publish authority only after successful live target authorization. */ () =>
                                                 Effect.sync(
-                                                    /** A later denial or run invalidates an earlier suspended authorization attempt. */ () => {
-                                                        // Completion order is not authority: only the current generation may publish its snapshot.
+                                                    /**
+                                                     * A later denial or run invalidates an earlier suspended
+                                                     * authorization attempt.
+                                                     *
+                                                     * Completion order is not authority: only the current generation
+                                                     * may publish its snapshot.
+                                                     */ () => {
                                                         if (generation === attempt) admitted = snapshot;
                                                     }
                                                 )
@@ -73,8 +82,12 @@ const canonicalCaller = (binding: ActionBinding): ActionBinding => ({
                                 }
                             ),
                         run: Effect.suspend(
-                            /** A failed or absent authorization cannot reuse a prior successful snapshot. */ () => {
-                                // Consume admission before execution, including failure, and invalidate any older suspended authorizer.
+                            /**
+                             * A failed or absent authorization cannot reuse a prior successful snapshot.
+                             *
+                             * Consume admission before execution, including failure, and invalidate any older suspended
+                             * authorizer.
+                             */ () => {
                                 const caller = admitted;
                                 admitted = undefined;
                                 generation++;
@@ -130,7 +143,12 @@ const authenticated = <A, E>(
     effect: Effect.Effect<A, E, Caller | CurrentTenant>
 ) =>
     Effect.gen(
-        /** Bind the actual handler's resource calls to refreshed identity and the immutable composed route. */ function* () {
+        /**
+         * Bind the actual handler's resource calls to refreshed identity and the immutable composed route.
+         *
+         * The private preparation bridge supplies host-authorized identity; never resolve a different identity after
+         * its policy checks.
+         */ function* () {
             const presented = yield* Effect.serviceOption(Caller);
             if (Option.isNone(presented)) return yield* new SettingsFailure({ reason: 'denied' });
             const caller = yield* Schema.decodeUnknown(CallerIdentity)(presented.value).pipe(
@@ -140,7 +158,6 @@ const authenticated = <A, E>(
                 )
             );
             if (!caller.tenant || caller.tenant !== route.id) return yield* new SettingsFailure({ reason: 'denied' });
-            // The private preparation bridge supplies host-authorized identity; never resolve a different identity after its policy checks.
             return yield* effect.pipe(
                 Effect.provideService(Caller, Object.freeze(caller)),
                 Effect.provideService(CurrentTenant, route)
@@ -168,7 +185,12 @@ const settingRowId = (hash: string) => {
  */
 const resolveTarget = (context: SettingsContext, target: SettingsTarget) =>
     Effect.gen(
-        /** Refuse app-global access rather than misrepresent a tenant-bound provider as application authority. */ function* () {
+        /**
+         * Refuse app-global access rather than misrepresent a tenant-bound provider as application authority.
+         *
+         * Stable 122-bit UUID-shaped addressing fits Resources' identifier grammar. Verify the complete binding on read
+         * to fail closed on collisions.
+         */ function* () {
             yield* Schema.decodeUnknown(SettingsTarget)({
                 module: target.module,
                 instance: target.instance,
@@ -196,7 +218,6 @@ const resolveTarget = (context: SettingsContext, target: SettingsTarget) =>
             ]);
             const hash = yield* context.digest.digest(binding);
             if (!/^[a-f0-9]{64}$/.test(hash)) return yield* new SettingsFailure({ reason: 'storage' });
-            // Stable 122-bit UUID-shaped addressing fits Resources' identifier grammar. Verify the complete binding on read to fail closed on collisions.
             const id = settingRowId(hash);
             const previous = yield* context.resources.get(context.resource, id);
             if (previous && previous.value.binding !== binding) return yield* new SettingsFailure({ reason: 'denied' });
@@ -236,8 +257,12 @@ const safe = <A, R>(effect: Effect.Effect<A, SettingsFailure | ResourceFailure, 
  */
 const readSetting = (context: SettingsContext, target: SettingsTarget) =>
     Effect.gen(
-        /** Validate stored bytes through the current declaration before returning a preference. */ function* () {
-            // Absence returns the explicit default without persistence; existing bytes must still satisfy today's declaration.
+        /**
+         * Validate stored bytes through the current declaration before returning a preference.
+         *
+         * Absence returns the explicit default without persistence; existing bytes must still satisfy today's
+         * declaration.
+         */ function* () {
             const { definition, previous } = yield* resolveTarget(context, target);
             if (!previous)
                 return {
@@ -268,8 +293,11 @@ const readSetting = (context: SettingsContext, target: SettingsTarget) =>
  */
 const writeSetting = (context: SettingsContext, input: Input<typeof settingsWrite>) =>
     Effect.gen(
-        /** Validate and recheck the expected revision before writing the exact namespace. */ function* () {
-            // Decode and compare within the Resources transaction so stale intent never becomes an unconditional overwrite.
+        /**
+         * Validate and recheck the expected revision before writing the exact namespace.
+         *
+         * Decode and compare within the Resources transaction so stale intent never becomes an unconditional overwrite.
+         */ function* () {
             const { definition, binding, id, previous } = yield* resolveTarget(context, input);
             if (input.expectedRevision < 0 || input.expectedRevision > 2147483646)
                 return yield* new SettingsFailure({ reason: 'invalid-value' });
@@ -320,8 +348,11 @@ const settingsManifest = () =>
 /** Build one whitelist-backed action module. Resources and digest are trusted tenant composition, never action input. */
 export const settingsModule = (inputs: ReadonlyArray<SettingDefinition>) =>
     Effect.gen(
-        /** Validate every declaration before capturing services or exposing either action. */ function* () {
-            // Copy scalar metadata so caller mutation cannot change an admitted namespace or default.
+        /**
+         * Validate every declaration before capturing services or exposing either action.
+         *
+         * Copy scalar metadata so caller mutation cannot change an admitted namespace or default.
+         */ function* () {
             const definitions = yield* admitDefinitions(inputs);
             const resources = yield* Resources;
             const digest = yield* InputDigest;

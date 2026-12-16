@@ -49,9 +49,14 @@ const decode = <A, I>(schema: Schema.Schema<A, I>, value: NoInfer<I>) =>
 /** Derive bounded review data without invoking a handler; the host supplies the live registered binding and refreshed caller. */
 export const prepareApproval = (action: ActionBinding, input: JsonValue, caller: CallerIdentity, writeKey: string) =>
     Effect.gen(
-        /** Authorize decoded targets and derive limits from live server policy, never from transport-supplied hash/bounds. */
+        /**
+         * Authorize decoded targets and derive limits from live server policy, never from transport-supplied
+         * hash/bounds.
+         *
+         * Preparation shares the invocation codec so transformed wire inputs cannot acquire a different consent hash.
+         * Decode into detached data so a retained policy map cannot mutate the review after it is shown.
+         */
         function* () {
-            // Preparation shares the invocation codec so transformed wire inputs cannot acquire a different consent hash.
             if (caller.tenant === undefined) return yield* denied();
             const authorizer = yield* Authorizer;
             const policy = yield* ExecutionPolicy;
@@ -77,7 +82,6 @@ export const prepareApproval = (action: ActionBinding, input: JsonValue, caller:
                   )
                 : undefined;
             const eventScope = resolved === undefined ? undefined : yield* decode(ApprovalEventScope, resolved);
-            // Decode into detached data so a retained policy map cannot mutate the review after it is shown.
             return yield* decode(ApprovalPreparation, {
                 binding,
                 limits: live.bounds,
@@ -163,7 +167,11 @@ const approvalExpiry = (
  */
 const issueInTransaction = (store: ApprovalStoreService, request: IssueRequest) =>
     Effect.gen(
-        /** Resolve both the interactive human and executing principal before deriving server-owned evidence. */
+        /**
+         * Resolve both the interactive human and executing principal before deriving server-owned evidence.
+         *
+         * Both parties need live target authority; consent does not grant the agent otherwise missing permissions.
+         */
         function* () {
             const { action, input, writeKey } = request;
             const identity = yield* IdentityResolver;
@@ -172,7 +180,6 @@ const issueInTransaction = (store: ApprovalStoreService, request: IssueRequest) 
             const actor = yield* identity.resolve(request.principal);
             if (!mayConsent(human, actor, store.tenant, identities.tenant)) return yield* denied();
             const configured = yield* decode(ApprovalSettings, request.settings);
-            // Both parties need live target authority; consent does not grant the agent otherwise missing permissions.
             yield* prepareApproval(action, input, human, writeKey);
             const target = yield* prepareApproval(action, input, actor, writeKey);
             const session = (yield* identities.get('session', human.session))?.value;
@@ -219,9 +226,12 @@ export const issueApproval = (
     ...[writeKey, settings, reviewedExpiresAt]: IssueConsent
 ) =>
     Effect.gen(
-        /** Compute and persist one exact human decision under the shared identity/proof transaction guard. */
+        /**
+         * Compute and persist one exact human decision under the shared identity/proof transaction guard.
+         *
+         * Select the routed provider before acquiring its authority guard, never from an untrusted tenant field.
+         */
         function* () {
-            // Select the routed provider before acquiring its authority guard, never from an untrusted tenant field.
             const store = yield* ApprovalStore;
             return yield* store.transaction(
                 issueInTransaction(store, { action, input, principal, writeKey, settings, reviewedExpiresAt })
@@ -297,9 +307,13 @@ const lookupInTransaction = (
     target: { readonly action: ActionBinding; readonly input: JsonValue; readonly writeKey: string }
 ) =>
     Effect.gen(
-        /** Refresh both actor and consenting human, then compare canonical input and write identity. */
+        /**
+         * Refresh both actor and consenting human, then compare canonical input and write identity.
+         *
+         * Repeating live resolution matters on replay: each replay records a fresh invocation receipt while the
+         * committed action_commit receipt stays immutable.
+         */
         function* () {
-            // Repeating live resolution matters on replay: each replay records a fresh invocation receipt while the committed action_commit receipt stays immutable.
             const identity = yield* IdentityResolver;
             const record = yield* liveRecord(yield* store.get(id));
             const caller = yield* identity.resolve(yield* Caller);
@@ -320,9 +334,12 @@ const lookupInTransaction = (
 /** Look up exact proof with live identity/delegation/permissions; callers must use the currently registered binding each time. */
 export const lookupApproval = (id: string, action: ActionBinding, input: JsonValue, writeKey: string) =>
     Effect.gen(
-        /** Join the authoritative transaction when called at admission/commit; never cache accepting proof state. */
+        /**
+         * Join the authoritative transaction when called at admission/commit; never cache accepting proof state.
+         *
+         * Nested provider transactions retain the same fiber's tenant SQL connection and authority lock.
+         */
         function* () {
-            // Nested provider transactions retain the same fiber's tenant SQL connection and authority lock.
             const store = yield* ApprovalStore;
             return yield* store.transaction(lookupInTransaction(store, id, { action, input, writeKey }));
         }
@@ -336,13 +353,20 @@ export const lookupApproval = (id: string, action: ActionBinding, input: JsonVal
 /** Mark successful use INSIDE Integrity's transaction after its live gates; never consume pending consent during initial lookup. */
 export const useApproval = (id: string, action: ActionBinding, input: JsonValue, writeKey: string) =>
     Effect.gen(
-        /** Failed mutation or audit must roll this lifecycle change back with the domain change. */
+        /**
+         * Failed mutation or audit must roll this lifecycle change back with the domain change.
+         *
+         * Lifecycle use is separate from lookup so a denied or rolled-back attempt remains cancellable.
+         */
         function* () {
-            // Lifecycle use is separate from lookup so a denied or rolled-back attempt remains cancellable.
             const store = yield* ApprovalStore;
             return yield* store.transaction(
                 Effect.gen(
-                    /** Revalidate again rather than trusting a proof record retained by a handler. */
+                    /**
+                     * Revalidate again rather than trusting a proof record retained by a handler.
+                     *
+                     * Keep immutable human consent provenance separate from the live principal that actually used it.
+                     */
                     function* () {
                         const record = yield* lookupApproval(id, action, input, writeKey);
                         if (record.usedAt !== null) return record;
@@ -353,7 +377,6 @@ export const useApproval = (id: string, action: ActionBinding, input: JsonValue,
                             usedAt: now,
                             retainUntil: approvalRetentionEnd(now, record.retention),
                         };
-                        // Keep immutable human consent provenance separate from the live principal that actually used it.
                         yield* store.save(used, yield* Caller, 'used');
                         return used;
                     }
@@ -372,7 +395,11 @@ export const useApproval = (id: string, action: ActionBinding, input: JsonValue,
  */
 const authorizeDelegatedCancel = (caller: CallerIdentity, record: ApprovalRecord, tenant: string) =>
     Effect.gen(
-        /** Refresh current role/team grants; role names and untrusted event IDs confer nothing. */
+        /**
+         * Refresh current role/team grants; role names and untrusted event IDs confer nothing.
+         *
+         * A shared event never broadens one resource grant; the adapter independently verifies continued association.
+         */
         function* () {
             const identities = yield* IdentityStore;
             const membership = (yield* identities.get('membership', caller.subject))?.value;
@@ -403,7 +430,6 @@ const authorizeDelegatedCancel = (caller: CallerIdentity, record: ApprovalRecord
             if (allowed) return;
             const events = yield* Effect.serviceOption(ApprovalEvents);
             const scope = record.eventScope;
-            // A shared event never broadens one resource grant; the adapter independently verifies continued association.
             if (
                 scope === undefined ||
                 Option.isNone(events) ||
@@ -456,9 +482,12 @@ const cancelInTransaction = (store: ApprovalStoreService, id: string) =>
 /** Cancel pending evidence as its consenting human, or with a live exact tenant/resource cancellation grant. */
 export const cancelApproval = (id: string) =>
     Effect.gen(
-        /** Refresh current role/team grants in the same transaction; role names and untrusted event IDs confer nothing. */
+        /**
+         * Refresh current role/team grants in the same transaction; role names and untrusted event IDs confer nothing.
+         *
+         * Cancellation shares proof-use ordering instead of racing a second connection's unguarded update.
+         */
         function* () {
-            // Cancellation shares proof-use ordering instead of racing a second connection's unguarded update.
             const store = yield* ApprovalStore;
             return yield* store.transaction(cancelInTransaction(store, id));
         }
@@ -473,9 +502,12 @@ export const cancelApproval = (id: string) =>
 export const approvalServices = Layer.effect(
     Approvals,
     Effect.gen(
-        /** Capture only routed services while keeping the executor's canonical Caller live at every operation. */
+        /**
+         * Capture only routed services while keeping the executor's canonical Caller live at every operation.
+         *
+         * Capturing Caller here would bind subsequent use/replay to the layer's construction identity.
+         */
         function* () {
-            // Capturing Caller here would bind subsequent use/replay to the layer's construction identity.
             const routed = (yield* Effect.context<
                 ApprovalStore | IdentityResolver | Authorizer | ExecutionPolicy | InputDigest
             >()).pipe(Context.pick(ApprovalStore, IdentityResolver, Authorizer, ExecutionPolicy, InputDigest));

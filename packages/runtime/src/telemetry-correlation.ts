@@ -42,8 +42,11 @@ export const pseudonymousCorrelationFlag: Flag = {
 /** Validate strict token syntax and the current hourly lease without accepting future or expired tokens. */
 const currentToken = (input: TelemetryCorrelation) =>
     Effect.gen(
-        /** Trust Clock rather than request timestamps when checking release lifetime. */ function* () {
-            // Detach the envelope so a caller cannot mutate a validated pair during asynchronous release checks.
+        /**
+         * Trust Clock rather than request timestamps when checking release lifetime.
+         *
+         * Detach the envelope so a caller cannot mutate a validated pair during asynchronous release checks.
+         */ function* () {
             const token = yield* Schema.decode(TelemetryCorrelation)(input).pipe(
                 Effect.mapError(
                     /** Decoder causes can retain input; expose only the bounded reason. */ () =>
@@ -66,8 +69,11 @@ const currentToken = (input: TelemetryCorrelation) =>
  * A missing/late token omits optional linkage; it never retries or cancels a user action. No SDK headers/storage.
  */
 export const correlationSession = Effect.gen(
-    /** Own the refresh fiber and cache in the client's session scope, never in a detached daemon. */ function* () {
-        // Keep issuance off the business path; a cache miss is optional telemetry loss, not a request dependency.
+    /**
+     * Own the refresh fiber and cache in the client's session scope, never in a detached daemon.
+     *
+     * Keep issuance off the business path; a cache miss is optional telemetry loss, not a request dependency.
+     */ function* () {
         const issuer = yield* CorrelationIssuer;
         const cache = yield* Ref.make(Option.none<TelemetryCorrelation>());
         let closed = false;
@@ -96,12 +102,15 @@ export const correlationSession = Effect.gen(
             )
         );
         yield* Effect.gen(
-            /** Retry only optional issuance, with a bounded delay; never replay a business request. */ function* () {
+            /**
+             * Retry only optional issuance, with a bounded delay; never replay a business request.
+             *
+             * Expiry can pass before this clock read; a positive sleep floor prevents a hot renewal loop.
+             */ function* () {
                 while (true) {
                     yield* refresh;
                     const token = yield* Ref.get(cache);
                     const now = yield* Clock.currentTimeMillis;
-                    // Expiry can pass before this clock read; a positive sleep floor prevents a hot renewal loop.
                     const delay = Option.isSome(token) ? Math.max(1, token.value.expiresAt - now) : 1000;
                     yield* Effect.sleep(delay);
                 }
@@ -111,11 +120,15 @@ export const correlationSession = Effect.gen(
             /** Snapshot optional pseudonyms for this request only; expiry/failure is silent omission, not blocking IO. */
             current: (optIn: boolean) =>
                 Effect.gen(
-                    /** A late background refresh must not authorize an expired in-flight request. */ function* () {
+                    /**
+                     * A late background refresh must not authorize an expired in-flight request.
+                     *
+                     * A stalled refresh cannot extend cached linkage; validate the UTC lease again at each request
+                     * read.
+                     */ function* () {
                         if (closed || optIn !== true) return Option.none<TelemetryCorrelation>();
                         const token = yield* Ref.get(cache);
                         if (Option.isNone(token)) return token;
-                        // A stalled refresh cannot extend cached linkage; validate the UTC lease again at each request read.
                         return yield* currentToken(token.value).pipe(Effect.option);
                     }
                 ),
@@ -143,9 +156,13 @@ interface CorrelationRelease {
  */
 const releaseCorrelation = (capability: CorrelationRelease, operation: TelemetryExportOperation) =>
     Effect.gen(
-        /** Recheck after asynchronous policy work so expiry/revocation cannot borrow an earlier result. */ function* () {
+        /**
+         * Recheck after asynchronous policy work so expiry/revocation cannot borrow an earlier result.
+         *
+         * This static floor also applies when injected live policy is overly permissive.
+         * All lease/binding fields are scalar; disposable views keep adapter writes out of later fences.
+         */ function* () {
             const { trustedBinding, token, scope } = capability;
-            // This static floor also applies when injected live policy is overly permissive.
             if (
                 scope.closed ||
                 !capability.optIn ||
@@ -159,7 +176,6 @@ const releaseCorrelation = (capability: CorrelationRelease, operation: Telemetry
                 if (!(yield* capability.flags.evaluate(flag)).value)
                     return yield* new TelemetrySinkFailure({ reason: 'unavailable' });
             }
-            // All lease/binding fields are scalar; disposable views keep adapter writes out of later fences.
             yield* capability.general.authorize({ ...trustedBinding }, operation);
             yield* capability.authority.authorize({ ...trustedBinding }, { ...token });
             yield* currentToken(token);
@@ -179,14 +195,17 @@ const correlatedProvider = (
     request: { readonly optIn: boolean; readonly correlation: TelemetryCorrelation }
 ) =>
     Effect.gen(
-        /** Detach request metadata once; caller mutation cannot swap an in-flight principal. */ function* () {
+        /**
+         * Detach request metadata once; caller mutation cannot swap an in-flight principal.
+         *
+         * Rotation may authorize later requests, never relabel this request's queued records with a fresh pair.
+         */ function* () {
             const trustedBinding = yield* Schema.decode(TelemetryExportBinding)(binding).pipe(
                 Effect.mapError(
                     /** Do not retain invalid provenance in a request capability. */ () =>
                         new TelemetrySinkFailure({ reason: 'configuration' })
                 )
             );
-            // Rotation may authorize later requests, never relabel this request's queued records with a fresh pair.
             const token = yield* currentToken(request.correlation);
             const optIn = request.optIn === true;
             const authority = yield* CorrelationAuthority;

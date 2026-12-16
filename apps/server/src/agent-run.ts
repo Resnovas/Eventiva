@@ -319,7 +319,6 @@ const capturePorts = Effect.gen(
     /**
      * Missing execution adapters fail before either registration or acceptance.
      *
-     * Missing execution adapters fail before either registration or acceptance.
      * Do not capture bootstrap Scope, WorkflowInstance, Caller or transaction services.
      */ function* () {
         const modelPort = yield* Effect.serviceOption(AgentRunModel);
