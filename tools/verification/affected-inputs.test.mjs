@@ -22,6 +22,8 @@ import { promisify } from 'node:util';
 
 const root = resolve(import.meta.dirname, '../..');
 const run = promisify(execFile);
+/** How many `nx affected` processes run at once; each builds the whole project graph with its own plugin workers. */
+const GRAPHS_AT_ONCE = 2;
 const targets = [
     'lint',
     'typecheck',
@@ -97,17 +99,21 @@ const canaries = [
 ];
 
 await test('every file a task reads selects that task in nx affected, and docs select none', /** Guard the real task graph so pull request scoping cannot silently drop a gate. */ async () => {
-    const results = await Promise.all(
-        canaries.map(
-            /**
-             * Resolve one canary's selection.
-             *
-             * @param {{ file: string, tasks: Array<string> }} canary - The changed file and the tasks it must select.
-             * @returns {Promise<{ canary: object, tasks: Set<string> }>} The canary with Nx's selection.
-             */
-            async (canary) => ({ canary, tasks: await selected(canary.file) })
-        )
-    );
+    const results = [];
+    for (let index = 0; index < canaries.length; index += GRAPHS_AT_ONCE)
+        results.push(
+            ...(await Promise.all(
+                canaries.slice(index, index + GRAPHS_AT_ONCE).map(
+                    /**
+                     * Resolve one canary's selection.
+                     *
+                     * @param {{ file: string, tasks: Array<string> }} canary - The changed file and the tasks it must select.
+                     * @returns {Promise<{ canary: object, tasks: Set<string> }>} The canary with Nx's selection.
+                     */
+                    async (canary) => ({ canary, tasks: await selected(canary.file) })
+                )
+            ))
+        );
     for (const { canary, tasks } of results) {
         if (canary.tasks.length === 0) {
             assert.deepEqual([...tasks], [], `${canary.file} must select no Nx task; keep inputs to the files tasks read.`);

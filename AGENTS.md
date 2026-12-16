@@ -105,6 +105,10 @@ Deliver by the [AI-21](AI_POLICY.md#ai-21) exception above, recording that autho
 
 - Amp commits as the configured `Jonathan Stevens <jonathan@resnovas.com>`; agents on other platforms commit and sign with their own agent identity, never Jonathan's (EVE-299). Commits use one AI-02 `Co-authored-by` per AI tool and ASCII only.
 - Coverage (Jonathan, 2026-12-13): aim for 100% on new additions and keep every test project at 95% or more on all four metrics. Below 95% prints a warning; below 90% fails the run and blocks merging. 90% is the floor, never the goal.
+- Never commit with `--no-verify`, `HOUSE_SKIP_COMMIT_CHECK=1` or any other way of skipping the commit hooks (EVE-414). CI running the full gate is not a reason to. If the hook fails, is slow or runs out of memory, fix the cause or file an issue for it and wait.
+  - An emergency is only a live production outage, an actively exploited security issue, or ongoing loss or exposure of user data, where the fix must ship and the hook itself is what blocks it. A failing or flaky check, a slow or out-of-memory hook, a deadline, a large or generated diff, or "CI will catch it" is never an emergency.
+  - Only the owner can declare one, by writing it personally on the work item before the commit, naming the commit's scope and why the hook cannot run. An agent never declares or infers one, and a declaration posted by an agent, bot or automation, even under the owner's account, does not count.
+  - Each skipped commit carries an `Emergency-Skip:` trailer linking that declaration, and its PR states which hooks were skipped and why. The PR stays a draft until the skipped gate has run locally on that commit or CI has passed it, and a follow-up issue fixes whatever made the hook unusable.
 - Throwaway spikes live on `spike/*` branches and never merge. Production changes, provisioning and anything outside this repository need the owner's explicit go-ahead.
 
 ## Oracle-first changes

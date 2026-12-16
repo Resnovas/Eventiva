@@ -21,48 +21,82 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 import { affectedPlan, affectedSteps } from './affected.mjs';
-import { stagedPaths, stagedStatic, staticParallelism } from './static-affected.mjs';
+import { lintScopes, lintToolingChanged, lintedFiles, stagedPaths, stagedStatic } from './static-affected.mjs';
 
 const manifest = JSON.parse(readFileSync(new URL('../../package.json', import.meta.url), 'utf8'));
 
-await test('the commit gate keeps every verify:static command and narrows only lint and typecheck', /** A gate added to verify:static must reach the hook unchanged. */ () => {
-    const full = manifest.scripts['verify:static'].split(' && ');
-    const staged = stagedStatic(manifest.scripts['verify:static']);
-    assert.equal(staged.length, full.length, 'No verify:static command is dropped from the hook.');
-    for (const [index, step] of staged.entries()) {
-        if (full[index] === 'nx run-many -t lint typecheck')
-            assert.deepEqual(step, { command: 'nx affected -t lint typecheck --stdin', stdin: true });
-        else assert.deepEqual(step, { command: full[index], stdin: false }, 'Builds, boundary audits and the security scan stay whole-workspace.');
-    }
-    assert.ok(
-        staged.some(
+await test('the commit gate keeps every verify:static command, runs Nx one task at a time and narrows only lint and typecheck', /** A gate added to verify:static must reach the hook unchanged. */ () => {
+    const script = manifest.scripts['verify:static'];
+    const full = script.split(' && ');
+    assert.equal(full[0], 'nx run-many -t build', 'The hook runs commands in order, so the build every later command reads must come first.');
+    /**
+     * The commands the hook should run for a lint selection, built from the real script independently of `stagedStatic`.
+     *
+     * @param {Array<{ command: string, stdin: boolean }>} lint - The lint commands expected after the typecheck.
+     * @returns {Array<{ command: string, stdin: boolean }>} Every expected hook command, in order.
+     */
+    const expected = (lint) =>
+        full.flatMap(
             /**
-             * Find the narrowed command.
+             * The hook commands one verify:static command becomes.
              *
-             * @param {{ stdin: boolean }} step - One staged static command.
-             * @returns {boolean} Whether it reads the staged paths.
+             * @param {string} command - One verify:static command.
+             * @returns {Array<{ command: string, stdin: boolean }>} Its staged commands.
              */
-            (step) => step.stdin
-        ),
-        'The real verify:static narrows lint and typecheck.'
+            (command) => {
+                if (command !== 'nx run-many -t lint typecheck')
+                    return [{ command: command.startsWith('nx ') ? `${command} --parallel=1` : command, stdin: false }];
+                return [{ command: 'nx affected -t typecheck --stdin --parallel=1', stdin: true }, ...lint];
+            }
+        );
+    assert.deepEqual(
+        stagedStatic(script, ['apps/server/src/main.ts', "packages/it's.ts"]),
+        expected([{ command: `eslint --max-warnings=0 --no-warn-ignored 'apps/server/src/main.ts' 'packages/it'\\''s.ts'`, stdin: false }]),
+        'Only the staged files are linted, each quoted for the shell.'
+    );
+    assert.deepEqual(stagedStatic(script, []), expected([]), 'With nothing to lint, ESLint is not run, because bare ESLint lints the whole directory.');
+    assert.deepEqual(
+        stagedStatic(script, 'affected'),
+        expected([{ command: 'nx affected -t lint --stdin --parallel=1', stdin: true }]),
+        'A shared lint input change lints every affected project.'
     );
 });
 
-await test('the commit gate builds first and gives only Nx commands the wider parallelism', /** Later commands read the build's output, and only Nx accepts --parallel. */ () => {
-    const script = manifest.scripts['verify:static'];
-    const [first, ...rest] = script.split(' && ');
-    assert.equal(first, 'nx run-many -t build', 'The hook runs the first command alone, so it must be the build every later command reads.');
-    const staged = stagedStatic(script, { parallel: 12 });
-    assert.equal(staged[0].command, 'nx run-many -t build --parallel=12');
-    for (const [index, command] of rest.entries()) {
-        const step = staged[index + 1];
-        if (command === 'nx run-many -t lint typecheck') assert.equal(step.command, 'nx affected -t lint typecheck --stdin --parallel=12');
-        else if (command.startsWith('nx ')) assert.equal(step.command, `${command} --parallel=12`);
-        else assert.equal(step.command, command, 'Node scripts take no --parallel flag.');
-    }
-    assert.deepEqual(stagedStatic(script), stagedStatic(script, {}), 'Without a parallel value the commands are unchanged.');
-    assert.equal(staticParallelism(24), 12);
-    assert.equal(staticParallelism(3), 2, 'Never below the nx.json default.');
+await test('a shared lint input change lints the affected projects, any other change only its files', /** Read from the real nx.json, so a new shared input needs no second edit. */ () => {
+    const nxJson = JSON.parse(readFileSync(new URL('../../nx.json', import.meta.url), 'utf8'));
+    for (const path of ['eslint.config.mjs', 'tsconfig.base.json', 'tsconfig.lint.json', 'tools/lint/eventiva/power-of-ten.mjs', 'tools/comments/ratchet.json', 'pnpm-lock.yaml'])
+        assert.equal(lintToolingChanged(['README.md', path], nxJson), true, `${path} configures every lint run.`);
+    for (const path of ['packages/contracts/src/action.ts', 'tools/verification/static-affected.mjs', 'apps/server/tsconfig.json', 'eslint.config.mjs.bak'])
+        assert.equal(lintToolingChanged([path], nxJson), false, `${path} affects only its own lint findings.`);
+});
+
+await test('the hook lints exactly the staged source files some lint target covers', /** CI lints what each target passes to ESLint; the hook must not lint more or less. */ () => {
+    const graph = {
+        nodes: {
+            root: { data: { root: '.', targets: { lint: { options: { command: 'eslint eslint.config.mjs vitest.shared.ts tools' } } } } },
+            server: { data: { root: 'apps/server', targets: { lint: { options: { command: 'eslint .' } } } } },
+            fixture: { data: { root: 'tests/boundaries/fixtures/core', targets: {} } },
+        },
+    };
+    const scopes = lintScopes(graph);
+    assert.deepEqual(scopes, ['eslint.config.mjs', 'vitest.shared.ts', 'tools', 'apps/server']);
+    assert.deepEqual(
+        lintedFiles(
+            [
+                'eslint.config.mjs',
+                'tools/verification/a.mjs',
+                'toolsets/b.mjs',
+                'scripts/c.mjs',
+                'apps/server/src/main.ts',
+                'apps/server-extra/d.ts',
+                'apps/server/README.md',
+                'tests/boundaries/fixtures/core/e.ts',
+            ],
+            scopes
+        ),
+        ['eslint.config.mjs', 'tools/verification/a.mjs', 'apps/server/src/main.ts']
+    );
+    assert.deepEqual(lintedFiles(['scripts/c.mjs', 'docs/a.md'], ['.']), ['scripts/c.mjs'], 'A whole-repository scope lints every source file.');
 });
 
 await test('the commit gate reads more than 1 MiB of staged path names', /** A commit removing a large tree once overflowed the default buffer. */ () => {
