@@ -38,8 +38,11 @@ import { make } from '@eventiva/contracts/json-schema';
  */
 const verifyContactPointBoundaries = () =>
     Effect.gen(
-        /** Distinguish local definition validity from the explicitly unsupported provider projection. */ function* () {
-            // Keep metadata admission and actual runtime decoding separate from conservative provider-schema compatibility.
+        /**
+         * Distinguish local definition validity from the explicitly unsupported provider projection.
+         *
+         * Keep metadata admission and actual runtime decoding separate from conservative provider-schema compatibility.
+         */ function* () {
             yield* validateDefinitions(contactPointActions);
             expect(
                 contactPointActions.map(
@@ -159,7 +162,12 @@ describe(
              */
             () =>
                 Effect.gen(
-                    /** Check declarations and explicit discovery refusal on intact schemas rather than replacing them with primitives. */ function* () {
+                    /**
+                     * Check declarations and explicit discovery refusal on intact schemas rather than replacing them
+                     * with primitives.
+                     *
+                     * Negative control: discovery must fail closed, never silently erase unsupported refinements.
+                     */ function* () {
                         yield* validateDefinitions(organisationActions);
                         expect(
                             organisationActions.map(
@@ -187,7 +195,6 @@ describe(
                             expect(spec.permission).toBe(spec.sideEffect === 'read' ? 'crm.read' : 'crm.write');
                             expect(spec.sensitive).toBe(true);
                         }
-                        // Negative control: discovery must fail closed, never silently erase unsupported refinements.
                         expect(yield* Effect.either(validateInventory(organisationActions))).toMatchObject({
                             left: { _tag: 'UnsupportedSchema' },
                         });
@@ -220,8 +227,12 @@ describe(
         );
         it(
             'rejects excess private fields, malformed identities and paging boundaries',
-            /** Demonstrate inputs where stripped or merely primitive validation would incorrectly admit mutation. */ () => {
-                // Boundary and forged-authority inputs distinguish strict rejection from silently stripping attacker-supplied fields.
+            /**
+             * Demonstrate inputs where stripped or merely primitive validation would incorrectly admit mutation.
+             *
+             * Boundary and forged-authority inputs distinguish strict rejection from silently stripping
+             * attacker-supplied fields.
+             */ () => {
                 const input = {
                     id: '019b0000-0000-7000-8000-000000000001',
                     displayName: 'Synthetic',

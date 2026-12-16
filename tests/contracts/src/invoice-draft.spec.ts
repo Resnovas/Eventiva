@@ -49,13 +49,18 @@ it.effect(
      */
     () =>
         Effect.gen(
-            /** Refuse financial corrections, coercions and state injection at the public contract boundary. */ function* () {
-                // Expected total: 3*9007199254740993 + 7 + 2*11 + 5 = 27021597764223013.
+            /**
+             * Refuse financial corrections, coercions and state injection at the public contract boundary.
+             *
+             * Expected total: 3*9007199254740993 + 7 + 2*11 + 5 = 27021597764223013.
+             * Deliberately reproduce a caller's rounded Number conversion; canonical amounts must remain decimal
+             * strings.
+             * The durable pilot's UUIDv7 limit must not narrow the pre-existing provider wire schema.
+             */ function* () {
                 expect(yield* Schema.decodeUnknown(invoiceDraft.input)({ snapshot })).toEqual({ snapshot });
                 for (const patch of [
                     { totalMinor: '27021597764223012' },
                     { commissionMinor: '27021597764223014' },
-                    // Deliberately reproduce a caller's rounded Number conversion; canonical amounts must remain decimal strings.
                     { totalMinor: Number('27021597764223013') },
                     { totalMinor: '01' },
                     { totalMinor: '-1' },
@@ -87,7 +92,6 @@ it.effect(
                     expect((yield* Effect.either(Schema.decodeUnknown(invoiceList.input)({ limit })))._tag).toBe(
                         'Left'
                     );
-                // The durable pilot's UUIDv7 limit must not narrow the pre-existing provider wire schema.
                 expect(
                     yield* Schema.decodeUnknown(InvoiceRevision)({
                         ...snapshot,
@@ -107,8 +111,11 @@ it.effect(
      */
     () =>
         Effect.gen(
-            /** Validate definitions independently from runtime registration and preserve the safe rollout default. */ function* () {
-                // Dotted permissions map issue colon labels; none of these actions issues a statutory invoice.
+            /**
+             * Validate definitions independently from runtime registration and preserve the safe rollout default.
+             *
+             * Dotted permissions map issue colon labels; none of these actions issues a statutory invoice.
+             */ function* () {
                 yield* validateDefinitions(invoiceDraftActions);
                 expect(
                     invoiceDraftActions.map(

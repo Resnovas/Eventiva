@@ -40,8 +40,11 @@ it.effect(
      */
     () =>
         Effect.gen(
-            /** Assert all tracking modes and independently reject malformed metadata and untrusted authority. */ function* () {
-                // Case equivalence must not erase punctuation or turn private metadata into authority or stock.
+            /**
+             * Assert all tracking modes and independently reject malformed metadata and untrusted authority.
+             *
+             * Case equivalence must not erase punctuation or turn private metadata into authority or stock.
+             */ function* () {
                 for (const tracking of ['serialised', 'bulk', 'consumable']) {
                     expect(yield* Schema.decodeUnknown(ProductFields)({ ...product, tracking })).toEqual({
                         ...product,
@@ -100,8 +103,12 @@ it.effect(
      */
     () =>
         Effect.gen(
-            /** Reconcile exact action names and verify discoverability metadata independently of a handler implementation. */ function* () {
-                // Explicit expected names and permissions catch accidental additions as well as missing actions.
+            /**
+             * Reconcile exact action names and verify discoverability metadata independently of a handler
+             * implementation.
+             *
+             * Explicit expected names and permissions catch accidental additions as well as missing actions.
+             */ function* () {
                 expect(
                     productActions
                         .map(

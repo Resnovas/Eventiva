@@ -80,8 +80,13 @@ it.effect(
      */
     () =>
         Effect.gen(
-            /** Verify every outbox operation fails unavailable and release authorization independently denies the event. */ function* () {
-                // A valid declaration and event ensure failures reflect missing capabilities rather than malformed fixtures.
+            /**
+             * Verify every outbox operation fails unavailable and release authorization independently denies the event.
+             *
+             * A valid declaration and event ensure failures reflect missing capabilities rather than malformed
+             * fixtures.
+             * Persistence unavailability does not replace the separate fail-closed release policy boundary.
+             */ function* () {
                 const outbox = yield* HookOutbox;
                 const policy = yield* HookReleasePolicy;
                 const observer = Schema.decodeUnknownSync(HookDeclaration)(declaration);
@@ -101,15 +106,13 @@ it.effect(
                     const failure = yield* Effect.flip(operation);
                     expect(failure).toMatchObject({ _tag: 'HookOutboxFailure', reason: 'unavailable' });
                 }
-                // Persistence unavailability does not replace the separate fail-closed release policy boundary.
                 const denied = yield* Effect.flip(policy.authorize(observer, fact, hookReleaseRequirements(fact)));
                 expect(denied).toMatchObject({ _tag: 'HookDenied', reason: 'policy-denied' });
             }
         ).pipe(Effect.provide([HookOutboxUnavailable, HookReleaseDeny]))
 );
 
-it('seals profiles and declarations, rejects before/mutating hooks and ambiguous pins', /** Verify declarations permit only bounded post-commit capabilities with exact owner pins. */ () => {
-    // Mutations vary one declaration property so forbidden execution authority cannot hide in an otherwise valid pin.
+it('seals profiles and declarations, rejects before/mutating hooks and ambiguous pins', /** Verify declarations permit only bounded post-commit capabilities with exact owner pins. Mutations vary one declaration property so forbidden execution authority cannot hide in an otherwise valid pin. */ () => {
     expect(SecurityProfile.literals).toEqual(['baseline', 'sensitive', 'restricted', 'vault']);
     expect(valid(HookDeclaration, declaration)).toBe(true);
     for (const patch of [
@@ -139,7 +142,7 @@ it('seals profiles and declarations, rejects before/mutating hooks and ambiguous
     ).toBe(true);
 });
 
-it('uses the frozen kernel lifecycle and all execution/step phases without payload slots', /** Verify lifecycle vocabulary and execution phase metadata without implying transition validation or payload access. */ () => {
+it('uses the frozen kernel lifecycle and all execution/step phases without payload slots', /** Verify lifecycle vocabulary and execution phase metadata without implying transition validation or payload access. Kernel snapshots may skip numbers; hooks carry the given snapshot, not a local sequence generator. Execution observations have no step identifier; step observations require one and neither accepts payload input. */ () => {
     expect(valid(HookModuleIdentity, { ...identity, generation: 0 })).toBe(true);
     expect(valid(HookModuleIdentity, { ...identity, generation: -1 })).toBe(false);
     expect(
@@ -151,7 +154,6 @@ it('uses the frozen kernel lifecycle and all execution/step phases without paylo
             to: 'registered',
         })
     ).toBe(true);
-    // Kernel snapshots may skip numbers; hooks carry the given snapshot, not a local sequence generator.
     expect(
         valid(HookObservation, {
             kind: 'module.lifecycle',
@@ -197,7 +199,6 @@ it('uses the frozen kernel lifecycle and all execution/step phases without paylo
         })
     ).toBe(false);
     expect(valid(HookObservation, { kind: 'platform.ready', runtimeId: uuid, generation: 2 })).toBe(true);
-    // Execution observations have no step identifier; step observations require one and neither accepts payload input.
     for (const phase of ['start', 'finish', 'fail', 'retry', 'cancel', 'pause', 'resume']) {
         for (const kind of ['execution', 'step']) {
             const observation = { kind, phase, identity, execution: uuid, step: kind === 'step' ? 'verify' : null };
@@ -208,8 +209,7 @@ it('uses the frozen kernel lifecycle and all execution/step phases without paylo
     }
 });
 
-it('releases only typed metadata for Restricted/Vault; rejects plaintext and secret-bearing shapes', /** Verify profile-specific release requirements never grant decryption or admit secret-bearing event fields. */ () => {
-    // Check envelope and projection independently because either could otherwise become a secret release channel.
+it('releases only typed metadata for Restricted/Vault; rejects plaintext and secret-bearing shapes', /** Verify profile-specific release requirements never grant decryption or admit secret-bearing event fields. Check envelope and projection independently because either could otherwise become a secret release channel. */ () => {
     for (const profile of SecurityProfile.literals) {
         const source = { ...event, profile };
         const decoded = Schema.decodeUnknownSync(HookEvent)(source);

@@ -32,8 +32,11 @@ it.effect(
      */
     () =>
         Effect.gen(
-            /** Decode complete replacements and refuse coercion, defaulting and unknown authority fields. */ function* () {
-                // Schema checks deliberately do not implement graph-dependent duplicate or cycle validation.
+            /**
+             * Decode complete replacements and refuse coercion, defaulting and unknown authority fields.
+             *
+             * Schema checks deliberately do not implement graph-dependent duplicate or cycle validation.
+             */ function* () {
                 for (const quantity of [1, 1000000])
                     expect(
                         yield* Schema.decodeUnknown(DefineKit.input)({
@@ -115,8 +118,11 @@ it.effect(
      */
     () =>
         Effect.gen(
-            /** Keep the public metadata exact without widening the shared compiler or asserting Google parity. */ function* () {
-                // A successful runtime schema does not imply every provider can describe it faithfully.
+            /**
+             * Keep the public metadata exact without widening the shared compiler or asserting Google parity.
+             *
+             * A successful runtime schema does not imply every provider can describe it faithfully.
+             */ function* () {
                 const actions = [DefineKit, GetKit];
                 yield* validateDefinitions(actions);
                 expect(
