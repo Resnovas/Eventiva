@@ -4,7 +4,7 @@
     "sourceRoot": "tests/resources/src",
     "tags": ["type:test", "layer:backend", "capability:test"],
     "targets": {
-        "test": { "cache": false, "inputs": ["...", "migrations", "postgresFixture"] },
+        "test": { "cache": true, "inputs": ["...", "migrations", "postgresFixture"] },
         "typecheck": {
             "executor": "nx:run-commands",
             "cache": true,

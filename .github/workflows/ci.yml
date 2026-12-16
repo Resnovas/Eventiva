@@ -5,8 +5,9 @@
 # (tools/verification/ci-scope.mjs): pushes, merge groups and manual runs are
 # the full safety net; a pull request runs only the Nx tasks its changes reach,
 # by Nx's task-level affected selection over declared inputs; a docs-only pull
-# request runs only the always-run checks. The merge queue skips the Nx cache,
-# so nothing lands without a complete uncached run.
+# request runs only the always-run checks. The merge queue selects every task
+# but replays a cached result when the task's hash is unchanged (Jonathan,
+# 2026-12-16, EVE-412), so it reruns only what the merged change reaches.
 #
 # "application check" is the one context the ruleset needs from this workflow
 # (.github/smartcloud.yml). It runs even when a job fails or is cancelled and
@@ -98,7 +99,6 @@ jobs:
             SCOPE: ${{ needs.scope.outputs.scope }}
             NX_BASE: ${{ needs.scope.outputs.nx-base }}
             NX_HEAD: ${{ needs.scope.outputs.nx-head }}
-            NX_SKIP_NX_CACHE: ${{ github.event_name == 'merge_group' }}
             NX_CLOUD_ACCESS_TOKEN: ${{ secrets.NX_CLOUD_ACCESS_TOKEN }}
             NX_NO_CLOUD: ${{ secrets.NX_CLOUD_ACCESS_TOKEN == '' }}
         steps:
@@ -200,7 +200,6 @@ jobs:
             SCOPE: ${{ needs.scope.outputs.scope }}
             NX_BASE: ${{ needs.scope.outputs.nx-base }}
             NX_HEAD: ${{ needs.scope.outputs.nx-head }}
-            NX_SKIP_NX_CACHE: ${{ github.event_name == 'merge_group' }}
             NX_CLOUD_ACCESS_TOKEN: ${{ secrets.NX_CLOUD_ACCESS_TOKEN }}
             NX_NO_CLOUD: ${{ secrets.NX_CLOUD_ACCESS_TOKEN == '' }}
             GROUP_PROJECTS: ${{ matrix.projects }}
@@ -284,7 +283,6 @@ jobs:
         permissions:
             contents: read
         env:
-            NX_SKIP_NX_CACHE: ${{ github.event_name == 'merge_group' }}
             NX_CLOUD_ACCESS_TOKEN: ${{ secrets.NX_CLOUD_ACCESS_TOKEN }}
             NX_NO_CLOUD: ${{ secrets.NX_CLOUD_ACCESS_TOKEN == '' }}
             VERIFICATION_BASE: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before }}
