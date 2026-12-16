@@ -107,9 +107,12 @@ export const approvalConsentAuthorizer = (base: Authorizer['Type']): Authorizer[
 
 /** Read actual same-route SQL session state; calculated policy deadlines and presented identity are not session evidence. */
 const liveSession = Effect.gen(
-    /** Refresh revocation and resolve the stored human's session before calculating any review deadline. */
+    /**
+     * Refresh revocation and resolve the stored human's session before calculating any review deadline.
+     *
+     * A policy calculation alone cannot establish that this human still owns an active SQL session.
+     */
     function* () {
-        // A policy calculation alone cannot establish that this human still owns an active SQL session.
         const human = yield* (yield* IdentityResolver).resolve(yield* Caller);
         const identities = yield* IdentityStore;
         const session = (yield* identities.get('session', human.session))?.value;
@@ -133,14 +136,18 @@ const liveSession = Effect.gen(
  */
 export const openOidcSessionWithPolicy = (claims: OidcAccessClaims) =>
     Effect.gen(
-        /** The same required policy used for consent supplies issuance; caller/token expiry is not the configured maximum. */
+        /**
+         * The same required policy used for consent supplies issuance; caller/token expiry is not the configured
+         * maximum.
+         *
+         * Fresh issuance records the sign-in anchor; repeating login or refreshing a token cannot renew activity.
+         */
         function* () {
             const store = yield* IdentityStore;
             yield* store.lock;
             const policy = yield* IdentitySessionPolicy;
             const configured = yield* policy.current;
             if (configured.tenant !== store.tenant) return yield* new SessionPolicyFailure({ reason: 'tenant' });
-            // Fresh issuance records the sign-in anchor; repeating login or refreshing a token cannot renew activity.
             return yield* openOidcSession(claims, {
                 idleMs: configured.sessionLifetimeMs,
                 absoluteMs: 28_800_000,
@@ -161,12 +168,15 @@ const consentManifest = {
 /** Derive the live review inside the approval transaction without running the target. */
 const liveReview = (host: ActionHost['Type'], value: typeof intent.Type) =>
     Effect.gen(
-        /** The requested actor is untrusted until the host resolves its actual current identity. */
+        /**
+         * The requested actor is untrusted until the host resolves its actual current identity.
+         *
+         * Reviewing for an agent cannot expose a target the consenting human cannot independently authorize.
+         */
         function* () {
             const session = yield* liveSession;
             const policy = yield* IdentitySessionPolicy;
             const expiresAt = yield* policy.approvalExpiresAt(session);
-            // Reviewing for an agent cannot expose a target the consenting human cannot independently authorize.
             yield* host.prepareApproval(value.action, value.input, value.writeKey, value.version);
             const prepared = yield* host
                 .prepareApproval(value.action, value.input, value.writeKey, value.version)
@@ -178,9 +188,12 @@ const liveReview = (host: ActionHost['Type'], value: typeof intent.Type) =>
 /** Recompute the target review without running it; missing trusted policy fails closed here. */
 const prepareReview = (host: ActionHost['Type'], value: typeof intent.Type) =>
     Effect.gen(
-        /** Serialize SQL identity checks with concurrent revocation while deriving the live review. */
+        /**
+         * Serialize SQL identity checks with concurrent revocation while deriving the live review.
+         *
+         * Recursively consenting to consent would create an alternate authority path rather than reviewing a target.
+         */
         function* () {
-            // Recursively consenting to consent would create an alternate authority path rather than reviewing a target.
             if (intrinsic(value.action)) return yield* new ApprovalFailure({ reason: 'denied' });
             const store = yield* ApprovalStore;
             return yield* store.transaction(liveReview(host, value));
@@ -195,9 +208,12 @@ const prepareReview = (host: ActionHost['Type'], value: typeof intent.Type) =>
 /** Integrity deduplicates this explicit completion by its own key; the reviewed target key is not reused. */
 const confirmReview = (host: ActionHost['Type'], value: typeof confirmation.Type) =>
     Effect.gen(
-        /** Recheck current policy and actual session before the host compares the entire reviewed target. */
+        /**
+         * Recheck current policy and actual session before the host compares the entire reviewed target.
+         *
+         * The transport command key deduplicates this confirmation, not the separate target work key.
+         */
         function* () {
-            // The transport command key deduplicates this confirmation, not the separate target work key.
             if (
                 intrinsic(value.action) ||
                 value.writeKey !== value.review.binding.writeKey ||
@@ -241,9 +257,16 @@ const cancelReview = ({ id }: { readonly id: typeof UuidV7.Type }) =>
 /** Register inside the routed SQL host; capture only stable service capabilities and leave invocation Caller dynamic. */
 export const registerApprovalConsent = (host: ActionHost['Type']) =>
     Effect.gen(
-        /** Build one intrinsic module whose mutation receipts, decision writes and business dedup share Integrity's tenant client. */
+        /**
+         * Build one intrinsic module whose mutation receipts, decision writes and business dedup share Integrity's
+         * tenant client.
+         *
+         * Select capabilities explicitly; copying the entire route could retain a bootstrap transaction or foreign
+         * service.
+         * The host overlays the canonical invocation Caller on the typed Caller supplied at registration, as for
+         * every module.
+         */
         function* () {
-            // Select capabilities explicitly; copying the entire route could retain a bootstrap transaction or foreign service.
             const routed = (yield* Effect.context<
                 | ApprovalStore
                 | IdentityStore
@@ -265,7 +288,6 @@ export const registerApprovalConsent = (host: ActionHost['Type']) =>
                     Caller
                 )
             );
-            // The host overlays the canonical invocation Caller on this typed registration placeholder, as for every module.
             const events = yield* Effect.serviceOption(ApprovalEvents);
             const dependencies = Option.isSome(events) ? Context.add(routed, ApprovalEvents, events.value) : routed;
             return yield* host.register({

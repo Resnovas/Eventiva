@@ -31,8 +31,11 @@ export type AgentOutputRead = typeof AgentOutputRead.Type;
 /** Poll this bounded durable read at 200 ms; only a successfully consumed event advances the client's cursor. */
 export const readAgentOutput = (input: AgentOutputRead) =>
     Effect.gen(
-        /** Decode before authority lookup, then refresh run ownership on every page without caching transport replies. */ function* () {
-            // Persisted output is confidential even after completion; live ownership must precede the tenant-routed read.
+        /**
+         * Decode before authority lookup, then refresh run ownership on every page without caching transport replies.
+         *
+         * Persisted output is confidential even after completion; live ownership must precede the tenant-routed read.
+         */ function* () {
             const value = yield* Schema.decodeUnknown(AgentOutputRead)(input, { onExcessProperty: 'error' });
             yield* authorizeAgentOutput(value);
             const tenant = value.caller.tenant;
@@ -56,8 +59,11 @@ export const readAgentOutput = (input: AgentOutputRead) =>
 /** Wait for one nonempty bounded page at 200 ms cadence; interruption stops polling, and every retry reauthorizes. */
 export const pollAgentOutput = (input: AgentOutputRead) =>
     Effect.gen(
-        /** Empty pages are not terminal; every attempt reads committed data through fresh authorization. */ function* () {
-            // Do not retain an authorization result across the wait: revocation must also stop an otherwise empty poll.
+        /**
+         * Empty pages are not terminal; every attempt reads committed data through fresh authorization.
+         *
+         * Do not retain an authorization result across the wait: revocation must also stop an otherwise empty poll.
+         */ function* () {
             while (true) {
                 const events = yield* readAgentOutput(input);
                 if (events.length > 0) return events;

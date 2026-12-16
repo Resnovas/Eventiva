@@ -96,8 +96,12 @@ interface FixtureOptions {
 /** Volatile protocol fixture only; the independent SQL harness supplies all durability and kill evidence. */
 const fixture = (options: FixtureOptions = {}) =>
     Effect.gen(
-        /** Compose volatile protocol services with the real ClusterWorkflowEngine implementation. */ function* () {
-            // Only the independent process harness may establish SQL transaction/recovery evidence.
+        /**
+         * Compose volatile protocol services with the real ClusterWorkflowEngine implementation.
+         *
+         * Only the independent process harness may establish SQL transaction/recovery evidence.
+         * Keep registered action entities alive for the entire test, not only run registration.
+         */ function* () {
             const records = new Map<string, RecordValue>(
                 options.records?.map(
                     /** Seed only adapter-visible storage, never the Workflow's private result cache. */
@@ -123,9 +127,12 @@ const fixture = (options: FixtureOptions = {}) =>
                 /** Mirror unique record admission so duplicate Start exercises the source contract. */
                 create: (record) =>
                     Effect.suspend(
-                        /** One synchronous map insertion models only the unique-id conflict, not SQL concurrency. */
+                        /**
+                         * One synchronous map insertion models only the unique-id conflict, not SQL concurrency.
+                         *
+                         * Neither an injected failure nor a duplicate may mutate the acceptance map.
+                         */
                         () => {
-                            // Neither an injected failure nor a duplicate may mutate the acceptance map.
                             if (options.createError !== undefined) return Effect.fail(options.createError);
                             if (records.has(record.id))
                                 return Effect.fail(new Conflict({ id: record.id, reason: 'duplicate' }));
@@ -165,8 +172,12 @@ const fixture = (options: FixtureOptions = {}) =>
                 /** Volatile protocol capture only; SQL fixtures own retry/transaction durability evidence. */
                 append: (event) =>
                     Effect.suspend(
-                        /** Reject injected storage outages without swallowing the failed append. */ () => {
-                            // Refuse before capture so the failure control cannot leave an apparently released event behind.
+                        /**
+                         * Reject injected storage outages without swallowing the failed append.
+                         *
+                         * Refuse before capture so the failure control cannot leave an apparently released event
+                         * behind.
+                         */ () => {
                             if (options.outputFailure)
                                 return Effect.fail(new AgentOutputFailure({ reason: 'unavailable' }));
                             const value = {
@@ -237,7 +248,6 @@ const fixture = (options: FixtureOptions = {}) =>
                           Layer.provide(identity),
                           Layer.provide(Layer.succeedContext(context))
                       );
-            // Keep registered action entities alive for the entire test, not only run registration.
             const security = yield* Layer.build(
                 Layer.mergeAll(
                     identity,
@@ -278,8 +288,12 @@ const fixture = (options: FixtureOptions = {}) =>
 /** Probe the public model emission callback without asserting private Workflow implementation details. */
 const emittedChunkRelease = () =>
     Effect.gen(
-        /** Accepted input is confidential unless the trusted producer deliberately releases text. */ function* () {
-            // Keep emitted text fixed while varying ordinal validity and storage availability to isolate each release boundary.
+        /**
+         * Accepted input is confidential unless the trusted producer deliberately releases text.
+         *
+         * Keep emitted text fixed while varying ordinal validity and storage availability to isolate each release
+         * boundary.
+         */ function* () {
             for (const [index, outputFailure, state] of [
                 [0, false, 'succeeded'],
                 [-1, false, 'failed'],
@@ -321,7 +335,11 @@ const emittedChunkRelease = () =>
 /** Public handle behavior must remain invariant across orchestration refactors. */
 const boundInputReauthorization = () =>
     Effect.gen(
-        /** Check identity binding and live access via the public internal handle. */ function* () {
+        /**
+         * Check identity binding and live access via the public internal handle.
+         *
+         * Completed output does not authorize a new control invocation.
+         */ function* () {
             const h = yield* fixture();
             const execution = yield* h.runs.start(input);
             const completed = yield* h.runs.status(input).pipe(
@@ -349,7 +367,6 @@ const boundInputReauthorization = () =>
             });
             yield* h.runs.interrupt(input);
             yield* Ref.set(h.allowed, false);
-            // Completed output does not authorize a new control invocation.
             for (const operation of [h.runs.start(input), h.runs.status(input), h.runs.interrupt(input)])
                 expect(yield* Effect.either(operation)).toMatchObject({ left: { reason: 'denied' } });
             expect(yield* Ref.get(h.calls)).toBe(1);
@@ -358,8 +375,12 @@ const boundInputReauthorization = () =>
 
 /** Build a real ActionHost over the test-only audit harness and register the synthetic fixture.run write action. */
 const registeredAction = Effect.gen(
-    /** Register fixture.run on a freshly built host; its handler stages the input as a domain write in the host transaction and returns `value * 3 + 1`. */ function* () {
-        // Observable domain writes distinguish real host dispatch from a model that merely echoes success.
+    /**
+     * Register fixture.run on a freshly built host; its handler stages the input as a domain write in the host
+     * transaction and returns `value * 3 + 1`.
+     *
+     * Observable domain writes distinguish real host dispatch from a model that merely echoes success.
+     */ function* () {
         const audit = yield* makeTestOnlyHarness(caller);
         const host = Context.get(
             yield* Layer.build(ActionHostLive.pipe(Layer.provide(audit.TestOnly), Layer.provide(FlagsSafeDefaults))),
@@ -429,14 +450,19 @@ const rejectedConstraints = (
     now: number
 ) =>
     Effect.gen(
-        /** Start one run per rejected constraint, then one after revoking invoke permission, and require each to end failed with the domain ledger unchanged. */ function* () {
+        /**
+         * Start one run per rejected constraint, then one after revoking invoke permission, and require each to end
+         * failed with the domain ledger unchanged.
+         *
+         * Change one otherwise-valid constraint per run so a dropped field would permit another write.
+         * Remove approval requirements before revocation so an approval rejection cannot mask host denial.
+         */ function* () {
             const plain = plainRun(actionName);
             yield* Ref.update(
                 audit.policy,
                 /** Each constraint must independently reach the real host rather than be dropped by run dispatch. */
                 (policy) => ({ ...policy, approval: 'confirm' as const })
             );
-            // Change one otherwise-valid constraint per run so a dropped field would permit another write.
             const constraints = [
                 { approvalId: 'missing' },
                 { deadline: now - 1 },
@@ -479,7 +505,6 @@ const rejectedConstraints = (
                 /** Isolate permission revocation from the approval failures above. */
                 (policy) => ({ ...policy, approval: 'none' as const })
             );
-            // Remove approval requirements before revocation so an approval rejection cannot mask host denial.
             yield* Ref.set(audit.authorization, { invoke: false, input: true });
             const denied = { ...plain, runId: '019b0000-0000-7000-8000-000000001003' };
             yield* h.runs.start(denied);
@@ -500,7 +525,11 @@ const rejectedConstraints = (
 /** Exercise actual authorized dispatch, not a stub that merely records an execute call. */
 const actionHostComposition = () =>
     Effect.gen(
-        /** Assert observable domain effects and output through the public run handle. */ function* () {
+        /**
+         * Assert observable domain effects and output through the public run handle.
+         *
+         * This positive control detects a dispatcher that incorrectly requires every optional constraint.
+         */ function* () {
             const { audit, host, action } = yield* registeredAction;
             const h = yield* fixture({
                 host,
@@ -584,7 +613,6 @@ const actionHostComposition = () =>
                 /** The second run intentionally omits every optional action constraint. */
                 (policy) => ({ ...policy, approval: 'none' as const })
             );
-            // This positive control detects a dispatcher that incorrectly requires every optional constraint.
             const plain = plainRun(action.name);
             yield* h.runs.start(plain);
             expect(
@@ -605,7 +633,11 @@ const actionHostComposition = () =>
 /** Fault adapters through their public ports; never invoke private run helpers. */
 const acceptanceFailures = () =>
     Effect.gen(
-        /** Storage corruption and outages must not turn into a new execution or expose stored input. */ function* () {
+        /**
+         * Storage corruption and outages must not turn into a new execution or expose stored input.
+         *
+         * A valid pending record is the positive control against rejecting every acceptance indiscriminately.
+         */ function* () {
             const accepted: RecordValue = {
                 id: input.runId,
                 state: 'agent-run.accepted-v1',
@@ -662,14 +694,18 @@ const acceptanceFailures = () =>
             for (const [options, operation, reason] of cases) {
                 yield* Effect.scoped(
                     Effect.gen(
-                        /** Close each independent actor set before testing the next adapter failure. */ function* () {
+                        /**
+                         * Close each independent actor set before testing the next adapter failure.
+                         *
+                         * A typed denial alone proves neither private-cause redaction nor refusal before model
+                         * execution.
+                         */ function* () {
                             const h = yield* fixture(options);
                             const invoke =
                                 operation === 'start'
                                     ? h.runs.start(input).pipe(Effect.asVoid)
                                     : h.runs.status(input).pipe(Effect.asVoid);
                             const result = yield* Effect.either(invoke);
-                            // A typed denial alone proves neither private-cause redaction nor refusal before model execution.
                             expect(result).toMatchObject({
                                 _tag: 'Left',
                                 left: { _tag: 'AgentRunDenied', reason },
@@ -681,7 +717,6 @@ const acceptanceFailures = () =>
                     )
                 );
             }
-            // A valid pending record is the positive control against rejecting every acceptance indiscriminately.
             const h = yield* fixture({ records: [accepted] });
             expect(yield* h.runs.status(input)).toEqual({ state: 'pending' });
             const invalid: AgentRunInput = {
@@ -698,7 +733,12 @@ const acceptanceFailures = () =>
 /** Volatile protocol proof complements, but cannot replace, the measured SQL process checkpoint. */
 const busyRunControls = () =>
     Effect.gen(
-        /** Hold actual executor work while invoking the public per-run controls. */ function* () {
+        /**
+         * Hold actual executor work while invoking the public per-run controls.
+         *
+         * Same-tenant but different session cannot signal the accepted run using its id.
+         * A short signal reply must not be mistaken for a terminal cancellation snapshot.
+         */ function* () {
             const entered = yield* Deferred.make<void>();
             const release = yield* Deferred.make<void>();
             const h = yield* fixture({
@@ -716,7 +756,6 @@ const busyRunControls = () =>
             yield* h.runs.start(input);
             yield* Deferred.await(entered).pipe(Effect.timeout('10 seconds'));
             expect(yield* h.runs.status(input).pipe(Effect.timeout('1 second'))).toEqual({ state: 'pending' });
-            // Same-tenant but different session cannot signal the accepted run using its id.
             const foreign = Schema.decodeUnknownSync(CallerIdentity)({
                 ...caller,
                 session: '019b0000-0000-7000-8000-000000000099',
@@ -740,7 +779,6 @@ const busyRunControls = () =>
                 )
             ).toEqual({ state: 'succeeded', output: 73 });
             yield* h.runs.interrupt(input).pipe(Effect.timeout('1 second'));
-            // A short signal reply must not be mistaken for a terminal cancellation snapshot.
             expect(yield* h.runs.status(input)).toEqual({ state: 'pending' });
             expect(yield* Deferred.isDone(release)).toBe(false);
             expect(yield* h.runs.status(independent)).toEqual({ state: 'succeeded', output: 73 });
@@ -751,7 +789,11 @@ const busyRunControls = () =>
 /** A completed Activity output must not authorize dispatch of a later protected effect. */
 const pendingWithoutModel = () =>
     Effect.gen(
-        /** Coordinate at the public model port instead of relying on a sleep to hold execution. */ function* () {
+        /**
+         * Coordinate at the public model port instead of relying on a sleep to hold execution.
+         *
+         * Wait for execution denial before restoring control access, so success cannot race the assertion.
+         */ function* () {
             const entered = yield* Deferred.make<void>();
             const release = yield* Deferred.make<void>();
             const entries = yield* Ref.make(0);
@@ -783,7 +825,6 @@ const pendingWithoutModel = () =>
                 left: { reason: 'denied' },
             });
             yield* Deferred.await(h.stepDenied).pipe(Effect.timeout('10 seconds'));
-            // Wait for execution denial before restoring control access, so success cannot race the assertion.
             yield* Ref.set(h.allowed, true);
             expect(
                 yield* h.runs.status(protectedRun).pipe(
@@ -817,8 +858,11 @@ describe(
             /** Remove one injected port at a time; neither may gain a production fallback. */
             () =>
                 Effect.gen(
-                    /** Missing ports must fail before the existing fixture can register a duplicate handler. */ function* () {
-                        // The fixture already owns a registration, so unavailable must win over duplicate-name rejection.
+                    /**
+                     * Missing ports must fail before the existing fixture can register a duplicate handler.
+                     *
+                     * The fixture already owns a registration, so unavailable must win over duplicate-name rejection.
+                     */ function* () {
                         const h = yield* fixture();
                         expect(
                             yield* h.registration.pipe(Effect.provideService(AgentRunModel, h.model), Effect.either)
@@ -847,8 +891,11 @@ describe(
         );
         it(
             'rejects invalid step data, non-JSON values and unimplemented module-bound definitions',
-            /** Validate the wire contract independently of fixture serialization. */ function invalidWireInput() {
-                // The schema is the transport contract, not a provider-specific SDK type.
+            /**
+             * Validate the wire contract independently of fixture serialization.
+             *
+             * The schema is the transport contract, not a provider-specific SDK type.
+             */ function invalidWireInput() {
                 const decode = Schema.decodeUnknownEither(AgentRunInput);
                 expect(Either.isRight(decode(input))).toBe(true);
                 for (const invalid of [

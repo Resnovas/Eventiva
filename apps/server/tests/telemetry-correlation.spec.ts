@@ -81,15 +81,20 @@ const probe = Effect.gen(
     }
 );
 
-/** Assert absence on all exported attributes, not just on a selected log. */
+/**
+ * Assert absence on all exported attributes, not just on a selected log.
+ *
+ * Empty maps catch unexpected attribute names too; a fixed denylist would miss a newly introduced identifier.
+ */
 const clean = (records: ReadonlyArray<TelemetryRecord>) => {
-    // Empty maps catch unexpected attribute names too; a fixed denylist would miss a newly introduced identifier.
     for (const record of records) expect(record.attributes).toEqual({});
 };
 
 /**
  * Install the real minimizing central worker with a fixture-owned neutral sink.
  * The body can explicitly flush/observe failures; scope release remains bounded by existing runtime policy.
+ *
+ * The wrapper and pipeline read the same injected ConfigProvider, not independent environment switches.
  */
 const fixture = <A, E, R>(
     /** Run public-boundary assertions within this central installation's lifetime. */
@@ -122,7 +127,6 @@ const fixture = <A, E, R>(
                         Effect.succeed({ flag: flag.key, value: false, reason: 'STATIC', fallback: false }),
                 })
               : enabledFlags;
-    // The wrapper and pipeline read the same injected ConfigProvider, not independent environment switches.
     return body(records).pipe(
         Effect.provide(Layer.merge(telemetryLayer(policy).pipe(Layer.provide(sink)), flags)),
         Effect.withConfigProvider(
@@ -142,9 +146,12 @@ const listener = <E, R>(
     app: Effect.Effect<HttpServerResponse.HttpServerResponse, E, R | HttpServerRequest.HttpServerRequest>
 ) =>
     Effect.gen(
-        /** Keep listener/client acquisition scoped; no socket or endpoint escapes this test fixture. */
+        /**
+         * Keep listener/client acquisition scoped; no socket or endpoint escapes this test fixture.
+         *
+         * Both the listener and captured client belong to the caller's fixture scope.
+         */
         function* () {
-            // Both the listener and captured client belong to the caller's fixture scope.
             const server = yield* NodeHttpServer.make(createServer, { host: '127.0.0.1', port: 0 });
             yield* server.serve(app);
             expect(server.address._tag).toBe('TcpAddress');
@@ -172,9 +179,12 @@ const listener = <E, R>(
 /** Emit nested/scoped-child signals and retain the original typed business failure. */
 const work = (fail: boolean) =>
     Effect.gen(
-        /** Join the finite child before failure so its log has an unambiguous nested-span parent. */
+        /**
+         * Join the finite child before failure so its log has an unambiguous nested-span parent.
+         *
+         * Joining finite work proves inheritance without certifying detached background activity.
+         */
         function* () {
-            // Joining finite work proves inheritance without certifying detached background activity.
             const child = yield* Effect.logInfo('request.child').pipe(Effect.forkScoped);
             yield* Fiber.join(child);
             if (fail) return yield* new BusinessFailure({ message: 'ERROR_MESSAGE_CANARY' });
@@ -184,9 +194,12 @@ const work = (fail: boolean) =>
 
 /** Treat correlation headers as hints only; the route independently chooses business behavior. */
 const correlatedRoute = Effect.gen(
-    /** Keep success text independent of correlation input and never expose a business failure's message. */
+    /**
+     * Keep success text independent of correlation input and never expose a business failure's message.
+     *
+     * Read only transport headers here; no caller or tenant is derived from them.
+     */
     function* () {
-        // Read only transport headers here; no caller or tenant is derived from them.
         const request = yield* HttpServerRequest.HttpServerRequest;
         return yield* withRequestCorrelation(
             Object.entries(request.headers),
@@ -259,9 +272,12 @@ const expectPairRecords = (
 /** Route two SDK-shaped requests through the public wrapper without changing their business mapping. */
 const pairedTraces = (records: TelemetryRecord[]) =>
     Effect.gen(
-        /** Catch business failure outside the wrapper so its span observes failure, not a sanitized success. */
+        /**
+         * Catch business failure outside the wrapper so its span observes failure, not a sanitized success.
+         *
+         * Keep HTTP response sanitization outside the observed business failure.
+         */
         function* () {
-            // Keep HTTP response sanitization outside the observed business failure.
             const send = yield* listener(correlatedRoute);
             expect(yield* send('/success')).toEqual({ status: 200, text: 'safe-success' });
             expect(
@@ -295,9 +311,12 @@ const pairedTraces = (records: TelemetryRecord[]) =>
  */
 const barrierRoute = (enteredA: Deferred.Deferred<void>, enteredB: Deferred.Deferred<void>) =>
     Effect.gen(
-        /** Wait on the other request's barrier so both scopes are live before either emits. */
+        /**
+         * Wait on the other request's barrier so both scopes are live before either emits.
+         *
+         * The headerless control must not wait on either completed request barrier.
+         */
         function* () {
-            // The headerless control must not wait on either completed request barrier.
             const request = yield* HttpServerRequest.HttpServerRequest;
             const inner =
                 request.url === '/a'
@@ -333,9 +352,12 @@ interface ChildBarriers {
  */
 const blockingChild = ({ stopped, started, childStarted }: ChildBarriers, mode: ExitMode) =>
     Effect.gen(
-        /** Fork the child, wait until it runs, then exit by the selected mode. */
+        /**
+         * Fork the child, wait until it runs, then exit by the selected mode.
+         *
+         * Install the interruption observer before allowing the request to finish.
+         */
         function* () {
-            // Install the interruption observer before allowing the request to finish.
             yield* Deferred.succeed(childStarted, undefined).pipe(
                 Effect.zipRight(Effect.never),
                 Effect.onInterrupt(
@@ -382,9 +404,12 @@ const restoresOnExit = (mode: ExitMode) =>
 /** Reuse the same central installation across requests and outside logs to detect leaked FiberRefs. */
 const interleavedIsolation = (records: TelemetryRecord[]) =>
     Effect.gen(
-        /** Barriers force both request scopes to be live before either emits business telemetry. */
+        /**
+         * Barriers force both request scopes to be live before either emits business telemetry.
+         *
+         * Crossed barriers prove overlap without depending on wall-clock scheduling.
+         */
         function* () {
-            // Crossed barriers prove overlap without depending on wall-clock scheduling.
             const send = yield* listener(barrierRoute(yield* Deferred.make<void>(), yield* Deferred.make<void>()));
             const left = yield* send('/a', headers(a)).pipe(Effect.fork);
             const right = yield* send('/b', headers(b)).pipe(Effect.fork);
@@ -465,7 +490,12 @@ const rejectsInvalidPairs = (records: TelemetryRecord[]) =>
 /** Include asymmetric negative controls for each dimension and exact length boundaries. */
 const admitsValidPairs = (records: TelemetryRecord[]) =>
     Effect.gen(
-        /** Valid pairs with mixed-case header names must annotate exactly, while an empty or single-dimension allowlist must annotate nothing. */ function* () {
+        /**
+         * Valid pairs with mixed-case header names must annotate exactly, while an empty or single-dimension allowlist
+         * must annotate nothing.
+         *
+         * Even valid syntax cannot create a new dimension or a missing policy allowlist.
+         */ function* () {
             for (const value of [a, { 'posthog.distinct_id': boundary, 'posthog.session_id': boundary }]) {
                 const mixed = headers(value).map(
                     /** Exercise case-insensitive names without weakening case-sensitive exact token admission. */
@@ -478,7 +508,6 @@ const admitsValidPairs = (records: TelemetryRecord[]) =>
                 yield* (yield* TelemetryControl).flush;
                 expect(records.pop()?.attributes).toEqual(value);
             }
-            // Even valid syntax cannot create a new dimension or a missing policy allowlist.
             for (const attributes of [
                 {},
                 { 'posthog.distinct_id': [a['posthog.distinct_id']] },
@@ -511,7 +540,11 @@ const optOutProbe =
      */
     (records: TelemetryRecord[]) =>
         Effect.gen(
-            /** Flush the existing worker rather than assuming emission is synchronous. */
+            /**
+             * Flush the existing worker rather than assuming emission is synchronous.
+             *
+             * Flag-off privacy must hold with a live pipeline, not only with all export disabled.
+             */
             function* () {
                 expect(yield* withRequestCorrelation(headers(), policy, probe)).toEqual([
                     [false, false],
@@ -520,7 +553,6 @@ const optOutProbe =
                 yield* (yield* TelemetryControl).flush;
                 if ('enabled' in options) expect(records).toEqual([]);
                 else {
-                    // Flag-off privacy must hold with a live pipeline, not only with all export disabled.
                     expect(records).toHaveLength(1);
                     clean(records);
                 }
@@ -530,14 +562,17 @@ const optOutProbe =
 /** Probe annotation maps independently so a silent pipeline is not mistaken for a safe wrapper. */
 const optOutInstallsNothing = () =>
     Effect.gen(
-        /** Test both flag fallback and explicit false separately from the global telemetry opt-out. */
+        /**
+         * Test both flag fallback and explicit false separately from the global telemetry opt-out.
+         *
+         * Missing output is not sufficient: the in-request probe detects unsafe annotation installation.
+         * A bad wrapper Config fails closed even independently of a successfully installed pipeline.
+         */
         function* () {
-            // Missing output is not sufficient: the in-request probe detects unsafe annotation installation.
             expect(correlationFlag.safeDefault).toBe(false);
             for (const options of [{ flag: 'absent' }, { flag: 'false' }, { enabled: 'false' }] as const) {
                 yield* fixture(optOutProbe(options), options);
             }
-            // A bad wrapper Config fails closed even independently of a successfully installed pipeline.
             expect(
                 yield* withRequestCorrelation(headers(), policy, probe).pipe(
                     Effect.provide(enabledFlags),
@@ -574,9 +609,12 @@ const hostileInput = [
  */
 const trustedInner = ({ tenant, identity }: TrustedContext) =>
     Effect.gen(
-        /** Log canaries and fail through the real minimizer. */
+        /**
+         * Log canaries and fail through the real minimizer.
+         *
+         * Canary payloads test the real minimizer, not a fixture that drops them upstream.
+         */
         function* () {
-            // Canary payloads test the real minimizer, not a fixture that drops them upstream.
             expect(yield* Caller).toEqual(identity);
             expect(yield* CurrentTenant).toEqual({ id: tenant });
             yield* Effect.logInfo('BODY_CANARY', { password: 'CREDENTIAL_CANARY' });
@@ -619,9 +657,12 @@ const minimizesProfile = (records: TelemetryRecord[], profile: string, trusted: 
 /** Check all profiles against the same request boundary and minimizer. */
 const profileMinimization = (records: TelemetryRecord[]) =>
     Effect.gen(
-        /** Decode only fixture identities; no header is ever input to these authoritative services. */
+        /**
+         * Decode only fixture identities; no header is ever input to these authoritative services.
+         *
+         * Fix trusted identity independently of all incoming correlation/tenant/profile hints.
+         */
         function* () {
-            // Fix trusted identity independently of all incoming correlation/tenant/profile hints.
             const trusted: TrustedContext = {
                 tenant: Schema.decodeSync(TenantId)('22222222-2222-4222-8222-222222222222'),
                 identity: Schema.decodeSync(CallerIdentity)({
@@ -653,9 +694,12 @@ const sinkLossProbe =
      */
     (records: TelemetryRecord[]) =>
         Effect.gen(
-            /** Check failure counters and typed flush failure, not a fabricated delivery acknowledgement. */
+            /**
+             * Check failure counters and typed flush failure, not a fabricated delivery acknowledgement.
+             *
+             * Business effects finish before the explicit delivery barrier reports loss.
+             */
             function* () {
-                // Business effects finish before the explicit delivery barrier reports loss.
                 expect(yield* withRequestCorrelation(headers(), policy, work(false))).toBe('safe-success');
                 expect(Exit.isFailure(yield* Effect.exit(withRequestCorrelation(headers(), policy, work(true))))).toBe(
                     true
@@ -675,9 +719,12 @@ const sinkLossProbe =
 /** Existing bounded worker/flush owns loss; the wrapper introduces no exporter, retry or queue. */
 const sinkLossIsolation = () =>
     Effect.gen(
-        /** Exercise immediate rejection and cooperative nonresponse, including scope shutdown. */
+        /**
+         * Exercise immediate rejection and cooperative nonresponse, including scope shutdown.
+         *
+         * Reacquire the whole pipeline for each fault so a prior closed worker cannot mask loss.
+         */
         function* () {
-            // Reacquire the whole pipeline for each fault so a prior closed worker cannot mask loss.
             for (const sink of ['reject', 'outage'] as const) {
                 yield* fixture(sinkLossProbe(sink), { sink });
             }

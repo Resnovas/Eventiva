@@ -125,8 +125,11 @@ describe(
             'defaults to one SQL-backed community runner and two cloud runners',
             /** Verify edition defaults preserve SQL-backed execution in both editions. */ () =>
                 Effect.gen(
-                    /** Decode both profiles and inspect layer construction without claiming runner readiness. */ function* () {
-                        // An empty provider tests actual configuration defaults rather than inherited orb settings.
+                    /**
+                     * Decode both profiles and inspect layer construction without claiming runner readiness.
+                     *
+                     * An empty provider tests actual configuration defaults rather than inherited orb settings.
+                     */ function* () {
                         const community = yield* deploymentProfile.pipe(
                             Effect.withConfigProvider(ConfigProvider.fromMap(new Map()))
                         );
@@ -143,8 +146,12 @@ describe(
 
         it(
             'rejects unsafe topology, storage, ports, lease bounds and insufficient shards',
-            /** Keep invalid topology and unsupported execution switches outside the decoded profile domain. */ () => {
-                // Each candidate is independently decoded; rejection cannot be borrowed from another invalid field combination.
+            /**
+             * Keep invalid topology and unsupported execution switches outside the decoded profile domain.
+             *
+             * Each candidate is independently decoded; rejection cannot be borrowed from another invalid field
+             * combination.
+             */ () => {
                 for (const invalid of [
                     { edition: 'local' },
                     { edition: 'cloud', expectedRunners: 1 },
@@ -167,8 +174,11 @@ describe(
             'accepts explicit self-hosted scale and maps every supported setting without env overrides',
             /** Verify every exposed deployment setting reaches the upstream sharding configuration. */ () =>
                 Effect.gen(
-                    /** Decode an explicit scaled profile and compare its complete supported configuration mapping. */ function* () {
-                        // Distinct timing values and listen/advertised hosts expose swapped configuration mappings.
+                    /**
+                     * Decode an explicit scaled profile and compare its complete supported configuration mapping.
+                     *
+                     * Distinct timing values and listen/advertised hosts expose swapped configuration mappings.
+                     */ function* () {
                         const profile = yield* Schema.decodeUnknown(DeploymentProfile)({
                             edition: 'community',
                             expectedRunners: 3,
@@ -211,8 +221,11 @@ describe(
             'fails configuration instead of silently selecting local execution',
             /** Require malformed or unsafe environment configuration to fail rather than bypass Cluster. */ () =>
                 Effect.gen(
-                    /** Exercise JSON parsing and semantic validation through the same configuration boundary. */ function* () {
-                        // Both syntax and topology errors must remain errors, not triggers for fallback execution.
+                    /**
+                     * Exercise JSON parsing and semantic validation through the same configuration boundary.
+                     *
+                     * Both syntax and topology errors must remain errors, not triggers for fallback execution.
+                     */ function* () {
                         for (const value of ['{', '{"edition":"cloud","expectedRunners":1}']) {
                             const result = yield* deploymentProfile.pipe(
                                 Effect.withConfigProvider(
@@ -228,11 +241,16 @@ describe(
     }
 );
 
-// These use the explicitly volatile runtime conformance fixture. They prove
-// dispatch policy only, NEVER independent-runner ownership or durable recovery.
+/**
+ * These use the explicitly volatile runtime conformance fixture. They prove dispatch policy only, NEVER
+ * independent-runner ownership or durable recovery.
+ */
 const fixture = Effect.gen(
-    /** Register a volatile host and a receiver helper for dispatch-policy conformance only. */ function* () {
-        // This harness stages in memory and cannot establish process ownership or durable recovery guarantees.
+    /**
+     * Register a volatile host and a receiver helper for dispatch-policy conformance only.
+     *
+     * This harness stages in memory and cannot establish process ownership or durable recovery guarantees.
+     */ function* () {
         const h = yield* makeTestOnlyHarness(caller);
         const hostContext = yield* Layer.build(
             ActionHostLive.pipe(Layer.provide(h.TestOnly), Layer.provide(FlagsSafeDefaults))
@@ -276,8 +294,11 @@ const fixture = Effect.gen(
 /** Verify sender/receiver policy across an in-process entity protocol, not distributed recovery. */
 const persistedEntityProtocol = () =>
     Effect.gen(
-        /** Build volatile sharding services and exercise replay, policy changes and tenant mismatch through RPC. */ function* () {
-            // Memory storage and noop peer transport deliberately limit this test to protocol conformance.
+        /**
+         * Build volatile sharding services and exercise replay, policy changes and tenant mismatch through RPC.
+         *
+         * Memory storage and noop peer transport deliberately limit this test to protocol conformance.
+         */ function* () {
             const { h, context } = yield* fixture;
             const profile = yield* Schema.decodeUnknown(DeploymentProfile)({
                 edition: 'community',
@@ -343,12 +364,15 @@ describe(
     /** Register receiver authorization and protocol tests; volatile transport is not a real process cluster. */ () => {
         it(
             'namespaces entity identities by tenant without delimiter collisions',
-            /** Distinguish absent and different tenants in compute keys and require a business idempotency key. */ () => {
+            /**
+             * Distinguish absent and different tenants in compute keys and require a business idempotency key.
+             *
+             * Distinct compute addresses do not establish a valid invocation; business intent is validated separately.
+             */ () => {
                 expect(entityId(caller, 'a:b')).not.toBe(
                     entityId({ ...caller, tenant: TenantId.make('0193a4f0-0000-7000-8000-000000000004') }, 'a:b')
                 );
                 expect(entityId({ ...caller, tenant: undefined }, 'a:b')).not.toBe(entityId(caller, 'a:b'));
-                // Distinct compute addresses do not establish a valid invocation; business intent is validated separately.
                 expect(Either.isLeft(Schema.decodeUnknownEither(ClusterInvocation)({ ...request, intent: {} }))).toBe(
                     true
                 );
@@ -357,8 +381,11 @@ describe(
 
         it(
             'accepts JSON wire input and rejects values that persistence cannot represent',
-            /** Accept nested JSON while rejecting JavaScript-only values before persistence. */ () => {
-                // Schema validation must protect the persisted payload, not silently coerce unsupported values away.
+            /**
+             * Accept nested JSON while rejecting JavaScript-only values before persistence.
+             *
+             * Schema validation must protect the persisted payload, not silently coerce unsupported values away.
+             */ () => {
                 const decode = Schema.decodeUnknownEither(ClusterInvocation);
                 expect(decode({ ...request, input: { nested: [null, false, 3, 'kept'] } })).toMatchObject({
                     _tag: 'Right',
@@ -379,8 +406,12 @@ describe(
             'preserves host receipts and A1 business dedup while rechecking every new invocation',
             /** Verify replay avoids duplicate writes without bypassing identity or input checks. */ () =>
                 Effect.gen(
-                    /** Compare first execution and replay, then invalidate input and identity under the same business key. */ function* () {
-                        // A committed business result must not authorize a changed input or a revoked caller.
+                    /**
+                     * Compare first execution and replay, then invalidate input and identity under the same business
+                     * key.
+                     *
+                     * A committed business result must not authorize a changed input or a revoked caller.
+                     */ function* () {
                         const { h, invoke } = yield* fixture;
                         const first = yield* invoke();
                         const replay = yield* invoke();
@@ -405,8 +436,11 @@ describe(
             'rejects cross-tenant addresses and refreshed tenant changes before handler execution',
             /** Reject both forged compute addresses and resolver-induced tenant changes before mutation. */ () =>
                 Effect.gen(
-                    /** Exercise address and identity mismatches and assert the domain ledger remains empty. */ function* () {
-                        // A canonicalized caller cannot be allowed to cross the tenant selected by the wire request.
+                    /**
+                     * Exercise address and identity mismatches and assert the domain ledger remains empty.
+                     *
+                     * A canonicalized caller cannot be allowed to cross the tenant selected by the wire request.
+                     */ function* () {
                         const { h, invoke } = yield* fixture;
                         expect(
                             yield* invoke(request, '["another-tenant","order:7"]').pipe(Effect.either)
@@ -442,8 +476,12 @@ describe(
             'fails closed on unavailable audit and on live permission revocation',
             /** Require audit availability and current invocation permission before any domain write. */ () =>
                 Effect.gen(
-                    /** Independently inject audit outage and permission revocation, checking no mutation after either failure. */ function* () {
-                        // Restore audit before revoking permission so each failure proves its own gate.
+                    /**
+                     * Independently inject audit outage and permission revocation, checking no mutation after either
+                     * failure.
+                     *
+                     * Restore audit before revoking permission so each failure proves its own gate.
+                     */ function* () {
                         const { h, invoke } = yield* fixture;
                         yield* Ref.set(h.auditOnline, false);
                         expect(yield* invoke().pipe(Effect.either)).toMatchObject({
@@ -548,8 +586,11 @@ const controlledMembership = (f: HealthFixture) =>
     Layer.succeed(RunnerStorage.RunnerStorage, {
         ...f.memory,
         getRunners: Effect.gen(
-            /** Fail membership reads on demand rather than disguising outage as an empty cluster. */ function* () {
-                // Keep last-known membership intact so outage handling cannot pass as legitimate removal.
+            /**
+             * Fail membership reads on demand rather than disguising outage as an empty cluster.
+             *
+             * Keep last-known membership intact so outage handling cannot pass as legitimate removal.
+             */ function* () {
                 if (yield* Ref.get(f.unavailable)) return yield* new PersistenceError({ cause: 'test-outage' });
                 return yield* Ref.get(f.registered);
             }
@@ -576,8 +617,11 @@ const controlledClaims = (f: HealthFixture) =>
 /** Sample the production status layer with the current fixture state and edition capacity target. */
 const healthSnapshot = (f: HealthFixture, edition: 'cloud' | 'community') =>
     Effect.gen(
-        /** Bind controlled observation services while retaining the real sharding service's other members. */ function* () {
-            // Resample ownership for each layer so an earlier snapshot cannot hide later transitions.
+        /**
+         * Bind controlled observation services while retaining the real sharding service's other members.
+         *
+         * Resample ownership for each layer so an earlier snapshot cannot hide later transitions.
+         */ function* () {
             const owned = yield* Ref.get(f.owns);
             const layer = clusterStatus(yield* Schema.decodeUnknown(DeploymentProfile)({ edition, shards: 4 })).pipe(
                 Layer.provide(controlledSharding(f, owned)),
@@ -606,8 +650,9 @@ const healthObservations = () =>
          * Vary liveness, ownership, drain, storage and registration-claim state against a controlled membership
          * fixture. The group-less runner has no claim on purpose: only action-group members can be mismatched, and
          * a differing or absent claim alone degrades an otherwise live, owning cluster.
+         *
+         * Keep membership and transport liveness independently controllable to distinguish degraded from unavailable.
          */ function* () {
-            // Keep membership and transport liveness independently controllable to distinguish degraded from unavailable.
             const context = yield* Layer.build(TestRunner.layer);
             const claimA: RegistrationClaim = { address: 'a:1', fingerprint: 'current' };
             const claimB: RegistrationClaim = { address: 'b:2', fingerprint: 'current' };

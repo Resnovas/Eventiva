@@ -44,7 +44,14 @@ export class ModuleRunCatalog extends Context.Tag('@eventiva/server/ModuleRunCat
 /** Resolve exact recorded executable/config/schema identity independently of the current admission default. */
 export const runArtifact = (recorded: RunSnapshot) =>
     Effect.gen(
-        /** Validate metadata before selecting trusted executable objects, and fail closed on missing or ambiguous entries. */ function* () {
+        /**
+         * Validate metadata before selecting trusted executable objects, and fail closed on missing or ambiguous
+         * entries.
+         *
+         * Actual registered executable manifests must match every exact selected version, not just the catalog label.
+         * Each explicit provider binding must retain one exact configuration reference for that selected provider
+         * instance.
+         */ function* () {
             const catalog = yield* ModuleRunCatalog;
             const snapshot = yield* Schema.decodeUnknown(RunSnapshot)(recorded);
             const identity = yield* canonicalJson({
@@ -68,7 +75,6 @@ export const runArtifact = (recorded: RunSnapshot) =>
             if (matches.length !== 1 || selected === undefined) return yield* new RunRecoveryRequired();
             const modules = yield* selected.modules;
             if (modules.length !== snapshot.composition.modules.length) return yield* new RunRecoveryRequired();
-            // Actual registered executable manifests must match every exact selected version, not just the catalog label.
             for (const pin of snapshot.composition.modules) {
                 const matching = modules.filter(
                     /** Treat manifests as untrusted data until the normal host registration validates their full contract. */
@@ -83,7 +89,6 @@ export const runArtifact = (recorded: RunSnapshot) =>
                 );
                 if (matching.length !== 1) return yield* new RunRecoveryRequired();
             }
-            // Each explicit provider binding must retain one exact configuration reference for that selected provider instance.
             for (const binding of snapshot.composition.bindings) {
                 if (
                     snapshot.providers.filter(
@@ -105,8 +110,11 @@ export const runArtifact = (recorded: RunSnapshot) =>
 /** Register only exact retained modules on the already tenant-bound host; ordinary invocation gates remain unchanged. */
 export const registerRunArtifact = (host: ActionHost['Type'], snapshot: RunSnapshot) =>
     Effect.gen(
-        /** Resolve the entire selection before publishing any handler in this invocation's disposable scope. */ function* () {
-            // The host is disposable and tenant-bound: never replace its exact selection with the admission default.
+        /**
+         * Resolve the entire selection before publishing any handler in this invocation's disposable scope.
+         *
+         * The host is disposable and tenant-bound: never replace its exact selection with the admission default.
+         */ function* () {
             const artifact = yield* runArtifact(snapshot);
             for (const module of artifact.modules) yield* host.register(module);
         }

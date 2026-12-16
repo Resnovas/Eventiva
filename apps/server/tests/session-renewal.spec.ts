@@ -186,9 +186,12 @@ const fixture = (dialect: Dialect) =>
             /** Read the actual persisted session and fail the test explicitly if issuance did not occur. */
             const read = store.get('session', session).pipe(
                 Effect.map(
-                    /** Retain optimistic versions so denied attempts cannot conceal a write. */
+                    /**
+                     * Retain optimistic versions so denied attempts cannot conceal a write.
+                     *
+                     * Missing issuance is a broken fixture, never an optional result that a later assertion may skip.
+                     */
                     (value) => {
-                        // Missing issuance is a broken fixture, never an optional result that a later assertion may skip.
                         expect(value).toBeDefined();
                         return defined(value, 'issued session');
                     }
@@ -221,9 +224,14 @@ const realActivitySliding =
      */
     () =>
         Effect.gen(
-            /** Persist repeated half-hour human activity until the eight-hour boundary without advancing the sign-in anchor. */
+            /**
+             * Persist repeated half-hour human activity until the eight-hour boundary without advancing the sign-in
+             * anchor.
+             *
+             * Reusing one persisted session makes an accidental absolute-anchor reset observable after repeated
+             * activity.
+             */
             function* () {
-                // Reusing one persisted session makes an accidental absolute-anchor reset observable after repeated activity.
                 const f = yield* fixture(dialect);
                 expect((yield* f.read).value).toMatchObject({
                     expiresAt: 4_600_000,
@@ -271,9 +279,13 @@ const nonInteractiveExclusion =
      */
     () =>
         Effect.gen(
-            /** Compare actual versions around each denied or idempotent operation, then accept the registered native route. */
+            /**
+             * Compare actual versions around each denied or idempotent operation, then accept the registered native
+             * route.
+             *
+             * Refreshing the same provider session must be idempotent, not another human-activity signal.
+             */
             function* () {
-                // Refreshing the same provider session must be idempotent, not another human-activity signal.
                 const f = yield* fixture(dialect);
                 yield* TestClock.setTime(start + 900_000);
                 const before = yield* f.read;
@@ -325,9 +337,13 @@ const idleExpiryDenial =
      */
     () =>
         Effect.gen(
-            /** Restore fixture state only between independent denial controls; never weaken the accepting path. */
+            /**
+             * Restore fixture state only between independent denial controls; never weaken the accepting path.
+             *
+             * Keep expired-session and identity-loss controls independent so an earlier denial cannot mask a later
+             * missing check.
+             */
             function* () {
-                // Keep expired-session and identity-loss controls independent so an earlier denial cannot mask a later missing check.
                 const f = yield* fixture(dialect);
                 const original = (yield* f.read).value;
                 yield* TestClock.setTime(4_600_000);
@@ -368,9 +384,12 @@ const tightenedPolicyReread =
      */
     () =>
         Effect.gen(
-            /** Denial must leave SQL row and audit unchanged even when the token is otherwise valid. */
+            /**
+             * Denial must leave SQL row and audit unchanged even when the token is otherwise valid.
+             *
+             * The same built capability must observe live policy/flag changes without a layer rebuild.
+             */
             function* () {
-                // The same built capability must observe live policy/flag changes without a layer rebuild.
                 const f = yield* fixture(dialect);
                 const before = yield* f.read;
                 yield* TestClock.setTime(start + 400_000);
@@ -420,8 +439,11 @@ const tightenedPolicyReread =
 
 describe(
     'trusted real-activity session renewal',
-    /** Exercise the same public capability against both production SQL dialects. */ () => {
-        // SQL serialization and rollback differ between engines; neither dialect may substitute for the other's acceptance.
+    /**
+     * Exercise the same public capability against both production SQL dialects.
+     *
+     * SQL serialization and rollback differ between engines; neither dialect may substitute for the other's acceptance.
+     */ () => {
         for (const dialect of ['sqlite', 'postgres'] as const) {
             it.scoped(
                 `${dialect}: slides only real activity, never the original absolute anchor, and caps consent`,
@@ -451,9 +473,13 @@ describe(
                 `${dialect}: rolls back renewal on audit failure and permits explicit retry without moving sign-in`,
                 /** Real SQL transaction rollback, not a mock identity snapshot, must undo the already-issued CAS. */ () =>
                     Effect.gen(
-                        /** Fail only the audit boundary while retaining the production transaction implementation. */
+                        /**
+                         * Fail only the audit boundary while retaining the production transaction implementation.
+                         *
+                         * The failure happens after the real CAS, so unchanged version proves SQL rollback rather than
+                         * early rejection.
+                         */
                         function* () {
-                            // The failure happens after the real CAS, so unchanged version proves SQL rollback rather than early rejection.
                             const f = yield* fixture(dialect);
                             yield* TestClock.setTime(start + 300_000);
                             const before = yield* f.read;
@@ -482,9 +508,13 @@ describe(
                 `${dialect}: samples time after contended guard acquisition and cannot resurrect an expired session`,
                 /** Both contenders use the same real SQL guard/transaction; a pre-lock clock sample would wrongly accept. */ () =>
                     Effect.gen(
-                        /** Hold a transaction open, start renewal, cross the idle boundary, then release the lock. */
+                        /**
+                         * Hold a transaction open, start renewal, cross the idle boundary, then release the lock.
+                         *
+                         * Explicit latches prove the competing operation reached the guard before the clock crosses
+                         * expiry.
+                         */
                         function* () {
-                            // Explicit latches prove the competing operation reached the guard before the clock crosses expiry.
                             const f = yield* fixture(dialect);
                             const held = yield* Deferred.make<void>();
                             const release = yield* Deferred.make<void>();
@@ -528,8 +558,11 @@ describe(
         }
         it(
             'validates lifecycle consistency and rejects noninteractive registration categories',
-            /** Portable codecs reject contradictory records without needing a database to repair them. */ () => {
-                // Move one invariant at a time so a mismatched expiry cannot hide a missing absolute-anchor check.
+            /**
+             * Portable codecs reject contradictory records without needing a database to repair them.
+             *
+             * Move one invariant at a time so a mismatched expiry cannot hide a missing absolute-anchor check.
+             */ () => {
                 for (const activity of ['polling', 'prefetch', 'background-sync', 'token-refresh', 'agent', 'cli'])
                     expect(Schema.is(InteractiveIngress)({ ...registrations[0], activity })).toBe(false);
                 expect(Schema.is(InteractiveIngress)({ ...registrations[0], surface: 'cli' })).toBe(false);

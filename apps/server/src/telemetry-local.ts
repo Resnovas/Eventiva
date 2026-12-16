@@ -92,7 +92,6 @@ const probeExport = <E, R, C>(
 ) =>
     Effect.gen(
         /** Only the explicit probe may construct a network provider; status/consent need neither export credential. */ function* () {
-            // Only the explicit probe may construct a network provider; status/consent need neither export credential.
             const remote = yield* fromConfig;
             if (Option.isNone(remote)) return yield* new TelemetrySinkFailure({ reason: 'configuration' });
             const flags = flagLayer([{ source: 'remote', provider: remote.value }]);
@@ -102,8 +101,12 @@ const probeExport = <E, R, C>(
                 Layer.provide(flags)
             );
             return yield* Effect.gen(
-                /** Capture only a random trace identifier and bounded health; HTTP acceptance still requires a PostHog query. */ function* () {
-                    // Flush the scoped sink before reading health so this result includes the probe's delivery attempt.
+                /**
+                 * Capture only a random trace identifier and bounded health; HTTP acceptance still requires a PostHog
+                 * query.
+                 *
+                 * Flush the scoped sink before reading health so this result includes the probe's delivery attempt.
+                 */ function* () {
                     const traceId = yield* Effect.gen(
                         /** Both records pass through the same central minimizer and request-scoped release gates. */ function* () {
                             yield* Effect.logInfo('telemetry.probe');
@@ -178,8 +181,11 @@ export const localTelemetryProgram = <E, R>(currentSession: Effect.Effect<Teleme
  * reactivates a revoked principal/membership/session, replaces a conflicting link or grants telemetry consent.
  */
 export const localOidcTelemetryProgram = Effect.gen(
-    /** Construct one verifier per command so repeated release checks share discovery/JWKS ownership, not authority. */ function* () {
-        // Share verifier resources within this command while leaving session authentication lazy for each release check.
+    /**
+     * Construct one verifier per command so repeated release checks share discovery/JWKS ownership, not authority.
+     *
+     * Share verifier resources within this command while leaving session authentication lazy for each release check.
+     */ function* () {
         yield* Config.literal('development', 'staging')('EVENTIVA_ENVIRONMENT');
         const command = yield* telemetryCommand;
         const settings = yield* oidcVerifierSettings;
@@ -188,8 +194,12 @@ export const localOidcTelemetryProgram = Effect.gen(
         const expected = { issuer: settings.issuer, audience: settings.audience, scopes: ['eventiva.invoke'] };
         const authenticated = authenticateTokenSession(token, expected);
         const current = Effect.gen(
-            /** Even onboarding verifies token provenance before writing identity; ordinary commands never provision anything. */ function* () {
-                // Only the explicit onboarding command may provision identity; every command still authenticates afterward.
+            /**
+             * Even onboarding verifies token provenance before writing identity; ordinary commands never provision
+             * anything.
+             *
+             * Only the explicit onboarding command may provision identity; every command still authenticates afterward.
+             */ function* () {
                 if (command === 'onboard') {
                     const claims = yield* verifier.verify(token);
                     if (!claims.scopes.includes('eventiva.invoke'))
@@ -200,7 +210,12 @@ export const localOidcTelemetryProgram = Effect.gen(
                     const sql = yield* SqlClient.SqlClient;
                     yield* sql.withTransaction(
                         Effect.gen(
-                            /** Provision atomically; stale links, disabled membership and closed sessions must roll back all writes. */ function* () {
+                            /**
+                             * Provision atomically; stale links, disabled membership and closed sessions must roll back
+                             * all writes.
+                             *
+                             * This is a server policy deadline, not an untrusted token claim or a consent duration.
+                             */ function* () {
                                 yield* store.lock;
                                 const principal = yield* store.get('principal', subject);
                                 const membership = yield* store.get('membership', subject);
@@ -214,7 +229,6 @@ export const localOidcTelemetryProgram = Effect.gen(
                                 if (!membership)
                                     yield* store.put('membership', { id: subject, active: true, roles: [] }, null);
                                 yield* store.link({ issuer: claims.issuer, subject: claims.subject }, subject);
-                                // This is a server policy deadline, not an untrusted token claim or a consent duration.
                                 yield* openOidcSession(claims, (yield* Clock.currentTimeMillis) + 3_600_000);
                             }
                         )

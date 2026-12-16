@@ -24,8 +24,10 @@ import { fileURLToPath } from 'node:url';
 import { Effect, Exit, Scope } from 'effect';
 import { caller, id, prepare } from './sql-fixture.mjs';
 
-// A real process/IPC harness, not actors or two layers in the parent VM.
-// Intentionally not a passing CI placeholder: no bootstrap is a hard failure.
+/**
+ * A real process/IPC harness, not actors or two layers in the parent VM. Intentionally not a passing CI placeholder: no
+ * bootstrap is a hard failure.
+ */
 const bootstrap = fileURLToPath(new URL('./sql-fixture.mjs', import.meta.url));
 await access(resolve(bootstrap));
 const children = new Set();
@@ -386,7 +388,9 @@ try {
     const checkpoint = async (input, executionId) => {
         const event = await agentEvent(input);
         assert.deepEqual(counts(await agentEntries(input)), [1, 1, 0]);
-        // Inspect the actual SQL-backed Activity reply, not just business dedup or an IPC log.
+        /**
+         * Inspect the actual SQL-backed Activity reply, not just business dedup or an IPC log.
+         */
         const replies = await run(
             fixture.sql
                 .c`SELECT r.payload FROM cluster_messages m JOIN cluster_replies r ON r.id = m.last_reply_id WHERE m.entity_type = 'Workflow/EventivaAgentRun-v1' AND m.entity_id = ${executionId} AND m.tag = 'activity' AND m.payload::jsonb ->> 'name' = 'step:2:Action'`
@@ -433,7 +437,9 @@ try {
             request: { ...agentInput(++record), steps: [{ _tag: 'Action', action: '', input: {} }] },
         })
     );
-    // Kill the actual model Activity owner after two committed chunks, before its durable Activity reply.
+    /**
+     * Kill the actual model Activity owner after two committed chunks, before its durable Activity reply.
+     */
     const midOutput = agentInput(++record);
     midOutput.steps[0].input.value.prompt = 'raw-prompt-canary';
     await run(fixture.sql.c`INSERT INTO fixture_output_gate VALUES (${midOutput.runId}, true)`);
@@ -521,7 +527,6 @@ try {
         await gateAgent(input);
         const executionId = await request(b, { command: 'agentStart', request: input });
         const between = await checkpoint(input, executionId);
-        // The handler remains responsive while its Workflow is busy at the checkpoint.
         assert.deepEqual(await request(b, { command: 'agentStatus', request: input }), { state: 'pending' });
         const victim = between.pid === a.pid ? a : b;
         const survivor = victim === a ? b : a;
@@ -532,7 +537,6 @@ try {
             () => snapshots(survivor),
             ([s]) => s.status === 'degraded' && s.healthyRunners === 1 && s.ownedShards.length === 24
         );
-        // No Start, resume or victim restart: the recovered orchestration must reach the barrier itself.
         await agentEvent(input, survivor.pid);
         assert.deepEqual(counts(await agentEntries(input)), [1, 1, 0]);
         await releaseAgent(input);
@@ -575,7 +579,6 @@ try {
             await assert.rejects(request(a, { command, request: control }), /denied/);
         await assert.rejects(page(a, control), /denied/);
         await releaseAgent(input);
-        // Durable failed Workflow result is internal evidence while control access is revoked.
         await until(
             () =>
                 run(
@@ -608,7 +611,6 @@ try {
             fixture.sql
                 .c`SELECT entity_id, payload FROM cluster_messages WHERE entity_type = 'Workflow/EventivaAgentRun-v1' AND entity_id IN (${interruptedId}, ${independentId}) AND tag = 'deferred' AND payload::jsonb ->> 'name' = 'Workflow/InterruptSignal'`
         );
-    // Warm routing and establish healthy membership before timing, never retry a slow measurement.
     assert.ok(distributed(await snapshots(a, b)));
     for (const input of [interrupted, independent]) {
         assert.deepEqual(await request(a, { command: 'agentStatus', request: input }), { state: 'pending' });
@@ -625,7 +627,6 @@ try {
     let deadline;
     let interruptAcknowledgementMs;
     try {
-        // Bound the real authorized IPC -> RPC -> persisted signal -> reply, not a local mock.
         await Promise.race([
             request(a, { command: 'agentInterrupt', request: interrupted }),
             new Promise((_, reject) => {
@@ -637,7 +638,9 @@ try {
     } finally {
         clearTimeout(deadline);
     }
-    // Acknowledgement means signal submission persisted for this exact run, not completed cancellation.
+    /**
+     * Acknowledgement means signal submission persisted for this exact run, not completed cancellation.
+     */
     const signals = await interruptSignals();
     assert.equal(signals.length, 1);
     assert.equal(signals[0].entity_id, interruptedId);
@@ -656,10 +659,8 @@ try {
             acknowledgement: 'persisted-signal-submission-not-cancellation-completion',
         })
     );
-    // The other run in the identical session remains usable and commits its business effect once.
     await releaseAgent(independent);
     await assertAgent(a, independent);
-    // Cluster 0.60.5 reads the signal on suspension/failure, not by cancelling busy work.
     await releaseAgent(interrupted);
     assert.deepEqual(await assertAgent(b, interrupted), noFault);
     assert.deepEqual(await request(b, { command: 'agentStatus', request: independent }), noFault);
@@ -686,7 +687,9 @@ try {
         }
         await run(fixture.set('before', true));
         const inFlight = request(b, { command: 'execute', request: input });
-        // Attach immediately so a broken connection cannot become an unhandled rejection.
+        /**
+         * Attach immediately so a broken connection cannot become an unhandled rejection.
+         */
         let rejected;
         const observed = inFlight.then(
             /** Stamp the reply's arrival first, so later assertions, logging or polling cannot inflate delivery time. */
@@ -788,8 +791,10 @@ try {
         }
     }
     assert.equal(routed.length, 2);
-    // Different entity addresses on different processes cannot rely on a
-    // serial mailbox to enforce the business idempotency key.
+    /**
+     * Different entity addresses on different processes cannot rely on a serial mailbox to enforce the business
+     * idempotency key.
+     */
     const racing = await Promise.all([
         request(b, { command: 'execute', request: routed[0] }),
         request(a, { command: 'execute', request: routed[1] }),
@@ -949,7 +954,9 @@ try {
         await until(() => snapshots(a, b), distributed);
     }
 
-    // An in-flight checkpoint, not only an already-completed run, survives a full edition restart.
+    /**
+     * An in-flight checkpoint, not only an already-completed run, survives a full edition restart.
+     */
     const restartingAgent = agentInput(++record);
     await gateAgent(restartingAgent);
     const restartingId = await request(b, { command: 'agentStart', request: restartingAgent });

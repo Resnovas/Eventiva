@@ -160,7 +160,9 @@ try {
     assert.equal((await run(fixture.sql.a`SELECT * FROM action_commit WHERE result IS NOT NULL`)).length, 1);
     const originalPid = a.pid;
     await stop(a);
-    // A completely separate process has a newer default but retains the old executable and provider configuration.
+    /**
+     * A completely separate process has a newer default but retains the old executable and provider configuration.
+     */
     const b = await launch(0, { MODULE_RUN_NEW_DEFAULT: 'true' }, portA);
     const portB = ports.get(b);
     await until(
@@ -208,7 +210,6 @@ try {
         })
     );
 
-    // Both processes remain alive for explicit tenant transfer; no membership-change fence is presumed.
     a = await launch(portA, { MODULE_RUN_NEW_DEFAULT: 'true' });
     const retained = await owner(accepted.runId);
     const oldFence = {
@@ -231,7 +232,9 @@ try {
         fence: current,
     };
     assert.equal((await request(a, 'stale', invocation)).output.value, 40);
-    // Prime the persisted transport reply, then transfer again. An identical transport request must now fail too.
+    /**
+     * Prime the persisted transport reply, then transfer again. An identical transport request must now fail too.
+     */
     const latest = await request(b, 'claim', {
         runId: accepted.runId,
         epoch: current.epoch,

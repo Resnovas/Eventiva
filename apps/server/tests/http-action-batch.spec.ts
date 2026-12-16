@@ -278,8 +278,11 @@ const revokeSwitch = (switches: Ref.Ref<Switches>, revocation: 'action' | 'batch
 /** Mutate live authority after a handler writes, so the next item cannot rely on the admitted inventory snapshot. */
 const revokeAuthority = (identity: IdentityStore['Type'], switches: Ref.Ref<Switches>, control: BatchControl) =>
     Effect.gen(
-        /** Each test restores the actual SQL row or flag before attempting recovery. */ function* () {
-            // Change persisted authority between invocations rather than altering the transport's admitted caller snapshot.
+        /**
+         * Each test restores the actual SQL row or flag before attempting recovery.
+         *
+         * Change persisted authority between invocations rather than altering the transport's admitted caller snapshot.
+         */ function* () {
             switch (control.revoke) {
                 case 'session':
                 case 'membership':
@@ -362,8 +365,11 @@ const orderedHandler =
      */
     (input: typeof Input.Type) =>
         Effect.gen(
-            /** A failed second item must not roll back the already committed first item. */ function* () {
-                // The stored sequence makes both parallel dispatch and duplicate replay observable.
+            /**
+             * A failed second item must not roll back the already committed first item.
+             *
+             * The stored sequence makes both parallel dispatch and duplicate replay observable.
+             */ function* () {
                 if (context.control.fail && input.value === 22)
                     return yield* new Forbidden({
                         action: spec.name,
@@ -396,8 +402,11 @@ const initializeBatch =
      */
     (host: ActionHost['Type']) =>
         Effect.gen(
-            /** Capture tenant-routed storage, never a submitted database selector. */ function* () {
-                // The receiver owns the storage binding; discovery registration alone never runs these handlers.
+            /**
+             * Capture tenant-routed storage, never a submitted database selector.
+             *
+             * The receiver owns the storage binding; discovery registration alone never runs these handlers.
+             */ function* () {
                 const routed = yield* Storage;
                 yield* host.register({
                     manifest: {
@@ -442,11 +451,12 @@ const minter =
      * Sign one RS256 access token for the fixture issuer, audience, client and provider subject; an expired token is
      * still correctly signed, so its refusal tests claim validation.
      *
+     * Sign the negative time-bound case too, so rejection cannot be explained by a malformed token.
+     *
      * @param expired - Whether `exp` is one second before the issue time instead of 300 seconds after it.
      * @returns The compact signed JWT.
      */
     (expired = false) => {
-        // Sign the negative time-bound case too, so rejection cannot be explained by a malformed token.
         const header = Buffer.from(JSON.stringify({ alg: 'RS256', typ: 'at+jwt', kid: 'batch-test' })).toString(
             'base64url'
         );
@@ -574,8 +584,11 @@ const requester =
 /** Restore actual live authority, never clear durable business or replay evidence. */
 const restoreAuthority = (identity: IdentityStore['Type'], switches: Ref.Ref<Switches>, control: BatchControl) =>
     Effect.gen(
-        /** Versioned SQL writes ensure recovery does not resurrect an obsolete snapshot. */ function* () {
-            // Restore only authority. Business writes, audit history and deduplication records remain intact.
+        /**
+         * Versioned SQL writes ensure recovery does not resurrect an obsolete snapshot.
+         *
+         * Restore only authority. Business writes, audit history and deduplication records remain intact.
+         */ function* () {
             const s = yield* identity.get('session', session);
             const m = yield* identity.get('membership', subject);
             const r = yield* identity.get('role', role);
@@ -722,7 +735,13 @@ const batchOperation = ['paths', `/tenants/${tenant}/actions:batch`, 'post'];
  */
 const rejectsBeforeDispatch = (f: BatchFixture) =>
     Effect.gen(
-        /** Send bad proofs, malformed or oversized envelopes, a wrong content type, a valid item followed by an invisible or invalid one, and a foreign tenant route; each must be refused with no order record, commit or audit row left behind. */ function* () {
+        /**
+         * Send bad proofs, malformed or oversized envelopes, a wrong content type, a valid item followed by an
+         * invisible or invalid one, and a foreign tenant route; each must be refused with no order record, commit or
+         * audit row left behind.
+         *
+         * A valid first call must remain untouched when any later structure or visibility is invalid.
+         */ function* () {
             for (const authorization of ['', `Bearer ${session}`, `Bearer ${f.mint(true)}`])
                 expect(yield* f.request(envelope([1], 'proof'), { authorization })).toEqual({
                     status: 401,
@@ -750,7 +769,6 @@ const rejectsBeforeDispatch = (f: BatchFixture) =>
             expect(yield* f.request(envelope([1], 'type'), { contentType: 'text/plain' })).toMatchObject({
                 status: 400,
             });
-            // A valid first call must remain untouched when any later structure or visibility is invalid.
             for (const action of [
                 hidden.name,
                 sensitive.name,
@@ -1004,8 +1022,11 @@ interface RevocationRound {
  */
 const expectSuffixStopped = (f: BatchFixture, round: RevocationRound) =>
     Effect.gen(
-        /** Require exactly one more order entry, history row and commit than before the round, all from item 1. */ function* () {
-            // Transport admission stops the suffix, not an item still authorized at its own SQL commit boundary.
+        /**
+         * Require exactly one more order entry, history row and commit than before the round, all from item 1.
+         *
+         * Transport admission stops the suffix, not an item still authorized at its own SQL commit boundary.
+         */ function* () {
             expect((yield* f.store.get(id(800)))?.payload).toEqual([...orderOf(round.before), round.next]);
             expect(round.evidenceAfter.history).toHaveLength(round.evidenceBefore.history.length + 1);
             expect(round.evidenceAfter.commits).toHaveLength(round.evidenceBefore.commits.length + 1);
@@ -1020,8 +1041,12 @@ const expectSuffixStopped = (f: BatchFixture, round: RevocationRound) =>
  */
 const expectRolledBack = (f: BatchFixture, round: RevocationRound) =>
     Effect.gen(
-        /** Require the order record, its history, the commits, the authority rows and the successful receipts to equal their values from before the round. */ function* () {
-            // The handler revoked its own action authority: item 1 and its SQL identity edits roll back together.
+        /**
+         * Require the order record, its history, the commits, the authority rows and the successful receipts to equal
+         * their values from before the round.
+         *
+         * The handler revoked its own action authority: item 1 and its SQL identity edits roll back together.
+         */ function* () {
             expect(yield* f.store.get(id(800))).toEqual(round.before);
             expect(round.evidenceAfter.history).toEqual(round.evidenceBefore.history);
             expect(round.evidenceAfter.commits).toEqual(round.evidenceBefore.commits);
@@ -1089,8 +1114,12 @@ const revocationRound = (f: BatchFixture, kind: Exclude<Revocation, 'none'>, nex
  */
 const midBatchRevocations = (f: BatchFixture) =>
     Effect.gen(
-        /** Run one revocation round per authority kind with starting values 100, 110 and onwards, so each round's order entries stay distinct. */ function* () {
-            // These changes occur inside item 1, after the request's visibility preflight and before item 2 enters Cluster.
+        /**
+         * Run one revocation round per authority kind with starting values 100, 110 and onwards, so each round's order
+         * entries stay distinct.
+         *
+         * These changes occur inside item 1, after the request's visibility preflight and before item 2 enters Cluster.
+         */ function* () {
             const kinds = ['session', 'membership', 'permission', 'action', 'batch', 'transport'] as const;
             for (const [index, kind] of kinds.entries()) yield* revocationRound(f, kind, 100 + index * 10);
         }
@@ -1181,13 +1210,22 @@ describe(
             'timeout and disconnected client preserve the committed prefix and stop the suffix',
             /** Use a real suspended handler and sockets; cancellation is not represented as atomic rollback. */ () =>
                 Effect.gen(
-                    /** Independently scoped listeners distinguish application timeout from an actually aborted client request. */ function* () {
-                        // Separate scopes prevent a released barrier or earlier receipt from masking the disconnect control.
+                    /**
+                     * Independently scoped listeners distinguish application timeout from an actually aborted client
+                     * request.
+                     *
+                     * Separate scopes prevent a released barrier or earlier receipt from masking the disconnect
+                     * control.
+                     */ function* () {
                         for (const mode of ['timeout', 'disconnect'] as const)
                             yield* Effect.scoped(
                                 Effect.gen(
-                                    /** Keep an observable committed prefix while item 2 is suspended and item 3 remains undispatched. */ function* () {
-                                        // Releasing item 2 must not resume the cancelled HTTP loop and dispatch item 3.
+                                    /**
+                                     * Keep an observable committed prefix while item 2 is suspended and item 3 remains
+                                     * undispatched.
+                                     *
+                                     * Releasing item 2 must not resume the cancelled HTTP loop and dispatch item 3.
+                                     */ function* () {
                                         const f = yield* fixture;
                                         const body = JSON.stringify({
                                             calls: [

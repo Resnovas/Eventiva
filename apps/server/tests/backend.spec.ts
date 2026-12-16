@@ -155,8 +155,12 @@ describe(
                         /** Register a handler using the router-selected tenant storage, or inject a controlled setup failure. */
                         const initialize = (host: ActionHost['Type']) =>
                             Effect.gen(
-                                /** Assert the live tenant binding before capturing storage for the fixture handler. */ function* () {
-                                    // Initialization runs per request, so toggling this fault must also block a previously committed replay.
+                                /**
+                                 * Assert the live tenant binding before capturing storage for the fixture handler.
+                                 *
+                                 * Initialization runs per request, so toggling this fault must also block a previously
+                                 * committed replay.
+                                 */ function* () {
                                     if (yield* Ref.get(failInitialization))
                                         return yield* new InvalidModule({ module: 'fixture', reason: 'unavailable' });
                                     const current = yield* CurrentTenant;
@@ -187,6 +191,9 @@ describe(
                         /**
                          * Give each runner a separate listener and layer scope while sharing the disposable coordination database.
                          *
+                         * A process bootstrap scope must never override the live request's authenticated tenant or
+                         * transaction binding.
+                         *
                          * @param listener - Loopback socket owned by this runner.
                          * @returns A backend over the fixture's SQL client and test-only dependencies.
                          */
@@ -210,8 +217,6 @@ describe(
                                 ),
                                 Layer.provide(h.TestOnly),
                                 Layer.provide(FlagsSafeDefaults),
-                                // A process bootstrap scope must never override the live
-                                // request's authenticated tenant or transaction binding.
                                 Layer.provide(Layer.succeed(CurrentTenant, { id: TenantId.make(id(99)) })),
                                 Layer.provide(Layer.succeedContext(connection))
                             );

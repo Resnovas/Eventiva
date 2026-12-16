@@ -57,7 +57,9 @@ const diagnosticPolicy: TelemetryPolicy = {
     attributes: {},
 };
 
-// Bootstrap has no dependency on main configuration, flags, filesystem or services.
+/**
+ * Bootstrap has no dependency on main configuration, flags, filesystem or services.
+ */
 const Bootstrap = bootstrapTelemetryLayer().pipe(Layer.provide(consoleLoggerLayer()));
 const SinkLive = Layer.unwrapScoped(
     Config.option(serverLoggerConfig).pipe(
@@ -78,7 +80,9 @@ const SinkLive = Layer.unwrapScoped(
 );
 const MainTelemetry = telemetryLayer(diagnosticPolicy).pipe(Layer.provide(SinkLive));
 
-// Test observers receive phase names only, never a Cause, configuration or telemetry payload.
+/**
+ * Test observers receive phase names only, never a Cause, configuration or telemetry payload.
+ */
 const lifecycle = channel('eventiva.bootstrap.lifecycle');
 
 /** Publish a closed lifecycle phase only when an observer was installed before entry evaluation. */
@@ -101,8 +105,11 @@ const observeExit =
                   /** Classify completion without publishing the error or inheriting another fiber's references. */
                   (exit) =>
                       Effect.sync(
-                          /** Report only the closed outcome after this boundary settles. */ () => {
-                              // An observed Exit identifies a boundary, not the runtime observer's subsequent teardown.
+                          /**
+                           * Report only the closed outcome after this boundary settles.
+                           *
+                           * An observed Exit identifies a boundary, not the runtime observer's subsequent teardown.
+                           */ () => {
                               const outcome = Exit.isSuccess(exit)
                                   ? 'success'
                                   : Cause.isInterruptedOnly(exit.cause)
@@ -131,8 +138,11 @@ const FlagsLive = Layer.unwrapScoped(
 );
 
 const program = Effect.gen(
-    /** Validate and register the diagnostic shell without claiming readiness or executing business actions. */ function* () {
-        // Validate deployment before registration so invalid profiles cannot advertise usable modules.
+    /**
+     * Validate and register the diagnostic shell without claiming readiness or executing business actions.
+     *
+     * Validate deployment before registration so invalid profiles cannot advertise usable modules.
+     */ function* () {
         yield* deploymentProfile;
         const host = yield* ActionHost;
         const inventory = yield* ActionInventory;
@@ -178,6 +188,9 @@ const MainLive = ActionHostLive.pipe(
     Layer.merge(i18n({ locale: canonicalLocale, catalogue: {} }))
 );
 
+/**
+ * Await, not join: do not inherit the child's closed logger/tracer FiberRefs.
+ */
 const diagnostic: Effect.Effect<void, TelemetrySinkFailure> = program.pipe(
     observeExit('main-use-exit'),
     Effect.provide(MainLive),
@@ -185,16 +198,16 @@ const diagnostic: Effect.Effect<void, TelemetrySinkFailure> = program.pipe(
     Effect.withSpan('diagnostic.startup'),
     Effect.provide(MainTelemetry),
     observeExit('main-telemetry-released'),
-    // Await, not join: do not inherit the child's closed logger/tracer FiberRefs.
     Effect.fork,
     Effect.flatMap(Fiber.await),
     Effect.flatten,
     Effect.catchAllCause(
-        /** Preserve interruption and report other failures only through the independent sanitized bootstrap sink. */ (
-            cause
-        ) => {
+        /**
+         * Preserve interruption and report other failures only through the independent sanitized bootstrap sink.
+         *
+         * Keep the unobserved logging effect unchanged; an observer must not become a new failure prerequisite.
+         */ (cause) => {
             if (Cause.isInterruptedOnly(cause)) return Effect.interrupt;
-            // Keep the unobserved logging effect unchanged; an observer must not become a new failure prerequisite.
             const log = Effect.logError('bootstrap.failure');
             return (lifecycle.hasSubscribers ? log.pipe(Effect.zipRight(phase('bootstrap-failure-logged'))) : log).pipe(
                 Effect.zipRight(Effect.fail(new TelemetrySinkFailure({ reason: 'unavailable' })))
@@ -206,19 +219,22 @@ const diagnostic: Effect.Effect<void, TelemetrySinkFailure> = program.pipe(
     observeExit('root-exit')
 );
 
-// The default reporter runs after logger scopes close and would print a raw Cause.
 NodeRuntime.runMain(lifecycle.hasSubscribers ? Effect.zipRight(phase('root-start'), diagnostic) : diagnostic, {
     disableErrorReporting: true,
     disablePrettyLogger: true,
-    /** Preserve the default outcome codes but drain failed roots without Node's forced native worker join. */
+    /**
+     * Preserve the default outcome codes but drain failed roots without Node's forced native worker join. Error
+     * reporting is disabled because the default reporter runs after logger scopes close and would print a raw Cause.
+     *
+     * All application scopes are closed. process.exit() can deadlock V8 workers awaiting main-thread GC on pinned Node
+     * 24 (nodejs/node#64274); natural drain keeps that main thread available.
+     * Retain runMain's original success and signal/interruption behavior, including its signal callback.
+     */
     teardown: (exit, onExit) => {
-        // All application scopes are closed. process.exit() can deadlock V8 workers awaiting main-thread GC
-        // on pinned Node 24 (nodejs/node#64274); natural drain keeps that main thread available.
         if (Exit.isFailure(exit) && !Cause.isInterruptedOnly(exit.cause)) {
             process.exitCode = 1;
             return;
         }
-        // Retain runMain's original success and signal/interruption behavior, including its signal callback.
         onExit(0);
     },
 });

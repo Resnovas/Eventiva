@@ -42,7 +42,7 @@ const defined = <A>(value: A | null | undefined, label: string): A => {
     return value;
 };
 
-/*
+/**
  * Live conformance against the pinned Keycloak 26.8.2 image and the synthetic realm in
  * tests/integrations/oidc/fixtures/realm.json. Run with `pnpm nx run @eventiva/server:keycloak-conformance` after
  * starting the fixture as docs/identity-oidc.md describes. Missing OIDC_TEST_ISSUER fails rather than skips.
@@ -80,8 +80,12 @@ const token = (grant: Record<string, string>) =>
 /** A fresh migrated in-memory SQLite tenant database with the real SQL IdentityStore. */
 const tenantDatabase = (tenant: TenantId) =>
     Effect.gen(
-        /** Migrate, then capture the store for this tenant only. */ function* () {
-            // Keep the migrated SQL client and tenant routing together so the live verifier cannot mask missing local identity.
+        /**
+         * Migrate, then capture the store for this tenant only.
+         *
+         * Keep the migrated SQL client and tenant routing together so the live verifier cannot mask missing local
+         * identity.
+         */ function* () {
             const sql = Context.get(yield* Layer.build(memory()), SqlClient.SqlClient);
             yield* migrate(
                 'sqlite',
@@ -103,7 +107,18 @@ describe(
             'authenticates only provisioned, live, tenant-linked sessions and denies forged, foreign and revoked proof',
             /** Walk one login from token issue to revocation. */ () =>
                 Effect.gen(
-                    /** Each step asserts the observable authentication outcome. */ function* () {
+                    /**
+                     * Each step asserts the observable authentication outcome.
+                     *
+                     * A verified token alone grants nothing: no link, no principal, no session.
+                     * Linked but no provisioned session: a copied or guessed SessionId has nothing to match.
+                     * Forged signature, client-credential token without a provider session, and another tenant all
+                     * fail.
+                     * The runtime deliberately collapses verifier refusals; the adapter reports why.
+                     * Revoking the Eventiva session denies the still-unexpired provider token immediately.
+                     * A new provider login gets a new session; deactivating membership still denies it.
+                     * A verifier configured for another audience refuses the same real token.
+                     */ function* () {
                         expect(issuer, 'start the fixture and set OIDC_TEST_ISSUER').toMatch(
                             /^http:\/\/127\.0\.0\.1:\d+\/realms\//
                         );
@@ -141,12 +156,15 @@ describe(
                         });
                         expect(claims.scopes).toContain('eventiva.invoke');
 
-                        // A verified token alone grants nothing: no link, no principal, no session.
                         expect(yield* authenticate(login.access_token)).toMatchObject({ _tag: 'Left' });
                         yield* inTenant(
                             Effect.gen(
-                                /** Trusted bootstrap of one human member and its exact federated link. */ function* () {
-                                    // Token possession is insufficient until the explicit canonical principal and membership are linked.
+                                /**
+                                 * Trusted bootstrap of one human member and its exact federated link.
+                                 *
+                                 * Token possession is insufficient until the explicit canonical principal and
+                                 * membership are linked.
+                                 */ function* () {
                                     const store = yield* IdentityStore;
                                     yield* store.put('principal', { id: human, kind: 'human', active: true }, null);
                                     yield* store.put('membership', { id: human, active: true, roles: [] }, null);
@@ -154,7 +172,6 @@ describe(
                                 }
                             )
                         );
-                        // Linked but no provisioned session: a copied or guessed SessionId has nothing to match.
                         expect(yield* authenticate(login.access_token)).toMatchObject({ _tag: 'Left' });
                         const now = yield* Clock.currentTimeMillis;
                         const session = yield* inTenant(openOidcSession(claims, now + 3_600_000));
@@ -169,11 +186,9 @@ describe(
                             },
                         });
 
-                        // Forged signature, client-credential token without a provider session, and another tenant all fail.
                         const [h, p, s] = login.access_token.split('.');
                         const signature = defined(s, 'access token signature');
                         const forged = `${h}.${p}.${signature.startsWith('A') ? `B${signature.slice(1)}` : `A${signature.slice(1)}`}`;
-                        // The runtime deliberately collapses verifier refusals; the adapter reports why.
                         expect(yield* authenticate(forged)).toMatchObject({ left: { reason: 'identity-denied' } });
                         expect(yield* Effect.flip(verifier.verify(Redacted.make(forged)))).toMatchObject({
                             reason: 'invalid',
@@ -185,11 +200,9 @@ describe(
                         });
                         expect(yield* authenticate(login.access_token, b)).toMatchObject({ _tag: 'Left' });
 
-                        // Revoking the Eventiva session denies the still-unexpired provider token immediately.
                         yield* inTenant(closeOidcSession(session));
                         expect(yield* authenticate(login.access_token)).toMatchObject({ _tag: 'Left' });
 
-                        // A new provider login gets a new session; deactivating membership still denies it.
                         const relogin = yield* token({
                             grant_type: 'password',
                             username: user.username,
@@ -201,8 +214,12 @@ describe(
                         expect(yield* authenticate(relogin.access_token)).toMatchObject({ _tag: 'Right' });
                         yield* inTenant(
                             Effect.gen(
-                                /** Deprovision membership through the trusted store. */ function* () {
-                                    // Retain the valid token and session so subsequent rejection proves a fresh membership check.
+                                /**
+                                 * Deprovision membership through the trusted store.
+                                 *
+                                 * Retain the valid token and session so subsequent rejection proves a fresh membership
+                                 * check.
+                                 */ function* () {
                                     const store = yield* IdentityStore;
                                     const membership = defined(
                                         yield* store.get('membership', human),
@@ -218,7 +235,6 @@ describe(
                         );
                         expect(yield* authenticate(relogin.access_token)).toMatchObject({ _tag: 'Left' });
 
-                        // A verifier configured for another audience refuses the same real token.
                         const otherAudience = yield* makeOidcVerifier({
                             issuer,
                             audience: 'other-api',

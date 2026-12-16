@@ -41,9 +41,12 @@ export class HttpActionFailure extends Data.TaggedError('HttpActionFailure')<{
     readonly code: 'invalid-request' | 'unauthenticated' | 'unavailable';
 }> {}
 
+/**
+ * Generic transport decoding accepts JSON; the operation override below supplies the current domain alternatives
+ * without recursive-schema references.
+ */
 const Call = Schema.Struct({
     action: Schema.String,
-    // Generic transport decoding accepts JSON; the operation override below supplies the current domain alternatives without recursive-schema references.
     input: JsonValue.annotations({ jsonSchema: { anyOf: [{}] } }),
     idempotencyKey: Schema.String.pipe(Schema.pattern(/^[A-Za-z0-9._:-]{1,128}$/)),
 });
@@ -192,11 +195,15 @@ const decodeEnvelope = Effect.gen(
 /** Dispatch admitted calls in order, stopping at the first refusal or revoked capability. */
 const dispatchCalls = (session: BatchSession, calls: ReadonlyArray<typeof Call.Type>) =>
     Effect.gen(
-        /** Each item is dispatched only after both capabilities are rechecked. */ function* () {
+        /**
+         * Each item is dispatched only after both capabilities are rechecked.
+         *
+         * Revoking the batch capability also stops a previously admitted suffix. Backend gates refresh action authority
+         * independently.
+         */ function* () {
             const { caller, cluster, flags, transportFlag } = session;
             const results: Array<{ output: JsonValue; receiptId: string }> = [];
             for (const call of calls) {
-                // Revoking the batch capability also stops a previously admitted suffix. Backend gates refresh action authority independently.
                 if (
                     !(yield* flags.evaluate(httpActionBatchFlag)).value ||
                     !(yield* flags.evaluate(transportFlag)).value
@@ -225,9 +232,13 @@ const dispatchCalls = (session: BatchSession, calls: ReadonlyArray<typeof Call.T
 /** Preflight the entire bounded envelope and visibility, then dispatch sequentially through the unchanged durable backend. */
 const invokeBatch = (session: BatchSession) =>
     Effect.gen(
-        /** No caller authority, tenant routing or local executor is admitted through batch input. */ function* () {
+        /**
+         * No caller authority, tenant routing or local executor is admitted through batch input.
+         *
+         * Reject a later invisible entry before committing a valid prefix. Domain/resource validation stays with the
+         * host.
+         */ function* () {
             const body = yield* decodeEnvelope;
-            // Reject a later invisible entry before committing a valid prefix. Domain/resource validation stays with the host.
             const names = new Set(
                 session.visible.map(
                     /** Metadata is already caller-filtered and sensitive entries removed. */ (action) => action.id
@@ -260,16 +271,19 @@ export const projectBatch = <Endpoint extends HttpApiEndpoint.HttpApiEndpoint.An
     session: BatchSession
 ) =>
     Effect.gen(
-        /** Batch admission reuses the request's authenticated context without introducing another required service. */ function* () {
+        /**
+         * Batch admission reuses the request's authenticated context without introducing another required service.
+         *
+         * Keep private schemas out of both the dispatch name set and the generated alternatives.
+         * find-my-way-ts requires a double colon for a literal colon, otherwise this becomes a wildcard alias.
+         */ function* () {
             const { group, routes } = projection;
             if (!(yield* session.flags.evaluate(httpActionBatchFlag)).value) return { group, routes };
-            // Keep private schemas out of both the dispatch name set and the generated alternatives.
             const publicActions = session.visible.filter(
                 /** Apply the same sensitive exclusion as the single-action projection. */ (action) => !action.sensitive
             );
             return {
                 group: group.add(batchEndpoint(publicActions, `${prefix}/actions:batch`)),
-                // find-my-way-ts requires a double colon for a literal colon, otherwise this becomes a wildcard alias.
                 routes: HttpRouter.post(
                     routes,
                     `${prefix}/actions::batch`,
@@ -279,9 +293,12 @@ export const projectBatch = <Endpoint extends HttpApiEndpoint.HttpApiEndpoint.An
         }
     );
 
-/** Correct only the pinned OpenAPI renderer's literal-colon batch suffix on a fresh, request-local document. */
+/**
+ * Correct only the pinned OpenAPI renderer's literal-colon batch suffix on a fresh, request-local document.
+ *
+ * OpenApi.fromApi rewrites every colon as a parameter; it cannot represent this literal suffix directly.
+ */
 export const literalBatchPath = (document: OpenApi.OpenAPISpec, prefix: `/${string}`) => {
-    // OpenApi.fromApi rewrites every colon as a parameter; it cannot represent this literal suffix directly.
     const projected = `${prefix}/actions{batch}`;
     if (document.paths[projected]) {
         document.paths[`${prefix}/actions:batch`] = document.paths[projected];

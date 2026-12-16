@@ -105,7 +105,12 @@ const RequestTarget = Schema.String.pipe(Schema.maxLength(512), Schema.pattern(/
 /** Decode one bounded envelope, then delegate all business validation, authorization and replay to ClusterActions. */
 const invoke = (action: ActionMetadata, caller: CallerIdentity, cluster: ClusterActions['Type']) =>
     Effect.gen(
-        /** No submitted caller, tenant, policy, grants or compute entity key is admitted at this boundary. */ function* () {
+        /**
+         * No submitted caller, tenant, policy, grants or compute entity key is admitted at this boundary.
+         *
+         * Canonical identity selects compute ordering; the backend independently selects and reauthorizes tenant
+         * storage.
+         */ function* () {
             const request = yield* HttpServerRequest.HttpServerRequest;
             if (!/^application\/json(?:\s*;\s*charset=utf-8)?$/i.test(request.headers['content-type'] ?? ''))
                 return yield* new HttpActionFailure({ status: 400, code: 'invalid-request' });
@@ -117,7 +122,6 @@ const invoke = (action: ActionMetadata, caller: CallerIdentity, cluster: Cluster
                         new HttpActionFailure({ status: 400, code: 'invalid-request' })
                 )
             );
-            // Canonical identity selects compute ordering; the backend independently selects and reauthorizes tenant storage.
             const result = yield* cluster
                 .execute({
                     caller,
@@ -156,7 +160,11 @@ const authenticate = (request: HttpServerRequest.HttpServerRequest, policy: Toke
         }
     );
 
-/** Project one documented route per visible non-sensitive action, sharing the same filtered inventory as OpenAPI. */
+/**
+ * Project one documented route per visible non-sensitive action, sharing the same filtered inventory as OpenAPI.
+ *
+ * A private action must not be discoverable via an undocumented HTTP endpoint either.
+ */
 const singleRoutes = (
     visible: ReadonlyArray<ActionMetadata>,
     prefix: `/${string}`,
@@ -166,7 +174,6 @@ const singleRoutes = (
     let group: HttpApiGroup.HttpApiGroup<'actions', ReturnType<typeof endpoint>, never> = HttpApiGroup.make('actions');
     let routes: HttpRouter.HttpRouter<HttpActionFailure> = HttpRouter.empty;
     for (const action of visible) {
-        // A private action must not be discoverable via an undocumented HTTP endpoint either.
         if (action.sensitive) continue;
         const path = `${prefix}/actions/${action.id}` as const;
         group = group.add(endpoint(action, path));
@@ -197,7 +204,11 @@ const openApiDocument = <Endpoint extends HttpApiEndpoint.HttpApiEndpoint.Any>(
  */
 export const httpActions = (policy: TokenPolicy) =>
     Effect.gen(
-        /** Authenticate before discovery and build only the caller's current non-sensitive route projection. */ function* () {
+        /**
+         * Authenticate before discovery and build only the caller's current non-sensitive route projection.
+         *
+         * The document is private and refreshed like invocation, not a startup snapshot that survives revocation.
+         */ function* () {
             const request = yield* HttpServerRequest.HttpServerRequest;
             const caller = yield* authenticate(request, policy);
             const flags = yield* Flags;
@@ -229,7 +240,6 @@ export const httpActions = (policy: TokenPolicy) =>
                 transportFlag: httpActionsFlag,
             });
             const document = openApiDocument(projection.group, prefix);
-            // The document is private and refreshed like invocation, not a startup snapshot that survives revocation.
             return yield* HttpRouter.get(
                 projection.routes,
                 `${prefix}/openapi.json`,

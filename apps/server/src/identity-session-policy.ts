@@ -61,9 +61,12 @@ const decode = <A, I>(schema: Schema.Schema<A, I>, value: JsonValue | undefined)
  * or configuration authority. Compose it only behind the trusted tenant route, never from a request's fields.
  */
 export const sessionPolicyFromConfig = Effect.gen(
-    /** Read one explicit configuration tuple per evaluation; constructing a layer must not freeze its values. */
+    /**
+     * Read one explicit configuration tuple per evaluation; constructing a layer must not freeze its values.
+     *
+     * Defer configuration reads until use so a trusted provider's changes are not frozen at module import.
+     */
     function* () {
-        // Defer configuration reads until use so a trusted provider's changes are not frozen at module import.
         const configured = yield* Config.all({
             tenant: Config.string('IDENTITY_SESSION_POLICY_TENANT'),
             sessionLifetimeMs: Config.integer('IDENTITY_SESSION_MAXIMUM_MS'),
@@ -101,14 +104,21 @@ export const identitySessionPolicy = (
     Layer.effect(
         IdentitySessionPolicy,
         Effect.gen(
-            /** Only the physical/trusted route supplies expected ownership; a policy body cannot switch its tenant. */
+            /**
+             * Only the physical/trusted route supplies expected ownership; a policy body cannot switch its tenant.
+             *
+             * Capture the route's scalar identity, not a mutable policy snapshot or caller-controlled tenant field.
+             */
             function* () {
-                // Capture the route's scalar identity, not a mutable policy snapshot or caller-controlled tenant field.
                 const { id: tenant } = yield* CurrentTenant;
                 const current = Effect.gen(
-                    /** Fresh decoding makes trusted-source policy changes visible and prevents aliasing returned scalar records. */
+                    /**
+                     * Fresh decoding makes trusted-source policy changes visible and prevents aliasing returned scalar
+                     * records.
+                     *
+                     * Decode after each read; a previously valid source may now be absent, malformed or foreign.
+                     */
                     function* () {
-                        // Decode after each read; a previously valid source may now be absent, malformed or foreign.
                         const value = yield* decode(IdentitySessionPolicyValue, yield* source);
                         if (value.tenant !== tenant) return yield* new SessionPolicyFailure({ reason: 'tenant' });
                         return value;
@@ -117,9 +127,12 @@ export const identitySessionPolicy = (
                 return IdentitySessionPolicy.of({
                     current,
                     sessionExpiresAt: Effect.gen(
-                        /** Reject unsafe arithmetic rather than silently rounding an expiry upward. */
+                        /**
+                         * Reject unsafe arithmetic rather than silently rounding an expiry upward.
+                         *
+                         * Valid durations alone do not make their sum with an absolute clock safe.
+                         */
                         function* () {
-                            // Valid durations alone do not make their sum with an absolute clock safe.
                             const value = yield* current;
                             const now = yield* decode(deadline, yield* Clock.currentTimeMillis);
                             return yield* decode(deadline, now + value.sessionLifetimeMs);
@@ -128,9 +141,14 @@ export const identitySessionPolicy = (
                     /** Revalidate current policy, session ownership and exact expiry boundary before applying the earlier cap. */
                     approvalExpiresAt: (session) =>
                         Effect.gen(
-                            /** The argument is policy input, not proof: the caller must resolve actual live session authority separately. */
+                            /**
+                             * The argument is policy input, not proof: the caller must resolve actual live session
+                             * authority separately.
+                             *
+                             * Never let an earlier session cap conceal malformed policy, foreign ownership or
+                             * arithmetic overflow.
+                             */
                             function* () {
-                                // Never let an earlier session cap conceal malformed policy, foreign ownership or arithmetic overflow.
                                 const value = yield* current;
                                 const actual = yield* decode(liveSession, session);
                                 if (actual.tenant !== tenant)

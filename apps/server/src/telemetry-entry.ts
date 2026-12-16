@@ -50,9 +50,12 @@ const program = localOidcTelemetryProgram.pipe(
 NodeRuntime.runMain(program, {
     disableErrorReporting: true,
     disablePrettyLogger: true,
-    /** Drain failed scoped roots naturally, avoiding the pinned Node forced-exit worker deadlock. */
+    /**
+     * Drain failed scoped roots naturally, avoiding the pinned Node forced-exit worker deadlock.
+     *
+     * Preserve failure status without forcing exit while scoped database workers are still draining.
+     */
     teardown: (exit, onExit) => {
-        // Preserve failure status without forcing exit while scoped database workers are still draining.
         if (Exit.isFailure(exit) && !Cause.isInterruptedOnly(exit.cause)) process.exitCode = 1;
         else onExit(0);
     },
