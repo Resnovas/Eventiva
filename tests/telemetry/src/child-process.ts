@@ -105,6 +105,8 @@ export class ChildBudgetFailure extends Data.TaggedError('ChildBudgetFailure')<{
 /**
  * Check declared serial lifetimes plus forced-termination grace before Vitest registers the test.
  *
+ * Validate lifetimes before arithmetic so unknown values cannot appear to leave spare time.
+ *
  * @param budgets - Declared lifetime in milliseconds of each serial child launch, in launch order.
  * @param testMs - Enclosing Vitest timeout in milliseconds that every lifetime plus grace must fit below.
  * @returns A message describing the invalid plan, or `undefined` when the plan fits.
@@ -113,7 +115,6 @@ export class ChildBudgetFailure extends Data.TaggedError('ChildBudgetFailure')<{
  * @agent-optimization reviewed=2026-11-20; result=best-found; evidence=docs/core-qualification/telemetry-timeouts.md#function-optimization-review
  */
 export const childBudgetIssue = (budgets: ReadonlyArray<number>, testMs: number): string | undefined => {
-    // Validate lifetimes before arithmetic so unknown values cannot appear to leave spare time.
     if (
         !Number.isSafeInteger(testMs) ||
         testMs <= 0 ||
@@ -243,13 +244,14 @@ const outputLimitBytes = 65536;
 /**
  * Publish closed numeric evidence only; never serialize arbitrary child output or errors.
  *
+ * First observations bound journal floods and preserve the earliest phase timestamp.
+ *
  * @param log - The launch's phase evidence.
  * @param name - Closed phase label; repeated labels are ignored.
  * @param elapsedMs - Milliseconds since spawn request; defaults to the time now.
  * @agent-optimization reviewed=2026-11-20; result=best-found; evidence=docs/core-qualification/telemetry-timeouts.md#function-optimization-review
  */
 const recordPhase = (log: PhaseLog, name: string, elapsedMs = Math.round(performance.now() - log.started)) => {
-    // First observations bound journal floods and preserve the earliest phase timestamp.
     if (log.seen.has(name)) return;
     log.seen.add(name);
     const timing = { phase: name, elapsedMs: Math.max(0, elapsedMs) };
@@ -262,12 +264,13 @@ const recordPhase = (log: PhaseLog, name: string, elapsedMs = Math.round(perform
 /**
  * Bound even a child that ignores SIGTERM; the plan reserves this cleanup grace per launch.
  *
+ * Preserve the first failure and prevent repeated output from scheduling more kill timers.
+ *
  * @param run - The running child's collection state.
  * @param code - Failure code, `ETIMEDOUT` for the deadline or `ENOBUFS` for the output cap.
  * @agent-optimization reviewed=2026-11-20; result=best-found; evidence=docs/core-qualification/telemetry-timeouts.md#function-optimization-review
  */
 const terminate = (run: ChildCollection, code: string) => {
-    // Preserve the first failure and prevent repeated output from scheduling more kill timers.
     if (run.error) return;
     run.error = Object.assign(new Error('Bounded child did not complete normally.'), { code });
     recordPhase(run.log, code === 'ETIMEDOUT' ? 'deadline' : 'output-limit');
@@ -301,12 +304,13 @@ const admitOutput = (run: ChildCollection, size: number): boolean => {
 /**
  * Observe output arrival separately from the later OS exit and pipe close.
  *
+ * Business output shares a hard cap with diagnostics, independently of stream choice.
+ *
  * @param run - The running child's collection state.
  * @param chunk - Decoded UTF-8 stdout text received from the child.
  * @agent-optimization reviewed=2026-11-20; result=best-found; evidence=docs/core-qualification/telemetry-timeouts.md#function-optimization-review
  */
 const collectStdout = (run: ChildCollection, chunk: string) => {
-    // Business output shares a hard cap with diagnostics, independently of stream choice.
     if (!admitOutput(run, Buffer.byteLength(chunk))) return;
     run.stdout += chunk;
     recordPhase(run.log, 'output-first');
@@ -318,12 +322,13 @@ const collectStdout = (run: ChildCollection, chunk: string) => {
 /**
  * Retain bounded stderr for existing assertions, never for diagnostic logging.
  *
+ * A child cannot evade the retained-output cap by writing errors instead of results.
+ *
  * @param run - The running child's collection state.
  * @param chunk - Decoded UTF-8 stderr text received from the child.
  * @agent-optimization reviewed=2026-11-20; result=best-found; evidence=docs/core-qualification/telemetry-timeouts.md#function-optimization-review
  */
 const collectStderr = (run: ChildCollection, chunk: string) => {
-    // A child cannot evade the retained-output cap by writing errors instead of results.
     if (!admitOutput(run, Buffer.byteLength(chunk))) return;
     run.stderr += chunk;
     recordPhase(run.log, 'output-first');
@@ -332,12 +337,13 @@ const collectStderr = (run: ChildCollection, chunk: string) => {
 /**
  * Decode each complete closed journal row before exposing its phase or timestamp.
  *
+ * Validate untrusted journal rows before any phase text can enter parent logs.
+ *
  * @param run - The running child's collection state.
  * @param chunk - Raw bytes received on the fd3 journal pipe; rows may span chunks.
  * @agent-optimization reviewed=2026-11-20; result=best-found; evidence=docs/core-qualification/telemetry-timeouts.md#function-optimization-review
  */
 const collectJournal = (run: ChildCollection, chunk: Buffer) => {
-    // Validate untrusted journal rows before any phase text can enter parent logs.
     if (!admitOutput(run, chunk.length)) return;
     run.diagnostic += chunk.toString('utf8');
     run.pendingJournal += chunk.toString('utf8');
@@ -483,12 +489,13 @@ const listenToLifecycle = (
         /**
          * Emit mandatory close timing even without fd3, then complete after output drains.
          *
+         * Pipe close, not OS exit alone, proves all business output has drained.
+         *
          * @param status - Exit code, or `null` when a signal ended the child.
          * @param signal - Terminating signal, or `null` when the child exited by itself.
          * @agent-optimization reviewed=2026-11-20; result=best-found; evidence=docs/core-qualification/telemetry-timeouts.md#mandatory-phase-evidence
          */
         (status, signal) => {
-            // Pipe close, not OS exit alone, proves all business output has drained.
             run.closed = true;
             clearTimeout(run.deadline);
             clearTimeout(run.forced);
@@ -502,6 +509,8 @@ const listenToLifecycle = (
 /**
  * All Node callbacks belong to this one cancellable vendor boundary: spawn the child, arm its deadline and attach
  * every listener.
+ *
+ * Decode across chunks so instrumentation preserves split multibyte business output.
  *
  * @param request - The declared launch.
  * @param resume - Completes the async effect with the collected result.
@@ -540,7 +549,6 @@ const startChild = (
         deadline: undefined,
         closed: false,
     };
-    // Decode across chunks so instrumentation preserves split multibyte business output.
     child.stdout?.setEncoding('utf8');
     child.stderr?.setEncoding('utf8');
     run.deadline = setTimeout(
@@ -583,10 +591,11 @@ const launch = (request: LaunchRequest) =>
         /**
          * Resolve the existing flag before spawning; absence remains default-off.
          *
+         * A false provider is a test-contract failure, never permission to run an unobservable child.
+         *
          * @agent-optimization reviewed=2026-11-20; result=best-found; evidence=docs/core-qualification/telemetry-timeouts.md#function-optimization-review
          */
         function* () {
-            // A false provider is a test-contract failure, never permission to run an unobservable child.
             const flags = yield* Effect.serviceOption(Flags);
             const enabled = Option.isSome(flags)
                 ? (yield* flags.value.evaluate(childTimingFlag)).value
@@ -634,11 +643,12 @@ export const withChildBudgets = <A, E, R>(
         /**
          * Allocate allowance only when the scenario actually runs.
          *
+         * Runtime clients get registration's validation too; a direct program cannot bypass the budget invariant.
+         *
          * @returns The scenario with a fresh launch allowance, or a budget failure for an invalid plan.
          * @agent-optimization reviewed=2026-11-20; result=best-found; evidence=docs/core-qualification/telemetry-timeouts.md#function-optimization-review
          */
         () => {
-            // Runtime clients get registration's validation too; a direct program cannot bypass the budget invariant.
             const issue = childBudgetIssue(budgets, testMs);
             if (issue) return Effect.fail(new ChildBudgetFailure({ message: issue }));
             let launched = 0;
@@ -658,11 +668,12 @@ export const withChildBudgets = <A, E, R>(
                             /**
                              * Lazy Effect construction must not consume an allowance.
                              *
+                             * Reject before spawn and consume only admitted slots, including caught failures.
+                             *
                              * @returns The launch for the next declared budget, or a failure when none remains.
                              * @agent-optimization reviewed=2026-11-20; result=best-found; evidence=docs/core-qualification/telemetry-timeouts.md#function-optimization-review
                              */
                             () => {
-                                // Reject before spawn and consume only admitted slots, including caught failures.
                                 const budget = budgets[launched];
                                 if (budget === undefined)
                                     return Effect.fail(
@@ -711,6 +722,8 @@ export const childTests =
     /**
      * Bind each test's declared limits to the runner timeout; flag overrides cannot suppress child timings.
      *
+     * Registration is the Vitest vendor boundary: invalid plans must fail before any child can run.
+     *
      * @template A - Success value of the test scenario.
      * @template E - Typed failure of the test scenario.
      * @param name - Vitest test name.
@@ -727,7 +740,6 @@ export const childTests =
         testMs = 5000
     ) => {
         const issue = childBudgetIssue(budgets, testMs);
-        // Registration is the Vitest vendor boundary: invalid plans must fail before any child can run.
         if (issue) throw new Error(issue);
         it.effect(
             name,

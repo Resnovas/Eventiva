@@ -84,12 +84,13 @@ const catalog = { messages: { 'sample.completed': 'Completed.', 'sample.root': '
 /**
  * Capture serialized HTTP requests through the real FetchHttpClient without permitting network access.
  *
+ * Replace Fetch, not the provider, so serialization and request policy still run without external IO.
+ *
  * @param status - HTTP status the fake collector answers with; defaults to 200.
  * @param response - Response body the fake collector answers with; defaults to an empty JSON object.
  * @returns The recorded requests, the Fetch mock and an HTTP client layer that uses it.
  */
 const transport = (status = 200, response = '{}') => {
-    // Replace Fetch, not the provider, so serialization and request policy still run without external IO.
     const requests: Array<{
         readonly url: string;
         readonly body: string;
@@ -100,12 +101,13 @@ const transport = (status = 200, response = '{}') => {
         /**
          * Retain only synthetic fixture requests and return a deterministic collector acknowledgement.
          *
+         * Decode the actual request body before acknowledging; inspecting provider inputs would miss wire leaks.
+         *
          * @param url - Request target chosen by the exporter.
          * @param options - Request options carrying the body, headers and redirect policy.
          * @returns A promise of the configured collector response, resolved after the request is recorded.
          */
         async (url, options) => {
-            // Decode the actual request body before acknowledging; inspecting provider inputs would miss wire leaks.
             requests.push({
                 url: String(url),
                 body: await new Response(options?.body).text(),
@@ -206,8 +208,11 @@ const stallUntilAborted =
             (_resolve, reject) => {
                 options?.signal?.addEventListener(
                     'abort',
-                    /** Model cancellable network IO at the Fetch boundary. */ () => {
-                        // Reject the pending IO as well as recording abort, so cancellation cannot appear complete early.
+                    /**
+                     * Model cancellable network IO at the Fetch boundary.
+                     *
+                     * Reject the pending IO as well as recording abort, so cancellation cannot appear complete early.
+                     */ () => {
                         onAbort();
                         reject(new Error('PRIVATE_ABORT'));
                     }
@@ -222,12 +227,18 @@ const stallUntilAborted =
  */
 const preventRequestsWhenOptedOut = () =>
     Effect.gen(
-        /** A default or denial must not create requests during writes, flush or disposal. */ function* () {
-            // One recording transport spans independent denial cases, including scope finalization.
+        /**
+         * A default or denial must not create requests during writes, flush or disposal.
+         *
+         * One recording transport spans independent denial cases, including scope finalization.
+         */ function* () {
             const http = transport();
             yield* Effect.gen(
-                /** Default Config requires no secret/header/destination settings. */ function* () {
-                    // Disabled acquisition must stay usable without consulting optional destination configuration.
+                /**
+                 * Default Config requires no secret/header/destination settings.
+                 *
+                 * Disabled acquisition must stay usable without consulting optional destination configuration.
+                 */ function* () {
                     const provider = yield* TelemetryExportProvider;
                     yield* provider.write(binding, record);
                     yield* provider.flush(binding);
@@ -266,9 +277,12 @@ const preventRequestsWhenOptedOut = () =>
             );
             for (const gates of [Layer.merge(FlagsSafeDefaults, allow), Layer.merge(enabled, TelemetryExportDeny)]) {
                 yield* Effect.gen(
-                    /** Both write and flush must fail under an independently denied release gate. */ function* () {
+                    /**
+                     * Both write and flush must fail under an independently denied release gate.
+                     *
+                     * Explicit drain is not a policy bypass when ordinary delivery is denied.
+                     */ function* () {
                         const sink = yield* TelemetrySink;
-                        // Explicit drain is not a policy bypass when ordinary delivery is denied.
                         expect(Exit.isFailure(yield* Effect.exit(sink.write(record)))).toBe(true);
                         expect(Exit.isFailure(yield* Effect.exit(sink.flush))).toBe(true);
                     }
@@ -308,22 +322,28 @@ const preventRequestsWhenOptedOut = () =>
  */
 const reportFailuresSafely = () =>
     Effect.gen(
-        /** Verify each failure creates exactly one attempt and retains no collector error or credential. */ function* () {
+        /**
+         * Verify each failure creates exactly one attempt and retains no collector error or credential.
+         *
+         * This fits the character count but exceeds 16,384 UTF-8 bytes, exposing text-length bounds.
+         */ function* () {
             for (const [status, body] of [
                 [503, 'PRIVATE_ERROR'],
                 [200, '{"partialSuccess":{"rejectedSpans":"1","errorMessage":"PRIVATE_ERROR"}}'],
                 [200, '{"partialSuccess":{"rejectedSpans":"0","errorMessage":"PRIVATE_WARNING"}}'],
                 [200, 'not-json'],
                 [200, '{}' + ' '.repeat(16383)],
-                // This fits the character count but exceeds 16,384 UTF-8 bytes, exposing text-length bounds.
                 [200, '{"ignored":"' + '\u00e9'.repeat(8192) + '"}'],
                 [302, '{}'],
             ] as const) {
                 const http = transport(status, body);
                 yield* Effect.gen(
-                    /** Inspect the bounded typed failure before any later barrier is allowed. */ function* () {
+                    /**
+                     * Inspect the bounded typed failure before any later barrier is allowed.
+                     *
+                     * Inspect the write's own failure before flush can obscure the rejected acknowledgement.
+                     */ function* () {
                         const provider = yield* TelemetryExportProvider;
-                        // Inspect the write's own failure before flush can obscure the rejected acknowledgement.
                         const result = yield* Effect.exit(provider.write(binding, record));
                         expect(Exit.isFailure(result)).toBe(true);
                         expect(JSON.stringify(result)).not.toMatch(/PRIVATE|FIXTURE_SECRET|collector.invalid/);
@@ -359,8 +379,11 @@ const reportFailuresSafely = () =>
  */
 const rejectUnsafeConfiguration = () =>
     Effect.gen(
-        /** Verify validation never releases a partial request or exposes rejected configuration. */ function* () {
-            // Reuse the transport across acquisition and record failures to expose even a single premature request.
+        /**
+         * Verify validation never releases a partial request or exposes rejected configuration.
+         *
+         * Reuse the transport across acquisition and record failures to expose even a single premature request.
+         */ function* () {
             const http = transport();
             for (const layer of [
                 otlpTelemetryLayer({ ...binding, generation: -1 }, Config.succeed(settings)),
@@ -406,9 +429,12 @@ const rejectUnsafeConfiguration = () =>
                 ).toBe(true);
             }
             yield* Effect.gen(
-                /** Check tenant/generation and wire validity before admitting a send. */ function* () {
+                /**
+                 * Check tenant/generation and wire validity before admitting a send.
+                 *
+                 * Keep the provider acquired under valid settings; these failures must occur per operation.
+                 */ function* () {
                     const provider = yield* TelemetryExportProvider;
-                    // Keep the provider acquired under valid settings; these failures must occur per operation.
                     expect(
                         Exit.isFailure(yield* Effect.exit(provider.write({ ...binding, generation: 4 }, record)))
                     ).toBe(true);
@@ -451,13 +477,20 @@ describe(
              */
             () =>
                 Effect.gen(
-                    /** Write through the real provider and assert only the approved minimal fields cross HTTP. */ function* () {
-                        // A valid acknowledgement exactly at the byte ceiling must still succeed.
+                    /**
+                     * Write through the real provider and assert only the approved minimal fields cross HTTP.
+                     *
+                     * A valid acknowledgement exactly at the byte ceiling must still succeed.
+                     */ function* () {
                         const http = transport(200, '{}' + ' '.repeat(16382));
                         yield* Effect.gen(
-                            /** Flush/shutdown must not resend an already acknowledged span or export log records. */ function* () {
+                            /**
+                             * Flush/shutdown must not resend an already acknowledged span or export log records.
+                             *
+                             * The later request-count assertion distinguishes a span send from unsupported log or flush
+                             * sends.
+                             */ function* () {
                                 const provider = yield* TelemetryExportProvider;
-                                // The later request-count assertion distinguishes a span send from unsupported log or flush sends.
                                 yield* provider.write(binding, record);
                                 yield* provider.write(binding, { ...record, signal: 'log' });
                                 yield* provider.flush(binding);
@@ -518,8 +551,12 @@ describe(
              */
             () =>
                 Effect.gen(
-                    /** Check parent correlation and success without relying on random ID values. */ function* () {
-                        // Native nested spans must survive both minimization layers; fabricated provider records would bypass them.
+                    /**
+                     * Check parent correlation and success without relying on random ID values.
+                     *
+                     * Native nested spans must survive both minimization layers; fabricated provider records would
+                     * bypass them.
+                     */ function* () {
                         const http = transport();
                         const sink = governedTelemetrySinkLayer(binding, catalog).pipe(
                             Layer.provide(otlpTelemetryLayer(binding, Config.succeed(settings))),
@@ -580,7 +617,12 @@ describe(
              */
             () =>
                 Effect.gen(
-                    /** Use the Effect test clock to release a timeout without wall-clock sleeps. */ function* () {
+                    /**
+                     * Use the Effect test clock to release a timeout without wall-clock sleeps.
+                     *
+                     * TestClock waits for the child to suspend before advancing its request deadline.
+                     * A second caller must not queue a payload behind the in-flight request's grant.
+                     */ function* () {
                         const http = transport();
                         let aborted = false;
                         http.fetch.mockImplementation(
@@ -599,7 +641,6 @@ describe(
                         );
                         const provider = yield* TelemetryExportProvider.pipe(Effect.provide(services));
                         const fiber = yield* provider.write(binding, record).pipe(Effect.fork);
-                        // TestClock waits for the child to suspend before advancing its request deadline.
                         yield* TestClock.adjust('1 millis');
                         const result = yield* Fiber.await(fiber);
                         expect(Exit.isFailure(result)).toBe(true);
@@ -607,7 +648,6 @@ describe(
                         aborted = false;
                         const cancelled = yield* provider.write(binding, record).pipe(Effect.fork);
                         yield* TestClock.adjust('0 millis');
-                        // A second caller must not queue a payload behind the in-flight request's grant.
                         expect(Exit.isFailure(yield* Effect.exit(provider.write(binding, record)))).toBe(true);
                         const interrupted = yield* Fiber.interrupt(cancelled);
                         expect(Exit.isFailure(interrupted) && Cause.isInterruptedOnly(interrupted.cause)).toBe(true);

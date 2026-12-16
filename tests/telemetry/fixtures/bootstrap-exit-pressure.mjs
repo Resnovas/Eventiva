@@ -17,17 +17,16 @@
 import { pbkdf2 } from 'node:crypto';
 import { channel } from 'node:diagnostics_channel';
 
-// Adapt the scheduling trigger from nodejs/node#66171, not the server's exit implementation.
-// --stress-concurrent-allocation parks a V8 worker when the main thread stops serving GC.
 channel('eventiva.bootstrap.lifecycle').subscribe(
     /**
      * Create finite CPU/heap pressure only after the real failed root has released every Effect scope.
+     *
+     * Forced exit waits for the crypto pool before joining V8 workers; natural drain can still serve GC.
      *
      * @param {unknown} phase - Lifecycle phase published on the bootstrap channel; only `root-exit:failure` triggers pressure.
      */
     (phase) => {
         if (phase !== 'root-exit:failure') return;
-        // Forced exit waits for the crypto pool before joining V8 workers; natural drain can still serve GC.
         pbkdf2(
             'fixture',
             'fixture',

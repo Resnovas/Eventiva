@@ -1,7 +1,7 @@
 {
     "version": 1,
     "policy": "Ban non-JSDoc inline and block comments; monotonic ratchet allows only downward reduction until zero.",
-    "total": 622,
+    "total": 457,
     "files": {
         "apps/client/metro.config.js": 3,
         "apps/client/src/App.tsx": 1,
@@ -49,18 +49,6 @@
         "tests/schema/src/compose.spec.ts": 15,
         "tests/schema/src/manifest.spec.ts": 3,
         "tests/schema/src/storage.spec.ts": 1,
-        "tests/telemetry/fixtures/bootstrap-diagnostics.mjs": 3,
-        "tests/telemetry/fixtures/bootstrap-exit-pressure.mjs": 3,
-        "tests/telemetry/src/bootstrap-diagnostics.spec.ts": 7,
-        "tests/telemetry/src/child-process.spec.ts": 5,
-        "tests/telemetry/src/child-process.ts": 12,
-        "tests/telemetry/src/core-diagnostics-qualification.spec.ts": 3,
-        "tests/telemetry/src/correlation-export.spec.ts": 38,
-        "tests/telemetry/src/export.spec.ts": 21,
-        "tests/telemetry/src/otlp.spec.ts": 15,
-        "tests/telemetry/src/server.spec.ts": 13,
-        "tests/telemetry/src/stored-correlation.spec.ts": 6,
-        "tests/telemetry/src/telemetry.spec.ts": 39,
         "tests/ui-modules/src/declarative-module.spec.tsx": 55,
         "tests/ui-modules/src/screen-context.spec.ts": 15
     }

@@ -200,8 +200,11 @@ const sinkLayer = (
  */
 const preserveRequestCorrelation = (adapter: 'control' | 'authority' | 'provider', mutation: 'pair' | 'lease') =>
     Effect.gen(
-        /** Mutate retained references only after successful dispatch, then cross the exact UTC boundary. */ function* () {
-            // Keep expected scalars separate from adapter views so retained writes cannot rewrite the oracle.
+        /**
+         * Mutate retained references only after successful dispatch, then cross the exact UTC boundary.
+         *
+         * Keep expected scalars separate from adapter views so retained writes cannot rewrite the oracle.
+         */ function* () {
             const token: TelemetryCorrelation = {
                 version: 1,
                 session: 'a'.repeat(64),
@@ -213,9 +216,13 @@ const preserveRequestCorrelation = (adapter: 'control' | 'authority' | 'provider
             const received: TelemetryCorrelation[] = [];
             const scopes: TelemetryExportBinding[] = [];
             yield* Effect.gen(
-                /** An unchanged control follows the same writes, flush and rotation as corrupting adapters. */ function* () {
+                /**
+                 * An unchanged control follows the same writes, flush and rotation as corrupting adapters.
+                 *
+                 * Advancing the epoch before release already fails closed; retain aliases only after success.
+                 * A released view naming the next epoch must not extend the original request capability.
+                 */ function* () {
                     const sink = yield* TelemetrySink;
-                    // Advancing the epoch before release already fails closed; retain aliases only after success.
                     yield* sink.write(record);
                     if (mutation === 'pair')
                         for (const view of retained)
@@ -226,7 +233,6 @@ const preserveRequestCorrelation = (adapter: 'control' | 'authority' | 'provider
                     for (const scope of scopes) expect(scope).toEqual(binding);
                     if (mutation === 'lease')
                         for (const view of retained) Object.assign(view, { epoch: 1, expiresAt: 2 * hour });
-                    // A released view naming the next epoch must not extend the original request capability.
                     yield* TestClock.adjust(hour);
                     expect((yield* Effect.flip(sink.write(record))).reason).toBe('unavailable');
                     expect((yield* Effect.flip(sink.flush)).reason).toBe('unavailable');
@@ -250,8 +256,13 @@ const preserveRequestCorrelation = (adapter: 'control' | 'authority' | 'provider
                                 check.pipe(
                                     Effect.zipRight(
                                         Effect.sync(
-                                            /** Snapshots assert visible delivery independently of later reference corruption. */ () => {
-                                                // Capture before retaining: later mutations must not relabel observed earlier delivery.
+                                            /**
+                                             * Snapshots assert visible delivery independently of later reference
+                                             * corruption.
+                                             *
+                                             * Capture before retaining: later mutations must not relabel observed
+                                             * earlier delivery.
+                                             */ () => {
                                                 scopes.push({ ...scope });
                                                 received.push({ ...pair });
                                                 if (adapter === 'provider') retained.push(pair);
@@ -272,8 +283,12 @@ const preserveRequestCorrelation = (adapter: 'control' | 'authority' | 'provider
                                  */
                                 authorize: (scope, pair) =>
                                     Effect.sync(
-                                        /** Retain the token for later corruption and rewrite only this binding view now. */ () => {
-                                            // Alter scope immediately but retain pair aliases for a later operation, exercising both lifetimes.
+                                        /**
+                                         * Retain the token for later corruption and rewrite only this binding view now.
+                                         *
+                                         * Alter scope immediately but retain pair aliases for a later operation,
+                                         * exercising both lifetimes.
+                                         */ () => {
                                             scopes.push({ ...scope });
                                             if (adapter === 'authority') {
                                                 retained.push(pair);
@@ -300,8 +315,11 @@ const preserveRequestCorrelation = (adapter: 'control' | 'authority' | 'provider
  */
 const recheckLiveFlags = () =>
     Effect.gen(
-        /** Use a permissive authority so only the runtime flag fence can deny delivery. */ function* () {
-            // Each gate gets a fresh sink and mutable decision; revoking one must not rely on the other being off.
+        /**
+         * Use a permissive authority so only the runtime flag fence can deny delivery.
+         *
+         * Each gate gets a fresh sink and mutable decision; revoking one must not rely on the other being off.
+         */ function* () {
             const token: TelemetryCorrelation = {
                 version: 1,
                 session: 'a'.repeat(64),
@@ -336,8 +354,12 @@ const recheckLiveFlags = () =>
                         ),
                 });
                 yield* Effect.gen(
-                    /** Both delivery paths must deny during revocation and recover only in the original epoch. */ function* () {
-                        // Positive deliveries bracket revocation, distinguishing live reauthorization from a permanently closed handle.
+                    /**
+                     * Both delivery paths must deny during revocation and recover only in the original epoch.
+                     *
+                     * Positive deliveries bracket revocation, distinguishing live reauthorization from a permanently
+                     * closed handle.
+                     */ function* () {
                         const sink = yield* TelemetrySink;
                         yield* sink.write(record);
                         yield* Ref.set(active, false);
@@ -394,11 +416,12 @@ const retainRequest =
     /**
      * Accumulate one complete request body and acknowledge it.
      *
+     * Accumulate the complete body; chunk-local assertions could miss split private values.
+     *
      * @param request - Incoming collector request.
      * @param response - Response used to acknowledge the request.
      */
     (request: IncomingMessage, response: ServerResponse) => {
-        // Accumulate the complete body; chunk-local assertions could miss split private values.
         const chunks: Buffer[] = [];
         request.on(
             'data',
@@ -412,8 +435,11 @@ const retainRequest =
         );
         request.on(
             'end',
-            /** Retain wire output, not serializer arguments. */ () => {
-                // Acknowledge after capture so successful delivery necessarily has observable wire evidence.
+            /**
+             * Retain wire output, not serializer arguments.
+             *
+             * Acknowledge after capture so successful delivery necessarily has observable wire evidence.
+             */ () => {
                 writes.push({
                     body: Buffer.concat(chunks).toString('utf8'),
                     headers: JSON.stringify(request.headers),
@@ -437,10 +463,11 @@ const listenOnLoopback = (writes: Array<CollectorWrite>) =>
         /**
          * Resolve only once the collector can accept a real socket.
          *
+         * Await listen completion so a refused socket cannot masquerade as export denial.
+         *
          * @param resolve - Settles the outer promise with the listening server.
          */
         (resolve) => {
-            // Await listen completion so a refused socket cannot masquerade as export denial.
             const listening = createServer(retainRequest(writes));
             listening.listen(
                 0,
@@ -468,10 +495,11 @@ const closeCollector = (owned: Server) =>
                 /**
                  * Await the Node server's completion callback.
                  *
+                 * Force-close keep-alive sockets as well as the listener so fixture ownership cannot escape.
+                 *
                  * @param resolve - Settles the promise once the server has closed.
                  */
                 (resolve) => {
-                    // Force-close keep-alive sockets as well as the listener so fixture ownership cannot escape.
                     owned.close(
                         /**
                          * No request survives the scoped test.
@@ -558,7 +586,11 @@ const exportedSpan = (body: string | undefined) =>
 const sendOverLoopbackSocket = () =>
     Effect.scoped(
         Effect.gen(
-            /** Own the disposable loopback collector and inspect every byte received by it. */ function* () {
+            /**
+             * Own the disposable loopback collector and inspect every byte received by it.
+             *
+             * Raw body inequality can also come from fresh trace IDs; compare each epoch's exact pair.
+             */ function* () {
                 const writes: Array<CollectorWrite> = [];
                 const server = yield* loopbackCollector(writes);
                 const address = server.address();
@@ -577,8 +609,12 @@ const sendOverLoopbackSocket = () =>
                     const token = yield* issue;
                     const sink = sinkLayer(token, transport);
                     yield* Effect.gen(
-                        /** Drive actual central instrumentation before examining bytes received on the socket. */ function* () {
-                            // A real failed span exercises error minimization before the transport sees the correlation pair.
+                        /**
+                         * Drive actual central instrumentation before examining bytes received on the socket.
+                         *
+                         * A real failed span exercises error minimization before the transport sees the correlation
+                         * pair.
+                         */ function* () {
                             yield* Effect.fail('RAW-ERROR-CANARY').pipe(
                                 Effect.withSpan('request.failed'),
                                 Effect.ignore
@@ -594,15 +630,17 @@ const sendOverLoopbackSocket = () =>
                         )
                     );
                     yield* Effect.gen(
-                        /** Reject unsupported log export explicitly rather than falsely acknowledging it. */ function* () {
+                        /**
+                         * Reject unsupported log export explicitly rather than falsely acknowledging it.
+                         *
+                         * An unsupported signal must fail without poisoning the provider's payload-free drain.
+                         */ function* () {
                             const provider = yield* TelemetrySink;
-                            // An unsupported signal must fail without poisoning the provider's payload-free drain.
                             expect(Exit.isFailure(yield* Effect.exit(provider.write(record)))).toBe(true);
                             yield* provider.flush;
                         }
                     ).pipe(Effect.provide(sink));
                     const exported = yield* exportedSpan(writes[epoch]?.body);
-                    // Raw body inequality can also come from fresh trace IDs; compare each epoch's exact pair.
                     expect(exported?.attributes).toEqual([
                         { key: '$session_id', value: { stringValue: token.session } },
                         { key: 'posthog.distinct_id', value: { stringValue: token.person } },
@@ -616,8 +654,11 @@ const sendOverLoopbackSocket = () =>
                 expect(writes).toHaveLength(2);
                 expect(writes[0]?.body).not.toBe(writes[1]?.body);
                 yield* Effect.gen(
-                    /** Expiry after transport preparation must prevent any new socket write. */ function* () {
-                        // Delay at the final transport boundary, beyond issuance and initial authorization.
+                    /**
+                     * Expiry after transport preparation must prevent any new socket write.
+                     *
+                     * Delay at the final transport boundary, beyond issuance and initial authorization.
+                     */ function* () {
                         const provider = yield* CorrelationProvider;
                         const token = yield* issue;
                         const late = yield* Effect.exit(provider.write(binding, span, token, TestClock.adjust(hour)));
@@ -664,8 +705,12 @@ const sendOverLoopbackSocket = () =>
  */
 const matchPythonHmac = () =>
     Effect.gen(
-        /** Compare fixture issuance with an independently computed wire token. */ function* () {
-            // Fixed external HMAC vectors detect shared implementation mistakes that comparing two issued tokens would miss.
+        /**
+         * Compare fixture issuance with an independently computed wire token.
+         *
+         * Fixed external HMAC vectors detect shared implementation mistakes that comparing two issued tokens would
+         * miss.
+         */ function* () {
             expect(correlationEpochMs).toBe(hour);
             const token = yield* issue;
             expect(token).toEqual({
@@ -686,8 +731,11 @@ const matchPythonHmac = () =>
  */
 const separateScopesAndEpochs = () =>
     Effect.gen(
-        /** Domain changes must alter only their intended linkage dimensions. */ function* () {
-            // Same-person/new-session controls distinguish domain separation from simply randomizing every issuance.
+        /**
+         * Domain changes must alter only their intended linkage dimensions.
+         *
+         * Same-person/new-session controls distinguish domain separation from simply randomizing every issuance.
+         */ function* () {
             const original = yield* issue.pipe(Effect.provide(fixture));
             const same = yield* issue.pipe(Effect.provide(fixtureCorrelationLayer(binding, identity, keys, consent)));
             expect(same).toEqual(original);
@@ -750,8 +798,11 @@ const separateScopesAndEpochs = () =>
  */
 const denyEnvironmentsAndProfiles = () =>
     Effect.gen(
-        /** Exercise the deployment floor independently of consent policy. */ function* () {
-            // Consent remains permissive in every case, so it cannot hide a missing environment or protection floor.
+        /**
+         * Exercise the deployment floor independently of consent policy.
+         *
+         * Consent remains permissive in every case, so it cannot hide a missing environment or protection floor.
+         */ function* () {
             for (const env of [new Map<string, string>(), new Map([['NODE_ENV', 'production']])]) {
                 expect(
                     Exit.isFailure(
@@ -791,8 +842,11 @@ const denyEnvironmentsAndProfiles = () =>
  */
 const denyMissingAuthority = () =>
     Effect.gen(
-        /** Fail closed on unavailable fixture authority rather than selecting a fallback. */ function* () {
-            // Vary authority, lifetime and key validity separately; no substitute key or cached opt-in is acceptable.
+        /**
+         * Fail closed on unavailable fixture authority rather than selecting a fallback.
+         *
+         * Vary authority, lifetime and key validity separately; no substitute key or cached opt-in is acceptable.
+         */ function* () {
             expect(Exit.isFailure(yield* issue.pipe(Effect.provide(CorrelationDeny), Effect.exit))).toBe(true);
             for (const layer of [
                 fixtureCorrelationLayer(binding, identity, keys, Effect.succeed(0)),
@@ -849,12 +903,19 @@ const denyMissingAuthority = () =>
  */
 const bindTokensToCaller = () =>
     Effect.gen(
-        /** Current consent changes remain visible inside an already-issued request lease. */ function* () {
-            // Keep one authority scope alive so revocation cannot be explained by disposal or reacquisition.
+        /**
+         * Current consent changes remain visible inside an already-issued request lease.
+         *
+         * Keep one authority scope alive so revocation cannot be explained by disposal or reacquisition.
+         */ function* () {
             const granted = yield* Ref.make(10 * hour);
             const live = fixtureCorrelationLayer(binding, identity, keys, Ref.get(granted));
             yield* Effect.gen(
-                /** Keep the authority alive while exercising replay and substitution. */ function* () {
+                /**
+                 * Keep the authority alive while exercising replay and substitution.
+                 *
+                 * Person/session forgeries retain valid-length syntax, distinguishing binding checks from decoding.
+                 */ function* () {
                     const token = yield* issue;
                     const authority = yield* CorrelationAuthority;
                     yield* authority.authorize(binding, token);
@@ -869,7 +930,6 @@ const bindTokensToCaller = () =>
                             true
                         );
                     }
-                    // Person/session forgeries retain valid-length syntax, distinguishing binding checks from decoding.
                     for (const forged of [
                         { ...token, person: 'a'.repeat(64) },
                         { ...token, session: 'b'.repeat(64) },
@@ -920,8 +980,11 @@ const bindTokensToCaller = () =>
  */
 const recheckAfterSuspendedPreparation = () =>
     Effect.gen(
-        /** Suspend preparation at a real Effect barrier before revoking its policy. */ function* () {
-            // Both races occur after key access starts, exposing stale admission state rather than ordinary initial denial.
+        /**
+         * Suspend preparation at a real Effect barrier before revoking its policy.
+         *
+         * Both races occur after key access starts, exposing stale admission state rather than ordinary initial denial.
+         */ function* () {
             for (const race of ['consent', 'epoch'] as const) {
                 const started = yield* Deferred.make<void>();
                 const resume = yield* Deferred.make<void>();
@@ -959,8 +1022,11 @@ const recheckAfterSuspendedPreparation = () =>
  */
 const minimizeLocalRecords = () =>
     Effect.gen(
-        /** Verify secret canaries in observable output, not private helper calls. */ function* () {
-            // A successful delivery anchors the opt-out controls; an always-denied sink would fail this case.
+        /**
+         * Verify secret canaries in observable output, not private helper calls.
+         *
+         * A successful delivery anchors the opt-out controls; an always-denied sink would fail this case.
+         */ function* () {
             const token = yield* issue;
             const output = collector();
             const use = Effect.flatMap(
@@ -995,19 +1061,28 @@ const minimizeLocalRecords = () =>
  */
 const dropRevokedPrepared = () =>
     Effect.gen(
-        /** Revoke between worker authorization and transport dispatch. */ function* () {
-            // Share mutable consent with the live issuer so dispatch sees a change without rebuilding request authority.
+        /**
+         * Revoke between worker authorization and transport dispatch.
+         *
+         * Share mutable consent with the live issuer so dispatch sees a change without rebuilding request authority.
+         */ function* () {
             const grant = yield* Ref.make(10 * hour);
             const live = fixtureCorrelationLayer(binding, identity, keys, Ref.get(grant));
             yield* Effect.gen(
-                /** Hold a valid issuer while invalidating its current consent. */ function* () {
+                /**
+                 * Hold a valid issuer while invalidating its current consent.
+                 *
+                 * The collector's pre-dispatch hook, not a pre-issuance denial, invalidates this otherwise valid token.
+                 */ function* () {
                     const token = yield* issue;
-                    // The collector's pre-dispatch hook, not a pre-issuance denial, invalidates this otherwise valid token.
                     const output = collector(Ref.set(grant, 0));
                     yield* Effect.gen(
-                        /** A barrier must not replay the denied write under a stale grant. */ function* () {
+                        /**
+                         * A barrier must not replay the denied write under a stale grant.
+                         *
+                         * Test drain on the same failed handle, ruling out deferred delivery under the earlier grant.
+                         */ function* () {
                             const sink = yield* TelemetrySink;
-                            // Test drain on the same failed handle, ruling out deferred delivery under the earlier grant.
                             expect(Exit.isFailure(yield* sink.write(record).pipe(Effect.exit))).toBe(true);
                             expect(Exit.isFailure(yield* sink.flush.pipe(Effect.exit))).toBe(true);
                         }
@@ -1025,8 +1100,11 @@ const dropRevokedPrepared = () =>
  */
 const refreshAcrossEpochs = () =>
     Effect.gen(
-        /** Advance background issuance alongside synthetic work, not an ActionHost integration or latency probe. */ function* () {
-            // Advance Clock before reading; reads alone must not be what drives scheduled epoch renewal.
+        /**
+         * Advance background issuance alongside synthetic work, not an ActionHost integration or latency probe.
+         *
+         * Advance Clock before reading; reads alone must not be what drives scheduled epoch renewal.
+         */ function* () {
             const session = yield* correlationSession;
             yield* TestClock.adjust(0);
             const first = yield* session.current(true);
@@ -1052,8 +1130,11 @@ const refreshAcrossEpochs = () =>
  */
 const finishInFlightAcrossRotation = () =>
     Effect.gen(
-        /** Suspend synthetic business work over the exact UTC boundary; this does not invoke ActionHost. */ function* () {
-            // Capture the old pair before crossing expiry, then compare old-work omission with fresh-request delivery.
+        /**
+         * Suspend synthetic business work over the exact UTC boundary; this does not invoke ActionHost.
+         *
+         * Capture the old pair before crossing expiry, then compare old-work omission with fresh-request delivery.
+         */ function* () {
             const session = yield* correlationSession;
             yield* TestClock.adjust(hour - 1);
             const old = Option.getOrThrow(yield* session.current(true));
@@ -1062,9 +1143,12 @@ const finishInFlightAcrossRotation = () =>
             const count = yield* Ref.make(0);
             const output = collector();
             const work = Effect.gen(
-                /** Complete one business action even when its optional old telemetry expires. */ function* () {
+                /**
+                 * Complete one business action even when its optional old telemetry expires.
+                 *
+                 * Hold after handle capture; business completion must not inherit optional telemetry's expiry failure.
+                 */ function* () {
                     const sink = yield* TelemetrySink;
-                    // Hold after handle capture; business completion must not inherit optional telemetry's expiry failure.
                     yield* Deferred.succeed(prepared, undefined);
                     yield* Deferred.await(continueRequest);
                     yield* Ref.update(
@@ -1111,8 +1195,11 @@ const finishInFlightAcrossRotation = () =>
  */
 const omitLinkageDuringOutage = () =>
     Effect.gen(
-        /** Cache expiry is independent of a stalled issuer and successful user work. */ function* () {
-            // Stall renewal only after an initial token exists, exposing stale-cache reuse as well as recovery.
+        /**
+         * Cache expiry is independent of a stalled issuer and successful user work.
+         *
+         * Stall renewal only after an initial token exists, exposing stale-cache reuse as well as recovery.
+         */ function* () {
             const down = yield* Ref.make(false);
             const realIssuer = yield* CorrelationIssuer;
             const session = yield* correlationSession.pipe(
@@ -1157,8 +1244,11 @@ const omitLinkageDuringOutage = () =>
  */
 const rejectForgedFields = () =>
     Effect.gen(
-        /** Scope disposal revokes retained readers without remote cleanup work. */ function* () {
-            // Clock stays fixed so retained-handle refusals prove ownership closure, not time expiry.
+        /**
+         * Scope disposal revokes retained readers without remote cleanup work.
+         *
+         * Clock stays fixed so retained-handle refusals prove ownership closure, not time expiry.
+         */ function* () {
             const token = yield* issue.pipe(Effect.provide(fixture));
             expect(
                 Exit.isFailure(
@@ -1182,8 +1272,11 @@ const rejectForgedFields = () =>
  */
 const rejectMalformedCapabilities = () =>
     Effect.gen(
-        /** Probe public boundaries with structurally typed but semantically invalid values. */ function* () {
-            // Correctly sized key bytes are insufficient when their scope or epoch metadata belongs elsewhere.
+        /**
+         * Probe public boundaries with structurally typed but semantically invalid values.
+         *
+         * Correctly sized key bytes are insufficient when their scope or epoch metadata belongs elsewhere.
+         */ function* () {
             for (const layer of [
                 fixtureCorrelationLayer({ ...binding, generation: -1 }, identity, keys, consent),
                 fixtureCorrelationLayer(binding, { ...identity, subject: Redacted.make('') }, keys, consent),
@@ -1218,8 +1311,11 @@ const rejectMalformedCapabilities = () =>
             ])
                 expect(Exit.isFailure(yield* issue.pipe(Effect.provide(layer), Effect.exit))).toBe(true);
             yield* Effect.gen(
-                /** Keep valid policy ownership while rejecting malformed presentation. */ function* () {
-                    // Acquire a real token first so later malformed inputs are not obscured by missing issuer authority.
+                /**
+                 * Keep valid policy ownership while rejecting malformed presentation.
+                 *
+                 * Acquire a real token first so later malformed inputs are not obscured by missing issuer authority.
+                 */ function* () {
                     const token = yield* issue;
                     const authority = yield* CorrelationAuthority;
                     expect(
@@ -1285,8 +1381,11 @@ const rejectMalformedCapabilities = () =>
  */
 const treatRejectedIssuance = () =>
     Effect.gen(
-        /** Background failures are contained and do not require a prompt or client retry. */ function* () {
-            // Observe both initial denial and a scheduled retry; neither may surface a failed request or stale pair.
+        /**
+         * Background failures are contained and do not require a prompt or client retry.
+         *
+         * Observe both initial denial and a scheduled retry; neither may surface a failed request or stale pair.
+         */ function* () {
             const session = yield* correlationSession.pipe(Effect.provide(CorrelationDeny));
             yield* TestClock.adjust(0);
             expect(Option.isNone(yield* session.current(true))).toBe(true);
@@ -1302,8 +1401,11 @@ const treatRejectedIssuance = () =>
  */
 const isolateInterleavedRequests = () =>
     Effect.gen(
-        /** Use real central logging/tracing rather than invoking transport helpers directly. */ function* () {
-            // Distinct subjects and sessions make any cross-request pair substitution observable after interleaving.
+        /**
+         * Use real central logging/tracing rather than invoking transport helpers directly.
+         *
+         * Distinct subjects and sessions make any cross-request pair substitution observable after interleaving.
+         */ function* () {
             const outputs = [collector(), collector()];
             const left = yield* issue.pipe(Effect.provide(fixture));
             const second = fixtureCorrelationLayer(
@@ -1335,11 +1437,17 @@ const isolateInterleavedRequests = () =>
                 theirs: Deferred.Deferred<void>
             ) =>
                 Effect.gen(
-                    /** Log an error and close a child span before draining this request's worker. */ function* () {
-                        // Closing the child before flush includes its span summary alongside the queued error log.
+                    /**
+                     * Log an error and close a child span before draining this request's worker.
+                     *
+                     * Closing the child before flush includes its span summary alongside the queued error log.
+                     */ function* () {
                         yield* Effect.gen(
-                            /** Interleave both request fibers before diagnostic collection. */ function* () {
-                                // Each request waits for the other to enter, ruling out a merely sequential isolation pass.
+                            /**
+                             * Interleave both request fibers before diagnostic collection.
+                             *
+                             * Each request waits for the other to enter, ruling out a merely sequential isolation pass.
+                             */ function* () {
                                 yield* Deferred.succeed(mine, undefined);
                                 yield* Deferred.await(theirs);
                                 yield* Effect.logError('request.failed').pipe(
@@ -1403,8 +1511,11 @@ const isolateInterleavedRequests = () =>
 
 describe(
     'fixture-only pseudonymous correlation',
-    /** Exercise public issuer, request lease and optional refresh contracts. */ () => {
-        // The untouched adapter follows the same pair/lease matrix, ruling out an always-denied corruption control.
+    /**
+     * Exercise public issuer, request lease and optional refresh contracts.
+     *
+     * The untouched adapter follows the same pair/lease matrix, ruling out an always-denied corruption control.
+     */ () => {
         for (const adapter of ['control', 'authority', 'provider'] as const) {
             for (const mutation of ['pair', 'lease'] as const) {
                 it.effect(

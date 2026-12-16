@@ -45,7 +45,9 @@ const identity: CorrelationIdentity = {
     session: Redacted.make('canonical-session'),
     expiresAt: 2 * correlationEpochMs,
 };
-// Public vector bytes, not a deployment root; Python hashlib/hmac RFC 5869 expansion independently supplied the oracle.
+/**
+ * Public vector bytes, not a deployment root; Python hashlib/hmac RFC 5869 expansion independently supplied the oracle.
+ */
 const vector = '000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f';
 /**
  * Install explicit deployment settings without inheriting the orb's secret environment.
@@ -76,8 +78,12 @@ const scope = {
  */
 const requireLiveConsentOnEveryUse = () =>
     Effect.gen(
-        /** Change one authoritative input at a time and preserve the same already-issued request token. */ function* () {
-            // Retain issued handles while changing policy to catch cached grants and expiry crossed during an awaited store read.
+        /**
+         * Change one authoritative input at a time and preserve the same already-issued request token.
+         *
+         * Retain issued handles while changing policy to catch cached grants and expiry crossed during an awaited store
+         * read.
+         */ function* () {
             const state = yield* Ref.make({
                 grant: true,
                 expiresAt: identity.expiresAt,
@@ -114,8 +120,12 @@ const requireLiveConsentOnEveryUse = () =>
                  */
                 get: () =>
                     Effect.gen(
-                        /** A grant read is fresh, explicit and never synthesized for an absent consent row. */ function* () {
-                            // Advance time after capturing state to model a valid read that returns only after session expiry.
+                        /**
+                         * A grant read is fresh, explicit and never synthesized for an absent consent row.
+                         *
+                         * Advance time after capturing state to model a valid read that returns only after session
+                         * expiry.
+                         */ function* () {
                             const value = yield* Ref.get(state);
                             if (value.suspend) yield* TestClock.adjust(identity.expiresAt);
                             return value.grant ? { version: 0, expiresAt: 3 * correlationEpochMs } : undefined;
@@ -198,8 +208,12 @@ describe(
              */
             () =>
                 Effect.gen(
-                    /** A stable root yields stable runner output only for the same exact current scope. */ function* () {
-                        // A fixed independent vector catches shared derivation bugs; one-dimension changes test separation and epoch rollover.
+                    /**
+                     * A stable root yields stable runner output only for the same exact current scope.
+                     *
+                     * A fixed independent vector catches shared derivation bugs; one-dimension changes test separation
+                     * and epoch rollover.
+                     */ function* () {
                         const a = yield* rootCorrelationKeys;
                         const b = yield* rootCorrelationKeys;
                         const expected = 'db601d61517e8bf69c2b0e5ed74ecf5c66534c2899148c55ed006277965962ed';
@@ -240,8 +254,12 @@ describe(
              */
             () =>
                 Effect.gen(
-                    /** Malformed material must not silently produce a weaker or empty HMAC key. */ function* () {
-                        // Inspect safe failure text as well as denial so malformed root material cannot leak through decoder diagnostics.
+                    /**
+                     * Malformed material must not silently produce a weaker or empty HMAC key.
+                     *
+                     * Inspect safe failure text as well as denial so malformed root material cannot leak through
+                     * decoder diagnostics.
+                     */ function* () {
                         for (const root of ['', '0'.repeat(63), 'g'.repeat(64), 'x-secret-canary']) {
                             const failure = yield* Effect.flip(
                                 rootCorrelationKeys.pipe(Effect.withConfigProvider(config('staging', root)))
@@ -272,8 +290,12 @@ describe(
              */
             () =>
                 Effect.gen(
-                    /** No permissive input can install the real issuer under a production environment. */ function* () {
-                        // Supply valid root and consent controls so production policy, not missing prerequisites, explains construction failure.
+                    /**
+                     * No permissive input can install the real issuer under a production environment.
+                     *
+                     * Supply valid root and consent controls so production policy, not missing prerequisites, explains
+                     * construction failure.
+                     */ function* () {
                         const keys = yield* rootCorrelationKeys;
                         const result = yield* Effect.exit(
                             Effect.scoped(

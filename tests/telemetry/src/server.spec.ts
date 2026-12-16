@@ -72,12 +72,13 @@ const Journal = Schema.parseJson(
 /**
  * Reject the entire untrusted journal before it can contribute text to assertion messages.
  *
+ * Validate size before parsing: neither malformed text nor a forged phase can become CI output.
+ *
  * @param input - Raw journal text read from the child descriptor, or nothing when it was not captured.
  * @returns A closed state, with the decoded phases only when the whole journal is valid.
  */
 const journalSummary = (input: string | null | undefined) => {
     if (typeof input !== 'string' || input.length === 0) return { state: 'absent' };
-    // Validate size before parsing: neither malformed text nor a forged phase can become CI output.
     if (Buffer.byteLength(input) > 4096) return { state: 'oversized' };
     const decoded = Schema.decodeUnknownOption(Journal)(`[${input.trimEnd().split('\n').join(',')}]`);
     return Option.isSome(decoded) ? { state: 'captured', phases: decoded.value } : { state: 'invalid' };
@@ -86,11 +87,12 @@ const journalSummary = (input: string | null | undefined) => {
 /**
  * Describe child termination without retaining configuration values, raw errors or arbitrary process output.
  *
+ * Keep only closed diagnostic event names: even an unexpected secret format must never reach CI logs.
+ *
  * @param result - Finished child process result.
  * @returns A JSON summary of timing, exit status, a recognized error code, bounded output summaries and the journal state.
  */
 const launchFailureContext = (result: LaunchResult): string => {
-    // Keep only closed diagnostic event names: even an unexpected secret format must never reach CI logs.
     /**
      * Bound each output summary to its length and eight recognized diagnostic events, excluding all other text.
      *
@@ -125,8 +127,12 @@ describe(
     /** Reject diagnostic data independently of bootstrap success or failure. */ () => {
         it(
             'accepts only closed phases and integer timestamps',
-            /** Preserve safe timing while excluding arbitrary child data. */ () => {
-                // One valid journal anchors the rejection matrix; invalid data must collapse to a closed state, not echo input.
+            /**
+             * Preserve safe timing while excluding arbitrary child data.
+             *
+             * One valid journal anchors the rejection matrix; invalid data must collapse to a closed state, not echo
+             * input.
+             */ () => {
                 expect(journalSummary('["child-start",100]\n["root-exit:failure",251]\n')).toEqual({
                     state: 'captured',
                     phases: [
@@ -153,7 +159,11 @@ describe(
         );
         it(
             'reports termination and timing without raw errors or output',
-            /** Assertion context retains closed evidence even when every raw channel contains a canary. */ () => {
+            /**
+             * Assertion context retains closed evidence even when every raw channel contains a canary.
+             *
+             * Error messages and process text must never be serialized alongside safe phase timing.
+             */ () => {
                 const stdout = 'SECRET_STDOUT bootstrap.failure '.repeat(20);
                 const stderr = 'SECRET_STDERR';
                 const result: LaunchResult = {
@@ -167,7 +177,6 @@ describe(
                     spawnedAtMs: 100,
                     elapsedMs: 10000,
                 };
-                // Error messages and process text must never be serialized alongside safe phase timing.
                 const context = launchFailureContext(result);
                 expect(context).toContain('"spawnedAtMs":100');
                 expect(context).toContain('"elapsedMs":10000');
@@ -188,7 +197,11 @@ describe(
  */
 const flushFileLayerBeforeExit = () =>
     Effect.gen(
-        /** Read persisted diagnostics after process exit to verify draining and lock-file cleanup. */ function* () {
+        /**
+         * Read persisted diagnostics after process exit to verify draining and lock-file cleanup.
+         *
+         * Validate persisted records independently of the console projection before comparing their rendered forms.
+         */ function* () {
             const fs = yield* FileSystem.FileSystem;
             const directory = yield* fs.makeTempDirectoryScoped();
             const result = yield* launch({ telemetryFile_directory: directory });
@@ -199,7 +212,6 @@ const flushFileLayerBeforeExit = () =>
             expect(files).toHaveLength(1);
             expect(files[0]).toMatch(/^\d{4}-\d{2}-\d{2}\.000000\.jsonl$/);
             const text = yield* fs.readFileString(`${directory}/${files[0]}`);
-            // Validate persisted records independently of the console projection before comparing their rendered forms.
             const records = yield* Effect.forEach(
                 text.trimEnd().split('\n'),
                 /**
@@ -280,8 +292,14 @@ const flushFileLayerBeforeExit = () =>
 
 describe(
     'real diagnostic server telemetry composition',
-    /** Cover real process exit and scoped sinks independently of in-process service checks. @agent-optimization reviewed=2026-11-20; result=best-found; evidence=docs/core-qualification/telemetry-timeouts.md#function-optimization-review */ () => {
-        // Child launches use isolated configuration so these checks exercise bootstrap and finalization, not host credentials.
+    /**
+     * Cover real process exit and scoped sinks independently of in-process service checks. @agent-optimization
+     * reviewed=2026-11-20; result=best-found;
+     * evidence=docs/core-qualification/telemetry-timeouts.md#function-optimization-review
+     *
+     * Child launches use isolated configuration so these checks exercise bootstrap and finalization, not host
+     * credentials.
+     */ () => {
         it.effect(
             'preserves the production fail-closed audit service with telemetry enabled or opted out',
             /**
@@ -291,13 +309,22 @@ describe(
              */
             () =>
                 Effect.gen(
-                    /** Require AuditUnavailable under both telemetry settings without installing a permissive audit stub. */ function* () {
-                        // Telemetry is optional; mandatory audit denial must survive either configuration.
+                    /**
+                     * Require AuditUnavailable under both telemetry settings without installing a permissive audit
+                     * stub.
+                     *
+                     * Telemetry is optional; mandatory audit denial must survive either configuration.
+                     */ function* () {
                         for (const enabled of [true, false]) {
                             const result = yield* Effect.gen(
-                                /** Observe the audit failure as an Exit so telemetry cannot hide it behind successful startup. */ function* () {
+                                /**
+                                 * Observe the audit failure as an Exit so telemetry cannot hide it behind successful
+                                 * startup.
+                                 *
+                                 * Capture denial inside the telemetry setting's scope rather than after its services
+                                 * are disposed.
+                                 */ function* () {
                                     const audit = yield* Audit;
-                                    // Capture denial inside the telemetry setting's scope rather than after its services are disposed.
                                     return yield* Effect.exit(audit.ready('platform.status'));
                                 }
                             ).pipe(
@@ -343,8 +370,12 @@ describe(
              */
             () =>
                 Effect.gen(
-                    /** Require one correlated startup trace and registration diagnostics, never a readiness claim. */ function* () {
-                        // Observe the real child to distinguish diagnostic registration from a claim that the platform is ready.
+                    /**
+                     * Require one correlated startup trace and registration diagnostics, never a readiness claim.
+                     *
+                     * Observe the real child to distinguish diagnostic registration from a claim that the platform is
+                     * ready.
+                     */ function* () {
                         const result = yield* launch();
                         expect(result.error, launchFailureContext(result)).toBeUndefined();
                         expect(launchFailureContext(result)).toContain('"state":"captured"');
@@ -390,8 +421,11 @@ describe(
              */
             () =>
                 Effect.gen(
-                    /** Require sanitized failure and startup-span output without configuration or raw Effect errors. */ function* () {
-                        // The escaped newline probes private-data leakage and line injection through decoded diagnostics.
+                    /**
+                     * Require sanitized failure and startup-span output without configuration or raw Effect errors.
+                     *
+                     * The escaped newline probes private-data leakage and line injection through decoded diagnostics.
+                     */ function* () {
                         const result = yield* launch({
                             EVENTIVA_CLUSTER_PROFILE: '{"edition":"SECRET_PROFILE_CANARY\\nFORGED"}',
                         });
@@ -418,8 +452,12 @@ describe(
              */
             () =>
                 Effect.gen(
-                    /** Require a bootstrap failure record rather than leaking the invalid capacity or parsing failure. */ function* () {
-                        // Fail the main telemetry layer itself; fallback diagnostics cannot depend on its Config acquisition.
+                    /**
+                     * Require a bootstrap failure record rather than leaking the invalid capacity or parsing failure.
+                     *
+                     * Fail the main telemetry layer itself; fallback diagnostics cannot depend on its Config
+                     * acquisition.
+                     */ function* () {
                         const result = yield* launch({ telemetry_capacity: 'SECRET_CAPACITY_CANARY' });
                         expect(result.error, launchFailureContext(result)).toBeUndefined();
                         expect(result.status).toBe(1);
@@ -441,8 +479,12 @@ describe(
              */
             () =>
                 Effect.gen(
-                    /** Require sanitized fallback output when the configured main sink cannot acquire. */ function* () {
-                        // A relative path fails sink acquisition, exercising a different fallback boundary from invalid Config.
+                    /**
+                     * Require sanitized fallback output when the configured main sink cannot acquire.
+                     *
+                     * A relative path fails sink acquisition, exercising a different fallback boundary from invalid
+                     * Config.
+                     */ function* () {
                         const result = yield* launch({ telemetryFile_directory: 'SECRET_RELATIVE_PATH_CANARY' });
                         expect(result.error, launchFailureContext(result)).toBeUndefined();
                         expect(result.status).toBe(1);
@@ -464,8 +506,12 @@ describe(
              */
             () =>
                 Effect.gen(
-                    /** Require silence for successful opt-out but one sanitized bootstrap record when startup fails. */ function* () {
-                        // The successful control proves opt-out is applied; only mandatory failure reporting must survive it.
+                    /**
+                     * Require silence for successful opt-out but one sanitized bootstrap record when startup fails.
+                     *
+                     * The successful control proves opt-out is applied; only mandatory failure reporting must survive
+                     * it.
+                     */ function* () {
                         const disabled = yield* launch({ telemetry_enabled: 'false' });
                         expect(disabled.error, launchFailureContext(disabled)).toBeUndefined();
                         expect(disabled.status).toBe(0);

@@ -67,8 +67,13 @@ const readTelemetryFile = (fs: FileSystem.FileSystem, path: string) =>
 
 describe(
     'Core failed bootstrap qualification',
-    /** Fill the partial-acquisition and rendered-Cause gaps left by existing bootstrap tests. @agent-optimization reviewed=2026-11-20; result=best-found; evidence=docs/core-qualification/telemetry-timeouts.md#function-optimization-review */ () => {
-        // One declared slot per real process preserves every failure/reacquisition pair under the original aggregate limit.
+    /**
+     * Fill the partial-acquisition and rendered-Cause gaps left by existing bootstrap tests. @agent-optimization
+     * reviewed=2026-11-20; result=best-found;
+     * evidence=docs/core-qualification/telemetry-timeouts.md#function-optimization-review
+     *
+     * One declared slot per real process preserves every failure/reacquisition pair under the original aggregate limit.
+     */ () => {
         childTest(
             'releases an acquired local sink after invalid Config or Schema and registers only on a later valid launch',
             [2300, 2300, 2300, 2300, 2300, 2300, 2300, 2300, 2300, 2300],
@@ -79,9 +84,13 @@ describe(
              */
             () =>
                 Effect.gen(
-                    /** Exercise the actual main composition rather than a test-only imitation of bootstrap ordering. */ function* () {
+                    /**
+                     * Exercise the actual main composition rather than a test-only imitation of bootstrap ordering.
+                     *
+                     * Each failure owns a fresh directory; a later successful child must genuinely reacquire the same
+                     * sink.
+                     */ function* () {
                         const fs = yield* FileSystem.FileSystem;
-                        // Each failure owns a fresh directory; a later successful child must genuinely reacquire the same sink.
                         for (const invalid of [
                             { telemetry_capacity: 'CORE_SECRET_CONFIG_913' },
                             { EVENTIVA_CLUSTER_PROFILE: 'CORE_SECRET_JSON_927' },
@@ -151,7 +160,12 @@ describe(
              */
             () =>
                 Effect.gen(
-                    /** Use a local sink so Config rejection cannot be confused with exporter failure. */ function* () {
+                    /**
+                     * Use a local sink so Config rejection cannot be confused with exporter failure.
+                     *
+                     * A successful use proves the typed error is caused by invalid Config, not an unavailable
+                     * dependency.
+                     */ function* () {
                         const sink = Layer.succeed(TelemetrySink, {
                             /**
                              * Accept schema-projected records without IO or external ingestion.
@@ -162,7 +176,6 @@ describe(
                             flush: Effect.void,
                         });
                         const live = telemetryLayer({ messages: {}, attributes: {} }).pipe(Layer.provide(sink));
-                        // A successful use proves the typed error is caused by invalid Config, not an unavailable dependency.
                         const valid = yield* Effect.void.pipe(
                             Effect.provide(live),
                             Effect.withConfigProvider(ConfigProvider.fromMap(new Map())),

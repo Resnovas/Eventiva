@@ -83,8 +83,11 @@ const policy: TelemetryPolicy = {
  */
 const config = (capacity = 256, enabled = true, timeoutMs = 1000) => Config.succeed({ enabled, capacity, timeoutMs });
 const collector = Effect.gen(
-    /** Capture exported records in emission order for privacy and correlation assertions. */ function* () {
-        // Keep observations in a Ref outside the exporter scope so final drain remains visible after disposal.
+    /**
+     * Capture exported records in emission order for privacy and correlation assertions.
+     *
+     * Keep observations in a Ref outside the exporter scope so final drain remains visible after disposal.
+     */ function* () {
         const records = yield* Ref.make<ReadonlyArray<TelemetryRecord>>([]);
         const sink = Layer.succeed(TelemetrySink, {
             /**
@@ -146,12 +149,18 @@ class CanaryFailure extends Data.TaggedError('CanaryFailure')<{ readonly payload
  */
 const correlateActionResourceObserver = () =>
     Effect.gen(
-        /** Verify logs and spans share trace ancestry across the asynchronous handoff. */ function* () {
-            // Capture outside the provided telemetry scope so assertions include its final module-span drain.
+        /**
+         * Verify logs and spans share trace ancestry across the asynchronous handoff.
+         *
+         * Capture outside the provided telemetry scope so assertions include its final module-span drain.
+         */ function* () {
             const capture = yield* collector;
             yield* Effect.gen(
-                /** Emit resource and observer descendants under one module span. */ function* () {
-                    // Explicitly join the observer before flush; otherwise missing ancestry could be an unfinished child.
+                /**
+                 * Emit resource and observer descendants under one module span.
+                 *
+                 * Explicitly join the observer before flush; otherwise missing ancestry could be an unfinished child.
+                 */ function* () {
                     yield* Effect.logInfo('app.ready').pipe(
                         Effect.withSpan('resource.write'),
                         Effect.withSpan('action.run')
@@ -265,13 +274,19 @@ const correlateActionResourceObserver = () =>
  */
 const redactRawValues = () =>
     Effect.gen(
-        /** Verify projection excludes payloads while preserving only profile-allowlisted metadata. */ function* () {
-            // Reuse one canary across logs, errors, causes and spans so any serialization route exposes the leak.
+        /**
+         * Verify projection excludes payloads while preserving only profile-allowlisted metadata.
+         *
+         * Reuse one canary across logs, errors, causes and spans so any serialization route exposes the leak.
+         */ function* () {
             const capture = yield* collector;
             const canary = 'SECRET_CANARY_4739';
             yield* Effect.gen(
-                /** Exercise raw logging, profile annotations and failed-span redaction in one exporter scope. */ function* () {
-                    // Unknown raw messages must redact independently of profile-approved catalog entries.
+                /**
+                 * Exercise raw logging, profile annotations and failed-span redaction in one exporter scope.
+                 *
+                 * Unknown raw messages must redact independently of profile-approved catalog entries.
+                 */ function* () {
                     yield* Effect.logInfo(canary, new Error(canary), Redacted.make(canary), {
                         payload: canary,
                     });
@@ -291,8 +306,11 @@ const redactRawValues = () =>
                         );
                     }
                     yield* Effect.gen(
-                        /** Place private values in span annotations, events and a typed failure. */ function* () {
-                            // Span events and failure causes are separate leak routes from ordinary span attributes.
+                        /**
+                         * Place private values in span annotations, events and a typed failure.
+                         *
+                         * Span events and failure causes are separate leak routes from ordinary span attributes.
+                         */ function* () {
                             yield* Effect.annotateCurrentSpan('secret', canary);
                             const span = yield* Effect.currentSpan;
                             span.event(canary, 0n, { payload: canary });
@@ -382,8 +400,11 @@ const redactRawValues = () =>
  */
 const withholdOpaqueContext = () =>
     Effect.gen(
-        /** Verify ambient tracing receives only sanitized context and external parent identity. */ function* () {
-            // Inspect tracer arguments directly because exporter redaction alone would miss an ambient-context leak.
+        /**
+         * Verify ambient tracing receives only sanitized context and external parent identity.
+         *
+         * Inspect tracer arguments directly because exporter redaction alone would miss an ambient-context leak.
+         */ function* () {
             /** Mark an opaque service value that must never reach the ambient tracer. */
             class Secret extends Context.Tag('test/TelemetrySecret')<Secret, string>() {}
             const capture = yield* collector;
@@ -402,6 +423,8 @@ const withholdOpaqueContext = () =>
                 /**
                  * Inspect sanitized tracer inputs before delegating native span construction.
                  *
+                 * Check before native delegation: later exporter redaction cannot undo an ambient tracer's access.
+                 *
                  * @param args - The native span arguments in order: operation name, optional parent span,
                  * supplied context, links to other spans (expected to be empty here), start time in nanoseconds,
                  * span kind and remaining span options.
@@ -409,7 +432,6 @@ const withholdOpaqueContext = () =>
                  */
                 span: (...args: Parameters<Tracer.Tracer['span']>) => {
                     const [name, parent, supplied, links] = args;
-                    // Check before native delegation: later exporter redaction cannot undo an ambient tracer's access.
                     calls++;
                     expect(Option.isNone(Context.getOption(supplied, Secret))).toBe(true);
                     expect(links).toEqual([]);
@@ -447,15 +469,21 @@ const withholdOpaqueContext = () =>
  */
 const retainSafeSpanMetadata = () =>
     Effect.gen(
-        /** Verify safe ancestry, deterministic duration and fail-closed invalid profiles. */ function* () {
-            // Synchronize before advancing virtual time so the action's duration includes exactly the intended sleep.
+        /**
+         * Verify safe ancestry, deterministic duration and fail-closed invalid profiles.
+         *
+         * Synchronize before advancing virtual time so the action's duration includes exactly the intended sleep.
+         */ function* () {
             const capture = yield* collector;
             const rootTrace = '1234567890abcdef1234567890abcdef';
             const external = Tracer.externalSpan({ traceId: rootTrace, spanId: '1234567890abcdef' });
             const started = yield* Deferred.make<void>();
             const fiber = yield* Effect.gen(
-                /** Emit one child per profile, then hold the parent open for a measured interval. */ function* () {
-                    // Signal only after all profile variants emit, giving TestClock a deterministic duration boundary.
+                /**
+                 * Emit one child per profile, then hold the parent open for a measured interval.
+                 *
+                 * Signal only after all profile variants emit, giving TestClock a deterministic duration boundary.
+                 */ function* () {
                     for (const profile of ['baseline', 'sensitive', 'restricted', 'vault', 'invalid']) {
                         yield* Effect.logInfo('app.ready').pipe(
                             Effect.annotateLogs({
@@ -547,8 +575,11 @@ const retainSafeSpanMetadata = () =>
  */
 const preserveTrustedMultilineBytes = () =>
     Effect.gen(
-        /** Verify byte-preserving trusted text and private acquisition failures. */ function* () {
-            // Trusted newlines must survive formatting while terminal controls and oversized catalogs fail before use.
+        /**
+         * Verify byte-preserving trusted text and private acquisition failures.
+         *
+         * Trusted newlines must survive formatting while terminal controls and oversized catalogs fail before use.
+         */ function* () {
             const capture = yield* collector;
             yield* Effect.gen(
                 /** Export the trusted banner before comparing stored and rendered bytes. */ function* () {
@@ -592,8 +623,11 @@ const preserveTrustedMultilineBytes = () =>
  */
 const boundConcurrentProducers = () =>
     Effect.gen(
-        /** Verify producers complete with bounded acceptance and counted drops. */ function* () {
-            // A barrier-held sink makes queue saturation deterministic without timing producer latency.
+        /**
+         * Verify producers complete with bounded acceptance and counted drops.
+         *
+         * A barrier-held sink makes queue saturation deterministic without timing producer latency.
+         */ function* () {
             const started = yield* Deferred.make<void>();
             const release = yield* Deferred.make<void>();
             const sink = Layer.succeed(TelemetrySink, {
@@ -606,8 +640,11 @@ const boundConcurrentProducers = () =>
                 flush: Effect.void,
             });
             yield* Effect.gen(
-                /** Separate the worker-held record from the three queue slots before concurrent saturation. */ function* () {
-                    // Waiting for worker entry makes accepted=4 deterministic: one in flight plus three queued.
+                /**
+                 * Separate the worker-held record from the three queue slots before concurrent saturation.
+                 *
+                 * Waiting for worker entry makes accepted=4 deterministic: one in flight plus three queued.
+                 */ function* () {
                     yield* Effect.logInfo('app.ready');
                     yield* Deferred.await(started);
                     yield* Effect.forEach(
@@ -640,8 +677,11 @@ const boundConcurrentProducers = () =>
  */
 const reportSinkErrors = () =>
     Effect.gen(
-        /** Verify failed drain diagnostics are bounded and do not fail the logging producer. */ function* () {
-            // Typed failure and defect must share the same containment boundary, not merely the same sanitized text.
+        /**
+         * Verify failed drain diagnostics are bounded and do not fail the logging producer.
+         *
+         * Typed failure and defect must share the same containment boundary, not merely the same sanitized text.
+         */ function* () {
             for (const failure of [
                 Effect.fail(new TelemetrySinkFailure({ reason: 'unavailable' })),
                 Effect.die(new Error('SECRET_DEFECT')),
@@ -656,8 +696,12 @@ const reportSinkErrors = () =>
                     flush: Effect.void,
                 });
                 yield* Effect.gen(
-                    /** Observe explicit drain failure separately from successful business logging. */ function* () {
-                        // Only explicit control.flush is expected to fail; the producer must remain usable despite exporter faults.
+                    /**
+                     * Observe explicit drain failure separately from successful business logging.
+                     *
+                     * Only explicit control.flush is expected to fail; the producer must remain usable despite exporter
+                     * faults.
+                     */ function* () {
                         yield* Effect.logInfo('app.ready');
                         const control = yield* TelemetryControl;
                         const flush = yield* Effect.exit(control.flush);
@@ -677,8 +721,11 @@ const reportSinkErrors = () =>
  */
 const interruptStalledExporter = () =>
     Effect.gen(
-        /** Verify bounded shutdown interrupts writes and retains failed-drain health. */ function* () {
-            // Keep control outside the scope so shutdown health can be inspected after its worker is finalized.
+        /**
+         * Verify bounded shutdown interrupts writes and retains failed-drain health.
+         *
+         * Keep control outside the scope so shutdown health can be inspected after its worker is finalized.
+         */ function* () {
             const interrupted = yield* Ref.make(false);
             let saved: Context.Tag.Service<typeof TelemetryControl> | undefined;
             const sink = Layer.succeed(TelemetrySink, {
@@ -723,8 +770,11 @@ const interruptStalledExporter = () =>
  */
 const releaseWorkerOnInterruption = () =>
     Effect.gen(
-        /** Verify scope interruption drains its accepted record before returning. */ function* () {
-            // The barrier proves the record was submitted before cancellation rather than racing logger acquisition.
+        /**
+         * Verify scope interruption drains its accepted record before returning.
+         *
+         * The barrier proves the record was submitted before cancellation rather than racing logger acquisition.
+         */ function* () {
             const capture = yield* collector;
             const started = yield* Deferred.make<void>();
             const fiber = yield* Effect.logInfo('app.ready').pipe(
@@ -756,8 +806,11 @@ const releaseWorkerOnInterruption = () =>
  */
 const avoidDuplicateRecords = () =>
     Effect.gen(
-        /** Verify layer memoization and logger restoration avoid duplicate export. */ function* () {
-            // Merge the identical layer instance, then nest and reacquire it to cover distinct ownership patterns.
+        /**
+         * Verify layer memoization and logger restoration avoid duplicate export.
+         *
+         * Merge the identical layer instance, then nest and reacquire it to cover distinct ownership patterns.
+         */ function* () {
             const capture = yield* collector;
             const live = telemetryLayer(policy).pipe(Layer.provide(capture.sink));
             yield* Effect.logInfo('app.ready').pipe(Effect.provide(Layer.merge(live, live)));
@@ -785,8 +838,11 @@ const avoidDuplicateRecords = () =>
  */
 const surviveBootstrapFailure = () =>
     Effect.gen(
-        /** Verify startup failures remain visible without leaking configuration names or readiness signals. */ function* () {
-            // Install bootstrap independently of the failing acquisition so its logger survives main-layer failure.
+        /**
+         * Verify startup failures remain visible without leaking configuration names or readiness signals.
+         *
+         * Install bootstrap independently of the failing acquisition so its logger survives main-layer failure.
+         */ function* () {
             const capture = yield* collector;
             const acquisitions: ReadonlyArray<Effect.Effect<void, TelemetrySinkFailure>> = [
                 Config.string('MISSING_SECRET').pipe(
@@ -842,8 +898,12 @@ const surviveBootstrapFailure = () =>
  */
 const installConsoleOnlyBootstrap = () =>
     Effect.gen(
-        /** Verify an independent console bootstrap reports acquisition failure. */ function* () {
-            // Bootstrap must be outside file-layer acquisition because the file logger cannot report its own missing Config.
+        /**
+         * Verify an independent console bootstrap reports acquisition failure.
+         *
+         * Bootstrap must be outside file-layer acquisition because the file logger cannot report its own missing
+         * Config.
+         */ function* () {
             const output = yield* Ref.make<ReadonlyArray<string>>([]);
             const bootstrap = bootstrapTelemetryLayer().pipe(
                 Layer.provide(
@@ -900,8 +960,11 @@ const installConsoleOnlyBootstrap = () =>
  */
 const rejectInvalidLimits = () =>
     Effect.gen(
-        /** Verify invalid configuration fails acquisition without exporting records. */ function* () {
-            // Keep a valid sink available; an unrelated sink failure must not masquerade as limit validation.
+        /**
+         * Verify invalid configuration fails acquisition without exporting records.
+         *
+         * Keep a valid sink available; an unrelated sink failure must not masquerade as limit validation.
+         */ function* () {
             const capture = yield* collector;
             for (const invalid of [config(0), config(4097), config(1, true, 0), config(1, true, 10001), config(1.5)]) {
                 const result = yield* Effect.void.pipe(
@@ -921,8 +984,11 @@ const rejectInvalidLimits = () =>
  */
 const keepMandatoryAudit = () =>
     Effect.gen(
-        /** Verify observability opt-out cannot make failing mandatory audit succeed. */ function* () {
-            // Audit is a separate required service; test its failure under both telemetry enablement modes.
+        /**
+         * Verify observability opt-out cannot make failing mandatory audit succeed.
+         *
+         * Audit is a separate required service; test its failure under both telemetry enablement modes.
+         */ function* () {
             /** Represent mandatory persistence independently of optional telemetry export. */
             class MandatoryAudit extends Context.Tag('test/MandatoryAudit')<
                 MandatoryAudit,
@@ -1016,15 +1082,21 @@ describe(
  */
 const rotateAtUtcMidnight = () =>
     Effect.gen(
-        /** Verify bounded private JSONL files, retention cleanup and directory-lock release. */ function* () {
-            // Cross UTC midnight by one millisecond before size pressure, isolating date rotation from volume rotation.
+        /**
+         * Verify bounded private JSONL files, retention cleanup and directory-lock release.
+         *
+         * Cross UTC midnight by one millisecond before size pressure, isolating date rotation from volume rotation.
+         */ function* () {
             const fs = yield* FileSystem.FileSystem;
             const directory = yield* fs.makeTempDirectoryScoped();
             const output = yield* Ref.make<ReadonlyArray<string>>([]);
             yield* TestClock.setTime(new Date('2026-11-15T23:59:59.999Z'));
             yield* Effect.gen(
-                /** Inspect rotation while the logger owns its directory and apply retention before shutdown. */ function* () {
-                    // Concurrent writes must retain complete decodable records within both count and byte bounds.
+                /**
+                 * Inspect rotation while the logger owns its directory and apply retention before shutdown.
+                 *
+                 * Concurrent writes must retain complete decodable records within both count and byte bounds.
+                 */ function* () {
                     const sink = yield* TelemetrySink;
                     yield* sink.write(record);
                     yield* TestClock.adjust('1 millis');
@@ -1126,14 +1198,21 @@ const rotateAtUtcMidnight = () =>
  */
 const preserveConsoleOnDiskOutage = () =>
     Effect.gen(
-        /** Verify console continuity and private file-layer failures under separate disk hazards. */ function* () {
-            // Replace only the active log file with a directory so the next write fails after logger acquisition succeeds.
+        /**
+         * Verify console continuity and private file-layer failures under separate disk hazards.
+         *
+         * Replace only the active log file with a directory so the next write fails after logger acquisition succeeds.
+         */ function* () {
             const fs = yield* FileSystem.FileSystem;
             const directory = yield* fs.makeTempDirectoryScoped();
             const output = yield* Ref.make<ReadonlyArray<string>>([]);
             yield* Effect.gen(
-                /** Compare rejected disk writes with independently captured console attempts. */ function* () {
-                    // Force a path-type collision after one successful write, keeping acquisition and runtime outage failures distinct.
+                /**
+                 * Compare rejected disk writes with independently captured console attempts.
+                 *
+                 * Force a path-type collision after one successful write, keeping acquisition and runtime outage
+                 * failures distinct.
+                 */ function* () {
                     const sink = yield* TelemetrySink;
                     expect(Exit.isFailure(yield* Effect.exit(sink.write({ ...record, text: 'X'.repeat(2000) })))).toBe(
                         true
@@ -1195,8 +1274,11 @@ const preserveConsoleOnDiskOutage = () =>
  */
 const rejectSecondDirectoryOwner = () =>
     Effect.gen(
-        /** Verify exclusive directory ownership is released for later reacquisition. */ function* () {
-            // Separate layer instances prevent memoization from masking a real second-owner acquisition.
+        /**
+         * Verify exclusive directory ownership is released for later reacquisition.
+         *
+         * Separate layer instances prevent memoization from masking a real second-owner acquisition.
+         */ function* () {
             const fs = yield* FileSystem.FileSystem;
             const directory = yield* fs.makeTempDirectoryScoped();
             const first = serverLoggerLayer(
@@ -1218,8 +1300,11 @@ const rejectSecondDirectoryOwner = () =>
                 () => Effect.void
             );
             yield* Effect.gen(
-                /** Attempt competing acquisition while the first owner remains usable. */ function* () {
-                    // A failed competitor must neither steal nor release the first scope's directory ownership.
+                /**
+                 * Attempt competing acquisition while the first owner remains usable.
+                 *
+                 * A failed competitor must neither steal nor release the first scope's directory ownership.
+                 */ function* () {
                     const result = yield* Effect.void.pipe(Effect.provide(second), Effect.exit);
                     expect(Exit.isFailure(result)).toBe(true);
                     yield* (yield* TelemetrySink).write(record);
@@ -1251,8 +1336,12 @@ const rejectSecondDirectoryOwner = () =>
  */
 const useRedactedPathConfig = () =>
     Effect.gen(
-        /** Verify configuration values and failures remain private under JSON, string and inspection rendering. */ function* () {
-            // Check both failed acquisition and successful Config decoding because either diagnostic path can reveal secrets.
+        /**
+         * Verify configuration values and failures remain private under JSON, string and inspection rendering.
+         *
+         * Check both failed acquisition and successful Config decoding because either diagnostic path can reveal
+         * secrets.
+         */ function* () {
             const provider = ConfigProvider.fromMap(
                 new Map([
                     ['telemetryFile.directory', '/SECRET_PATH'],
@@ -1285,16 +1374,23 @@ const useRedactedPathConfig = () =>
  */
 const decodeInvalidExporterRecords = () =>
     Effect.gen(
-        /** Verify local sink failures preserve unsafe existing files rather than silently truncating them. */ function* () {
-            // Seed restart state explicitly to distinguish retention cleanup from oversized-file and sequence-exhaustion rejection.
+        /**
+         * Verify local sink failures preserve unsafe existing files rather than silently truncating them.
+         *
+         * Seed restart state explicitly to distinguish retention cleanup from oversized-file and sequence-exhaustion
+         * rejection.
+         */ function* () {
             const fs = yield* FileSystem.FileSystem;
             const directory = yield* fs.makeTempDirectoryScoped();
             yield* fs.writeFileString(`${directory}/1970-01-01.000000.jsonl`, 'old', { mode: 0o600 });
             yield* TestClock.setTime(new Date('2026-11-15T12:00:00Z'));
             const live = serverLoggerLayer(Config.succeed(fileOptions(directory)));
             yield* Effect.gen(
-                /** Check invalid record rejection and startup retention before a valid disk write. */ function* () {
-                    // Retention is an acquisition duty; it must not depend on the first record passing validation.
+                /**
+                 * Check invalid record rejection and startup retention before a valid disk write.
+                 *
+                 * Retention is an acquisition duty; it must not depend on the first record passing validation.
+                 */ function* () {
                     const sink = yield* TelemetrySink;
                     expect(Exit.isFailure(yield* Effect.exit(sink.write({ ...record, text: 'bad\rFORGED' })))).toBe(
                         true
@@ -1312,8 +1408,11 @@ const decodeInvalidExporterRecords = () =>
                 () => Effect.fail(new TelemetrySinkFailure({ reason: 'unavailable' }))
             );
             yield* Effect.gen(
-                /** Verify console write failure and unsafe control text rejection without a file layer. */ function* () {
-                    // A payload-free flush remains valid despite the console writer's typed failure.
+                /**
+                 * Verify console write failure and unsafe control text rejection without a file layer.
+                 *
+                 * A payload-free flush remains valid despite the console writer's typed failure.
+                 */ function* () {
                     const sink = yield* TelemetrySink;
                     expect(Exit.isFailure(yield* Effect.exit(sink.write(record)))).toBe(true);
                     expect(Exit.isFailure(yield* Effect.exit(sink.write({ ...record, text: '\u001b[2J' })))).toBe(true);
@@ -1358,8 +1457,11 @@ describe(
 
 it(
     'keeps exact typed exporter, environment and layer boundaries',
-    /** Lock public exporter requirements and typed failures with compile-time assertions. */ () => {
-        // Compose the real layers as a type witness without running filesystem-dependent production acquisition.
+    /**
+     * Lock public exporter requirements and typed failures with compile-time assertions.
+     *
+     * Compose the real layers as a type witness without running filesystem-dependent production acquisition.
+     */ () => {
         expectTypeOf<Parameters<typeof telemetryLayer>[0]>().toEqualTypeOf<TelemetryPolicy>();
         expectTypeOf<ReturnType<typeof telemetryLayer>>().toEqualTypeOf<
             Layer.Layer<TelemetryControl, TelemetrySinkFailure, TelemetrySink>
@@ -1521,6 +1623,8 @@ interface GraphFrame {
  * added depth first in the order a recursive walk would add them, using an explicit stack, and the walk fails with
  * an Error when the graph would hold more than {@link maxGraphSources} sources.
  *
+ * Register each source before following its edges so cyclic positive controls terminate and retain their back edge.
+ *
  * @param roots - Entry source files to start from.
  * @param options - Compiler options used for module resolution.
  * @param host - Host that reads files and resolves modules.
@@ -1531,16 +1635,16 @@ const graphFor = (
     options: ts.CompilerOptions,
     host: ts.ModuleResolutionHost
 ): ReadonlyMap<string, ReadonlySet<string>> => {
-    // Register each source before following its edges so cyclic positive controls terminate and retain their back edge.
     const graph = new Map<string, Set<string>>();
     const frames: Array<GraphFrame> = [];
     /**
      * Add one local source and queue its imported, reexported and import-type specifiers for resolution.
      *
+     * Mark visited before following dependencies; this graph must represent cycles without looping forever.
+     *
      * @param file - Absolute path of the source to add.
      */
     const addSource = (file: string): void => {
-        // Mark visited before following dependencies; this graph must represent cycles without looping forever.
         if (graph.has(file) || file.includes('/node_modules/')) return;
         if (graph.size >= maxGraphSources) throw new Error(`import graph exceeds ${maxGraphSources} sources`);
         const text = host.readFile(file);
@@ -1629,11 +1733,12 @@ const edgesOf = (graph: ReadonlyMap<string, ReadonlySet<string>>, file: string |
 /**
  * Collect type escape hatches from both authored sources and generated declarations.
  *
+ * Inspect emitted declarations too, since source-level type safety must survive the exported API surface.
+ *
  * @param file - Path of the source, authored or emitted.
  * @param text - Source text to inspect.
  */
 const expectNoTypeEscapes = (file: string, text: string) => {
-    // Inspect emitted declarations too, since source-level type safety must survive the exported API surface.
     const source = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true);
     const prohibited = preorder(source)
         .filter(
@@ -1665,8 +1770,12 @@ const expectNoTypeEscapes = (file: string, text: string) => {
 
 it(
     'resolves all local import/type/reexport edges and proves the telemetry diamond is acyclic',
-    /** Validate source and declaration boundaries using the actual TypeScript resolver. */ () => {
-        // Compiler resolution includes type-only and reexport edges that a text import scan could miss.
+    /**
+     * Validate source and declaration boundaries using the actual TypeScript resolver.
+     *
+     * Compiler resolution includes type-only and reexport edges that a text import scan could miss.
+     * Real compiler resolution positive control: type-only alias -> reexport -> import-type cycle.
+     */ () => {
         const root = fileURLToPath(new URL('../../../', import.meta.url));
         /**
          * Resolve fixture paths relative to the repository rather than the test process working directory.
@@ -1735,7 +1844,6 @@ it(
             )
         ).toBe(false);
         for (const file of files) expect(composition.get(file)).toEqual(graph.get(file));
-        // Real compiler resolution positive control: type-only alias -> reexport -> import-type cycle.
         const virtual = new Map([
             ['/virtual/feature.ts', "import type { Port } from '@port'; export type Feature = Port;"],
             ['/virtual/port.ts', "export type { Backend as Port } from './bridge.ts';"],
@@ -1789,11 +1897,12 @@ it(
             /**
              * Capture declaration output in memory without writing build artifacts.
              *
+             * Only consumer-visible declarations belong in the surface audit, not incidental JavaScript output.
+             *
              * @param file - Path of the emitted output.
              * @param text - Emitted output text.
              */
             (file, text) => {
-                // Only consumer-visible declarations belong in the surface audit, not incidental JavaScript output.
                 if (file.endsWith('.d.ts')) declarations.set(file, text);
             }
         );

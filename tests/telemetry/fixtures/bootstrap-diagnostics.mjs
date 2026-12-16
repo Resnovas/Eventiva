@@ -18,7 +18,9 @@ import { subscribe } from 'node:diagnostics_channel';
 import { fstatSync, writeSync } from 'node:fs';
 import { registerHooks } from 'node:module';
 
-// No Effect import here: child-start must precede the application's module graph.
+/**
+ * No Effect import here: child-start must precede the application's module graph.
+ */
 const seen = new Set();
 /**
  * The journal's mutable counters, held in one module-scoped record so the preload keeps no module-level bindings
@@ -35,11 +37,13 @@ try {
 /**
  * Keep a deduplicated, phase-only journal below one pipe buffer, including under malformed event floods.
  *
+ * Reject terminal line breaks too: JavaScript's dollar anchor alone permits a final newline.
+ * Observability is optional even when the parent closes its journal pipe.
+ *
  * @param {unknown} phase - A lifecycle value from the diagnostics channel or this preload; only a known phase name of at most 64 characters is written.
  */
 const record = (phase) => {
     if (!journal.available || typeof phase !== 'string' || phase.length > 64 || seen.has(phase)) return;
-    // Reject terminal line breaks too: JavaScript's dollar anchor alone permits a final newline.
     if (
         !/^(?:child-start|module-first|module-64|module-256|module-1024|entry-source-loaded|effect-source-loaded|root-start|bootstrap-failure-logged|process-before-exit|process-exit-success|process-exit-failure|(?:main-use-exit|main-services-released|main-telemetry-released|bootstrap-use-exit|root-exit):(?:success|failure|interrupted))(?![\s\S])/.test(
             phase
@@ -53,7 +57,6 @@ const record = (phase) => {
     try {
         writeSync(3, line);
     } catch {
-        // Observability is optional even when the parent closes its journal pipe.
         journal.available = false;
     }
 };
