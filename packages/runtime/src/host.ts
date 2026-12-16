@@ -252,7 +252,11 @@ const mismatch = (
  * metadata.
  */
 const snapshotOption = <A>(option: Option.Option<A>): Option.Option<A> =>
-    Option.match(option, { onNone: () => Object.freeze(Option.none<A>()), onSome: Option.some });
+    Option.match(option, {
+        /** Return the shared None frozen, since it is the one Option a snapshot cannot copy. */
+        onNone: () => Object.freeze(Option.none<A>()),
+        onSome: Option.some,
+    });
 
 /** Detach field metadata while preserving opaque Effect value schemas, ASTs and schema-compatible field operations. */
 const snapshotFields = (fields: Fields): Fields =>
