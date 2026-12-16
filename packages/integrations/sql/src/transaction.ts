@@ -39,8 +39,11 @@ class Origin extends Context.Tag('@eventiva/integrations.sql/transaction/Origin'
  */
 const ownershipCheck = (binding: symbol, operation: 'hook-foreign-transaction' | 'resource-provider-boundary') =>
     Effect.gen(
-        /** Compare the ambient connection with the marker this root attached to it. */ function* () {
-            // A tag from another root, or a stale tag on another connection, cannot confer ownership.
+        /**
+         * Compare the ambient connection with the marker this root attached to it.
+         *
+         * A tag from another root, or a stale tag on another connection, cannot confer ownership.
+         */ function* () {
             const transaction = yield* Effect.serviceOption(SqlClient.TransactionConnection);
             const origin = yield* Effect.serviceOption(Origin);
             if (
@@ -62,8 +65,12 @@ const ownershipCheck = (binding: symbol, operation: 'hook-foreign-transaction' |
  */
 const requireOwnedTransaction = (check: Effect.Effect<void, StorageFailure>) =>
     Effect.gen(
-        /** Ownership alone also permits no transaction, so presence is checked as well. */ function* () {
-            // Ownership validation alone also permits no transaction; transaction-only methods need the stronger presence check.
+        /**
+         * Ownership alone also permits no transaction, so presence is checked as well.
+         *
+         * Ownership validation alone also permits no transaction; transaction-only methods need the stronger presence
+         * check.
+         */ function* () {
             yield* check;
             if (Option.isNone(yield* Effect.serviceOption(SqlClient.TransactionConnection)))
                 return yield* new StorageFailure({ operation: 'hook-transaction-required' });
@@ -82,8 +89,11 @@ const requireOwnedTransaction = (check: Effect.Effect<void, StorageFailure>) =>
  */
 const insideTransaction = <A, E, R>(binding: symbol, effect: Effect.Effect<A, E, R>) =>
     Effect.gen(
-        /** Bind the marker to the exact connection the surrounding transaction supplies. */ function* () {
-            // The surrounding paired transaction/commit supplies the connection; absence is never authority.
+        /**
+         * Bind the marker to the exact connection the surrounding transaction supplies.
+         *
+         * The surrounding paired transaction/commit supplies the connection; absence is never authority.
+         */ function* () {
             const transaction = yield* Effect.serviceOption(SqlClient.TransactionConnection);
             if (Option.isNone(transaction))
                 return yield* new StorageFailure({ operation: 'hook-transaction-required' });
@@ -107,7 +117,11 @@ export const transactionScope = (
     operation: 'hook-foreign-transaction' | 'resource-provider-boundary'
 ) =>
     Effect.gen(
-        /** Pair storage with an unforgeable local binding and checks for its exact transaction connection. */ function* () {
+        /**
+         * Pair storage with an unforgeable local binding and checks for its exact transaction connection.
+         *
+         * The ownership check runs BEFORE Effect SQL can reuse a foreign ambient connection.
+         */ function* () {
             const client = yield* SqlClient.SqlClient;
             const base = Context.get(yield* Layer.build(storage(dialect)), Storage);
             const binding = Symbol();
@@ -172,7 +186,6 @@ export const transactionScope = (
                  * @fails {StorageConflict} When the fence is stale.
                  */
                 fence: (fence, effect) => owned(base.fence(fence, inside(effect))),
-                // The ownership check runs BEFORE Effect SQL can reuse a foreign ambient connection.
                 /**
                  * Reject foreign ambient connections, then mark the paired transaction's body as owned.
                  *

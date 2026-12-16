@@ -134,11 +134,12 @@ export const rootCorrelationKeys: Effect.Effect<CorrelationKeys, TelemetrySinkFa
         /**
          * Validate encoding before retaining the redacted root in the key provider closure.
          *
+         * Refuse malformed root material before publishing a provider that could derive correlation keys from it.
+         *
          * @param root - The redacted root key, which must be exactly 64 hexadecimal characters.
          * @returns The key provider, or a `configuration` failure for malformed material.
          */
         (root) => {
-            // Refuse malformed root material before publishing a provider that could derive correlation keys from it.
             if (!/^[0-9a-fA-F]{64}$/.test(Redacted.value(root)))
                 return Effect.fail(new TelemetrySinkFailure({ reason: 'configuration' }));
             return Effect.succeed<CorrelationKeys>({
@@ -343,7 +344,11 @@ const isIdentityChanged = (live: CorrelationIdentity, principal: CorrelationIden
  */
 const liveConsent = (session: StoredSession) =>
     Effect.gen(
-        /** Recheck the exact authenticated principal after every suspension at issuance and dispatch. */ function* () {
+        /**
+         * Recheck the exact authenticated principal after every suspension at issuance and dispatch.
+         *
+         * A database read can suspend past expiry; authorize only a current committed grant.
+         */ function* () {
             const live = yield* session.resolve.pipe(
                 Effect.flatMap(Schema.decode(Schema.typeSchema(CorrelationIdentity))),
                 Effect.mapError(
@@ -359,7 +364,6 @@ const liveConsent = (session: StoredSession) =>
             if (session.lifecycle.closed || isIdentityChanged(live, session.principal, now))
                 return yield* new TelemetrySinkFailure({ reason: 'unavailable' });
             const grant = yield* session.store.get({ ...session.trusted }, { ...session.principal });
-            // A database read can suspend past expiry; authorize only a current committed grant.
             const after = yield* Clock.currentTimeMillis;
             if (session.lifecycle.closed || !grant || grant.expiresAt <= after || live.expiresAt <= after)
                 return yield* new TelemetrySinkFailure({ reason: 'unavailable' });
@@ -387,8 +391,11 @@ const exportAuthorizer = (
      */
     const authorize = (candidate: TelemetryExportBinding) =>
         Effect.gen(
-            /** Enforce host profile and binding independently of a transport's own validation. */ function* () {
-                // Consent for one host binding cannot authorize a substituted destination or protected profile.
+            /**
+             * Enforce host profile and binding independently of a transport's own validation.
+             *
+             * Consent for one host binding cannot authorize a substituted destination or protected profile.
+             */ function* () {
                 const decoded = yield* Schema.decode(TelemetryExportBinding)(candidate).pipe(
                     Effect.mapError(
                         /**
@@ -435,8 +442,11 @@ export const storedCorrelationLayer = <R>(
 > =>
     Layer.unwrapScoped(
         Effect.gen(
-            /** Close over persistent policy without caching a consent grant or trusting a request assertion. */ function* () {
-                // Retained handles share this scope's revocation state, not a cached authorization decision.
+            /**
+             * Close over persistent policy without caching a consent grant or trusting a request assertion.
+             *
+             * Retained handles share this scope's revocation state, not a cached authorization decision.
+             */ function* () {
                 const store = yield* TelemetryConsent;
                 const context = yield* Effect.context<R>();
                 const lifecycle: Lifecycle = { closed: false };
@@ -515,11 +525,14 @@ const isAdmittedEnvironment = (
  */
 const consentDeadline = (issuer: Issuer) =>
     Effect.gen(
-        /** The immutable host floor cannot be waived by a permissive fixture policy. */ function* () {
+        /**
+         * The immutable host floor cannot be waived by a permissive fixture policy.
+         *
+         * Consent can suspend across expiry or scope disposal; both checks need post-consent state.
+         */ function* () {
             if (issuer.lifecycle.closed || isProtectedBinding(issuer.trusted))
                 return yield* new TelemetrySinkFailure({ reason: 'unavailable' });
             const expiry = yield* issuer.consent;
-            // Consent can suspend across expiry or scope disposal; both checks need post-consent state.
             const now = yield* Clock.currentTimeMillis;
             if (
                 issuer.lifecycle.closed ||
@@ -561,6 +574,8 @@ const derivePseudonyms = (issuer: Issuer, key: ScopedKey, window: CorrelationWin
     Effect.try({
         /**
          * Canonical JSON arrays frame opaque UTF-8 strings without delimiter collisions or normalization.
+         *
+         * Clear only our copy, never the injected owner's buffer; JS strings/crypto copies cannot be proven zeroized.
          *
          * @returns The correlation token; the owned key copy is zeroed before returning.
          */
@@ -604,7 +619,6 @@ const derivePseudonyms = (issuer: Issuer, key: ScopedKey, window: CorrelationWin
                     expiresAt: window.expiresAt,
                 } satisfies TelemetryCorrelation;
             } finally {
-                // Clear only our copy, never the injected owner's buffer; JS strings/crypto copies cannot be proven zeroized.
                 ownedKey.fill(0);
             }
         },
@@ -632,7 +646,11 @@ const issuerOf = (issuer: Issuer): CorrelationIssuer['Type']['issue'] => {
      */
     const issue = (optIn: boolean) =>
         Effect.gen(
-            /** A token is not authority; every issuance and presentation reruns live fixture consent. */ function* () {
+            /**
+             * A token is not authority; every issuance and presentation reruns live fixture consent.
+             *
+             * Key access may suspend across revocation or rotation; an earlier consent result is insufficient.
+             */ function* () {
                 if (optIn !== true) return yield* new TelemetrySinkFailure({ reason: 'unavailable' });
                 yield* consentDeadline(issuer);
                 const epoch = Math.floor((yield* Clock.currentTimeMillis) / correlationEpochMs);
@@ -643,7 +661,6 @@ const issuerOf = (issuer: Issuer): CorrelationIssuer['Type']['issue'] => {
                     purpose: issuer.trusted.purpose,
                     epoch,
                 });
-                // Key access may suspend across revocation or rotation; an earlier consent result is insufficient.
                 const expiresAt = Math.min(yield* consentDeadline(issuer), (epoch + 1) * correlationEpochMs);
                 const currentEpoch = Math.floor((yield* Clock.currentTimeMillis) / correlationEpochMs);
                 if (currentEpoch !== epoch || isForeignKey(issuer, key, epoch))
@@ -707,7 +724,11 @@ const correlationAuthorizer = (
      */
     const authorize = (candidate: TelemetryExportBinding, input: TelemetryCorrelation) =>
         Effect.gen(
-            /** Validate every binding field and token before any provider can serialize correlation. */ function* () {
+            /**
+             * Validate every binding field and token before any provider can serialize correlation.
+             *
+             * Re-derivation binds possession to this trusted principal without a stored reverse-ID map.
+             */ function* () {
                 const decoded = yield* Schema.decode(TelemetryExportBinding)(candidate).pipe(
                     Effect.mapError(
                         /**
@@ -730,7 +751,6 @@ const correlationAuthorizer = (
                         () => new TelemetrySinkFailure({ reason: 'unavailable' })
                     )
                 );
-                // Re-derivation binds possession to this trusted principal without a stored reverse-ID map.
                 const current = yield* issue(true);
                 const now = yield* Clock.currentTimeMillis;
                 if (isRejectedToken(token, current, now))
@@ -754,8 +774,11 @@ const scopedCorrelationLayer = (
 ): Layer.Layer<CorrelationIssuer | CorrelationAuthority, TelemetrySinkFailure> =>
     Layer.unwrapScoped(
         Effect.gen(
-            /** Keep raw identities and key access within this scoped server integration. */ function* () {
-                // An omitted environment must never turn fixture cryptography into an accepting production issuer.
+            /**
+             * Keep raw identities and key access within this scoped server integration.
+             *
+             * An omitted environment must never turn fixture cryptography into an accepting production issuer.
+             */ function* () {
                 const environment = yield* admission.environmentConfig.pipe(
                     Effect.mapError(
                         /**

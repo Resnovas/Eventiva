@@ -67,11 +67,12 @@ const HeaderValues = Schema.Record({
         /**
          * Reject ambiguous casing and transport overrides before creating an HTTP request.
          *
+         * Normalize before checking uniqueness so differently cased keys cannot smuggle duplicate HTTP headers.
+         *
          * @param headers - The decoded header name and value record.
          * @returns Whether there are at most 16 case-insensitively unique, non-reserved header names.
          */
         (headers) => {
-            // Normalize before checking uniqueness so differently cased keys cannot smuggle duplicate HTTP headers.
             const names = Object.keys(headers).map(
                 /**
                  * HTTP names are case-insensitive, including reserved framing headers.
@@ -236,8 +237,12 @@ const isRefusedExport = (trusted: TelemetryExportBinding, endpoint: URL, timeout
  */
 const prepareExport = (binding: TelemetryExportBinding, settings: OtlpOptions) =>
     Effect.gen(
-        /** Validate in the order binding, endpoint, policy, headers so credentials are parsed only for an admissible export. */ function* () {
-            // Decode host settings only after opt-in; no process environment/resource attributes are copied.
+        /**
+         * Validate in the order binding, endpoint, policy, headers so credentials are parsed only for an admissible
+         * export.
+         *
+         * Decode host settings only after opt-in; no process environment/resource attributes are copied.
+         */ function* () {
             const trusted = yield* Schema.decode(TelemetryExportBinding)(binding).pipe(
                 Effect.mapError(
                     /**
@@ -306,8 +311,11 @@ const bindingDiffers = (trusted: TelemetryExportBinding, decoded: TelemetryExpor
  */
 const checkBinding = (exporter: Exporter, candidate: TelemetryExportBinding) =>
     Effect.gen(
-        /** Reject cross-tenant, stale-generation and protected reuse before serialization. */ function* () {
-            // Decoding establishes shape only; retained provider authority still has to match every bound field.
+        /**
+         * Reject cross-tenant, stale-generation and protected reuse before serialization.
+         *
+         * Decoding establishes shape only; retained provider authority still has to match every bound field.
+         */ function* () {
             const decoded = yield* Schema.decode(TelemetryExportBinding)(candidate).pipe(
                 Effect.mapError(
                     /**
@@ -442,22 +450,24 @@ const isStaleCorrelation = (pair: TelemetryCorrelation | undefined, now: number)
 /**
  * Validate the bounded collector acknowledgement, including OTLP partial failures.
  *
+ * Fetch response.text ignores Platform's MaxBodySize; cap streamed bytes before decoding.
+ *
  * @param response - The collector's HTTP response.
  * @returns The acknowledgement text, capped at 16384 bytes.
  */
 const readAcknowledgement = (response: HttpClientResponse.HttpClientResponse) => {
-    // Fetch response.text ignores Platform's MaxBodySize; cap streamed bytes before decoding.
     let received = 0;
     return response.stream.pipe(
         Stream.mapEffect(
             /**
              * Reject oversized acknowledgements without retaining the collector's error body.
              *
+             * Enforce the cumulative byte budget before text decoding can retain an oversized response.
+             *
              * @param chunk - The next response body bytes.
              * @returns The chunk unchanged, or a `write` failure once the cumulative budget is exceeded.
              */
             (chunk) => {
-                // Enforce the cumulative byte budget before text decoding can retain an oversized response.
                 received += chunk.byteLength;
                 return received > 16384
                     ? Effect.fail(new TelemetrySinkFailure({ reason: 'write' }))
@@ -567,7 +577,13 @@ const decodeCorrelation = (correlation: TelemetryCorrelation | undefined) =>
  */
 const exportRecord = (exporter: Exporter, request: ExportRequest) =>
     Effect.gen(
-        /** Preserve original correlation/timing while dropping text, arbitrary attributes and identity. */ function* () {
+        /**
+         * Preserve original correlation/timing while dropping text, arbitrary attributes and identity.
+         *
+         * Correlated logs must not be silently acknowledged by a trace-only collector.
+         * Disable HTTP instrumentation and redirects so endpoint/header secrets never become spans or move hosts.
+         * Nothing asynchronous except the fresh release check may precede this epoch fence and dispatch.
+         */ function* () {
             yield* checkBinding(exporter, request.candidate);
             const record = yield* Schema.decode(TelemetryRecord)(request.input, {
                 onExcessProperty: 'error',
@@ -583,18 +599,15 @@ const exportRecord = (exporter: Exporter, request: ExportRequest) =>
             );
             if (record.profile !== exporter.trusted.profile)
                 return yield* new TelemetrySinkFailure({ reason: 'unavailable' });
-            // Correlated logs must not be silently acknowledged by a trace-only collector.
             if (record.signal !== 'span') {
                 if (request.correlation) return yield* new TelemetrySinkFailure({ reason: 'unavailable' });
                 return;
             }
             const pair = yield* decodeCorrelation(request.correlation);
             const body = spanBody(record, pair, yield* spanTimes(record));
-            // Disable HTTP instrumentation and redirects so endpoint/header secrets never become spans or move hosts.
             const post = HttpClientRequest.post(exporter.endpoint, { headers: exporter.headers }).pipe(
                 HttpClientRequest.setBody(body)
             );
-            // Nothing asynchronous except the fresh release check may precede this epoch fence and dispatch.
             yield* request.release;
             const now = yield* Clock.currentTimeMillis;
             if (exporter.lifecycle.closed || isStaleCorrelation(pair, now))

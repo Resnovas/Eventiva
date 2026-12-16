@@ -75,9 +75,13 @@ const guardedTransaction = (sql: SqlClient.SqlClient): ApprovalStore['Type']['tr
         sql
             .withTransaction(
                 Effect.gen(
-                    /** Hold the established authority guard through nested Integrity commit; never acknowledge an empty lock. */
+                    /**
+                     * Hold the established authority guard through nested Integrity commit; never acknowledge an empty
+                     * lock.
+                     *
+                     * The guard exists in both SQL dialects; updating it avoids SQLite's deferred-read upgrade race.
+                     */
                     function* () {
-                        // The guard exists in both SQL dialects; updating it avoids SQLite's deferred-read upgrade race.
                         const rows = yield* sql`UPDATE identity_guard SET version = version WHERE id = 1 RETURNING id`;
                         if (rows.length !== 1) return yield* unavailable();
                         return yield* effect;
@@ -105,7 +109,11 @@ const proofReader = (sql: SqlClient.SqlClient, tenant: TenantId): ApprovalStore[
      */
     const get: ApprovalStore['Type']['get'] = (id) =>
         Effect.gen(
-            /** Cross-check the embedded route and optimistic revision against SQL metadata. */
+            /**
+             * Cross-check the embedded route and optimistic revision against SQL metadata.
+             *
+             * A copied body cannot authorize another record, database tenant or revision.
+             */
             function* () {
                 const key = yield* decode(UuidV7, id);
                 const [row] = yield* sql<{
@@ -116,7 +124,6 @@ const proofReader = (sql: SqlClient.SqlClient, tenant: TenantId): ApprovalStore[
                 if (!row) return undefined;
                 const record = yield* decode(Schema.parseJson(ApprovalRecord), row.body);
                 const revision = yield* decode(Version, Number(row.revision));
-                // A copied body cannot authorize another record, database tenant or revision.
                 if (record.id !== row.id || record.revision !== revision || record.binding.tenant !== tenant)
                     return yield* new ApprovalFailure({ reason: 'invalid' });
                 return record;
@@ -143,13 +150,16 @@ const isDeniedActor = (value: ApprovalRecord, actor: CallerIdentity, kind: Decis
 /**
  * Decide whether an update would replace consented intent, skip a revision or touch a terminal proof.
  *
+ * Only lifecycle metadata may advance; neither cancellation nor use can replace the consented intent.
+ * First use/cancel replaces the provisional expiry anchor with the actual terminal event. No later update may move that
+ * deadline; replay never writes a second use revision.
+ *
  * @param previous - The stored record at its current revision.
  * @param value - The decoded record being saved.
  * @param kind - The decision being recorded.
  * @returns True when the update is not a legal next lifecycle revision of the stored record.
  */
 const replacesEvidence = (previous: ApprovalRecord, value: ApprovalRecord, kind: DecisionKind) => {
-    // Only lifecycle metadata may advance; neither cancellation nor use can replace the consented intent.
     const immutable = {
         ...value,
         revision: previous.revision,
@@ -162,8 +172,6 @@ const replacesEvidence = (previous: ApprovalRecord, value: ApprovalRecord, kind:
         previous.revokedAt !== null ||
         value.revision !== previous.revision + 1 ||
         JSON.stringify(immutable) !== JSON.stringify(previous) ||
-        // First use/cancel replaces the provisional expiry anchor with the actual terminal event.
-        // No later update may move that deadline; replay never writes a second use revision.
         previous.usedAt !== null
     );
 };
@@ -274,7 +282,12 @@ const proofWriter = (sql: SqlClient.SqlClient, tenant: TenantId): ApprovalStore[
     const save: ApprovalStore['Type']['save'] = (record, actor, kind) =>
         transaction(
             Effect.gen(
-                /** Reject stale updates and evidence replacement before performing the optimistic write. */
+                /**
+                 * Reject stale updates and evidence replacement before performing the optimistic write.
+                 *
+                 * A decision write failure rolls the proof write back; no best-effort or volatile audit fallback
+                 * exists.
+                 */
                 function* () {
                     const value = yield* decode(Schema.typeSchema(ApprovalRecord), record);
                     const recordedActor = yield* decode(CallerIdentity, actor);
@@ -283,7 +296,6 @@ const proofWriter = (sql: SqlClient.SqlClient, tenant: TenantId): ApprovalStore[
                     const previous = yield* get(value.id);
                     if (isConflict(previous, value, kind)) return yield* new ApprovalFailure({ reason: 'conflict' });
                     yield* writeProof(sql, value, previous);
-                    // A decision write failure rolls the proof write back; no best-effort or volatile audit fallback exists.
                     yield* recordDecision(sql, value, { kind, actor: recordedActor });
                 }
             ).pipe(Effect.catchTag('SqlError', unavailable))
@@ -301,9 +313,12 @@ const proofWriter = (sql: SqlClient.SqlClient, tenant: TenantId): ApprovalStore[
 export const approvalStore = Layer.effect(
     ApprovalStore,
     Effect.gen(
-        /** Capture tenant ownership once; transaction-local connection state remains fiber-scoped in the SQL driver. */
+        /**
+         * Capture tenant ownership once; transaction-local connection state remains fiber-scoped in the SQL driver.
+         *
+         * Physical routing is authoritative; proof bodies cannot select or switch their own database client.
+         */
         function* () {
-            // Physical routing is authoritative; proof bodies cannot select or switch their own database client.
             const tenant = yield* CurrentTenant;
             const sql = yield* SqlClient.SqlClient;
             return ApprovalStore.of({

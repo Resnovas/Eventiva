@@ -140,9 +140,12 @@ interface Retained {
  */
 const atomic = <A, E, R>(producer: Producer, effect: Effect.Effect<A, E, R>) =>
     Effect.gen(
-        /** Own a standalone transaction so confirmation and publication share one outcome. */ function* () {
+        /**
+         * Own a standalone transaction so confirmation and publication share one outcome.
+         *
+         * The paired owner prevents an unrelated outer transaction from absorbing this commit.
+         */ function* () {
             const { sql, tenant } = producer;
-            // The paired owner prevents an unrelated outer transaction from absorbing this commit.
             yield* outside;
             return yield* producer.owner.storage.transaction(
                 Effect.gen(
@@ -177,7 +180,11 @@ const atomic = <A, E, R>(producer: Producer, effect: Effect.Effect<A, E, R>) =>
  */
 const read = (producer: Producer, request: string) =>
     Effect.gen(
-        /** Decode retained intent only within its captured tenant and logical-runtime boundary. */ function* () {
+        /**
+         * Decode retained intent only within its captured tenant and logical-runtime boundary.
+         *
+         * Logical-runtime isolation must not disclose another runtime's attempt existence.
+         */ function* () {
             const { sql, tenant } = producer;
             const id = yield* decode(Schema.UUID, request);
             const [row] = yield* sql<{
@@ -188,7 +195,6 @@ const read = (producer: Producer, request: string) =>
             const attempt = yield* decode(Schema.parseJson(HookProducerAttempt), row.body);
             const status = yield* decode(HookProducerStatus, row.state);
             if (attempt.id !== id || attempt.tenant !== tenant) return yield* failure('conflict');
-            // Logical-runtime isolation must not disclose another runtime's attempt existence.
             if (attempt.runtime !== producer.runtime) return yield* new HookDenied({ reason: 'policy-denied' });
             const retained: Retained = { attempt, status };
             return retained;
@@ -207,8 +213,11 @@ const read = (producer: Producer, request: string) =>
  */
 const inspect = (producer: Producer, request: string, operation: 'inspect' | 'confirm' | 'reconcile') =>
     Effect.gen(
-        /** Reauthorize each retained attempt without distinguishing absent and foreign identities. */ function* () {
-            // Reading SQL is not permission to disclose an attempt or assert its outcome.
+        /**
+         * Reauthorize each retained attempt without distinguishing absent and foreign identities.
+         *
+         * Reading SQL is not permission to disclose an attempt or assert its outcome.
+         */ function* () {
             yield* outside;
             const current = yield* read(producer, request);
             if (current === undefined) return yield* new HookDenied({ reason: 'policy-denied' });
@@ -238,7 +247,11 @@ const factKeyOf = (projection: HookProducerBinding['projection'], incarnation: s
  */
 const stageCommittedFact = (producer: Producer, attempt: HookProducerAttempt) =>
     Effect.gen(
-        /** Refuse duplicate facts, then advance the journal head and stage the persisted binding. */ function* () {
+        /**
+         * Refuse duplicate facts, then advance the journal head and stage the persisted binding.
+         *
+         * No supplied event/classification fields: the persisted policy binding is authoritative.
+         */ function* () {
             const { sql, tenant } = producer;
             const projection = attempt.binding.projection;
             const factKey = factKeyOf(projection, attempt.incarnation, attempt.id);
@@ -256,7 +269,6 @@ const stageCommittedFact = (producer: Producer, attempt: HookProducerAttempt) =>
                 ),
                 String(head?.sequence)
             );
-            // No supplied event/classification fields: the persisted policy binding is authoritative.
             yield* producer.outbox.stage(
                 {
                     format: 1,
@@ -339,10 +351,13 @@ const admit = (producer: Producer, attempt: HookProducerAttempt) =>
     atomic(
         producer,
         Effect.gen(
-            /** Recheck freshness under the lock and insert the unresolved intent. */ function* () {
+            /**
+             * Recheck freshness under the lock and insert the unresolved intent.
+             *
+             * Another admission can win after the preflight read; only the locked recheck decides freshness.
+             */ function* () {
                 const { sql, tenant, incarnation } = producer;
                 const factKey = factKeyOf(attempt.binding.projection, incarnation, attempt.id);
-                // Another admission can win after the preflight read; only the locked recheck decides freshness.
                 const raced = yield* read(producer, attempt.id);
                 if (raced !== undefined) {
                     if (JSON.stringify(raced.attempt) !== JSON.stringify(attempt)) return yield* failure('conflict');
@@ -366,9 +381,12 @@ const admit = (producer: Producer, attempt: HookProducerAttempt) =>
  */
 const begin = (producer: Producer, request: string, input: HookProducerTarget) =>
     Effect.gen(
-        /** Bind authoritative intent before granting exactly one first-invocation admission. */ function* () {
+        /**
+         * Bind authoritative intent before granting exactly one first-invocation admission.
+         *
+         * Duplicates retain their original binding instead of reclassifying a prior callback.
+         */ function* () {
             const { tenant, runtime, incarnation } = producer;
-            // Duplicates retain their original binding instead of reclassifying a prior callback.
             yield* outside;
             const id = yield* decode(Schema.UUID, request);
             const target = yield* decode(HookProducerTarget, input);
@@ -408,9 +426,12 @@ const begin = (producer: Producer, request: string, input: HookProducerTarget) =
  */
 const confirm = (producer: Producer, request: string) =>
     Effect.gen(
-        /** Confirm only this incarnation's mutation-owner evidence, never a predecessor's. */ function* () {
+        /**
+         * Confirm only this incarnation's mutation-owner evidence, never a predecessor's.
+         *
+         * An unfenced restarted process cannot assert that its predecessor's callback committed.
+         */ function* () {
             const current = yield* inspect(producer, request, 'confirm');
-            // An unfenced restarted process cannot assert that its predecessor's callback committed.
             if (current.attempt.incarnation !== producer.incarnation) return yield* failure('conflict');
             return yield* settle(producer, current.attempt, 'committed');
         }
@@ -427,8 +448,11 @@ const confirm = (producer: Producer, request: string) =>
  */
 const reconcile = (producer: Producer, request: string) =>
     Effect.gen(
-        /** Obtain status outside SQL and settle it without invoking the original callback. */ function* () {
-            // Status lookup may perform external IO; never hold the journal lock across it.
+        /**
+         * Obtain status outside SQL and settle it without invoking the original callback.
+         *
+         * Status lookup may perform external IO; never hold the journal lock across it.
+         */ function* () {
             const current = yield* inspect(producer, request, 'reconcile');
             if (current.status !== 'unresolved') return current.status;
             const next = yield* decode(
@@ -457,8 +481,11 @@ export const hookProducer = (dialect: Dialect, logicalRuntime: string) =>
         HookProducer,
         safe(
             Effect.gen(
-                /** Capture authenticated storage ownership and persist one fresh incarnation per layer build. */ function* () {
-                    // Capture identity once so later callers cannot switch the journal's tenant or connection.
+                /**
+                 * Capture authenticated storage ownership and persist one fresh incarnation per layer build.
+                 *
+                 * Capture identity once so later callers cannot switch the journal's tenant or connection.
+                 */ function* () {
                     const sql = yield* SqlClient.SqlClient;
                     const tenant = (yield* CurrentTenant).id;
                     const runtime = yield* decode(

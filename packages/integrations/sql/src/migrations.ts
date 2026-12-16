@@ -76,11 +76,12 @@ export const load = (directory: string) =>
                     /**
                      * Preserve file text and its raw-byte checksum without rewriting SQL or line endings.
                      *
+                     * Hash the bytes that were read, not a normalized SQL representation.
+                     *
                      * @param name - The SQL file name inside the directory.
                      * @returns The migration entry built from the file's exact bytes.
                      */
                     (name) => {
-                        // Hash the bytes that were read, not a normalized SQL representation.
                         const bytes = readFileSync(join(directory, name));
                         return {
                             name,
@@ -165,19 +166,27 @@ const isOrderedHistory = (migrations: ReadonlyArray<Migration>) => {
  */
 export const migrate = (dialect: Dialect, migrations: ReadonlyArray<Migration>) =>
     Effect.gen(
-        /** Acquire the configured SQL client and apply the forward-only history in one transaction. */ function* () {
-            // The caller supplies the database capability; this function neither provisions it nor chooses a tenant.
+        /**
+         * Acquire the configured SQL client and apply the forward-only history in one transaction.
+         *
+         * The caller supplies the database capability; this function neither provisions it nor chooses a tenant.
+         */ function* () {
             const sql = yield* SqlClient.SqlClient;
             yield* sql.withTransaction(
                 Effect.gen(
-                    /** Lock the migration history, verify its immutable prefix and execute only the validated suffix. */ function* () {
+                    /**
+                     * Lock the migration history, verify its immutable prefix and execute only the validated suffix.
+                     *
+                     * Compare every applied entry before executing new SQL; omission and reordering also change
+                     * history.
+                     * Explicit boundaries, not a SQL parser: trigger bodies may contain semicolons.
+                     */ function* () {
                         if (dialect === 'postgres') yield* sql`SELECT pg_advisory_xact_lock(4217001)`;
                         yield* sql`CREATE TABLE IF NOT EXISTS storage_migration (name text PRIMARY KEY, checksum text NOT NULL)`;
                         const applied = yield* sql<{
                             name: string;
                             checksum: string;
                         }>`SELECT name, checksum FROM storage_migration ORDER BY name`;
-                        // Compare every applied entry before executing new SQL; omission and reordering also change history.
                         if (!appliedPrefixMatches(applied, migrations)) {
                             return yield* new StorageFailure({ operation: 'applied-migration-changed' });
                         }
@@ -187,7 +196,6 @@ export const migrate = (dialect: Dialect, migrations: ReadonlyArray<Migration>) 
                         for (const entry of migrations.slice(applied.length)) {
                             if (createHash('sha256').update(entry.sql).digest('hex') !== entry.checksum)
                                 return yield* new StorageFailure({ operation: 'migration-checksum' });
-                            // Explicit boundaries, not a SQL parser: trigger bodies may contain semicolons.
                             for (const statement of entry.sql.split(/^-- statement-breakpoint\s*$/m)) {
                                 if (statement.trim()) yield* sql.unsafe(statement).withoutTransform;
                             }

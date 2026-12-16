@@ -88,7 +88,11 @@ const payloadJson = (payload: typeof OutputPayload.Type) =>
  */
 const checkOutputFence = (sql: SqlClient.SqlClient, tenant: TenantId, runId: string) =>
     Effect.gen(
-        /** Match the fence to this tenant and run before checking it is current. */ function* () {
+        /**
+         * Match the fence to this tenant and run before checking it is current.
+         *
+         * Scripted output remains compatible; omitting the token can never downgrade a recorded module run.
+         */ function* () {
             const fence = yield* Effect.serviceOption(CurrentRunFence);
             if (Option.isSome(fence)) {
                 if (fence.value.tenant !== tenant || fence.value.runId !== runId) return yield* unavailable();
@@ -96,7 +100,6 @@ const checkOutputFence = (sql: SqlClient.SqlClient, tenant: TenantId, runId: str
             } else {
                 const pinned =
                     yield* sql`SELECT run_id FROM module_run_snapshot WHERE tenant_id = ${tenant} AND run_id = ${runId}`;
-                // Scripted output remains compatible; omitting the token can never downgrade a recorded module run.
                 if (pinned.length !== 0) return yield* unavailable();
             }
         }
@@ -115,8 +118,12 @@ const checkOutputFence = (sql: SqlClient.SqlClient, tenant: TenantId, runId: str
  */
 const appendEvent = (sql: SqlClient.SqlClient, tenant: TenantId, value: typeof OutputAppend.Type, payload: string) =>
     Effect.gen(
-        /** The no-op UPSERT takes a row write lock on PostgreSQL and a writer lock on SQLite. */ function* () {
-            // Output deliberately owns an independent transaction: the fence must be checked HERE, not in its caller.
+        /**
+         * The no-op UPSERT takes a row write lock on PostgreSQL and a writer lock on SQLite.
+         *
+         * Output deliberately owns an independent transaction: the fence must be checked HERE, not in its caller.
+         * Allocation and insert share the transaction; a failed insert cannot leave a cursor gap.
+         */ function* () {
             yield* checkOutputFence(sql, tenant, value.runId);
             yield* sql`INSERT INTO agent_output_run (tenant_id, run_id, next_offset) VALUES (${tenant}, ${value.runId}, 0)
                         ON CONFLICT (tenant_id, run_id) DO UPDATE SET next_offset = agent_output_run.next_offset`;
@@ -131,7 +138,6 @@ const appendEvent = (sql: SqlClient.SqlClient, tenant: TenantId, value: typeof O
                     offset: yield* decode(OutputOffset, Number(row.offset)),
                 };
             }
-            // Allocation and insert share the transaction; a failed insert cannot leave a cursor gap.
             const [allocation] = yield* sql<{
                 offset: number | string;
             }>`UPDATE agent_output_run SET next_offset = next_offset + 1
@@ -170,8 +176,13 @@ export const agentOutputLog = (
              */
             append: (input) =>
                 Effect.gen(
-                    /** Never inherit a business transaction: return only after this independent output transaction commits. */ function* () {
-                        // Resolve only the trusted tenant capability; canonical payload equality determines whether a logical retry conflicts.
+                    /**
+                     * Never inherit a business transaction: return only after this independent output transaction
+                     * commits.
+                     *
+                     * Resolve only the trusted tenant capability; canonical payload equality determines whether a
+                     * logical retry conflicts.
+                     */ function* () {
                         const value = yield* decode(OutputAppend, input);
                         const tenant = yield* CurrentTenant;
                         const sql = yield* resolve(tenant.id);
@@ -200,8 +211,11 @@ export const agentOutputLog = (
              */
             read: (input) =>
                 Effect.gen(
-                    /** Tenant predicates remain mandatory even if multiple trusted tenants share one physical database. */ function* () {
-                        // The last consumed offset is exclusive; ordered bounded pages must not replay it on reconnect.
+                    /**
+                     * Tenant predicates remain mandatory even if multiple trusted tenants share one physical database.
+                     *
+                     * The last consumed offset is exclusive; ordered bounded pages must not replay it on reconnect.
+                     */ function* () {
                         const value = yield* decode(OutputRead, input);
                         const tenant = yield* CurrentTenant;
                         const sql = yield* resolve(tenant.id);
@@ -218,8 +232,12 @@ export const agentOutputLog = (
                              */
                             (raw): Effect.Effect<OutputEvent, AgentOutputFailure> =>
                                 Effect.gen(
-                                    /** Stored text is parsed through the same closed payload schema as append. */ function* () {
-                                        // Persistence is not a trust bypass: corrupt offsets or payloads fail the page instead of leaking raw rows.
+                                    /**
+                                     * Stored text is parsed through the same closed payload schema as append.
+                                     *
+                                     * Persistence is not a trust bypass: corrupt offsets or payloads fail the page
+                                     * instead of leaking raw rows.
+                                     */ function* () {
                                         const row = yield* decode(Stored, raw);
                                         return {
                                             runId: value.runId,

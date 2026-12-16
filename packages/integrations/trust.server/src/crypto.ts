@@ -139,10 +139,13 @@ const header = (binding: RecordBinding, kek: KekReference, dek: string) =>
  */
 export const sealRecord = (binding: RecordBinding, kek: KekReference, plaintext: Uint8Array) =>
     Effect.gen(
-        /** Decode the binding, obtain a context-bound DEK, encrypt, then drop the local DEK copy. */ function* () {
+        /**
+         * Decode the binding, obtain a context-bound DEK, encrypt, then drop the local DEK copy.
+         *
+         * A fresh DEK id per seal: re-encrypting a record version never reuses a data key.
+         */ function* () {
             const checked = yield* decode(EncryptedRecord.fields.binding, binding);
             const kekRef = yield* decode(EncryptedRecord.fields.kek, kek);
-            // A fresh DEK id per seal: re-encrypting a record version never reuses a data key.
             const dek = randomUUID();
             const context = yield* header(checked, kekRef, dek);
             const kms = yield* KeyManagement;
@@ -152,6 +155,8 @@ export const sealRecord = (binding: RecordBinding, kek: KekReference, plaintext:
             const sealed = yield* Effect.try({
                 /**
                  * Encrypt with a local DEK copy that is zeroed whatever the outcome.
+                 *
+                 * Clear our copies; the KMS-returned buffer belongs to the caller of this adapter.
                  *
                  * @returns The ciphertext and its authentication tag.
                  */
@@ -167,7 +172,6 @@ export const sealRecord = (binding: RecordBinding, kek: KekReference, plaintext:
                         const ciphertext = Buffer.concat([cipher.update(plaintext), cipher.final()]);
                         return { ciphertext, tag: cipher.getAuthTag() };
                     } finally {
-                        // Clear our copies; the KMS-returned buffer belongs to the caller of this adapter.
                         owned.fill(0);
                         key.plaintext.fill(0);
                     }
@@ -316,8 +320,11 @@ interface KeyUse {
  */
 const usableKey = (keyId: string, keyVersion: number, use: KeyUse) =>
     Effect.gen(
-        /** Look up public metadata and refuse revoked, out-of-window or cross-purpose keys. */ function* () {
-            // A directory hit alone is insufficient: identity, purpose, service and issuance-time validity must all bind.
+        /**
+         * Look up public metadata and refuse revoked, out-of-window or cross-purpose keys.
+         *
+         * A directory hit alone is insufficient: identity, purpose, service and issuance-time validity must all bind.
+         */ function* () {
             const directory = yield* TrustDirectory;
             const key: DirectoryKey = yield* directory.key(keyId, keyVersion);
             if (key.keyId.toLowerCase() !== keyId.toLowerCase() || key.keyVersion !== keyVersion)
@@ -342,8 +349,11 @@ const usableKey = (keyId: string, keyVersion: number, use: KeyUse) =>
  */
 export const signRequest = (claims: SignedRequestClaims) =>
     Effect.gen(
-        /** Validate claims, canonicalize them and obtain a KMS signature. */ function* () {
-            // Sign the validated canonical claims with the request domain so evidence signatures cannot be substituted.
+        /**
+         * Validate claims, canonicalize them and obtain a KMS signature.
+         *
+         * Sign the validated canonical claims with the request domain so evidence signatures cannot be substituted.
+         */ function* () {
             const checked = yield* decode(SignedRequest.fields.claims, claims);
             const canonical = yield* canonicalize({ ...checked });
             const signer = yield* SigningKeys;
@@ -375,8 +385,11 @@ export const signRequest = (claims: SignedRequestClaims) =>
  */
 export const verifyRequest = (input: SignedRequest, payload: Uint8Array, expected: { audience: string; now: number }) =>
     Effect.gen(
-        /** Check cheap structural bindings before the directory lookup and signature verification. */ function* () {
-            // Refuse stale or misbound requests before cryptographic work; replay consumption remains the dispatcher's job.
+        /**
+         * Check cheap structural bindings before the directory lookup and signature verification.
+         *
+         * Refuse stale or misbound requests before cryptographic work; replay consumption remains the dispatcher's job.
+         */ function* () {
             const request = yield* decode(SignedRequest, input);
             const { claims } = request;
             if (!requestWindowValid(claims, expected.now)) return yield* fail('stale');
@@ -408,8 +421,11 @@ export const verifyRequest = (input: SignedRequest, payload: Uint8Array, expecte
  */
 export const signEvidence = (evidence: TrustEvidence, keyId: string, keyVersion: number) =>
     Effect.gen(
-        /** Validate evidence, canonicalize it and obtain a KMS signature. */ function* () {
-            // The evidence domain separates these signed bytes from otherwise similar transport-request claims.
+        /**
+         * Validate evidence, canonicalize it and obtain a KMS signature.
+         *
+         * The evidence domain separates these signed bytes from otherwise similar transport-request claims.
+         */ function* () {
             const checked = yield* decode(TrustEvidence, evidence);
             const canonical = yield* canonicalize(checked);
             const signer = yield* SigningKeys;
@@ -473,8 +489,12 @@ export const signedEvidenceGate = (
              */
             verify: (request, policy) =>
                 Effect.gen(
-                    /** Refuse unsigned, cross-gate or foreign-service evidence before preflight sees it. */ function* () {
-                        // Authenticate this gate's evidence here; the separate preflight still owns freshness and request binding.
+                    /**
+                     * Refuse unsigned, cross-gate or foreign-service evidence before preflight sees it.
+                     *
+                     * Authenticate this gate's evidence here; the separate preflight still owns freshness and request
+                     * binding.
+                     */ function* () {
                         const signed = yield* source(request, policy);
                         const checked = yield* decode(SignedEvidence, signed);
                         if (checked.evidence.gate !== gate) return yield* fail('binding');

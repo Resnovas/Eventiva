@@ -106,8 +106,11 @@ const keyOf = (pin: HookPin) =>
 export const hookStorage = (dialect: Dialect) =>
     Layer.scopedContext(
         Effect.gen(
-            /** Acquire one transaction owner and compose hook capabilities over that exact storage owner. */ function* () {
-                // The paired storage and outbox must share a private root, not merely the same SQL connection.
+            /**
+             * Acquire one transaction owner and compose hook capabilities over that exact storage owner.
+             *
+             * The paired storage and outbox must share a private root, not merely the same SQL connection.
+             */ function* () {
                 const owner = yield* transactionScope(dialect, 'hook-foreign-transaction');
                 return yield* hookContext(dialect, owner);
             }
@@ -174,18 +177,22 @@ const outside = <A>(scope: HookScope, effect: Effect.Effect<A, HookOutboxFailure
  */
 const declaration = (scope: HookScope, input: HookDeclaration) =>
     Effect.gen(
-        /** Reject malformed or cross-tenant pins before they can identify a subscription row. */ function* () {
-            // Even typed declarations cross an adapter boundary; validate before using their tenant or key.
+        /**
+         * Reject malformed or cross-tenant pins before they can identify a subscription row.
+         *
+         * Even typed declarations cross an adapter boundary; validate before using their tenant or key.
+         */ function* () {
             const d = yield* decode(HookDeclaration, input);
             if (d.pin.tenant !== scope.tenant) return yield* new HookOutboxFailure({ reason: 'invalid' });
             return d;
         }
     );
 
-// Serializes admission and settlement per exact observer pin, never across observers/tenants.
-// Sorted multi-pin staging prevents lock-order cycles; SQLite uses the client's BEGIN IMMEDIATE.
 /**
  * Lock an existing exact subscription and reject declaration changes under an already admitted observer pin.
+ *
+ * Serializes admission and settlement per exact observer pin, never across observers/tenants. Sorted multi-pin staging
+ * prevents lock-order cycles; SQLite uses the client's BEGIN IMMEDIATE.
  *
  * @param scope - The captured client and tenant.
  * @param d - The validated observer declaration whose subscription row is locked.
@@ -194,13 +201,16 @@ const declaration = (scope: HookScope, input: HookDeclaration) =>
  */
 const lock = (scope: HookScope, d: HookDeclaration) =>
     Effect.gen(
-        /** Distinguish absent subscriptions from conflicting declarations while retaining the transaction's row lock. */ function* () {
+        /**
+         * Distinguish absent subscriptions from conflicting declarations while retaining the transaction's row lock.
+         *
+         * The immutable pin must keep the admitted policy, not merely match its tenant and hook name.
+         */ function* () {
             const pin = keyOf(d.pin);
             const [row] = yield* scope.sql<{
                 declaration: string;
             }>`UPDATE hook_subscription SET declaration = declaration WHERE pin = ${pin} AND tenant = ${scope.tenant} RETURNING declaration`;
             if (row === undefined) return false;
-            // The immutable pin must keep the admitted policy, not merely match its tenant and hook name.
             if (row.declaration !== JSON.stringify(d)) return yield* new HookOutboxFailure({ reason: 'conflict' });
             return true;
         }
@@ -218,9 +228,10 @@ const freshId = uuidV7.pipe(
     )
 );
 
-// One database clock governs all workers; caller timestamps and process clock skew grant no lease.
 /**
  * Read validated epoch milliseconds from the database rather than the caller or worker clock.
+ *
+ * One database clock governs all workers; caller timestamps and process clock skew grant no lease.
  *
  * @param scope - The captured client and dialect.
  * @returns The database clock in epoch milliseconds.
@@ -228,9 +239,12 @@ const freshId = uuidV7.pipe(
  */
 const time = (scope: HookScope) =>
     Effect.gen(
-        /** Query the dialect's millisecond clock and decode it as a safe nonnegative integer. */ function* () {
+        /**
+         * Query the dialect's millisecond clock and decode it as a safe nonnegative integer.
+         *
+         * Both dialects must return the same millisecond unit before lease comparisons use this value.
+         */ function* () {
             const { sql } = scope;
-            // Both dialects must return the same millisecond unit before lease comparisons use this value.
             const [row] =
                 scope.dialect === 'postgres'
                     ? yield* sql<{
@@ -275,10 +289,13 @@ const requireCapacity = (scope: HookScope, pin: string, capacity: number) =>
  */
 const appendFeedEvent = (scope: HookScope, event: HookEvent) =>
     Effect.gen(
-        /** Lock the head, then either verify the existing event or append it at the next cursor. */ function* () {
+        /**
+         * Lock the head, then either verify the existing event or append it at the next cursor.
+         *
+         * Hold the tenant head lock THROUGH the originating commit. A database sequence alone could publish cursor 2
+         * before 1 commits, permanently skipping 1 on resume.
+         */ function* () {
             const { sql, tenant } = scope;
-            // Hold the tenant head lock THROUGH the originating commit. A database sequence
-            // alone could publish cursor 2 before 1 commits, permanently skipping 1 on resume.
             yield* sql`INSERT INTO hook_feed_head (tenant, cursor) VALUES (${tenant}, 0) ON CONFLICT (tenant) DO NOTHING`;
             yield* sql`UPDATE hook_feed_head SET cursor = cursor WHERE tenant = ${tenant}`;
             const [existing] = yield* sql<{
@@ -352,7 +369,11 @@ const stageDelivery = (scope: HookScope, event: HookEvent, d: HookDeclaration) =
  */
 const stage = (scope: HookScope, source: HookEvent, observers: ReadonlyArray<HookDeclaration>) =>
     Effect.gen(
-        /** Validate transaction provenance and tenant binding before atomically staging any observer delivery. */ function* () {
+        /**
+         * Validate transaction provenance and tenant binding before atomically staging any observer delivery.
+         *
+         * Savepoint makes staging all-or-nothing even when a caller handles a capacity/conflict failure.
+         */ function* () {
             yield* scope.owner.required.pipe(
                 Effect.mapError(
                     /**
@@ -375,7 +396,6 @@ const stage = (scope: HookScope, source: HookEvent, observers: ReadonlyArray<Hoo
                  */
                 (input) => declaration(scope, input)
             );
-            // Savepoint makes staging all-or-nothing even when a caller handles a capacity/conflict failure.
             yield* scope.sql.withTransaction(
                 Effect.gen(
                     /** Serialize feed publication with the originating commit and admit all observer deliveries together. */ function* () {
@@ -425,13 +445,16 @@ const isForeignDelivery = (event: HookEvent, row: DeliveryRow, d: HookDeclaratio
  */
 const claimNext = (scope: HookScope, input: HookDeclaration, requestedAt: number) =>
     Effect.gen(
-        /** Lock the exact observer, validate persisted event identity and fence the next attempt with a fresh lease. */ function* () {
+        /**
+         * Lock the exact observer, validate persisted event identity and fence the next attempt with a fresh lease.
+         *
+         * Read the clock AFTER obtaining the pin lock, never trust a pre-lock caller timestamp.
+         */ function* () {
             const { sql } = scope;
             yield* decode(Integer, requestedAt);
             const d = yield* declaration(scope, input);
             if (!(yield* lock(scope, d))) return undefined;
             const pin = keyOf(d.pin);
-            // Read the clock AFTER obtaining the pin lock, never trust a pre-lock caller timestamp.
             const now = yield* time(scope);
             const [raw] = yield* sql<
                 typeof Row.Encoded
@@ -484,13 +507,16 @@ const isReplacedLease = (row: DeliveryRow, claim: HookClaim) =>
  */
 const settleClaim = (scope: HookScope, input: HookClaim, value: HookSettlement) =>
     Effect.gen(
-        /** Verify claim identity and retained settlement under the subscription lock before advancing delivery state. */ function* () {
+        /**
+         * Verify claim identity and retained settlement under the subscription lock before advancing delivery state.
+         *
+         * Same pin lock as stage/claim; never permit a stale worker to settle a replacement lease.
+         */ function* () {
             const { sql, tenant } = scope;
             const claim = yield* decode(HookClaim, input);
             const settlement = yield* decode(HookSettlement, value);
             if (claim.pin.tenant !== tenant) return yield* new HookOutboxFailure({ reason: 'invalid' });
             const pin = keyOf(claim.pin);
-            // Same pin lock as stage/claim; never permit a stale worker to settle a replacement lease.
             yield* sql`UPDATE hook_subscription SET declaration = declaration WHERE pin = ${pin} AND tenant = ${tenant}`;
             const [raw] = yield* sql<
                 typeof Row.Encoded
@@ -530,9 +556,12 @@ const deadLetterOf = (row: {
     readonly settlement: string;
 }) =>
     Effect.gen(
-        /** Reject inconsistent settlement state before returning a dead-letter reason and attempt. */ function* () {
+        /**
+         * Reject inconsistent settlement state before returning a dead-letter reason and attempt.
+         *
+         * A dead-letter row cannot borrow a retry/delivered settlement's different fields.
+         */ function* () {
             const settlement = yield* decode(Schema.parseJson(HookSettlement), row.settlement);
-            // A dead-letter row cannot borrow a retry/delivered settlement's different fields.
             if (settlement.state !== 'dead-letter') return yield* new HookOutboxFailure({ reason: 'invalid' });
             return yield* decode(HookDeadLetter, {
                 idempotencyKey: row.idempotency_key,
@@ -556,19 +585,26 @@ const deadLetterOf = (row: {
  */
 const deadLetters = (scope: HookScope, input: HookDeclaration, after: string | null, limit: number) =>
     Effect.gen(
-        /** Validate inspection bounds and operator authority before acquiring a subscription lock. */ function* () {
+        /**
+         * Validate inspection bounds and operator authority before acquiring a subscription lock.
+         *
+         * Unauthorized inspection must not acquire a worker transaction or expose retained terminal metadata.
+         */ function* () {
             yield* noTransaction;
             const d = yield* declaration(scope, input);
             yield* decode(Schema.NullOr(Schema.UUID), after);
             yield* decode(Schema.Int.pipe(Schema.between(1, 100)), limit);
-            // Unauthorized inspection must not acquire a worker transaction or expose retained terminal metadata.
             yield* (yield* HookOperatorPolicy).authorize(d.pin, 'inspect');
             return yield* outside(
                 scope,
                 Effect.gen(
-                    /** Read only the locked observer's dead-letter page and validate each terminal summary. */ function* () {
+                    /**
+                     * Read only the locked observer's dead-letter page and validate each terminal summary.
+                     *
+                     * Keyset pagination stays within this exact observer; the projection deliberately omits event
+                     * contents.
+                     */ function* () {
                         if (!(yield* lock(scope, d))) return [];
-                        // Keyset pagination stays within this exact observer; the projection deliberately omits event contents.
                         const rows = yield* scope.sql<{
                             idempotency_key: string;
                             event_id: string;
@@ -624,7 +660,13 @@ const redrive = (
     request: { readonly idempotencyKey: string; readonly requestId: string }
 ) =>
     Effect.gen(
-        /** Record the redrive under the observer lock and reset the delivery with a fresh attempt budget. */ function* () {
+        /**
+         * Record the redrive under the observer lock and reset the delivery with a fresh attempt budget.
+         *
+         * Record the old terminal attempt before granting a fresh bounded retry budget. The stable sink key never
+         * changes, and clearing the lease fences every old worker. Different pins hold different locks: arbitrate their
+         * shared request UUID in SQL.
+         */ function* () {
             const { sql, tenant } = scope;
             const { idempotencyKey, requestId } = request;
             const pin = keyOf(d.pin);
@@ -643,9 +685,6 @@ const redrive = (
                 yield* sql`SELECT idempotency_key FROM hook_delivery WHERE subscription = ${pin} AND resource = ${row.resource} AND state = 'running' LIMIT 1`;
             if (active.length !== 0) return yield* new HookOutboxFailure({ reason: 'conflict' });
             yield* requireCapacity(scope, pin, d.capacity);
-            // Record the old terminal attempt before granting a fresh bounded retry budget.
-            // The stable sink key never changes, and clearing the lease fences every old worker.
-            // Different pins hold different locks: arbitrate their shared request UUID in SQL.
             const accepted =
                 yield* sql`INSERT INTO hook_redrive (tenant, request_id, subscription, idempotency_key, attempt, reason, occurred_at) VALUES (${tenant}, ${requestId}, ${pin}, ${idempotencyKey}, ${row.attempt}, ${reason}, ${yield* time(scope)}) ON CONFLICT (tenant, request_id) DO NOTHING RETURNING request_id`;
             if (accepted.length === 0) return yield* new HookOutboxFailure({ reason: 'conflict' });
@@ -667,12 +706,15 @@ const redrive = (
  */
 const replay = (scope: HookScope, input: HookDeclaration, idempotencyKey: string, requestId: string) =>
     Effect.gen(
-        /** Validate replay keys and operator authority before opening the independent recovery transaction. */ function* () {
+        /**
+         * Validate replay keys and operator authority before opening the independent recovery transaction.
+         *
+         * Replays are privileged recovery operations, not an alternate path around the subscription's policy.
+         */ function* () {
             yield* noTransaction;
             const d = yield* declaration(scope, input);
             yield* decode(Schema.UUID, idempotencyKey);
             yield* decode(Schema.UUID, requestId);
-            // Replays are privileged recovery operations, not an alternate path around the subscription's policy.
             yield* (yield* HookOperatorPolicy).authorize(d.pin, 'replay');
             return yield* outside(scope, redrive(scope, d, { idempotencyKey, requestId }));
         }
@@ -694,10 +736,13 @@ const feedEntry = (
     row: { readonly cursor: string | number; readonly event_id: string; readonly event: string }
 ) =>
     Effect.gen(
-        /** Cross-check the decoded event against both the tenant boundary and indexed event ID. */ function* () {
+        /**
+         * Cross-check the decoded event against both the tenant boundary and indexed event ID.
+         *
+         * A schema-valid JSON body alone does not establish that it belongs to this feed row.
+         */ function* () {
             const cursor = yield* decode(Integer, row.cursor);
             const event = yield* decode(Schema.parseJson(HookEvent), row.event);
-            // A schema-valid JSON body alone does not establish that it belongs to this feed row.
             if (event.tenant !== tenant || event.id !== row.event_id)
                 return yield* new HookOutboxFailure({ reason: 'invalid' });
             return { cursor, event };
@@ -715,9 +760,12 @@ const feedEntry = (
  */
 const readFeed = (scope: HookScope, after: number, limit: number) =>
     Effect.gen(
-        /** Reject ambient transactions and validate persisted event provenance before publishing a cursor. */ function* () {
-            // A plain committed SELECT must not acquire SQLite's BEGIN IMMEDIATE writer lock.
-            // An ambient transaction could expose the caller's uncommitted facts, so reject it.
+        /**
+         * Reject ambient transactions and validate persisted event provenance before publishing a cursor.
+         *
+         * A plain committed SELECT must not acquire SQLite's BEGIN IMMEDIATE writer lock. An ambient transaction could
+         * expose the caller's uncommitted facts, so reject it.
+         */ function* () {
             if (Option.isSome(yield* Effect.serviceOption(SqlClient.TransactionConnection)))
                 return yield* new HookOutboxFailure({ reason: 'transaction-active' });
             yield* decode(Integer, after);

@@ -72,17 +72,21 @@ const invalidInput =
      */
     (cause: Error) =>
         new ResourceFailure({ reason: 'invalid-definition', detail, cause: Redacted.make(cause) });
-// Migrations and provider acquisition never inherit an ambient connection, even from a trusted root.
 /**
  * Refuse any ambient SQL transaction before migration or provider acquisition, including a different trusted root.
+ *
+ * Migrations and provider acquisition never inherit an ambient connection, even from a trusted root.
  *
  * @returns An effect that succeeds only when no SQL transaction is in scope.
  * @fails {ResourceFailure} With `denied` when any ambient SQL transaction is present.
  */
 const checkTransaction = () =>
     Effect.gen(
-        /** Reject an inherited transaction instead of allowing Effect SQL to reuse a foreign connection. */ function* () {
-            // Even a trusted caller's ambient transaction would bypass this provider's acquisition boundary.
+        /**
+         * Reject an inherited transaction instead of allowing Effect SQL to reuse a foreign connection.
+         *
+         * Even a trusted caller's ambient transaction would bypass this provider's acquisition boundary.
+         */ function* () {
             const transaction = yield* Effect.serviceOption(SqlClient.TransactionConnection);
             if (Option.isNone(transaction)) return;
             return yield* fail(
@@ -117,9 +121,10 @@ const StoredRow = Schema.Struct({
  * One stored resource record row as decoded from SQL, before its payload is parsed.
  */
 type Row = typeof StoredRow.Type;
-// Vendor data stays private and is decoded, not asserted into a domain record by SqlClient's generic.
 /**
  * Decode row identity, version pins and scalar payload shape; runtime retains resource-specific field validation.
+ *
+ * Vendor data stays private and is decoded, not asserted into a domain record by SqlClient's generic.
  *
  * @param input - The raw row returned by a record or revision query.
  * @returns The portable record with id, revision, schema version and scalar field values.
@@ -127,9 +132,12 @@ type Row = typeof StoredRow.Type;
  */
 const decodeRow = (input: Row) =>
     Effect.gen(
-        /** Translate validated SQL metadata and JSON scalar fields into the portable record representation. */ function* () {
+        /**
+         * Translate validated SQL metadata and JSON scalar fields into the portable record representation.
+         *
+         * Stored scalar shape is not the active resource codec; historical records keep their writing schema version.
+         */ function* () {
             const row = yield* Schema.decodeUnknown(StoredRow)(input);
-            // Stored scalar shape is not the active resource codec; historical records keep their writing schema version.
             const value = yield* Schema.decodeUnknown(
                 Schema.parseJson(
                     Schema.Record({
@@ -186,7 +194,11 @@ export const planResourceMigrations = (
     policy: ResourceMigrationPolicy
 ): Effect.Effect<ResourceMigrationPlan, ResourceFailure> =>
     Effect.gen(
-        /** Refuse unsafe online admission before deriving deterministic, version-linked migration evidence. */ function* () {
+        /**
+         * Refuse unsafe online admission before deriving deterministic, version-linked migration evidence.
+         *
+         * Only contiguous additive histories may be advertised as ready; planning does not execute or admit a provider.
+         */ function* () {
             const admission = yield* Schema.decodeUnknown(ResourceMigrationPolicy)(policy, {
                 onExcessProperty: 'error',
             }).pipe(Effect.mapError(invalidInput('Invalid resource migration policy')));
@@ -194,7 +206,6 @@ export const planResourceMigrations = (
                 return { status: 'restart-required', reason: 'active-generations' } as const;
             if (admission.restartRequired) return { status: 'restart-required', reason: 'declared' } as const;
             if (admission.kind === 'staged') return { status: 'restart-required', reason: 'migration' } as const;
-            // Only contiguous additive histories may be advertised as ready; planning does not execute or admit a provider.
             const previous = new Map<string, ResourceDefinition>();
             const checked: Array<ResourceDefinition> = [];
             const migrations: Array<ResourceMigrationEvidence> = [];
@@ -442,18 +453,26 @@ export const migrateResources = (
     policy: ResourceMigrationPolicy
 ): Effect.Effect<ResourceMigrationResult, ResourceFailure, SqlClient.SqlClient> =>
     Effect.gen(
-        /** Recompute admission before touching SQL, then apply tenant-bound history under one transaction. */ function* () {
+        /**
+         * Recompute admission before touching SQL, then apply tenant-bound history under one transaction.
+         *
+         * Caller-supplied history cannot bypass preflight or borrow an existing transaction's migration authority.
+         */ function* () {
             const plan = yield* planResourceMigrations(history, policy);
             if (plan.status === 'restart-required') return plan;
-            // Caller-supplied history cannot bypass preflight or borrow an existing transaction's migration authority.
             yield* checkTransaction();
             const sql = yield* SqlClient.SqlClient;
             return yield* sql.withTransaction(
                 Effect.gen(
-                    /** Fence tenant writes, preserve immutable schema history and install only checked additive versions. */ function* () {
+                    /**
+                     * Fence tenant writes, preserve immutable schema history and install only checked additive
+                     * versions.
+                     *
+                     * Both dialects enforce history immutability and record retention even against accidental
+                     * privileged writes; PostgreSQL row triggers skip TRUNCATE, so statement triggers refuse it.
+                     */ function* () {
                         yield* bindTenant(sql, dialect, tenant);
                         yield* createTables(sql);
-                        // Both dialects enforce history immutability and record retention even against accidental privileged writes; PostgreSQL row triggers skip TRUNCATE, so statement triggers refuse it.
                         yield* dialect === 'postgres' ? protectPostgresHistory(sql) : protectSqliteHistory(sql);
                         const applied = yield* Schema.decodeUnknown(Schema.Array(StoredSchemaRow))(
                             yield* sql`SELECT resource, version, definition, checksum FROM resource_schema ORDER BY resource, version`
@@ -519,6 +538,8 @@ const getRecord = (scope: DriverScope, resource: string, id: string) =>
 /**
  * Build the dialect-specific scalar JSON equality predicate for an optional single-field filter.
  *
+ * Identifiers and JSON paths come only from validated declarations, values remain bound parameters.
+ *
  * @param scope - The captured client and dialect.
  * @param where - The validated equality filter, or undefined for every record.
  * @returns The SQL predicate fragment, with the compared value bound as a parameter.
@@ -526,7 +547,6 @@ const getRecord = (scope: DriverScope, resource: string, id: string) =>
 const equalityPredicate = (scope: DriverScope, where: Parameters<ResourceDriver['query']>[1]['where']) => {
     const { sql, dialect } = scope;
     if (!where) return sql.literal('1 = 1');
-    // Identifiers and JSON paths come only from validated declarations, values remain bound parameters.
     const key = String(where.field);
     const path = '$.' + key;
     if (dialect === 'postgres') return sql`${sql`payload::jsonb ->> ${key}`} = ${String(where.equals)}`;
@@ -576,11 +596,14 @@ const writeRecord = (
     write: { readonly id: string; readonly revision: number; readonly value: Parameters<ResourceDriver['write']>[3] }
 ) =>
     Effect.gen(
-        /** Fence migrations and recheck the active schema before updating the record and immutable revision history. */ function* () {
+        /**
+         * Fence migrations and recheck the active schema before updating the record and immutable revision history.
+         *
+         * Migration takes an exclusive tenant lock. PG writes share it; SQLite serializes writes.
+         */ function* () {
             const { sql } = scope;
             const { id, revision, value } = write;
             yield* scope.checkOwner;
-            // Migration takes an exclusive tenant lock. PG writes share it; SQLite serializes writes.
             if (scope.dialect === 'postgres')
                 yield* sql`SELECT singleton FROM resource_tenant WHERE singleton = 1 FOR SHARE`;
             else yield* sql`UPDATE resource_tenant SET tenant = tenant WHERE singleton = 1`;
@@ -687,9 +710,12 @@ const checkActiveDefinitions = (
     active: ReadonlyArray<typeof StoredSchemaRow.Type>
 ) =>
     Effect.gen(
-        /** Compare each declaration canonically with its resource's applied active schema. */ function* () {
+        /**
+         * Compare each declaration canonically with its resource's applied active schema.
+         *
+         * Binding accepts only the applied active schema; a merely compatible or forged declaration is insufficient.
+         */ function* () {
             const checked: Array<ResourceDefinition> = [];
-            // Binding accepts only the applied active schema; a merely compatible or forged declaration is insufficient.
             for (const input of definitions) {
                 const definition = yield* validateDefinition(input);
                 const applied = active.find(
@@ -799,8 +825,11 @@ export const resourceProvider = (
     definitions: ReadonlyArray<ResourceDefinition>
 ) =>
     Effect.gen(
-        /** Acquire a private transaction root, then bind only this tenant's applied active resource definitions. */ function* () {
-            // Definitions must be bound to the newly acquired owner; a shared client alone is not transaction authority.
+        /**
+         * Acquire a private transaction root, then bind only this tenant's applied active resource definitions.
+         *
+         * Definitions must be bound to the newly acquired owner; a shared client alone is not transaction authority.
+         */ function* () {
             const owner = yield* transactionScope(dialect, 'resource-provider-boundary');
             return yield* bindResourceProvider({ dialect, tenant, identity, definitions }, owner);
         }
@@ -829,8 +858,12 @@ export const resourceHookProvider = (
     definitions: ReadonlyArray<ResourceDefinition>
 ) =>
     Effect.gen(
-        /** Compose resource and hook capabilities only after checking their shared authenticated tenant. */ function* () {
-            // Resource writes and hook staging must share both the tenant and the exact transaction owner, not just a SQL client.
+        /**
+         * Compose resource and hook capabilities only after checking their shared authenticated tenant.
+         *
+         * Resource writes and hook staging must share both the tenant and the exact transaction owner, not just a SQL
+         * client.
+         */ function* () {
             if ((yield* CurrentTenant).id !== tenant)
                 return yield* fail('Hook resource tenant binding mismatch', 'denied');
             const owner = yield* transactionScope(dialect, 'resource-provider-boundary');
