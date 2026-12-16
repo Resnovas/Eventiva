@@ -40,6 +40,10 @@ Work done in Plane between 2026-11-28 and 2026-12-11 was copied into the Linear 
 
 Plane EVE-356 and EVE-375 kept their numbers in Linear. For this migration only, Jonathan also asked to reopen the issues that Linear's GitHub automation had closed when the migration attached merged pull requests. That overrides, once, the AGENTS.md rule that automatic transitions stand.
 
+## Governed export forwards agent tool-call metadata - 2026-12-16
+
+Jonathan answered the open export question on [Linear EVE-371](https://linear.app/resnovas/issue/EVE-371) on 16 Dec 2026 at 20:17 UTC, in his own comment: "This forwarding should be enabled when telementry is enabled, and be behind a featureflag that can be seperately turned off if desired." The governed export now forwards the four allow-listed GenAI attributes of `gen_ai.execute_tool` spans whenever export is admitted. The flag `telemetry.export.tool-call-attributes` defaults on and turns only that forwarding off. Nothing else leaves: the [metadata-only decision](#agent-tool-call-analytics-are-metadata-only---2026-12-10) still holds, and retention, egress to agents (EVE-358), a run identifier, and sizes, tokens and cost stay open.
+
 ## Agent tool-call analytics are metadata only - 2026-12-10
 
 Jonathan approved by voice on 10 Dec 2026 at about 15:09 UK time, relayed to the EVE-371 agent thread through T3 Code and recorded on the Plane work item at 15:12 UTC (read back the same minute; the agent wrote the comment, not Jonathan), then copied to [Linear EVE-371](https://linear.app/resnovas/issue/EVE-371) on 11 Dec: "metadata only sounds like a good starting point. I think at some point redacted information would be helpful for the analytics, but it's not a now problem." Analytics keep allow-listed metadata only, such as a stable, non-user-controlled tool name and type, timing and a coarse outcome. Raw or redacted inputs and outputs, previews, freeform error text, screen or context content, secrets and identifiers beyond those the approved design needs are excluded. This replaces the 1 Dec default of full masked payloads for analytics capture.

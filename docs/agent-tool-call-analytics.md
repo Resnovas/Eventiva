@@ -34,15 +34,23 @@ The PostHog column names the LLM analytics property each field corresponds to
 when PostHog ingests the OpenTelemetry span. It is a mapping for consumers, not
 Eventiva code, and it has not been run against a live PostHog project.
 
-## External export today
+## External export
 
-The governed export ([telemetry export](telemetry-export.md)) drops every record
-attribute before release, by design. Through it, an external backend receives
-only the span code `gen_ai.execute_tool`, timing, the succeeded or failed status
-and the trace, span and parent identifiers. The four GenAI attributes reach local
-sinks only. Forwarding them through the governed export widens an external
-egress boundary, so it waits for an owner decision; PostHog LLM analytics needs
-those attributes to classify the span.
+Owner decision, 16 Dec 2026: the governed export ([telemetry export](telemetry-export.md))
+forwards the four GenAI attributes of a `gen_ai.execute_tool` span whenever
+export is enabled. The separate flag `telemetry.export.tool-call-attributes`
+(PostHog alias `eventiva-telemetry-export-tool-call-attributes`) defaults on,
+so it follows `telemetry.export.enabled`; set it off to send tool-call spans
+without attributes again. It grants nothing on its own: consent, opt-in, the
+export flag and the live release authority still gate every record.
+
+Both the governed sink and the OTLP encoder decode the attribute set strictly
+against `ToolCallAttributes`. A set with any other key or value leaves with no
+attributes, and every other record still drops all of its attributes. External
+backends receive the span code, the four attributes, timing, the succeeded or
+failed status and the trace, span and parent identifiers. PostHog LLM analytics
+receives them through the OTLP trace export; the PostHog event export still
+sends no attributes.
 
 ## What never leaves
 
@@ -89,8 +97,6 @@ nothing is exported until a deployment opts in.
 
 ## Open decisions for Jonathan
 
-- Whether the governed export may forward the four allow-listed GenAI
-  attributes to external backends such as PostHog.
 - Retention periods for exported analytics.
 - Egress of analytics or tool data to external agents (EVE-358).
 - Whether to approve a pseudonymous run identifier, so calls can be grouped by

@@ -39,13 +39,14 @@ Eventiva runs long-lived AI agent workflows and cluster RPCs on `@effect/cluster
    - Tool inputs and outputs, raw or redacted, previews, denial or error text, screen or context content, secrets, and run, tenant, principal, session or entity identifiers are never span attributes.
    - The span leaves the process only through the central minimizing telemetry layer, which exports declared codes and exact allow-listed attribute values. A tool name must pass both the canonical action-name check at the source and the deployment's allow-list (`toolCallTelemetryPolicy`).
    - Capture comes from the server's own Activity execution of the accepted, tenant-stored run, never from client-sent history, and replayed Activities emit nothing.
+   - Governed external export forwards these four attributes, and only these, on `gen_ai.execute_tool` spans while export is admitted (Jonathan, 16 Dec 2026). The separate `telemetry.export.tool-call-attributes` flag defaults on and turns only this forwarding off; the sink and the OTLP encoder each decode the set strictly against `ToolCallAttributes` and send nothing on any mismatch (`packages/runtime/src/telemetry-export.ts`, `packages/integrations/telemetry.server/src/otlp.ts`).
    - Not decided here: redacted payload analytics (deferred, not approved), conversation and transcript history, retention periods, egress to external agents (EVE-358) and any per-tenant analytics policy.
 
 ## Consequences
 
 - Transaction-pooled PostgreSQL deployments never stall on pinned session advisory locks.
 - Stale serialized identities, bearer execution IDs, or transported fence tokens cannot bypass live authorization or cross tenant/principal boundaries.
-- Tool-call analytics use OpenTelemetry GenAI names with no vendor dependency in core. The governed external export still drops every attribute, so external backends such as PostHog receive only the span code, timing, status and trace identifiers until an owner decision widens it. Calls cannot yet be grouped by run or report sizes, tokens or cost.
+- Tool-call analytics use OpenTelemetry GenAI names with no vendor dependency in core. With export admitted, external backends such as PostHog receive the four GenAI attributes with the span code, timing, status and trace identifiers; every other record still leaves without attributes. Calls cannot yet be grouped by run or report sizes, tokens or cost.
 
 ## References
 
