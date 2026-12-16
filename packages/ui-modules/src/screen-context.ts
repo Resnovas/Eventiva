@@ -70,8 +70,11 @@ const slotKey = Effect.map(
  */
 const closeHost = (host: Host) =>
     Effect.gen(
-        /** Clear ownership before signaling waiters so no delayed result can remain current. */ function* () {
-            // Closing the factory forbids later mounts even if a caller still retains the service.
+        /**
+         * Clear ownership before signaling waiters so no delayed result can remain current.
+         *
+         * Closing the factory forbids later mounts even if a caller still retains the service.
+         */ function* () {
             host.open = false;
             const active = [...host.entries.values()];
             host.entries.clear();
@@ -93,7 +96,11 @@ const currentScreen = <A>(
     operation: (screen: Screen) => Effect.Effect<A, UiModuleFailure, Caller>
 ): Effect.Effect<Option.Option<A>, never, Caller> =>
     Effect.gen(
-        /** Release a result only while the original entry still owns this tenant/session slot. */ function* () {
+        /**
+         * Release a result only while the original entry still owns this tenant/session slot.
+         *
+         * Even a capability which delays interruption cannot release old data.
+         */ function* () {
             const session = yield* slotKey;
             const entry = host.entries.get(session);
             if (entry === undefined) return Option.none<A>();
@@ -111,7 +118,6 @@ const currentScreen = <A>(
                 ),
                 Deferred.await(entry.invalidated).pipe(Effect.as(Option.none<A>()))
             );
-            // Even a capability which delays interruption cannot release old data.
             return host.entries.get(session) === entry ? result : Option.none<A>();
         }
     );
@@ -133,8 +139,11 @@ const mounter = (host: Host): MountService['mount'] => {
     const mount = (screen: Screen) =>
         Effect.acquireRelease(
             Effect.gen(
-                /** Publish a fresh identity and wake operations belonging to the replaced screen. */ function* () {
-                    // The host-open guard prevents publication after factory cleanup has completed.
+                /**
+                 * Publish a fresh identity and wake operations belonging to the replaced screen.
+                 *
+                 * The host-open guard prevents publication after factory cleanup has completed.
+                 */ function* () {
                     const session = yield* slotKey;
                     const entry: Entry = { screen, invalidated: yield* Deferred.make<void>() };
                     if (!host.open) return yield* new UiModuleFailure({ reason: 'stale' });
@@ -154,8 +163,11 @@ const mounter = (host: Host): MountService['mount'] => {
              */
             ({ session, entry }) =>
                 Effect.gen(
-                    /** Remove current ownership before waking readers; stale releases still signal their own waiters. */ function* () {
-                        // Scope finalization for A must not delete its replacement B.
+                    /**
+                     * Remove current ownership before waking readers; stale releases still signal their own waiters.
+                     *
+                     * Scope finalization for A must not delete its replacement B.
+                     */ function* () {
                         if (host.entries.get(session) === entry) host.entries.delete(session);
                         yield* Deferred.succeed(entry.invalidated, undefined);
                     }
@@ -175,8 +187,11 @@ const mounter = (host: Host): MountService['mount'] => {
  * const context = yield* makeScreenContext;
  */
 export const makeScreenContext: Effect.Effect<ScreenContext, never, Scope.Scope> = Effect.gen(
-    /** Allocate isolated host state and invalidate every session when its owning scope closes. */ function* () {
-        // Subjects may change within a session; tenant and session, not the mounting viewer, own the slot.
+    /**
+     * Allocate isolated host state and invalidate every session when its owning scope closes.
+     *
+     * Subjects may change within a session; tenant and session, not the mounting viewer, own the slot.
+     */ function* () {
         const host: Host = { entries: new Map<string, Entry>(), open: true };
         yield* Effect.addFinalizer(
             /**

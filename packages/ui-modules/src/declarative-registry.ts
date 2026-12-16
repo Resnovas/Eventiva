@@ -211,8 +211,11 @@ const decodeDefinition = Schema.decodeUnknown(Schema.parseJson(UiModuleDefinitio
  */
 const enabled = (registry: Registry, definition: UiModuleDefinition) =>
     Effect.gen(
-        /** Evaluate both gates with their declared ownership rather than caching registration-time values. */ function* () {
-            // Foundation enablement alone cannot activate a module whose own owner has left its gate disabled.
+        /**
+         * Evaluate both gates with their declared ownership rather than caching registration-time values.
+         *
+         * Foundation enablement alone cannot activate a module whose own owner has left its gate disabled.
+         */ function* () {
             const foundation = yield* registry.flags.evaluate(declarativeUiFlag);
             const module = yield* registry.flags.evaluate({
                 key: definition.flag,
@@ -234,8 +237,11 @@ const enabled = (registry: Registry, definition: UiModuleDefinition) =>
  */
 const action = (registry: Registry, node: UiNode) =>
     Effect.gen(
-        /** Reject unknown or inaccessible inventory entries before delegating input validation to the platform. */ function* () {
-            // Inventory lookup is caller-scoped; a JSON binding is not authorization to execute it.
+        /**
+         * Reject unknown or inaccessible inventory entries before delegating input validation to the platform.
+         *
+         * Inventory lookup is caller-scoped; a JSON binding is not authorization to execute it.
+         */ function* () {
             if (node.binding === undefined) return yield* failure('unbound-action');
             const caller = yield* Caller;
             const found = yield* registry.inventory.find(caller, node.binding.action).pipe(
@@ -278,6 +284,8 @@ const hasDuplicateRenderers = (renderers: ReadonlyArray<UiRenderer>) => {
  * Reject missing, multiply reached or over-depth nodes; shared descendants are not a tree. The walk keeps an
  * explicit stack and stops after {@link maxDefinitionNodes} nodes, failing the definition.
  *
+ * One global reached set catches cycles and multiple-parent aliases alike.
+ *
  * @param nodes - Declared nodes by id.
  * @param root - The id of the root view.
  * @returns Whether every declared node forms one rooted tree no deeper than {@link maxDefinitionDepth}.
@@ -286,7 +294,6 @@ const isRootedTree = (nodes: ReadonlyMap<string, UiNode>, root: string) => {
     const reached = new Set<string>();
     const pending: Array<{ readonly id: string; readonly depth: number }> = [{ id: root, depth: 0 }];
     for (let next = pending.pop(); next !== undefined; next = pending.pop()) {
-        // One global reached set catches cycles and multiple-parent aliases alike.
         const node = nodes.get(next.id);
         if (
             node === undefined ||
@@ -354,7 +361,11 @@ const isMisplacedNode = (definition: UiModuleDefinition, node: UiNode) => {
  */
 const checkNode = (registry: Registry, definition: UiModuleDefinition, node: UiNode) =>
     Effect.gen(
-        /** Accept only the exact installed adapter and its config schema before binding checks. */ function* () {
+        /**
+         * Accept only the exact installed adapter and its config schema before binding checks.
+         *
+         * A hidden ancestor would also remove a protected descendant.
+         */ function* () {
             const renderer = registry.renderers.find(
                 /**
                  * Accept only the exact preinstalled adapter selected by the definition.
@@ -382,7 +393,6 @@ const checkNode = (registry: Registry, definition: UiModuleDefinition, node: UiN
             if (isMisplacedNode(definition, node)) return yield* failure('invalid-definition');
             if (control(node)) yield* action(registry, node);
             else if (node.binding !== undefined) return yield* failure('invalid-definition');
-            // A hidden ancestor would also remove a protected descendant.
             if (hidesProtectedContent(definition)) return yield* failure('protected-node');
         }
     );
@@ -490,8 +500,11 @@ const formatMessage = (
  */
 const currentPublication = (registry: Registry, publication: Publication) =>
     Effect.gen(
-        /** Compare the caller tenant and the retained publication token. */ function* () {
-            // A same-named replacement must invalidate every old handle, even within the same tenant.
+        /**
+         * Compare the caller tenant and the retained publication token.
+         *
+         * A same-named replacement must invalidate every old handle, even within the same tenant.
+         */ function* () {
             const caller = yield* Caller;
             if (caller.tenant !== publication.owner.tenant) return yield* failure('denied');
             if (registry.entries.get(publication.key)?.token !== publication.token) return yield* failure('stale');
@@ -554,14 +567,17 @@ const projectNode = (registry: Registry, definition: UiModuleDefinition, node: U
  */
 const releaseNodes = (registry: Registry, definition: UiModuleDefinition) =>
     Effect.gen(
-        /** Apply platform visibility and field masking under the current caller before appending a node. */ function* () {
+        /**
+         * Apply platform visibility and field masking under the current caller before appending a node.
+         *
+         * Skipping an ancestor prunes its subtree; protected modules refuse such suppression entirely.
+         */ function* () {
             const nodes: Array<ProjectedNode> = [];
             const pending = [definition.root];
             let visits = 0;
             for (let id = pending.pop(); id !== undefined; id = pending.pop()) {
                 if (visits >= maxDefinitionNodes) return yield* failure('invalid-definition');
                 visits += 1;
-                // Skipping an ancestor prunes its subtree; protected modules refuse such suppression entirely.
                 const wanted = id;
                 const node = definition.nodes.find(
                     /**
@@ -599,11 +615,12 @@ const releaseNodes = (registry: Registry, definition: UiModuleDefinition) =>
 /**
  * Remove references to children that viewer policy suppressed.
  *
+ * Remove even references to nodes suppressed by viewer policy.
+ *
  * @param nodes - Released projection nodes.
  * @returns The nodes with only released child ids.
  */
 const withoutSuppressedChildren = (nodes: ReadonlyArray<ProjectedNode>) => {
-    // Remove even references to nodes suppressed by viewer policy.
     const visible = new Set(
         nodes.map(
             /**
@@ -718,8 +735,12 @@ const invoker = (
         observe(
             registry.mutex.withPermits(1)(
                 Effect.gen(
-                    /** Resolve a visible control node, revalidate its binding, then delegate authorization to platform invocation. */ function* () {
-                        // The projection is not an executable command: use only the binding retained in the definition.
+                    /**
+                     * Resolve a visible control node, revalidate its binding, then delegate authorization to platform
+                     * invocation.
+                     *
+                     * The projection is not an executable command: use only the binding retained in the definition.
+                     */ function* () {
                         const projection = yield* project;
                         if (projection.state !== 'available') return yield* failure(projection.state);
                         const visible = projection.nodes.find(
@@ -762,8 +783,11 @@ const invoker = (
 const mounter = (project: UiRegistration['project'], invoke: UiRegistration['invoke']): UiRegistration['mount'] =>
     observe(
         Effect.gen(
-            /** Validate an initial projection and hand lazy capabilities to the host-owned screen scope. */ function* () {
-                // Validate now, but give the screen service only fresh lazy reads.
+            /**
+             * Validate an initial projection and hand lazy capabilities to the host-owned screen scope.
+             *
+             * Validate now, but give the screen service only fresh lazy reads.
+             */ function* () {
                 yield* project;
                 const screens = yield* UiScreenContext;
                 yield* screens.mount({
@@ -802,8 +826,11 @@ const publish = (registry: Registry, publication: Publication, replace: boolean)
     Effect.acquireRelease(
         registry.mutex.withPermits(1)(
             Effect.gen(
-                /** Atomically reject duplicates/protected replacements or install this publication token. */ function* () {
-                    // Publication and invocation share the lock so an admitted invocation finishes before replacement.
+                /**
+                 * Atomically reject duplicates/protected replacements or install this publication token.
+                 *
+                 * Publication and invocation share the lock so an admitted invocation finishes before replacement.
+                 */ function* () {
                     const previous = registry.entries.get(publication.key);
                     if (previous !== undefined && !replace) return yield* failure('duplicate');
                     if (
@@ -835,8 +862,11 @@ const publish = (registry: Registry, publication: Publication, replace: boolean)
         () =>
             registry.mutex.withPermits(1)(
                 Effect.sync(
-                    /** A stale scope cannot unregister a newer publication with the same tenant/module key. */ () => {
-                        // Keys are reusable; only this scope's unique publication token proves disposal ownership.
+                    /**
+                     * A stale scope cannot unregister a newer publication with the same tenant/module key.
+                     *
+                     * Keys are reusable; only this scope's unique publication token proves disposal ownership.
+                     */ () => {
                         if (registry.entries.get(publication.key)?.token === publication.token)
                             registry.entries.delete(publication.key);
                     }
@@ -852,12 +882,15 @@ const publish = (registry: Registry, publication: Publication, replace: boolean)
  */
 const listModules = (registry: Registry): DeclarativeRegistry['Type']['modules'] =>
     Effect.gen(
-        /** Admit each tenant entry again and keep it only while its publication is unchanged. */ function* () {
+        /**
+         * Admit each tenant entry again and keep it only while its publication is unchanged.
+         *
+         * Discovery intentionally omits typed denials without exposing reasons.
+         */ function* () {
             const caller = yield* Caller;
             const visible: Array<string> = [];
             for (const [key, entry] of [...registry.entries]) {
                 if (entry.tenant !== caller.tenant) continue;
-                // Discovery intentionally omits typed denials without exposing reasons.
                 if (yield* Effect.isSuccess(registry.platform.admit(copyDefinition(entry.definition)))) {
                     if (registry.entries.get(key)?.token === entry.token) visible.push(entry.definition.id);
                 }
@@ -883,8 +916,12 @@ const registrar = (registry: Registry): DeclarativeRegistry['Type']['register'] 
      */
     const register = (json: string, replace = false) =>
         Effect.gen(
-            /** Build a lazy handle only after admission; invalid replacement attempts preserve the old publication. */ function* () {
-                // Bound untrusted text before decoding; neither error mapping nor telemetry echoes it.
+            /**
+             * Build a lazy handle only after admission; invalid replacement attempts preserve the old publication.
+             *
+             * Bound untrusted text before decoding; neither error mapping nor telemetry echoes it.
+             * Adapter authority is evaluated live, but its writable arguments never own registry state.
+             */ function* () {
                 if (json.length > 131072) return yield* failure('invalid-definition');
                 const definition = yield* decodeDefinition(json, { onExcessProperty: 'error' }).pipe(
                     Effect.mapError(
@@ -896,7 +933,6 @@ const registrar = (registry: Registry): DeclarativeRegistry['Type']['register'] 
                         () => failure('invalid-definition')
                     )
                 );
-                // Adapter authority is evaluated live, but its writable arguments never own registry state.
                 yield* registry.platform.admit(copyDefinition(definition));
                 yield* validate(registry, definition);
                 const owner = yield* Caller;
@@ -933,8 +969,12 @@ export const declarativeRegistry = (
     Layer.effect(
         DeclarativeRegistry,
         Effect.gen(
-            /** Allocate publication state inside this layer, sharing one serialization lock across invokes and replacement. */ function* () {
-                // No registry state escapes across independent layer acquisitions.
+            /**
+             * Allocate publication state inside this layer, sharing one serialization lock across invokes and
+             * replacement.
+             *
+             * No registry state escapes across independent layer acquisitions.
+             */ function* () {
                 const registry: Registry = {
                     renderers,
                     platform: yield* UiPlatform,
