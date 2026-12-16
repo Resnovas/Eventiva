@@ -668,6 +668,9 @@ importers:
       '@eventiva/schema':
         specifier: workspace:*
         version: link:../../packages/schema
+      '@typescript-eslint/parser':
+        specifier: 8.73.0
+        version: 8.73.0(eslint@10.15.0(supports-color@8.1.1))(supports-color@8.1.1)(typescript@6.0.3)
       posthog-node:
         specifier: 5.63.1
         version: 5.63.1(@opentelemetry/api@1.10.0)

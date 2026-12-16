@@ -15,61 +15,183 @@
  */
 
 import { execFileSync, spawnSync } from 'node:child_process';
-import { readFileSync } from 'node:fs';
-import { availableParallelism } from 'node:os';
-import { delimiter, join, resolve } from 'node:path';
+import { existsSync, readFileSync } from 'node:fs';
+import { delimiter, join, matchesGlob, posix, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { describeFailures, runConcurrently } from './processes.mjs';
 
 const root = resolve(import.meta.dirname, '../..');
 const WHOLE_LINT = 'nx run-many -t lint typecheck';
+const SERIAL = '--parallel=1';
+const LINTABLE = /\.[cm]?[jt]sx?$/;
 
 /**
- * How many Nx tasks the commit gate's static commands run at once: half the machine.
+ * Whether a staged change alters what every lint run reads, so linting only the staged files would miss findings.
  *
- * Builds, lint and typecheck carry no timing contracts, so they may use far more than the two
- * workers `nx.json` grants every run; half the cores leaves room for the checks running beside
- * them and for other work on the machine. Tests keep the `nx.json` limit (see `affected.mjs`).
+ * The lint target's shared inputs (`lintTooling` and the file entries of `sharedGlobals` in `nx.json`) configure
+ * ESLint and the TypeScript programs its type-aware rules build, and the lockfile pins the plugins. A change to any
+ * of them can create a finding in a file that did not change.
  *
  * @since 0.0.1
- * @param {number} [cores] - The cores available; defaults to this machine's.
- * @returns {number} The `--parallel` value, never below the `nx.json` default of 2.
+ * @param {Array<string>} paths - The staged paths, repository relative.
+ * @param {{ namedInputs: Record<string, Array<unknown>> }} nxJson - The parsed `nx.json`.
+ * @returns {boolean} Whether a staged path is a shared lint input.
  * @example
- * staticParallelism(24); // 12
+ * lintToolingChanged(['eslint.config.mjs'], nxJson); // true
+ * lintToolingChanged(['packages/contracts/src/action.ts'], nxJson); // false
  */
-export const staticParallelism = (cores = availableParallelism()) => Math.max(2, Math.floor(cores / 2));
+export const lintToolingChanged = (paths, nxJson) => {
+    const globs = [...nxJson.namedInputs.lintTooling, ...nxJson.namedInputs.sharedGlobals]
+        .filter(
+            /**
+             * Keep the workspace file patterns, not environment or runtime inputs.
+             *
+             * @param {unknown} input - One named input entry.
+             * @returns {boolean} Whether it names workspace files.
+             */
+            (input) => typeof input === 'string' && input.startsWith('{workspaceRoot}/')
+        )
+        .map(
+            /**
+             * Make one pattern repository relative.
+             *
+             * @param {string} input - A `{workspaceRoot}/` pattern.
+             * @returns {string} The glob.
+             */
+            (input) => input.slice('{workspaceRoot}/'.length)
+        );
+    return paths.some(
+        /**
+         * Match one staged path against the shared lint inputs.
+         *
+         * @param {string} path - One staged path.
+         * @returns {boolean} Whether it is the lockfile or matches a shared input.
+         */
+        (path) =>
+            path === 'pnpm-lock.yaml' ||
+            globs.some(
+                /**
+                 * Match one glob.
+                 *
+                 * @param {string} glob - One shared input pattern.
+                 * @returns {boolean} Whether the path matches it.
+                 */
+                (glob) => matchesGlob(path, glob)
+            )
+    );
+};
 
 /**
- * The commit gate's static stage: every `verify:static` command, with lint and typecheck narrowed
- * to the projects the staged paths affect and every Nx command given `parallel` workers.
+ * The paths each Nx `lint` target passes to ESLint, repository relative. Every target runs `eslint <paths>` from its
+ * project root with the one root configuration, so these are exactly the files CI lints.
  *
- * Building every package stays whole-workspace, because the boundary audits read every emitted
- * declaration and unchanged builds replay from the Nx cache. The boundary audits and the security
- * scan stay whole-workspace too: they check graph-wide and repository-wide properties. Deriving the
- * list from `verify:static` means a check added there reaches the hook without a second edit.
+ * @since 0.0.1
+ * @param {{ nodes: Record<string, { data: { root: string, targets?: Record<string, { options?: { command?: string } }> } }> }} graph - The `graph` of `nx graph --file=stdout`.
+ * @returns {Array<string>} Each linted path; `.` for the whole repository.
+ * @example
+ * lintScopes({ nodes: { a: { data: { root: 'apps/a', targets: { lint: { options: { command: 'eslint .' } } } } } } }); // ['apps/a']
+ */
+export const lintScopes = (graph) =>
+    Object.values(graph.nodes).flatMap(
+        /**
+         * Read the paths one project's lint target covers.
+         *
+         * @param {{ data: { root: string, targets?: object } }} node - One project node.
+         * @returns {Array<string>} The repository-relative paths, or none without a lint target.
+         */
+        (node) =>
+            (node.data.targets?.lint?.options?.command?.split(/\s+/).slice(1) ?? [])
+                .filter(
+                    /**
+                     * Drop ESLint flags.
+                     *
+                     * @param {string} argument - One command argument.
+                     * @returns {boolean} Whether it is a path.
+                     */
+                    (argument) => argument && !argument.startsWith('-')
+                )
+                .map(
+                    /**
+                     * Resolve one path against the project root.
+                     *
+                     * @param {string} path - A path relative to the project root.
+                     * @returns {string} The repository-relative path.
+                     */
+                    (path) => posix.normalize(posix.join(node.data.root, path))
+                )
+    );
+
+/**
+ * The staged files a lint target covers: source files inside a lint scope.
+ *
+ * @since 0.0.1
+ * @param {Array<string>} paths - The staged paths that still exist.
+ * @param {Array<string>} scopes - The paths from `lintScopes`.
+ * @returns {Array<string>} The files to lint.
+ * @example
+ * lintedFiles(['apps/a/src/b.ts', 'apps/a/README.md', 'scripts/c.mjs'], ['apps/a']); // ['apps/a/src/b.ts']
+ */
+export const lintedFiles = (paths, scopes) =>
+    paths.filter(
+        /**
+         * Keep a source file inside a lint scope.
+         *
+         * @param {string} path - One staged path.
+         * @returns {boolean} Whether a lint target lints it.
+         */
+        (path) =>
+            LINTABLE.test(path) &&
+            scopes.some(
+                /**
+                 * Check one scope.
+                 *
+                 * @param {string} scope - A linted path.
+                 * @returns {boolean} Whether the path is that file or inside that directory.
+                 */
+                (scope) => scope === '.' || path === scope || path.startsWith(`${scope}/`)
+            )
+    );
+
+/**
+ * Quote one argument for `/bin/sh`.
+ *
+ * @param {string} value - The argument.
+ * @returns {string} The single-quoted argument.
+ */
+const quote = (value) => `'${value.replaceAll("'", `'\\''`)}'`;
+
+/**
+ * The commit gate's static stage: every `verify:static` command, run one at a time with Nx limited to one task.
+ *
+ * Builds, the boundary audits and the security scan stay whole-workspace: unchanged builds replay from the Nx cache,
+ * and the audits check graph-wide and repository-wide properties. Typecheck narrows to the affected projects. Lint
+ * narrows further, to the staged files themselves: a project's `eslint .` builds a type-aware program for every file
+ * in it (2 GB for the server), while ESLint on a few files stays near 600 MB. When a shared lint input changes, every
+ * file may gain a finding, so lint falls back to the affected projects. CI lints every affected project in full.
+ * Deriving the list from `verify:static` means a check added there reaches the hook without a second edit.
  *
  * @since 0.0.1
  * @param {string} script - The `verify:static` script, commands joined by ` && `.
- * @param {{ parallel?: number }} [options] - `parallel` is appended to every Nx command when given.
+ * @param {Array<string> | 'affected'} lint - The staged files to lint, or `affected` to lint the affected projects.
  * @returns {Array<{ command: string, stdin: boolean }>} Commands in `verify:static` order; `stdin` ones read the staged paths.
  * @example
- * stagedStatic('nx run-many -t build && nx run-many -t lint typecheck', { parallel: 12 }).map((step) => step.command);
- * // ['nx run-many -t build --parallel=12', 'nx affected -t lint typecheck --stdin --parallel=12']
+ * stagedStatic('nx run-many -t build && nx run-many -t lint typecheck', ['a.ts']).map((step) => step.command);
+ * // ['nx run-many -t build --parallel=1', 'nx affected -t typecheck --stdin --parallel=1', "eslint --max-warnings=0 --no-warn-ignored 'a.ts'"]
  */
-export const stagedStatic = (script, { parallel } = {}) =>
-    script.split(' && ').map(
+export const stagedStatic = (script, lint) =>
+    script.split(' && ').flatMap(
         /**
-         * Narrow the whole-workspace lint and typecheck to the affected projects.
+         * Serialize Nx and narrow the whole-workspace lint and typecheck.
          *
          * @param {string} command - One `verify:static` command.
-         * @returns {{ command: string, stdin: boolean }} The command the hook runs.
+         * @returns {Array<{ command: string, stdin: boolean }>} The commands the hook runs for it.
          */
         (command) => {
-            const step =
-                command === WHOLE_LINT
-                    ? { command: 'nx affected -t lint typecheck --stdin', stdin: true }
-                    : { command, stdin: false };
-            return parallel && step.command.startsWith('nx ') ? { ...step, command: `${step.command} --parallel=${parallel}` } : step;
+            if (command !== WHOLE_LINT)
+                return [{ command: command.startsWith('nx ') ? `${command} ${SERIAL}` : command, stdin: false }];
+            const typecheck = { command: `nx affected -t typecheck --stdin ${SERIAL}`, stdin: true };
+            if (lint === 'affected') return [typecheck, { command: `nx affected -t lint --stdin ${SERIAL}`, stdin: true }];
+            if (!lint.length) return [typecheck];
+            return [typecheck, { command: `eslint --max-warnings=0 --no-warn-ignored ${lint.map(quote).join(' ')}`, stdin: false }];
         }
     );
 
@@ -93,46 +215,57 @@ export const stagedPaths = (cwd) =>
         .filter(Boolean);
 
 /**
- * Run the staged static stage: the first `verify:static` command alone, then every other one at once.
+ * Choose what the hook lints: the affected projects when a shared lint input changed, otherwise the staged files a
+ * lint target covers, found from the project graph Nx prints.
  *
- * The first command builds every package, and each later command reads what it emitted (the
- * boundary audits read the declarations; lint and typecheck depend on the builds), so it runs first
- * and on its own. The later commands only read, so they run concurrently, which bounds the stage by
- * the slowest of them rather than their sum. `static-affected.test.mjs` pins that the build comes first.
- *
- * @returns {Promise<void>} Resolves when every command passed; a failure rejects.
+ * @param {Array<string>} paths - The staged paths.
+ * @param {object} env - The environment for Nx.
+ * @returns {Array<string> | 'affected'} The files to lint, or `affected`.
  */
-const main = async () => {
+const lintSelection = (paths, env) => {
+    if (lintToolingChanged(paths, JSON.parse(readFileSync(join(root, 'nx.json'), 'utf8')))) return 'affected';
+    const candidates = paths.filter(
+        /**
+         * Keep a source file that still exists; deleted files have nothing to lint.
+         *
+         * @param {string} path - One staged path.
+         * @returns {boolean} Whether to consider it.
+         */
+        (path) => LINTABLE.test(path) && existsSync(join(root, path))
+    );
+    if (!candidates.length) return [];
+    const printed = execFileSync('nx', ['graph', '--file=stdout'], { cwd: root, env, encoding: 'utf8', maxBuffer: 256 * 1024 * 1024 });
+    return lintedFiles(candidates, lintScopes(JSON.parse(printed.slice(printed.indexOf('{'))).graph));
+};
+
+/**
+ * Run the staged static stage one command at a time, stopping at the first failure.
+ *
+ * The first command builds every package, and each later command reads what it emitted. Running one command at a
+ * time, each with one Nx task, keeps the stage's peak memory at its largest single process instead of their sum:
+ * together they once exhausted a 7 GB machine.
+ *
+ * @returns {void} Nothing; a failed command throws.
+ */
+const main = () => {
     const paths = stagedPaths(root);
     const script = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')).scripts['verify:static'];
     const env = { ...process.env, PATH: [join(root, 'node_modules/.bin'), process.env.PATH].join(delimiter) };
     const input = `${paths.join('\n')}\n`;
-    const [first, ...rest] = stagedStatic(script, { parallel: staticParallelism() });
-    const built = spawnSync(first.command, {
-        cwd: root,
-        env,
-        shell: true,
-        stdio: [first.stdin ? 'pipe' : 'ignore', 'inherit', 'inherit'],
-        input: first.stdin ? input : undefined,
-    });
-    if (built.status !== 0 || built.error)
-        throw new Error(
-            `Static verification failed: ${first.command} (${built.error?.message ?? built.signal ?? built.status}). Fix the reported source; do not bypass the gate.`
-        );
-    const failures = await runConcurrently(
-        rest.map(
-            /**
-             * Describe one later command for the concurrent runner.
-             *
-             * @param {{ command: string, stdin: boolean }} step - One staged static command.
-             * @returns {{ label: string, argv: Array<string>, shell: boolean, input?: string }} The job.
-             */
-            (step) => ({ label: step.command, argv: [step.command], shell: true, ...(step.stdin ? { input } : {}) })
-        ),
-        { cwd: root, env }
-    );
-    if (failures.length)
-        throw new Error(`Static verification failed: ${describeFailures(failures)}. Fix the reported source; do not bypass the gate.`);
+    const lint = script.split(' && ').includes(WHOLE_LINT) ? lintSelection(paths, env) : [];
+    for (const step of stagedStatic(script, lint)) {
+        const result = spawnSync(step.command, {
+            cwd: root,
+            env,
+            shell: true,
+            stdio: [step.stdin ? 'pipe' : 'ignore', 'inherit', 'inherit'],
+            input: step.stdin ? input : undefined,
+        });
+        if (result.status !== 0 || result.error)
+            throw new Error(
+                `Static verification failed: ${step.command.slice(0, 200)} (${result.error?.message ?? result.signal ?? result.status}). Fix the reported source; do not bypass the gate.`
+            );
+    }
 };
 
-if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) await main();
+if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) main();

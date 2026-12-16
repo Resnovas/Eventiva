@@ -26,23 +26,24 @@ const root = resolve(import.meta.dirname, '../..');
 /**
  * The affected tests for a set of changed paths, in two independent parts.
  *
- * `nx` runs the affected Nx test targets, leaving the PostgreSQL suites to CI. `tooling` runs every
+ * `nx` runs the affected Nx test targets one at a time, leaving the PostgreSQL suites to CI: a single
+ * suite such as the boundary tests holds 1.5 GB, so two side by side can double the peak. `tooling` runs every
  * root tooling test when a path is at the root or under tools, scripts or the workflows, since
- * those tests read root configuration and each other's modules. The parts share nothing, so the
- * commit gate runs the tooling tests beside the static checks and the Nx tests last, on a quieter
- * machine, because suites such as the telemetry child-process budgets are timing sensitive.
+ * those tests read root configuration and each other's modules. The tooling test files run one at
+ * a time: several of them build the Nx project graph or TypeScript programs, and Node's default of
+ * one file per core held several gigabytes at once. The commit gate runs each part as its own stage.
  *
  * @since 0.0.1
  * @param {Array<string>} paths - The changed paths, repository relative.
  * @param {Array<string>} toolingTests - Every root tooling test file, repository relative.
  * @returns {{ nx: Array<string> | null, tooling: Array<string> | null }} Node arguments for each part; null when the part has nothing to run.
  * @example
- * affectedPlan(['package.json'], ['tools/a.test.mjs']).tooling; // ['--test', 'tools/a.test.mjs']
+ * affectedPlan(['package.json'], ['tools/a.test.mjs']).tooling; // ['--test', '--test-concurrency=1', 'tools/a.test.mjs']
  * affectedPlan(['apps/server/src/main.ts'], ['tools/a.test.mjs']).tooling; // null
  */
 export const affectedPlan = (paths, toolingTests) => {
     if (!paths.length) return { nx: null, tooling: null };
-    const nx = ['node_modules/nx/dist/bin/nx.js', 'affected', '-t', 'test', '--stdin', `--exclude=${databaseSuites.join(',')}`];
+    const nx = ['node_modules/nx/dist/bin/nx.js', 'affected', '-t', 'test', '--stdin', `--exclude=${databaseSuites.join(',')}`, '--parallel=1'];
     const touchesTooling = paths.some(
         /**
          * Detect a root, tooling, script or workflow change, which can affect the root tooling tests.
@@ -52,7 +53,7 @@ export const affectedPlan = (paths, toolingTests) => {
          */
         (path) => !path.includes('/') || /^(tools|scripts|\.github\/workflows)\//.test(path)
     );
-    return { nx, tooling: touchesTooling && toolingTests.length ? ['--test', ...toolingTests] : null };
+    return { nx, tooling: touchesTooling && toolingTests.length ? ['--test', '--test-concurrency=1', ...toolingTests] : null };
 };
 
 /**
