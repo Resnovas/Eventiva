@@ -25,7 +25,7 @@ import { vi } from 'vitest';
 /** Build a portable flag fixture with an explicit caller-selected fallback. */
 const flag = (key: string, safeDefault: boolean) => ({ key, description: 'Test.', owner: 'test', safeDefault });
 
-// What PostHog has cached on the device.
+/** What PostHog has cached on the device. */
 const cached: Record<string, boolean | string> = { 'a.baseline': true, 'a.remote': 'variant-b' };
 const postHog = new PostHogClientProvider({
     /** Expose only the device's cached values, leaving unknown flags absent. */
@@ -37,8 +37,11 @@ const postHog = new PostHogClientProvider({
 describe('OpenFeature client flags', /** Register browser flag fallback, precedence and lifecycle regressions. */ () => {
     it.effect(
         'keeps vendor secrets out of public startup diagnostics and preserves defaults',
-        /** Inject a canary-bearing initialization rejection and inspect sanitized diagnostics. */ () => {
-            // Capture the logger at layer acquisition, where provider startup errors are converted to safe defaults.
+        /**
+         * Inject a canary-bearing initialization rejection and inspect sanitized diagnostics.
+         *
+         * Capture the logger at layer acquisition, where provider startup errors are converted to safe defaults.
+         */ () => {
             const secret = 'flag-client-secret-canary';
             const messages: string[] = [];
             const bind = vi
@@ -68,8 +71,12 @@ describe('OpenFeature client flags', /** Register browser flag fallback, precede
                 Effect.tap(
                     /** Inspect acquisition diagnostics after the fallback assertion succeeds. */ () =>
                         Effect.sync(
-                            /** Require bounded error metadata without vendor exception contents. */ () => {
-                                // A public error tag alone cannot prove redaction of the serialized private message or raw cause.
+                            /**
+                             * Require bounded error metadata without vendor exception contents.
+                             *
+                             * A public error tag alone cannot prove redaction of the serialized private message or raw
+                             * cause.
+                             */ () => {
                                 const diagnostics = messages.join('\n');
                                 expect(diagnostics).toContain('FlagProviderError');
                                 expect(diagnostics).toContain('initialize');
@@ -91,16 +98,19 @@ describe('OpenFeature client flags', /** Register browser flag fallback, precede
         'combines the Git baseline and PostHog in precedence order',
         /** Provide competing baseline and cached remote values in reverse priority order. */ () =>
             Effect.gen(
-                /** Verify baseline priority, remote variants and unknown-key fallback independently. */ function* () {
+                /**
+                 * Verify baseline priority, remote variants and unknown-key fallback independently.
+                 *
+                 * The baseline outranks remote rollout, so its false wins over PostHog's true.
+                 * Only PostHog knows this one; a served variant means on.
+                 * Nobody knows this one, offline or not.
+                 */ function* () {
                     const flags = yield* Flags;
-                    // The baseline outranks remote rollout, so its false wins over PostHog's true.
                     expect((yield* flags.evaluate(flag('a.baseline', true))).value).toBe(false);
-                    // Only PostHog knows this one; a served variant means on.
                     expect(yield* flags.evaluate(flag('a.remote', false))).toMatchObject({
                         value: true,
                         fallback: false
                     });
-                    // Nobody knows this one, offline or not.
                     expect(yield* flags.evaluate(flag('a.unknown', true))).toMatchObject({
                         value: true,
                         fallback: true
@@ -119,12 +129,16 @@ describe('OpenFeature client flags', /** Register browser flag fallback, precede
             )
     );
 
-    // OpenFeature keeps a provider that failed to start bound (its ERROR state is
-    // recoverable), so it still answers for the flags it knows and the rest fall back.
     it.effect(
         'answers with safe defaults when a provider fails to start',
-        /** Bind a recoverably failed provider that also returns an evaluation error. */ () => {
-            // An inverted value makes accidentally trusting an error resolution visible instead of matching the fallback.
+        /**
+         * Bind a recoverably failed provider that also returns an evaluation error.
+         *
+         * OpenFeature keeps a provider that failed to start bound (its ERROR state is recoverable), so it still answers
+         * for the flags it knows and the rest fall back.
+         *
+         * An inverted value makes accidentally trusting an error resolution visible instead of matching the fallback.
+         */ () => {
             const failing: Provider = {
                 metadata: { name: 'failing' },
                 runsOn: 'client',
@@ -144,8 +158,11 @@ describe('OpenFeature client flags', /** Register browser flag fallback, precede
                 resolveObjectEvaluation: (_key, value) => ({ value }),
             };
             return Effect.gen(
-                /** Verify an error resolution cannot override the declared false default. */ function* () {
-                    // The provider's erroneous true answer opposes the safe default, making error-value leakage observable.
+                /**
+                 * Verify an error resolution cannot override the declared false default.
+                 *
+                 * The provider's erroneous true answer opposes the safe default, making error-value leakage observable.
+                 */ function* () {
                     const flags = yield* Flags;
                     expect(yield* flags.evaluate(flag('a.flag', false))).toMatchObject({
                         value: false,
@@ -158,8 +175,11 @@ describe('OpenFeature client flags', /** Register browser flag fallback, precede
 
     it.effect(
         'reports UNKNOWN when a provider gives no reason',
-        /** Bind a successful but reasonless provider to exercise reason normalization. */ () => {
-            // Absence of reason metadata must not turn a successful value into an evaluation failure.
+        /**
+         * Bind a successful but reasonless provider to exercise reason normalization.
+         *
+         * Absence of reason metadata must not turn a successful value into an evaluation failure.
+         */ () => {
             const terse: Provider = {
                 metadata: { name: 'terse' },
                 runsOn: 'client',
@@ -187,8 +207,11 @@ describe('OpenFeature client flags', /** Register browser flag fallback, precede
         'unbinds its providers when the layer closes',
         /** Exercise a domain before and after its provider scope ends. */ () =>
             Effect.gen(
-                /** Verify disposed domain access falls back rather than retaining its static provider. */ function* () {
-                    // Exit the inner scope before consulting the SDK directly so the second read tests finalization.
+                /**
+                 * Verify disposed domain access falls back rather than retaining its static provider.
+                 *
+                 * Exit the inner scope before consulting the SDK directly so the second read tests finalization.
+                 */ function* () {
                     yield* Effect.scoped(
                         Effect.gen(
                             /** Establish that the live provider overrides the false fallback before disposal. */ function* () {

@@ -27,9 +27,12 @@ const human = SubjectId.make('019a95c0-0000-7000-8000-000000000101');
 const agent = SubjectId.make('019a95c0-0000-7000-8000-000000000102');
 const inactive = SubjectId.make('019a95c0-0000-7000-8000-000000000103');
 
-/** A minimal in-memory IdentityStore with real create-only/CAS semantics for session provisioning tests. */
+/**
+ * A minimal in-memory IdentityStore with real create-only/CAS semantics for session provisioning tests.
+ *
+ * Keep optimistic versions and external links private to each test so revocation cannot borrow prior fixture state.
+ */
 const memoryStore = () => {
-    // Keep optimistic versions and external links private to each test so revocation cannot borrow prior fixture state.
     const rows = new Map<string, { version: number; value: unknown }>();
     const links = new Map<string, SubjectId>();
     let locks = 0;
@@ -47,8 +50,11 @@ const memoryStore = () => {
         /** Create-only for null, otherwise compare-and-set on the version. */
         put: (kind, value, expectedVersion) =>
             Effect.suspend(
-                /** Apply optimistic concurrency exactly like the SQL store. */ () => {
-                    // Check before mutation so a stale version cannot overwrite the inactive session under test.
+                /**
+                 * Apply optimistic concurrency exactly like the SQL store.
+                 *
+                 * Check before mutation so a stale version cannot overwrite the inactive session under test.
+                 */ () => {
                     const current = rows.get(key(kind, value.id));
                     if ((current?.version ?? null) !== expectedVersion)
                         return Effect.fail(
@@ -93,8 +99,11 @@ const claimsFor = (subject: string, sid = 'sid-1'): OidcAccessClaims => ({
 
 /** Seed one human, one agent and one inactive principal, each linked under the issuer. */
 const seeded = Effect.gen(
-    /** Build the store and its principals at a fixed clock. */ function* () {
-        // Equal external-link setup isolates principal kind/activity as the reason provisioning accepts or refuses.
+    /**
+     * Build the store and its principals at a fixed clock.
+     *
+     * Equal external-link setup isolates principal kind/activity as the reason provisioning accepts or refuses.
+     */ function* () {
         yield* TestClock.setTime(1000);
         const memory = memoryStore();
         for (const [id, kind, active] of [
@@ -114,8 +123,12 @@ describe('OIDC session provisioning', /** Trusted open/close of Eventiva session
         'opens a session only for a linked, active human and is idempotent for the same subject',
         /** Happy path plus idempotent repeat. */ () =>
             Effect.gen(
-                /** The created row carries the server-chosen expiry, not the token's. */ function* () {
-                    // Repeat the same request without advancing revision to distinguish idempotent open from a refresh write.
+                /**
+                 * The created row carries the server-chosen expiry, not the token's.
+                 *
+                 * Repeat the same request without advancing revision to distinguish idempotent open from a refresh
+                 * write.
+                 */ function* () {
                     const { store, rows, locks } = yield* seeded;
                     const claims = claimsFor(`ext-${human}`);
                     /** Run a provisioning effect against this test's store. */
@@ -137,7 +150,11 @@ describe('OIDC session provisioning', /** Trusted open/close of Eventiva session
         'refuses unlinked, inactive, non-human, expired and conflicting sessions',
         /** Every refusal leaves no session row behind. */ () =>
             Effect.gen(
-                /** Map each case to its closed refusal reason. */ function* () {
+                /**
+                 * Map each case to its closed refusal reason.
+                 *
+                 * A provider session already bound to another subject, or closed, is never reused.
+                 */ function* () {
                     const { store, rows } = yield* seeded;
                     /** Open a session and return the refusal reason it fails with. */
                     const reason = (claims: OidcAccessClaims, expiresAt = 90000) =>
@@ -155,7 +172,6 @@ describe('OIDC session provisioning', /** Trusted open/close of Eventiva session
                     expect(yield* reason(claimsFor(`ext-${human}`), 1000)).toBe('expired');
                     expect(yield* reason({ ...claimsFor(`ext-${human}`), expiresAt: 1000 })).toBe('expired');
                     expect([...rows.keys()].filter(/** Sessions only. */ (k) => k.startsWith('session:'))).toEqual([]);
-                    // A provider session already bound to another subject, or closed, is never reused.
                     const taken = claimsFor(`ext-${human}`, 'sid-taken');
                     yield* store.put(
                         'session',
@@ -171,8 +187,12 @@ describe('OIDC session provisioning', /** Trusted open/close of Eventiva session
         'closes a session with compare-and-set and never reopens it',
         /** Revocation is final for that provider session. */ () =>
             Effect.gen(
-                /** Close twice and close an unknown session; then a reopen attempt conflicts. */ function* () {
-                    // Keep the same provider session identifier through revocation; opening a fresh identifier would miss resurrection.
+                /**
+                 * Close twice and close an unknown session; then a reopen attempt conflicts.
+                 *
+                 * Keep the same provider session identifier through revocation; opening a fresh identifier would miss
+                 * resurrection.
+                 */ function* () {
                     const { store, rows } = yield* seeded;
                     const claims = claimsFor(`ext-${human}`);
                     /** Run a provisioning effect against this test's store. */
@@ -197,9 +217,13 @@ describe('OIDC session provisioning', /** Trusted open/close of Eventiva session
         'records bounded rolling policy once and refuses invalid settings, overflow and an expired existing sign-in',
         /** The public issuance path must persist original anchors without interpreting refresh as activity. */ () =>
             Effect.gen(
-                /** Keep legacy numeric issuance covered above and exercise only the new trusted settings overload here. */
+                /**
+                 * Keep legacy numeric issuance covered above and exercise only the new trusted settings overload here.
+                 *
+                 * A repeat uses the same row and later clock; recreating a fixture would conceal a refresh-induced
+                 * anchor reset.
+                 */
                 function* () {
-                    // A repeat uses the same row and later clock; recreating a fixture would conceal a refresh-induced anchor reset.
                     const { store, rows } = yield* seeded;
                     const claims = { ...claimsFor(`ext-${human}`), expiresAt: 100_000_000 };
                     const settings = { idleMs: 3_600_000, absoluteMs: 28_800_000 };

@@ -69,8 +69,12 @@ const fixtureKms = (keks: ReadonlyMap<string, Buffer>) =>
         /** Wrap a random DEK under the named KEK version and context. */
         generateDataKey: (kek, context) =>
             Effect.gen(
-                /** Wrap a fresh random DEK, failing unavailable for unknown KEK versions. */ function* () {
-                    // Bind wrapped key material to the supplied context so record substitution fails even under the same KEK.
+                /**
+                 * Wrap a fresh random DEK, failing unavailable for unknown KEK versions.
+                 *
+                 * Bind wrapped key material to the supplied context so record substitution fails even under the same
+                 * KEK.
+                 */ function* () {
                     const wrapping = keks.get(`${kek.kek}:${kek.kekVersion}`);
                     if (wrapping === undefined) return yield* Effect.fail(new CryptoFailure({ reason: 'unavailable' }));
                     const dek = randomBytes(32);
@@ -83,8 +87,11 @@ const fixtureKms = (keks: ReadonlyMap<string, Buffer>) =>
         /** Unwrap only under the same KEK version and context. */
         unwrapDataKey: (kek, wrapped, context) =>
             Effect.try({
-                /** Unwrap with the stored IV and tag; any context or KEK mismatch throws. */ try: () => {
-                    // Authenticate the context and retained tag before returning plaintext DEK bytes to the caller.
+                /**
+                 * Unwrap with the stored IV and tag; any context or KEK mismatch throws.
+                 *
+                 * Authenticate the context and retained tag before returning plaintext DEK bytes to the caller.
+                 */ try: () => {
                     const wrapping = keks.get(`${kek.kek}:${kek.kekVersion}`);
                     if (wrapping === undefined) throw new Error('unknown');
                     const raw = Buffer.from(wrapped);
@@ -107,9 +114,13 @@ interface FixtureKey {
     readonly privateKey: KeyObject;
     readonly entry: DirectoryKey;
 }
-/** Generate an Ed25519 key with its public directory entry. */
+/**
+ * Generate an Ed25519 key with its public directory entry.
+ *
+ * Override directory metadata without replacing signing material so tests can isolate revocation, purpose and validity
+ * checks.
+ */
 const edKey = (n: number, service: string, purpose: KeyPurpose, overrides: Partial<DirectoryKey> = {}): FixtureKey => {
-    // Override directory metadata without replacing signing material so tests can isolate revocation, purpose and validity checks.
     const { privateKey, publicKey } = generateKeyPairSync('ed25519');
     const x = publicKey.export({ format: 'jwk' }).x ?? '';
     return {
@@ -134,12 +145,12 @@ const layer = (keys: ReadonlyArray<FixtureKey>, keks = new Map([[`${uuid(50)}:1`
     Layer.mergeAll(
         Layer.succeed(KeyManagement, fixtureKms(keks)),
         Layer.succeed(SigningKeys, {
-            /** Sign with the fixture private key named by keyId; fixture keys are fixed, so a missing key is a test defect. */ sign: (
-                keyId,
-                _version,
-                message
-            ) => {
-                // An unknown fixture signer must fail loudly rather than accidentally sign with another service's key.
+            /**
+             * Sign with the fixture private key named by keyId; fixture keys are fixed, so a missing key is a test
+             * defect.
+             *
+             * An unknown fixture signer must fail loudly rather than accidentally sign with another service's key.
+             */ sign: (keyId, _version, message) => {
                 const key = keys.find(/** Select the fixture key by id. */ (k) => k.id === keyId);
                 return key === undefined
                     ? Effect.dieMessage('missing fixture key')
@@ -150,8 +161,11 @@ const layer = (keys: ReadonlyArray<FixtureKey>, keks = new Map([[`${uuid(50)}:1`
             },
         }),
         Layer.succeed(TrustDirectory, {
-            /** Return the directory entry for an exact key version or fail unavailable. */ key: (keyId, version) => {
-                // Key version participates in lookup so stale-version tests cannot borrow the current public key.
+            /**
+             * Return the directory entry for an exact key version or fail unavailable.
+             *
+             * Key version participates in lookup so stale-version tests cannot borrow the current public key.
+             */ key: (keyId, version) => {
                 const key = keys.find(
                     /** Match both key id and version. */ (k) =>
                         k.entry.keyId === keyId && k.entry.keyVersion === version
@@ -178,8 +192,12 @@ describe(
             'round-trips with a unique DEK and IV per seal and no plaintext in the envelope',
             /** Check that it round-trips with a unique DEK and IV per seal and no plaintext in the envelope. */ () =>
                 Effect.gen(
-                    /** Compare repeated seals and independent plaintext read-back under the same binding. */ function* () {
-                        // Identical plaintext must still use fresh DEK/IV material; read-back also rules out meaningless random envelopes.
+                    /**
+                     * Compare repeated seals and independent plaintext read-back under the same binding.
+                     *
+                     * Identical plaintext must still use fresh DEK/IV material; read-back also rules out meaningless
+                     * random envelopes.
+                     */ function* () {
                         const a = yield* sealRecord(binding, kek, secret);
                         const b = yield* sealRecord(binding, kek, secret);
                         expect(a.dek).not.toBe(b.dek);
@@ -219,8 +237,11 @@ describe(
             ['dek id', /** Point at another DEK id. */ (r) => ({ ...r, dek: uuid(8) })],
             [
                 'ciphertext',
-                /** Flip one ciphertext bit. */ (r) => {
-                    // Preserve valid encoding and length so authentication, not schema rejection, detects the mutation.
+                /**
+                 * Flip one ciphertext bit.
+                 *
+                 * Preserve valid encoding and length so authentication, not schema rejection, detects the mutation.
+                 */ (r) => {
                     const c = Buffer.from(r.ciphertext, 'base64url');
                     c[0] = (c[0] ?? 0) ^ 1;
                     return { ...r, ciphertext: c.toString('base64url') };
@@ -236,8 +257,12 @@ describe(
             'refuses a changed %s with decrypt',
             /** Seal, apply one mutation and expect decrypt. */ ([, change]) =>
                 Effect.gen(
-                    /** Mutate a genuine seal once and require the bounded decrypt failure. */ function* () {
-                        // Sealing first makes each mutation a tamper test against valid cryptographic state, not arbitrary invalid input.
+                    /**
+                     * Mutate a genuine seal once and require the bounded decrypt failure.
+                     *
+                     * Sealing first makes each mutation a tamper test against valid cryptographic state, not arbitrary
+                     * invalid input.
+                     */ function* () {
                         const sealed = yield* sealRecord(binding, kek, secret);
                         const failure = yield* Effect.flip(openRecord(change(sealed)));
                         expect(failure).toEqual(new CryptoFailure({ reason: 'decrypt' }));
@@ -249,8 +274,11 @@ describe(
             'swapping the DEK of another record fails even within the same tenant and KEK',
             /** Check that it swapping the DEK of another record fails even within the same tenant and KEK. */ () =>
                 Effect.gen(
-                    /** Isolate record binding by swapping wrapped DEKs under a shared tenant and KEK. */ function* () {
-                        // Only record identity changes, so tenant or KEK separation cannot explain the required rejection.
+                    /**
+                     * Isolate record binding by swapping wrapped DEKs under a shared tenant and KEK.
+                     *
+                     * Only record identity changes, so tenant or KEK separation cannot explain the required rejection.
+                     */ function* () {
                         const a = yield* sealRecord(binding, kek, secret);
                         const b = yield* sealRecord({ ...binding, recordId: uuid(3) }, kek, secret);
                         const failure = yield* Effect.flip(openRecord({ ...a, wrappedDek: b.wrappedDek }));
@@ -263,8 +291,11 @@ describe(
             'refuses vault bindings, malformed envelopes and unprovisioned KMS',
             /** Check that it refuses vault bindings, malformed envelopes and unprovisioned KMS. */ () =>
                 Effect.gen(
-                    /** Run the scenario steps in order inside the provided layer. */ function* () {
-                        // Types already exclude vault; the cast simulates an untyped caller to prove the runtime refusal.
+                    /**
+                     * Run the scenario steps in order inside the provided layer.
+                     *
+                     * Types already exclude vault; the cast simulates an untyped caller to prove the runtime refusal.
+                     */ function* () {
                         const vault = { ...binding, profile: 'vault' } as unknown as RecordBinding;
                         expect((yield* Effect.flip(sealRecord(vault, kek, secret))).reason).toBe('invalid');
                         const sealed = yield* sealRecord(binding, kek, secret);
@@ -285,8 +316,12 @@ describe(
             'refuses a KMS that returns a wrong-sized data key',
             /** Check that it refuses a KMS that returns a wrong-sized data key. */ () =>
                 Effect.gen(
-                    /** Probe wrong key sizes separately on seal and on opening an otherwise valid envelope. */ function* () {
-                        // Build the read control with a correct KMS; a bad initial seal must not conceal missing unwrap validation.
+                    /**
+                     * Probe wrong key sizes separately on seal and on opening an otherwise valid envelope.
+                     *
+                     * Build the read control with a correct KMS; a bad initial seal must not conceal missing unwrap
+                     * validation.
+                     */ function* () {
                         const short = Layer.succeed(KeyManagement, {
                             /** Return a 128-bit key where the profile requires 256 bits. */ generateDataKey: () =>
                                 Effect.succeed({ plaintext: new Uint8Array(16), wrapped: new Uint8Array(1) }),
@@ -340,8 +375,12 @@ describe(
             'accepts an exact signed request and returns its claims',
             /** Check that it accepts an exact signed request and returns its claims. */ () =>
                 Effect.gen(
-                    /** Check Ed25519 signature size and exact claims returned by request authentication. */ function* () {
-                        // Exact claim equality ensures successful verification does not rewrite the signed authorization context.
+                    /**
+                     * Check Ed25519 signature size and exact claims returned by request authentication.
+                     *
+                     * Exact claim equality ensures successful verification does not rewrite the signed authorization
+                     * context.
+                     */ function* () {
                         const signed = yield* signRequest(claims(sender));
                         expect(Buffer.from(signed.signature, 'base64url').length).toBe(64);
                         expect(yield* verifyRequest(signed, payload, expected)).toEqual(claims(sender));
@@ -381,10 +420,13 @@ describe(
                 c,
             ]) =>
                 Effect.gen(
-                    /** Build the presented request, then verify it against the case's expectations. */ function* () {
+                    /**
+                     * Build the presented request, then verify it against the case's expectations.
+                     *
+                     * Post-signing changes model an attacker who can edit bytes but not re-sign them.
+                     */ function* () {
                         const signed = yield* signRequest(claims(c.key ?? sender, c.claims));
                         const foreign = yield* signRequest(claims(other, { sender: 'other.gateway' }));
-                        // Post-signing changes model an attacker who can edit bytes but not re-sign them.
                         const presented: unknown =
                             c.after === 'action'
                                 ? { ...signed, claims: { ...signed.claims, action: 'rfp.cancel' } }
@@ -407,8 +449,11 @@ describe(
 
 describe(
     'signed evidence gates with trustPreflight',
-    /** Register independent gate-signature checks composed with metadata-only trust preflight. */ () => {
-        // Distinct service keys make a valid signature from the wrong gate distinguishable from approved evidence.
+    /**
+     * Register independent gate-signature checks composed with metadata-only trust preflight.
+     *
+     * Distinct service keys make a valid signature from the wrong gate distinguishable from approved evidence.
+     */ () => {
         const gates = ['identity', 'resource', 'workload', 'broker'] as const;
         const verifiers = gates.map(
             /** Give each gate its own verifier service and evidence key. */ (gate, i) =>
@@ -452,8 +497,12 @@ describe(
         /** Compose the four signed gates from a fake remote verifier plus an atomic replay fixture. */
         const compose = (remote: Remote) =>
             Effect.gen(
-                /** Build the four signed gate layers plus a replay fixture. */ function* () {
-                    // Capture signing dependencies while retaining each gate's expected service identity in its verification port.
+                /**
+                 * Build the four signed gate layers plus a replay fixture.
+                 *
+                 * Capture signing dependencies while retaining each gate's expected service identity in its
+                 * verification port.
+                 */ function* () {
                     const signing = yield* SigningKeys;
                     const ports = yield* Effect.all(
                         gates.map(
@@ -494,8 +543,12 @@ describe(
             'accepts four independently signed, fresh A4 gates as metadata preflight only',
             /** Check that it accepts four independently signed, fresh A4 gates as metadata preflight only. */ () =>
                 Effect.gen(
-                    /** Require independently valid evidence without turning metadata preflight into decryption authorization. */ function* () {
-                        // All four gates may pass while release remains denied; authentication alone grants no key custody.
+                    /**
+                     * Require independently valid evidence without turning metadata preflight into decryption
+                     * authorization.
+                     *
+                     * All four gates may pass while release remains denied; authentication alone grants no key custody.
+                     */ function* () {
                         const ports = yield* compose(
                             /** Every gate returns its own correctly signed evidence. */ (gate) => signed(gate)
                         );
@@ -510,7 +563,11 @@ describe(
             'refuses evidence signed by another gate service, tampered evidence and stale broker evidence',
             /** Check that it refuses evidence signed by another gate service, tampered evidence and stale broker evidence. */ () =>
                 Effect.gen(
-                    /** Run the scenario steps in order inside the provided layer. */ function* () {
+                    /**
+                     * Run the scenario steps in order inside the provided layer.
+                     *
+                     * Broker evidence may be at most 60 seconds old under eventiva.trust.v1.
+                     */ function* () {
                         const crossGate = yield* compose(
                             /** Identity evidence is signed by the workload verifier. */ (gate) =>
                                 gate === 'identity' ? signed('identity', 'workload') : signed(gate)
@@ -533,7 +590,6 @@ describe(
                         expect(
                             yield* Effect.flip(trustPreflight(request, policy).pipe(Effect.provide(tampered)))
                         ).toEqual(new TrustFailure({ gate: 'workload', reason: 'invalid' }));
-                        // Broker evidence may be at most 60 seconds old under eventiva.trust.v1.
                         const stale = yield* compose(
                             /** Broker evidence is just over its 60-second maximum age. */ (gate) =>
                                 gate === 'broker' ? signed('broker', 'broker', 61_000) : signed(gate)
