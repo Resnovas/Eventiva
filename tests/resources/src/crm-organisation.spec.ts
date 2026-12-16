@@ -72,7 +72,9 @@ import { TelemetryControl, telemetryLayer } from '@eventiva/runtime/telemetry';
  */
 const id = (n: number) => `019b0000-0000-7000-8000-${n.toString(16).padStart(12, '0')}`;
 const tenant = TenantId.make(id(900));
-// Canonical subjects may be UUIDv4 even though CRM record keys must be UUIDv7.
+/**
+ * Canonical subjects may be UUIDv4 even though CRM record keys must be UUIDv7.
+ */
 const caller = Schema.decodeUnknownSync(CallerIdentity)({
     tenant,
     subject: '00000000-0000-4000-8000-000000000901',
@@ -99,8 +101,12 @@ const pg = (url: string) =>
  */
 const database = (dialect: Dialect) =>
     Effect.gen(
-        /** Own physical database cleanup outside the individual connection scopes. */ function* () {
-            // Keep physical cleanup outside connection scopes so reconnect tests cannot accidentally allocate a new database.
+        /**
+         * Own physical database cleanup outside the individual connection scopes.
+         *
+         * Keep physical cleanup outside connection scopes so reconnect tests cannot accidentally allocate a new
+         * database.
+         */ function* () {
             if (dialect === 'postgres') {
                 const url = new URL(local);
                 if (!['127.0.0.1', 'localhost', '[::1]'].includes(url.hostname) || url.pathname !== '/eventiva_test')
@@ -448,7 +454,11 @@ const fixture = <E>(
     seed = true
 ) =>
     Effect.gen(
-        /** Compose all transactional participants on the same SQL client and live identity store. */ function* () {
+        /**
+         * Compose all transactional participants on the same SQL client and live identity store.
+         *
+         * Durable action commits and Resources must share the provider's exact private transaction owner.
+         */ function* () {
             const sql = Context.get(yield* Layer.build(connection), SqlClient.SqlClient);
             yield* migrate(
                 dialect,
@@ -538,7 +548,6 @@ const fixture = <E>(
                 yield* Layer.build(
                     ActionHostLive.pipe(
                         Layer.provide(Layer.merge(Layer.succeedContext(security), platform)),
-                        // Durable action commits and Resources must share the provider's exact private transaction owner.
                         Layer.provide(durable.pipe(Layer.provide(Layer.succeed(Storage, provider.storage)))),
                         Layer.provide(base)
                     )
@@ -619,13 +628,20 @@ const fixture = <E>(
  */
 const persistsPairedIdentities = (dialect: Dialect) =>
     Effect.gen(
-        /** Assert public results and immutable paired history independently of feature helper implementation. */ function* () {
-            // Reuse physical storage, not service layers: otherwise a retained feature cache could satisfy reconnect.
+        /**
+         * Assert public results and immutable paired history independently of feature helper implementation.
+         *
+         * Reuse physical storage, not service layers: otherwise a retained feature cache could satisfy reconnect.
+         */ function* () {
             const connection = yield* database(dialect);
             yield* Effect.scoped(
                 Effect.gen(
-                    /** Create in deliberately unsorted order so query order cannot accidentally match insertion order. */ function* () {
-                        // Duplicate names and unordered IDs distinguish identity and ordering bugs from successful insertion.
+                    /**
+                     * Create in deliberately unsorted order so query order cannot accidentally match insertion order.
+                     *
+                     * Duplicate names and unordered IDs distinguish identity and ordering bugs from successful
+                     * insertion.
+                     */ function* () {
                         const f = yield* fixture(dialect, connection);
                         expect(yield* f.host.actions).toEqual(
                             [...organisationActions, ...contactPointActions]
@@ -721,8 +737,12 @@ const persistsPairedIdentities = (dialect: Dialect) =>
             );
             yield* Effect.scoped(
                 Effect.gen(
-                    /** Fresh SQL clients, resource providers, identity resolver and action host must recover persisted rows, not a Ref cache. */ function* () {
-                        // The original scope is closed; all feature and host state must now come from persisted rows.
+                    /**
+                     * Fresh SQL clients, resource providers, identity resolver and action host must recover persisted
+                     * rows, not a Ref cache.
+                     *
+                     * The original scope is closed; all feature and host state must now come from persisted rows.
+                     */ function* () {
                         const f = yield* fixture(dialect, connection, tenant, false);
                         expect(yield* f.invoke('get', { id: id(1) })).toMatchObject({
                             id: id(1),
@@ -747,8 +767,12 @@ const persistsPairedIdentities = (dialect: Dialect) =>
  */
 const rollsBackPairedWrites = (dialect: Dialect) =>
     Effect.gen(
-        /** Observe domain rows and histories after failures, not just successful error classification. */ function* () {
-            // Fail after actual subtype persistence so absent rows and histories prove transaction rollback, not early rejection.
+        /**
+         * Observe domain rows and histories after failures, not just successful error classification.
+         *
+         * Fail after actual subtype persistence so absent rows and histories prove transaction rollback, not early
+         * rejection.
+         */ function* () {
             const f = yield* fixture(dialect, yield* database(dialect));
             const input = { id: id(1), displayName: privateName, legalName: 'Synthetic Ltd' };
             yield* Ref.set(f.failSecond, true);
@@ -804,8 +828,12 @@ type Fixture = Effect.Effect.Success<ReturnType<typeof fixture>>;
  */
 const exerciseInputAndRevocation = (f: Fixture) =>
     Effect.gen(
-        /** Keep all synthetic names inside input and authorized action results, never diagnostics. */ function* () {
-            // Revoke within one live host session so rebuilding services cannot hide stale authorization caches.
+        /**
+         * Keep all synthetic names inside input and authorized action results, never diagnostics.
+         *
+         * Revoke within one live host session so rebuilding services cannot hide stale authorization caches.
+         * A fixed safe positive control proves the logger capture is connected without logging contact payloads.
+         */ function* () {
             const input = { id: id(1), displayName: privateName, legalName: privateName };
             for (const extra of [
                 { owner: id(77) },
@@ -884,7 +912,6 @@ const exerciseInputAndRevocation = (f: Fixture) =>
                 expect(error).toMatchObject({ left: { _tag: 'InvalidInput' } });
                 expect(inspect(error)).not.toContain(contactCanary);
             }
-            // A fixed safe positive control proves the logger capture is connected without logging contact payloads.
             yield* Effect.logInfo('crm.fixture');
             yield* Ref.set(f.failSecond, true);
             const fault = yield* Effect.either(f.invoke('update', { ...input, expectedRevision: 1 }));
@@ -928,8 +955,11 @@ const exerciseInputAndRevocation = (f: Fixture) =>
  */
 const rejectsForgedInputAndRevocation = (dialect: Dialect) =>
     Effect.gen(
-        /** Collect actual logger messages and public error diagnostics while deliberately exercising failures. */ function* () {
-            // Exercise the real minimizer with canaries; an empty exporter alone would make a leakage assertion vacuous.
+        /**
+         * Collect actual logger messages and public error diagnostics while deliberately exercising failures.
+         *
+         * Exercise the real minimizer with canaries; an empty exporter alone would make a leakage assertion vacuous.
+         */ function* () {
             const f = yield* fixture(dialect, yield* database(dialect));
             const logs: Array<string> = [];
             const records = yield* Ref.make<ReadonlyArray<TelemetryRecord>>([]);
@@ -1030,8 +1060,12 @@ const rejectsForgedInputAndRevocation = (dialect: Dialect) =>
  */
 const isolatesTenantDatabases = (dialect: Dialect) =>
     Effect.gen(
-        /** Reject a foreign caller against the original host and prove the second host sees only its own records. */ function* () {
-            // Reuse the exact ID across tenants to expose accidental global identity caching without guessing a foreign key.
+        /**
+         * Reject a foreign caller against the original host and prove the second host sees only its own records.
+         *
+         * Reuse the exact ID across tenants to expose accidental global identity caching without guessing a foreign
+         * key.
+         */ function* () {
             const a = yield* fixture(dialect, yield* database(dialect));
             const bTenant = TenantId.make(id(910));
             const b = yield* fixture(dialect, yield* database(dialect), bTenant);
@@ -1211,7 +1245,12 @@ const reviseWorkContacts = (f: Fixture, add: WorkContact) =>
  */
 const archiveAndLoseReply = (f: Fixture, add: WorkContact, original: import('@eventiva/contracts/storage').JsonValue) =>
     Effect.gen(
-        /** Archive is domain state, so authorized replay keeps its original output while new actions are hidden. */ function* () {
+        /**
+         * Archive is domain state, so authorized replay keeps its original output while new actions are hidden.
+         *
+         * Archive is domain state, not authorization revocation: existing authorized replay retains its original
+         * output.
+         */ function* () {
             yield* f.invoke('archive', { id: id(1), expectedRevision: 1 });
             for (const [op, input] of [
                 ['get', { id: id(12), organisationId: id(1) }],
@@ -1232,7 +1271,6 @@ const archiveAndLoseReply = (f: Fixture, add: WorkContact, original: import('@ev
                 expect(yield* Effect.either(f.contact(op, input))).toMatchObject({
                     left: { error: { reason: 'not-found' } },
                 });
-            // Archive is domain state, not authorization revocation: existing authorized replay retains its original output.
             expect(yield* f.contact('add', add, 'contact-original-add')).toEqual(original);
             yield* f.invoke('restore', { id: id(1), expectedRevision: 2 });
             const lostReply = yield* Effect.either(
@@ -1266,8 +1304,11 @@ const archiveAndLoseReply = (f: Fixture, add: WorkContact, original: import('@ev
  */
 const persistsWorkContacts = (dialect: Dialect) =>
     Effect.gen(
-        /** Preserve expected outputs and durable evidence independently of current contact state. */ function* () {
-            // Separate connection scopes prevent retained host/service instances from masquerading as persisted recovery.
+        /**
+         * Preserve expected outputs and durable evidence independently of current contact state.
+         *
+         * Separate connection scopes prevent retained host/service instances from masquerading as persisted recovery.
+         */ function* () {
             const connection = yield* database(dialect);
             const add = {
                 organisationId: id(1),
@@ -1293,8 +1334,11 @@ const persistsWorkContacts = (dialect: Dialect) =>
             );
             yield* Effect.scoped(
                 Effect.gen(
-                    /** A fresh host must recover original commits and current contacts from SQL, never a process cache. */ function* () {
-                        // Replay must keep the stored commit evidence even though fresh invocation receipts may differ.
+                    /**
+                     * A fresh host must recover original commits and current contacts from SQL, never a process cache.
+                     *
+                     * Replay must keep the stored commit evidence even though fresh invocation receipts may differ.
+                     */ function* () {
                         const f = yield* fixture(dialect, connection, tenant, false);
                         expect(yield* f.contact('add', add, 'contact-original-add')).toEqual(original);
                         expect(
@@ -1394,7 +1438,11 @@ const rollBackPrimarySwitchAndAdd = (f: Fixture) =>
  */
 const seedPagedContacts = (f: Fixture) =>
     Effect.gen(
-        /** Asymmetric IDs and a full tombstone page expose first-page scans and premature exhaustion. */ function* () {
+        /**
+         * Asymmetric IDs and a full tombstone page expose first-page scans and premature exhaustion.
+         *
+         * Seed a complete tombstone page through Resources so an empty filtered page cannot masquerade as exhaustion.
+         */ function* () {
             yield* f.invoke('create', { id: id(1), displayName: 'Primary test', legalName: 'Primary Ltd' });
             for (let n = 1104; n >= 1000; n--)
                 yield* f.contact('add', {
@@ -1425,7 +1473,6 @@ const seedPagedContacts = (f: Fixture) =>
                 ],
             });
             yield* f.invoke('create', { id: id(2), displayName: 'Sparse list', legalName: 'Sparse Ltd' });
-            // Seed a complete tombstone page through Resources so an empty filtered page cannot masquerade as exhaustion.
             for (let n = 2000; n < 2100; n++)
                 yield* f.scoped(
                     f.api.create(f.definitions.contactPoint, id(n), {
@@ -1461,13 +1508,17 @@ const seedPagedContacts = (f: Fixture) =>
  */
 const serializesPrimaryGroups = (dialect: Dialect) =>
     Effect.gen(
-        /** Asymmetric IDs expose first-page scans, while persisted history/commits distinguish rollback from a safe-looking error. */ function* () {
+        /**
+         * Asymmetric IDs expose first-page scans, while persisted history/commits distinguish rollback from a
+         * safe-looking error.
+         *
+         * Two independent SQL providers share persisted guard state, not a feature-local semaphore.
+         */ function* () {
             const connection = yield* database(dialect);
             const f = yield* fixture(dialect, connection);
             yield* seedPagedContacts(f);
             yield* rollBackPrimarySwitchAndAdd(f);
             yield* f.contact('set-primary', { organisationId: id(1), id: id(1200), expectedRevision: 1 });
-            // Two independent SQL providers share persisted guard state, not a feature-local semaphore.
             const other = yield* fixture(dialect, connection, tenant, false);
             const race = yield* Effect.all(
                 [
@@ -1645,8 +1696,11 @@ const rollBackInterruptionAndFlagLoss = (f: Fixture, add: WorkContact) =>
  */
 const refusesForeignParents = (dialect: Dialect) =>
     Effect.gen(
-        /** Current authority and persisted state, not submitted identity or cached admission, control fresh contacts. */ function* () {
-            // Reuse the original key throughout revocations so a stored success cannot bypass fresh host authorization.
+        /**
+         * Current authority and persisted state, not submitted identity or cached admission, control fresh contacts.
+         *
+         * Reuse the original key throughout revocations so a stored success cannot bypass fresh host authorization.
+         */ function* () {
             const f = yield* fixture(dialect, yield* database(dialect));
             const bTenant = TenantId.make(id(910));
             const b = yield* fixture(dialect, yield* database(dialect), bTenant);

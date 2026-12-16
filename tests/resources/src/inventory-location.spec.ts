@@ -86,8 +86,11 @@ const pg = (url: string) =>
  */
 const database = (dialect: Dialect) =>
     Effect.gen(
-        /** Validate the loopback fixture before creating any isolated synthetic database. */ function* () {
-            // Reopen uses the same physical target while allocating entirely new clients, provider and host services.
+        /**
+         * Validate the loopback fixture before creating any isolated synthetic database.
+         *
+         * Reopen uses the same physical target while allocating entirely new clients, provider and host services.
+         */ function* () {
             if (dialect === 'postgres') {
                 const url = new URL(local);
                 if (!['127.0.0.1', 'localhost', '[::1]'].includes(url.hostname) || url.pathname !== '/eventiva_test')
@@ -195,8 +198,11 @@ const barrierDriver = (provider: Provider, definitions: Definitions, step: Step)
      */
     write: (resource, key, revision, value) =>
         Effect.gen(
-            /** Signal each tested boundary before/after actual SQL, never replace storage with a mock. */ function* () {
-                // The after fault proves rollback of persisted rows/history rather than a handler short-circuit.
+            /**
+             * Signal each tested boundary before/after actual SQL, never replace storage with a mock.
+             *
+             * The after fault proves rollback of persisted rows/history rather than a handler short-circuit.
+             */ function* () {
                 if (resource.id === definitions.locations.id) yield* step('before');
                 const saved = yield* provider.driver.write(resource, key, revision, value);
                 yield* step(resource.id === definitions.guard.id ? 'guard' : 'after');
@@ -351,8 +357,15 @@ const fixture = <E>(
     { currentTenant = tenant, seed = true, isolateGraph = false }: FixtureOptions = {}
 ) =>
     Effect.gen(
-        /** Every participant in a fixture shares its exact SQL owner; separate fixtures never share an in-memory graph mutex. */ function* () {
-            // Migration/provider construction is outside all ambient transactions, matching production admission rules.
+        /**
+         * Every participant in a fixture shares its exact SQL owner; separate fixtures never share an in-memory graph
+         * mutex.
+         *
+         * Migration/provider construction is outside all ambient transactions, matching production admission rules.
+         * Graph-only races remove the unrelated identity mutex, not SQL identity/policy checks. Otherwise
+         * identity_guard serializes before location.guard and a broken graph lock would falsely pass; ordinary host
+         * tests keep it intact.
+         */ function* () {
             const sql = Context.get(yield* Layer.build(connection), SqlClient.SqlClient);
             yield* migrate(
                 dialect,
@@ -391,8 +404,6 @@ const fixture = <E>(
                     null
                 );
             }
-            // Graph-only races remove the unrelated identity mutex, not SQL identity/policy checks. Otherwise identity_guard
-            // serializes before location.guard and a broken graph lock would falsely pass; ordinary host tests keep it intact.
             const security = yield* Layer.build(
                 identitySecurity.pipe(
                     Layer.provide(
@@ -418,8 +429,11 @@ const fixture = <E>(
              */
             const step = (point: Point) =>
                 Effect.gen(
-                    /** Completion barriers distinguish a write fault from an early preflight rejection. */ function* () {
-                        // Pauses retain the current transaction/lock until explicit interruption or release.
+                    /**
+                     * Completion barriers distinguish a write fault from an early preflight rejection.
+                     *
+                     * Pauses retain the current transaction/lock until explicit interruption or release.
+                     */ function* () {
                         if ((yield* Ref.get(pause)) === point) {
                             yield* Deferred.succeed(arrived, undefined);
                             yield* Deferred.await(release);
@@ -599,16 +613,23 @@ const raceGraphUpdates = (x: Fixture, y: Fixture, longer: boolean) =>
  */
 const persistsKindHistoryAndReplay = (dialect: Dialect) =>
     Effect.gen(
-        /** Deliberately unsorted IDs and duplicate names distinguish UUID order and identity from insertion/name order. */ function* () {
-            // Keep the physical connection description, but close all original service/client scopes before reopen.
+        /**
+         * Deliberately unsorted IDs and duplicate names distinguish UUID order and identity from insertion/name order.
+         *
+         * Keep the physical connection description, but close all original service/client scopes before reopen.
+         */ function* () {
             const connection = yield* database(dialect);
             const key = randomUUID();
             const create = { id: id(30), kind: 'warehouse', name: canary };
             let original: ReadonlyArray<{ readonly key: string; readonly result: string }> = [];
             yield* Effect.scoped(
                 Effect.gen(
-                    /** Exercise exact typed public metadata and retained SQL action commit. */ function* () {
-                        // A repeated original key must not add a second node, revision or original success receipt.
+                    /**
+                     * Exercise exact typed public metadata and retained SQL action commit.
+                     *
+                     * A repeated original key must not add a second node, revision or original success receipt.
+                     * No invented taxonomy: a warehouse may be under a bin if the graph remains acyclic.
+                     */ function* () {
                         const f = yield* fixture(dialect, connection);
                         expect(yield* f.host.actions).toEqual(
                             locationActions
@@ -690,7 +711,6 @@ const persistsKindHistoryAndReplay = (dialect: Dialect) =>
                         expect(
                             yield* f.invoke('update', { id: id(10), expectedRevision: 2, parent: null })
                         ).toMatchObject({ revision: 3, parent: null, name: 'Renamed zone' });
-                        // No invented taxonomy: a warehouse may be under a bin if the graph remains acyclic.
                         expect(
                             yield* f.invoke('update', { id: id(30), expectedRevision: 1, parent: id(5) })
                         ).toMatchObject({ revision: 2, parent: id(5), kind: 'warehouse' });
@@ -720,9 +740,13 @@ const persistsKindHistoryAndReplay = (dialect: Dialect) =>
             );
             yield* Effect.scoped(
                 Effect.gen(
-                    /** Reconstruct identity/provider/host on a genuinely reopened persistent database. */ function* () {
+                    /**
+                     * Reconstruct identity/provider/host on a genuinely reopened persistent database.
+                     *
+                     * Replaying creation returns its original revision, not the subsequently renamed/reparented current
+                     * state.
+                     */ function* () {
                         const f = yield* fixture(dialect, connection, { currentTenant: tenant, seed: false });
-                        // Replaying creation returns its original revision, not the subsequently renamed/reparented current state.
                         expect(yield* f.invoke('create', create, key)).toMatchObject({
                             revision: 1,
                             parent: null,
@@ -751,8 +775,13 @@ const persistsKindHistoryAndReplay = (dialect: Dialect) =>
  */
 const refusesBadAncestry = (dialect: Dialect) =>
     Effect.gen(
-        /** Seed a long valid chain through the authorized resource fixture to bound setup cost without mocking traversal. */ function* () {
-            // Each mutation must walk exact parent records, not truncate a query at 50 or 100 rows.
+        /**
+         * Seed a long valid chain through the authorized resource fixture to bound setup cost without mocking
+         * traversal.
+         *
+         * Each mutation must walk exact parent records, not truncate a query at 50 or 100 rows.
+         * Restore the deliberately corrupted leaf, then prove both sides of the maximum complete ancestry bound.
+         */ function* () {
             const f = yield* fixture(dialect, yield* database(dialect));
             expect(yield* Effect.either(f.invoke('get', { id: id(5000) }))).toMatchObject({
                 left: { error: { reason: 'not-found' } },
@@ -797,14 +826,18 @@ const refusesBadAncestry = (dialect: Dialect) =>
             }
             expect(yield* f.scoped(f.api.history(f.definitions.locations, id(1)))).toHaveLength(1);
             expect(yield* f.scoped(f.api.history(f.definitions.locations, id(200)))).toEqual([]);
-            // Restore the deliberately corrupted leaf, then prove both sides of the maximum complete ancestry bound.
             const leaf = yield* f.scoped(f.api.get(f.definitions.locations, id(105)));
             yield* f.scoped(f.api.update(f.definitions.locations, id(105), leaf?.revision ?? 0, { parent: id(104) }));
             yield* f.scoped(
                 f.api.transaction(
                     Effect.gen(
-                        /** Batch synthetic setup with the same current rows, schema pins and immutable revisions as individual creates. */ function* () {
-                            // Setup is not evidence of feature authorization; the following create actions are the public boundary proof.
+                        /**
+                         * Batch synthetic setup with the same current rows, schema pins and immutable revisions as
+                         * individual creates.
+                         *
+                         * Setup is not evidence of feature authorization; the following create actions are the public
+                         * boundary proof.
+                         */ function* () {
                             const rows = Array.from(
                                 { length: 920 },
                                 /**
@@ -857,8 +890,11 @@ const refusesBadAncestry = (dialect: Dialect) =>
  */
 const rollsBackGuardWrites = (dialect: Dialect) =>
     Effect.gen(
-        /** Probe after guard acquisition and both sides of the actual location driver write. */ function* () {
-            // Fresh fixtures give each interruption barrier a single owner; no gate from a previous trial can release it.
+        /**
+         * Probe after guard acquisition and both sides of the actual location driver write.
+         *
+         * Fresh fixtures give each interruption barrier a single owner; no gate from a previous trial can release it.
+         */ function* () {
             const connection = yield* database(dialect);
             for (const point of ['guard', 'before', 'after'] as const) {
                 const f = yield* fixture(dialect, connection, { currentTenant: tenant, seed: point === 'guard' });
@@ -899,8 +935,11 @@ const rollsBackGuardWrites = (dialect: Dialect) =>
  */
 const rechecksAfterGuard = (dialect: Dialect) =>
     Effect.gen(
-        /** Pause only the owning tenant transaction, with ordinary SQL identity locking intact. */ function* () {
-            // A process-global lock would incorrectly stall the other tenant's host while this guard is held.
+        /**
+         * Pause only the owning tenant transaction, with ordinary SQL identity locking intact.
+         *
+         * A process-global lock would incorrectly stall the other tenant's host while this guard is held.
+         */ function* () {
             for (const revoke of ['flag', 'resource'] as const) {
                 const f = yield* fixture(dialect, yield* database(dialect));
                 const b = yield* fixture(dialect, yield* database(dialect), { currentTenant: TenantId.make(id(910)) });
@@ -934,8 +973,12 @@ const rechecksAfterGuard = (dialect: Dialect) =>
  */
 const deniesFreshRevocation = (dialect: Dialect) =>
     Effect.gen(
-        /** Mutate live SQL identity and resource policy without rebuilding the action host. */ function* () {
-            // Reuse identical record IDs across distinct physical tenant routes to detect accidental global graph/caller state.
+        /**
+         * Mutate live SQL identity and resource policy without rebuilding the action host.
+         *
+         * Reuse identical record IDs across distinct physical tenant routes to detect accidental global graph/caller
+         * state.
+         */ function* () {
             const f = yield* fixture(dialect, yield* database(dialect));
             const bTenant = TenantId.make(id(910));
             const b = yield* fixture(dialect, yield* database(dialect), { currentTenant: bTenant });
@@ -1066,8 +1109,11 @@ it.scoped(
      */
     () =>
         Effect.gen(
-            /** Interleave real transactions across independently constructed client pools and transaction owners. */ function* () {
-                // No shared module, resource provider, mutex or SQL client exists between these fixtures.
+            /**
+             * Interleave real transactions across independently constructed client pools and transaction owners.
+             *
+             * No shared module, resource provider, mutex or SQL client exists between these fixtures.
+             */ function* () {
                 const connection = yield* database('postgres');
                 const a = yield* fixture('postgres', connection, {
                     currentTenant: tenant,
