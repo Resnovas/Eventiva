@@ -31,8 +31,12 @@ describe(
              */
             () =>
                 Effect.gen(
-                    /** Separate shell registration from product readiness with an unresolved acquisition barrier. */ function* () {
-                        // The barrier distinguishes native registration from provider readiness without a timing assumption.
+                    /**
+                     * Separate shell registration from product readiness with an unresolved acquisition barrier.
+                     *
+                     * The barrier distinguishes native registration from provider readiness without a timing
+                     * assumption.
+                     */ function* () {
                         const controller = createBootstrap();
                         const ready = yield* Deferred.make<void>();
                         const acquiring = yield* Deferred.make<void>();
@@ -40,8 +44,12 @@ describe(
                         let registered = false;
                         const transitions: StartupState[] = [];
                         const unsubscribe = controller.subscribe(
-                            /** Observe the same subscription protocol used by the root renderer. */ () => {
-                                // Recording before releasing the barrier lets the test observe the exact published transition.
+                            /**
+                             * Observe the same subscription protocol used by the root renderer.
+                             *
+                             * Recording before releasing the barrier lets the test observe the exact published
+                             * transition.
+                             */ () => {
                                 transitions.push(controller.snapshot());
                                 Effect.runSync(Deferred.succeed(announced, undefined));
                             }
@@ -104,8 +112,12 @@ describe(
              */
             () =>
                 Effect.gen(
-                    /** Distinguish fail-closed startup from successful registration followed by an error. */ function* () {
-                        // A failure after acquiring a dependency must close that dependency before showing the bounded failure state.
+                    /**
+                     * Distinguish fail-closed startup from successful registration followed by an error.
+                     *
+                     * A failure after acquiring a dependency must close that dependency before showing the bounded
+                     * failure state.
+                     */ function* () {
                         const controller = createBootstrap();
                         const announced = yield* Deferred.make<void>();
                         const unsubscribe = controller.subscribe(
@@ -129,8 +141,12 @@ describe(
                         const flags = Layer.scoped(
                             Flags,
                             Effect.gen(
-                                /** Acquire a dependency before simulating a fatal initialization failure. */ function* () {
-                                    // Partial acquisition is intentional: the regression concerns release on failed startup.
+                                /**
+                                 * Acquire a dependency before simulating a fatal initialization failure.
+                                 *
+                                 * Partial acquisition is intentional: the regression concerns release on failed
+                                 * startup.
+                                 */ function* () {
                                     yield* Effect.acquireRelease(Effect.void, release);
                                     return yield* Effect.fail('synthetic-startup-failure');
                                 }

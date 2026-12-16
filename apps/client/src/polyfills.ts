@@ -14,10 +14,11 @@
  * DELETING THIS NOTICE AUTOMATICALLY VOIDS YOUR LICENSE.
  */
 
-// Hermes (React Native 0.85) lacks Intl.Locale and Intl.PluralRules, which
-// ICU plural messages need. Each polyfill installs itself only where the
-// engine lacks the feature, so browsers keep their native implementations.
-// Order matters: Locale needs getCanonicalLocales, PluralRules needs Locale.
+/**
+ * Hermes (React Native 0.85) lacks Intl.Locale and Intl.PluralRules, which ICU plural messages need. Each polyfill
+ * installs itself only where the engine lacks the feature, so browsers keep their native implementations. Order
+ * matters: Locale needs getCanonicalLocales, PluralRules needs Locale.
+ */
 import '@formatjs/intl-getcanonicallocales/polyfill.js';
 import '@formatjs/intl-locale/polyfill.js';
 import '@formatjs/intl-pluralrules/polyfill.js';
