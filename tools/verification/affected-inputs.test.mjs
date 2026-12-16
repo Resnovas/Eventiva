@@ -23,7 +23,7 @@ import { promisify } from 'node:util';
 const root = resolve(import.meta.dirname, '../..');
 const run = promisify(execFile);
 /** How many `nx affected` processes run at once; each builds the whole project graph with its own plugin workers. */
-const GRAPHS_AT_ONCE = 3;
+const GRAPHS_AT_ONCE = 2;
 const targets = [
     'lint',
     'typecheck',

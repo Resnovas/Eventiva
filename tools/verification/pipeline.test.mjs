@@ -31,6 +31,7 @@ const securityScan =
 const regressionTests = [
     'tools/resources/boundaries.test.mjs',
     'tools/resources/types.test.mjs',
+    'tools/resources/types-checked.test.mjs',
     'tools/verification/run.test.mjs',
     'tools/verification/hook.test.mjs',
     'tools/verification/affected-inputs.test.mjs',
