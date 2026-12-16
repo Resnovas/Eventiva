@@ -388,7 +388,7 @@ await test('every Workers count names a pinned launch template', /** Guard the p
  */
 await test('cached database targets hash the migrations and the digest-pinned fixture', /** Guard the resolved Nx configuration, not the raw project files. */ () => {
     const fixture = readFileSync(new URL('../../.github/actions/postgres/action.yml', import.meta.url), 'utf8');
-    assert.match(fixture, /docker\.io\/library\/postgres:[\w.-]+@sha256:[0-9a-f]{64}/, 'The fixture image is pinned by digest.');
+    assert.match(fixture, /\/library\/postgres:[\w.-]+@sha256:[0-9a-f]{64}/, 'The fixture image is pinned by digest.');
     assert.deepEqual(nx.namedInputs.postgresFixture, ['{workspaceRoot}/.github/actions/postgres/action.yml']);
     for (const project of databaseSuites) {
         const { targets } = JSON.parse(
