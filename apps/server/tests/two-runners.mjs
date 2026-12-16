@@ -264,7 +264,10 @@ try {
             .filter(({ key }) => JSON.parse(JSON.parse(key).at(-1)).at(-1) === submitted.intent.idempotencyKey)
             .map(({ result }) => JSON.parse(result))
             .filter(
-                ({ output }) => output.value === submitted.input.value && output.tenant === submitted.caller.tenant
+                ({ output }) =>
+                    output.format === 1 &&
+                    output.output.value === submitted.input.value &&
+                    output.output.tenant === submitted.caller.tenant
             );
         assert.equal(commits.length, 1);
         const receipt = commits[0].receipt;

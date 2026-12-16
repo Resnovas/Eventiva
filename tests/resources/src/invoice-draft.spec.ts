@@ -1087,7 +1087,14 @@ const enforcesLiveAdmission = (dialect: Dialect) =>
             yield* Ref.set(f.resourceAllowed, 'none');
             expect((yield* Effect.either(f.invoke('get', { id: id(10) })))._tag).toBe('Left');
             expect((yield* Effect.either(f.invoke('list', {})))._tag).toBe('Left');
-            // Shared replay currently bypasses handler Resource rechecks: do not label this a global replay fix.
+            // Party-only revocation proves replay repeats every Resource check the handler passed, not just its own.
+            for (const access of ['none', 'no-party'] as const) {
+                yield* Ref.set(f.resourceAllowed, access);
+                expect(yield* Effect.flip(f.invoke('draft', input, key))).toMatchObject({
+                    _tag: 'InvocationDenied',
+                    reason: 'resource-denied',
+                });
+            }
             yield* Ref.set(f.resourceAllowed, 'all');
             expect(yield* f.invoke('draft', input, key)).toHaveProperty('revision', 1);
             expect(yield* scoped(f.api.history(f.drafts, id(10)))).toHaveLength(1);
