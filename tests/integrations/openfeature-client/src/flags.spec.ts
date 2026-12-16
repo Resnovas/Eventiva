@@ -101,9 +101,9 @@ describe('OpenFeature client flags', /** Register browser flag fallback, precede
                 /**
                  * Verify baseline priority, remote variants and unknown-key fallback independently.
                  *
-                 * The baseline outranks remote rollout, so its false wins over PostHog's true.
-                 * Only PostHog knows this one; a served variant means on.
-                 * Nobody knows this one, offline or not.
+                 * `a.baseline`: the baseline outranks remote rollout, so its false wins over PostHog's true. `a.remote`: only
+                 * PostHog knows it, and a served variant means on. `a.unknown`: nobody knows it, offline or not, so the safe
+                 * default applies.
                  */ function* () {
                     const flags = yield* Flags;
                     expect((yield* flags.evaluate(flag('a.baseline', true))).value).toBe(false);

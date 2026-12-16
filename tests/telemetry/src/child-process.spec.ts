@@ -33,10 +33,11 @@ describe(
         it(
             'rejects the original incompatible bounds and reserves termination headroom',
             /**
-             * Equal sums still leave no time for assertions or cleanup. @agent-optimization reviewed=2026-11-20;
-             * result=best-found; evidence=docs/core-qualification/telemetry-timeouts.md#function-optimization-review
+             * Equal sums still leave no time for assertions or cleanup.
              *
              * Adjacent passing and failing sums expose the strict cleanup/headroom boundary, not just gross overruns.
+             *
+             * @agent-optimization reviewed=2026-11-20; result=best-found; evidence=docs/core-qualification/telemetry-timeouts.md#function-optimization-review
              */ () => {
                 expect(childBudgetIssue([10000, 10000], 5000)).toMatch(/fit below.*shorten/);
                 expect(childBudgetIssue([2400, 2400], 5000)).toMatch(/fit below/);
@@ -85,11 +86,11 @@ describe(
             () =>
                 Effect.gen(
                     /**
-                     * Catch typed failures as observable scenario outcomes. @agent-optimization reviewed=2026-11-20;
-                     * result=best-found;
-                     * evidence=docs/core-qualification/telemetry-timeouts.md#function-optimization-review
+                     * Catch typed failures as observable scenario outcomes.
                      *
                      * Rejected work uses an unmistakable exit code; the permitted control must still complete normally.
+                     *
+                     * @agent-optimization reviewed=2026-11-20; result=best-found; evidence=docs/core-qualification/telemetry-timeouts.md#function-optimization-review
                      */ function* () {
                         const disabled = Layer.succeed(Flags, {
                             /**
@@ -114,11 +115,12 @@ describe(
                             [500],
                             Effect.gen(
                                 /**
-                                 * The second launch has no declared lifetime. @agent-optimization reviewed=2026-11-20;
-                                 * result=best-found;
-                                 * evidence=docs/core-qualification/telemetry-timeouts.md#function-optimization-review
+                                 * The second launch has no declared lifetime.
                                  *
-                                 * One real admitted child distinguishes slot exhaustion from a globally broken launcher.
+                                 * One real admitted child distinguishes slot exhaustion from a globally broken
+                                 * launcher.
+                                 *
+                                 * @agent-optimization reviewed=2026-11-20; result=best-found; evidence=docs/core-qualification/telemetry-timeouts.md#function-optimization-review
                                  */ function* () {
                                     const first = yield* runChild(['--eval', 'process.stdout.write("control")']);
                                     expect(first.status).toBe(0);
@@ -142,11 +144,11 @@ describe(
             () =>
                 Effect.gen(
                     /**
-                     * Inspect the public timing journal and emitted diagnostic records. @agent-optimization
-                     * reviewed=2026-11-20; result=best-found;
-                     * evidence=docs/core-qualification/telemetry-timeouts.md#function-optimization-review
+                     * Inspect the public timing journal and emitted diagnostic records.
                      *
                      * Capture the external safe records without mocking or changing the child's business streams.
+                     *
+                     * @agent-optimization reviewed=2026-11-20; result=best-found; evidence=docs/core-qualification/telemetry-timeouts.md#function-optimization-review
                      */ function* () {
                         const output = vi.spyOn(process.stdout, 'write');
                         try {
@@ -220,11 +222,11 @@ describe(
             () =>
                 Effect.gen(
                     /**
-                     * Use a real keepalive instead of relying on mocked signals. @agent-optimization reviewed=2026-11-20;
-                     * result=best-found;
-                     * evidence=docs/core-qualification/telemetry-timeouts.md#function-optimization-review
+                     * Use a real keepalive instead of relying on mocked signals.
                      *
                      * Deadline expiry is a result; parent interruption must also wait for resource release.
+                     *
+                     * @agent-optimization reviewed=2026-11-20; result=best-found; evidence=docs/core-qualification/telemetry-timeouts.md#function-optimization-review
                      */ function* () {
                         const stuck = ['--eval', 'setInterval(() => {}, 1000)'];
                         const result = yield* withChildBudgets([150], runChild(stuck)).pipe(

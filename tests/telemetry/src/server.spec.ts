@@ -293,12 +293,12 @@ const flushFileLayerBeforeExit = () =>
 describe(
     'real diagnostic server telemetry composition',
     /**
-     * Cover real process exit and scoped sinks independently of in-process service checks. @agent-optimization
-     * reviewed=2026-11-20; result=best-found;
-     * evidence=docs/core-qualification/telemetry-timeouts.md#function-optimization-review
+     * Cover real process exit and scoped sinks independently of in-process service checks.
      *
      * Child launches use isolated configuration so these checks exercise bootstrap and finalization, not host
      * credentials.
+     *
+     * @agent-optimization reviewed=2026-11-20; result=best-found; evidence=docs/core-qualification/telemetry-timeouts.md#function-optimization-review
      */ () => {
         it.effect(
             'preserves the production fail-closed audit service with telemetry enabled or opted out',

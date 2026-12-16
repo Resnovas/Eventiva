@@ -98,12 +98,12 @@ const compareObservedServer = (environment: Readonly<Record<string, string>>) =>
 describe(
     'bootstrap diagnostic observer',
     /**
-     * Exercise real descriptors and process termination, not mocked lifecycle callbacks. @agent-optimization
-     * reviewed=2026-11-20; result=best-found;
-     * evidence=docs/core-qualification/telemetry-timeouts.md#function-optimization-review
+     * Exercise real descriptors and process termination, not mocked lifecycle callbacks.
      *
      * These real children distinguish normal drain, diagnostic noninterference and forced termination; none implies the
      * others.
+     *
+     * @agent-optimization reviewed=2026-11-20; result=best-found; evidence=docs/core-qualification/telemetry-timeouts.md#function-optimization-review
      */ () => {
         childTest(
             'exits a failed bootstrap while native workers await main-thread garbage collection',

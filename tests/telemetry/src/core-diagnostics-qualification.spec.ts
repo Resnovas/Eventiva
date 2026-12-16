@@ -68,11 +68,11 @@ const readTelemetryFile = (fs: FileSystem.FileSystem, path: string) =>
 describe(
     'Core failed bootstrap qualification',
     /**
-     * Fill the partial-acquisition and rendered-Cause gaps left by existing bootstrap tests. @agent-optimization
-     * reviewed=2026-11-20; result=best-found;
-     * evidence=docs/core-qualification/telemetry-timeouts.md#function-optimization-review
+     * Fill the partial-acquisition and rendered-Cause gaps left by existing bootstrap tests.
      *
      * One declared slot per real process preserves every failure/reacquisition pair under the original aggregate limit.
+     *
+     * @agent-optimization reviewed=2026-11-20; result=best-found; evidence=docs/core-qualification/telemetry-timeouts.md#function-optimization-review
      */ () => {
         childTest(
             'releases an acquired local sink after invalid Config or Schema and registers only on a later valid launch',

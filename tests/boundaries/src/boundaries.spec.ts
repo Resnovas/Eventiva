@@ -97,8 +97,6 @@ describe(
     { timeout: 60_000 },
     /**
      * Exercise permitted edges as controls alongside forbidden imports so rules cannot simply reject everything.
-     *
-     * Nx never sees Node built-ins as external packages, so the core rules carry this case.
      */ () => {
         it(
             'F1 lets frontend code import portable contracts and schema',
@@ -116,7 +114,11 @@ describe(
 
         it(
             'F3 stops portable code using Node built-ins and globals',
-            /** Verify both import and global restrictions where Nx does not classify built-ins as packages. */ async () => {
+            /**
+             * Verify both import and global restrictions where Nx does not classify built-ins as packages.
+             *
+             * Nx never sees Node built-ins as external packages, so the core rules carry the F3 case.
+             */ async () => {
                 expect((await rulesIn('shared-library/src/node.ts')).sort()).toEqual([
                     'no-restricted-globals',
                     'no-restricted-imports',
