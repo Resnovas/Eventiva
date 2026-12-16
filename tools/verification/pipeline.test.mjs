@@ -248,8 +248,8 @@ await test('CI runs every verification gate in a job the application check requi
     assert.equal(upload.with.path, 'test-output/verification/');
     assert.equal(upload.with['retention-days'], 7);
 
-    for (const name of ['static', 'test', 'features'])
-        assert.equal(jobs[name].env.NX_SKIP_NX_CACHE, "${{ github.event_name == 'merge_group' }}", `${name}: the merge queue proves the change uncached.`);
+    for (const [name, job] of Object.entries(jobs))
+        assert.equal(job.env?.NX_SKIP_NX_CACHE, undefined, `${name}: the merge queue replays unchanged tasks from the cache (EVE-412).`);
     assertCloudEnvironments(jobs);
     const settings = workflow('smartcloud.yml').settings;
     assert.ok(settings.environments.names.includes('nx-cloud-write'), 'smartcloud limits the write environment to main.');
