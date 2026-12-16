@@ -167,10 +167,11 @@ const metadata: ActionMetadata = {
 /**
  * Assemble mutable platform gates around the real registry to test revocation after publication.
  *
+ * Every switch is read lazily so registration cannot accidentally stand in for later authorization.
+ *
  * @returns The mutable gate state, the service layer, the platform and the registry layer built on them.
  */
 const testServices = () => {
-    // Every switch is read lazily so registration cannot accidentally stand in for later authorization.
     const state = {
         online: true,
         enabled: true,
@@ -220,8 +221,11 @@ const testServices = () => {
          */
         invoke: () =>
             Effect.gen(
-                /** Require the executing tenant and current permission before recording the side effect. */ function* () {
-                    // This counter distinguishes a rejected projection from an unauthorized platform dispatch.
+                /**
+                 * Require the executing tenant and current permission before recording the side effect.
+                 *
+                 * This counter distinguishes a rejected projection from an unauthorized platform dispatch.
+                 */ function* () {
                     const activeCaller = yield* Caller;
                     if (!state.allowed || activeCaller.tenant !== caller.tenant)
                         return yield* new UiModuleFailure({ reason: 'denied' });
@@ -385,15 +389,20 @@ it.effect(
     /**
      * Check projection wire shape, secrecy, canonical dispatch and post-publication revocation together.
      *
+     * Share one registry and policy state across projection and invocation so neither can pass using an unrelated
+     * fixture.
+     *
      * @returns The test effect, run by the Effect test runner.
      */
     () => {
-        // Share one registry and policy state across projection and invocation so neither can pass using an unrelated fixture.
         const { layer, state } = testServices();
         return Effect.scoped(
             Effect.gen(
-                /** Verify serialized projections omit private input and match the action node used for invocation. */ function* () {
-                    // Schema round-trip and a negative version control establish wire validation before masking assertions.
+                /**
+                 * Verify serialized projections omit private input and match the action node used for invocation.
+                 *
+                 * Schema round-trip and a negative version control establish wire validation before masking assertions.
+                 */ function* () {
                     const registry = yield* DeclarativeRegistry;
                     const registration = yield* registry.register(JSON.stringify(fixture()));
                     const projection = yield* registration.project;
@@ -472,15 +481,19 @@ it.effect(
     /**
      * Prove each independent gate blocks data or dispatch without a platform side effect.
      *
+     * Live fixture controls change after registration, separating admission-time success from release-time authority.
+     *
      * @returns The test effect, run by the Effect test runner.
      */
     () => {
-        // Live fixture controls change after registration, separating admission-time success from release-time authority.
         const { layer, state } = testServices();
         return Effect.scoped(
             Effect.gen(
-                /** Mutate access and availability after registration to expose stale authorization snapshots. */ function* () {
-                    // Restore independent switches between cases so each assertion isolates its named boundary.
+                /**
+                 * Mutate access and availability after registration to expose stale authorization snapshots.
+                 *
+                 * Restore independent switches between cases so each assertion isolates its named boundary.
+                 */ function* () {
                     const registry = yield* DeclarativeRegistry;
                     const registration = yield* registry.register(JSON.stringify(fixture()));
                     state.fieldAllowed = false;
@@ -515,15 +528,19 @@ it.effect(
     /**
      * Ensure fallback flag service cannot activate declarative projection.
      *
+     * Keep platform services valid while substituting only FlagsSafeDefaults, isolating the rollout boundary.
+     *
      * @returns The test effect, run by the Effect test runner.
      */
     () => {
-        // Keep platform services valid while substituting only FlagsSafeDefaults, isolating the rollout boundary.
         const { services } = testServices();
         return Effect.scoped(
             Effect.gen(
-                /** Register valid input under safe defaults and require an empty unavailable projection. */ function* () {
-                    // Valid input separates flag denial from schema or admission rejection.
+                /**
+                 * Register valid input under safe defaults and require an empty unavailable projection.
+                 *
+                 * Valid input separates flag denial from schema or admission rejection.
+                 */ function* () {
                     const registry = yield* DeclarativeRegistry;
                     const registration = yield* registry.register(JSON.stringify(fixture()));
                     expect(yield* registration.project).toMatchObject({ state: 'unavailable', nodes: [] });
@@ -543,15 +560,19 @@ it.effect(
     /**
      * Verify module ids are tenant-local and handles do not grant cross-tenant access.
      *
+     * One shared registry is essential: separate fixture instances would make tenant isolation trivial.
+     *
      * @returns The test effect, run by the Effect test runner.
      */
     () => {
-        // One shared registry is essential: separate fixture instances would make tenant isolation trivial.
         const { layer, state } = testServices();
         return Effect.scoped(
             Effect.gen(
-                /** Publish identical ids in two tenants, dispose one, then revoke admission for discovery. */ function* () {
-                    // Explicit replacement in the second tenant must not stale or remove the first tenant's publication.
+                /**
+                 * Publish identical ids in two tenants, dispose one, then revoke admission for discovery.
+                 *
+                 * Explicit replacement in the second tenant must not stale or remove the first tenant's publication.
+                 */ function* () {
                     const registry = yield* DeclarativeRegistry;
                     const first = yield* registry.register(JSON.stringify(fixture()));
                     expect(yield* registry.modules.pipe(Effect.provideService(Caller, otherCaller))).toEqual([]);
@@ -585,15 +606,19 @@ it.effect(
     /**
      * Ensure invalid platform data blocks both projection and projection-dependent dispatch.
      *
+     * Preserve real admission and visibility while replacing only the value adapter with non-wire output.
+     *
      * @returns The test effect, run by the Effect test runner.
      */
     () => {
-        // Preserve real admission and visibility while replacing only the value adapter with non-wire output.
         const { platform, services } = testServices();
         return Effect.scoped(
             Effect.gen(
-                /** Require invalid-projection instead of releasing NaN from an otherwise admitted module. */ function* () {
-                    // Registration succeeds; output validation, not input validation, must reject this adapter.
+                /**
+                 * Require invalid-projection instead of releasing NaN from an otherwise admitted module.
+                 *
+                 * Registration succeeds; output validation, not input validation, must reject this adapter.
+                 */ function* () {
                     const registry = yield* DeclarativeRegistry;
                     const registration = yield* registry.register(JSON.stringify(fixture()));
                     expect(yield* reason(registration.project)).toBe('invalid-projection');
@@ -629,15 +654,20 @@ it.effect(
     /**
      * Prove admission revoked during field acquisition is checked again before data release.
      *
+     * The field adapter shares the policy state with the registry, placing revocation inside the read rather than
+     * before it.
+     *
      * @returns The test effect, run by the Effect test runner.
      */
     () => {
-        // The field adapter shares the policy state with the registry, placing revocation inside the read rather than before it.
         const { platform, services, state } = testServices();
         return Effect.scoped(
             Effect.gen(
-                /** Trigger revocation inside the platform value read and require the final admission barrier to deny. */ function* () {
-                    // Initial admission succeeds, so only the post-read check can enforce this refusal.
+                /**
+                 * Trigger revocation inside the platform value read and require the final admission barrier to deny.
+                 *
+                 * Initial admission succeeds, so only the post-read check can enforce this refusal.
+                 */ function* () {
                     const registry = yield* DeclarativeRegistry;
                     const registration = yield* registry.register(JSON.stringify(fixture()));
                     expect(yield* reason(registration.project)).toBe('denied');
@@ -683,10 +713,11 @@ it.effect(
     /**
      * Verify mount hands off lazy viewer-sensitive reads and scope-owned cleanup, not a projection snapshot.
      *
+     * Both viewers share tenant/session; changing subject must affect masking but not mount ownership.
+     *
      * @returns The test effect, run by the Effect test runner.
      */
     () => {
-        // Both viewers share tenant/session; changing subject must affect masking but not mount ownership.
         const { platform, services, state } = testServices();
         const viewer = Schema.decodeUnknownSync(CallerIdentity)({
             ...caller,
@@ -718,8 +749,11 @@ it.effect(
         type Screen = Parameters<Context.Tag.Service<UiScreenContext>['mount']>[0];
         return Effect.scoped(
             Effect.gen(
-                /** Capture mounted capabilities and exercise fresh masking, revocation and finalizer cleanup. */ function* () {
-                    // The adapter stub models identity-bound disposal so an old screen cannot clear a newer one.
+                /**
+                 * Capture mounted capabilities and exercise fresh masking, revocation and finalizer cleanup.
+                 *
+                 * The adapter stub models identity-bound disposal so an old screen cannot clear a newer one.
+                 */ function* () {
                     const active = yield* Ref.make(Option.none<Screen>());
                     const screens = UiScreenContext.of({
                         /**
@@ -819,10 +853,11 @@ it.effect(
     /**
      * Verify module operations join the caller's trace while preserving distinct operation span names.
      *
+     * Observe spans at actual platform ports instead of inferring tracing from successful registry operations.
+     *
      * @returns The test effect, run by the Effect test runner.
      */
     () => {
-        // Observe spans at actual platform ports instead of inferring tracing from successful registry operations.
         const { platform, services } = testServices();
         const captured: Array<{ readonly name: string; readonly trace: string }> = [];
         const capture = Effect.orDie(Effect.currentSpan).pipe(
@@ -843,8 +878,11 @@ it.effect(
         );
         return Effect.scoped(
             Effect.gen(
-                /** Compare observed adapter spans with the parent trace across mount and invocation. */ function* () {
-                    // Invocation projects again, so the expected order includes two distinct project observations.
+                /**
+                 * Compare observed adapter spans with the parent trace across mount and invocation.
+                 *
+                 * Invocation projects again, so the expected order includes two distinct project observations.
+                 */ function* () {
                     const parent = yield* Effect.orDie(Effect.currentSpan);
                     const registry = yield* DeclarativeRegistry;
                     const registration = yield* registry.register(JSON.stringify(fixture()));
@@ -1311,15 +1349,19 @@ for (const example of invalid)
         /**
          * Check the precise rejection category and absence of partially published registry state.
          *
+         * A fresh accepting platform per candidate prevents another invalid fixture from masking this rejection.
+         *
          * @returns The test effect, run by the Effect test runner.
          */
         () => {
-            // A fresh accepting platform per candidate prevents another invalid fixture from masking this rejection.
             const { layer } = testServices();
             return Effect.scoped(
                 Effect.gen(
-                    /** Reject the single invalid candidate under otherwise accepting platform services. */ function* () {
-                        // Discovery remaining empty proves validation is completed before publication.
+                    /**
+                     * Reject the single invalid candidate under otherwise accepting platform services.
+                     *
+                     * Discovery remaining empty proves validation is completed before publication.
+                     */ function* () {
                         const registry = yield* DeclarativeRegistry;
                         const rejected = yield* reason(registry.register(JSON.stringify(example.edit(fixture()))));
                         expect(rejected).toBe(example.reason);
@@ -1335,15 +1377,19 @@ it.effect(
     /**
      * Verify the text boundary refuses executable/malformed/oversize content without echoing the canary.
      *
+     * All rejected texts share one registry so any partial publication remains visible to subsequent assertions.
+     *
      * @returns The test effect, run by the Effect test runner.
      */
     () => {
-        // All rejected texts share one registry so any partial publication remains visible to subsequent assertions.
         const { layer } = testServices();
         return Effect.scoped(
             Effect.gen(
-                /** Compare failure serialization and registry emptiness for rejected raw input strings. */ function* () {
-                    // Inspect failures as data so accidental inclusion of raw input is observable.
+                /**
+                 * Compare failure serialization and registry emptiness for rejected raw input strings.
+                 *
+                 * Inspect failures as data so accidental inclusion of raw input is observable.
+                 */ function* () {
                     const registry = yield* DeclarativeRegistry;
                     for (const json of ['() => SECRET-CANARY', '{"function": function() {}}', 'x'.repeat(131073)]) {
                         const result = yield* Effect.either(registry.register(json));
@@ -1362,15 +1408,19 @@ it.effect(
     /**
      * Verify replacement ownership survives stale finalizers and subsequent invalid replacement attempts.
      *
+     * Retain one registry across independently managed scopes so stale cleanup can contend with the live replacement.
+     *
      * @returns The test effect, run by the Effect test runner.
      */
     () => {
-        // Retain one registry across independently managed scopes so stale cleanup can contend with the live replacement.
         const { layer } = testServices();
         return Effect.scoped(
             Effect.gen(
-                /** Contrast duplicate rejection, explicit replacement, old-scope cleanup and validation failure. */ function* () {
-                    // Separate scopes expose accidental cleanup by key instead of publication token.
+                /**
+                 * Contrast duplicate rejection, explicit replacement, old-scope cleanup and validation failure.
+                 *
+                 * Separate scopes expose accidental cleanup by key instead of publication token.
+                 */ function* () {
                     const registry = yield* DeclarativeRegistry;
                     const oldScope = yield* Scope.make();
                     const old = yield* registry
@@ -1401,14 +1451,18 @@ it.effect(
     /**
      * Check repeated scope close leaves no publication and a stale projection handle.
      *
+     * Keep registry services outside the closed acquisition scope to observe cleanup after its lifetime ends.
+     *
      * @returns The test effect, run by the Effect test runner.
      */
     () => {
-        // Keep registry services outside the closed acquisition scope to observe cleanup after its lifetime ends.
         const { layer } = testServices();
         return Effect.gen(
-            /** Close the same acquisition twice to establish idempotent cleanup behavior. */ function* () {
-                // Discovery and retained-handle checks cover both registry membership and capability validity.
+            /**
+             * Close the same acquisition twice to establish idempotent cleanup behavior.
+             *
+             * Discovery and retained-handle checks cover both registry membership and capability validity.
+             */ function* () {
                 const registry = yield* DeclarativeRegistry;
                 const scope = yield* Scope.make();
                 const registration = yield* registry
@@ -1428,14 +1482,18 @@ it.effect(
     /**
      * Check immediate finalization when acquisition is provided an already closed lifetime.
      *
+     * The registry remains live while only registration ownership is closed, exposing a leaked publication.
+     *
      * @returns The test effect, run by the Effect test runner.
      */
     () => {
-        // The registry remains live while only registration ownership is closed, exposing a leaked publication.
         const { layer } = testServices();
         return Effect.gen(
-            /** Acquire after close and require no live registry entry or usable retained handle. */ function* () {
-                // A closed scope is not a reason to leave a just-published entry without a finalizer.
+            /**
+             * Acquire after close and require no live registry entry or usable retained handle.
+             *
+             * A closed scope is not a reason to leave a just-published entry without a finalizer.
+             */ function* () {
                 const registry = yield* DeclarativeRegistry;
                 const scope = yield* Scope.make();
                 yield* Scope.close(scope, Exit.void);
@@ -1454,15 +1512,19 @@ it.effect(
     /**
      * Require deterministic catalog identity rather than order-dependent adapter selection.
      *
+     * Repeating the same renderer object tests identity ambiguity, not incompatibility between two implementations.
+     *
      * @returns The test effect, run by the Effect test runner.
      */
     () => {
-        // Repeating the same renderer object tests identity ambiguity, not incompatibility between two implementations.
         const { services } = testServices();
         return Effect.scoped(
             Effect.gen(
-                /** Reject duplicated installed identity/version pairs before any module is published. */ function* () {
-                    // A valid definition isolates the catalog ambiguity from wire validation.
+                /**
+                 * Reject duplicated installed identity/version pairs before any module is published.
+                 *
+                 * A valid definition isolates the catalog ambiguity from wire validation.
+                 */ function* () {
                     const registry = yield* DeclarativeRegistry;
                     expect(yield* reason(registry.register(JSON.stringify(fixture())))).toBe('invalid-config');
                     expect(yield* registry.modules).toEqual([]);
@@ -1480,17 +1542,21 @@ it.effect(
     /**
      * Positive control for slot traversal, terminology override and menu dispatch through canonical bindings.
      *
+     * The custom tree uses only reachable nodes so container/menu validation is the behavior under test.
+     *
      * @returns The test effect, run by the Effect test runner.
      */
     () => {
-        // The custom tree uses only reachable nodes so container/menu validation is the behavior under test.
         const { layer } = testServices();
         const definition = fixture();
         const slot = sampleNode('tools', 'slot', ['open']);
         return Effect.scoped(
             Effect.gen(
-                /** Publish the slot/menu tree and compare projected order, localized label and action metadata. */ function* () {
-                    // Terminology may customize unprotected labels without changing the canonical action.
+                /**
+                 * Publish the slot/menu tree and compare projected order, localized label and action metadata.
+                 *
+                 * Terminology may customize unprotected labels without changing the canonical action.
+                 */ function* () {
                     const registry = yield* DeclarativeRegistry;
                     const registration = yield* registry.register(
                         JSON.stringify({
@@ -1533,10 +1599,11 @@ for (const corrupt of [false, true])
         /**
          * Verify protected content keeps canonical labels and refuses replacement or viewer suppression.
          *
+         * Remove the normally hidden canary so the baseline protected module is fully visible.
+         *
          * @returns The test effect, run by the Effect test runner.
          */
         () => {
-            // Remove the normally hidden canary so the baseline protected module is fully visible.
             const { platform, state, services } = testServices();
             let published = false;
             const layer = declarativeRegistry([renderer]).pipe(
@@ -1553,8 +1620,12 @@ for (const corrupt of [false, true])
                              */
                             admit: (candidate) =>
                                 Effect.sync(
-                                    /** Model a projection-time adapter write, not an author-supplied definition. */ () => {
-                                        // Leave initial admission intact; only later hidden projections attempt to erase the protection floor.
+                                    /**
+                                     * Model a projection-time adapter write, not an author-supplied definition.
+                                     *
+                                     * Leave initial admission intact; only later hidden projections attempt to erase
+                                     * the protection floor.
+                                     */ () => {
                                         if (corrupt && published && !state.visible)
                                             for (const entry of candidate.nodes)
                                                 Object.assign(entry, { protected: false });
@@ -1609,8 +1680,11 @@ for (const corrupt of [false, true])
             };
             return Effect.scoped(
                 Effect.gen(
-                    /** Assert canonical wording and reject both replacement shapes before testing visibility denial. */ function* () {
-                        // Replacing with an unprotected definition must not erase an existing module's protection.
+                    /**
+                     * Assert canonical wording and reject both replacement shapes before testing visibility denial.
+                     *
+                     * Replacing with an unprotected definition must not erase an existing module's protection.
+                     */ function* () {
                         const registry = yield* DeclarativeRegistry;
                         const registration = yield* registry.register(JSON.stringify(definition));
                         published = true;
@@ -1645,10 +1719,12 @@ for (const port of ['visible', 'checkInput', 'invoke'] as const)
         /**
          * Exercise nested adapter aliases and retained references through public lazy registry operations.
          *
+         * Separate retained arguments from dispatch observations so corruption cannot rewrite the test's expected
+         * history.
+         *
          * @returns The test effect, run by the Effect test runner.
          */
         () => {
-            // Separate retained arguments from dispatch observations so corruption cannot rewrite the test's expected history.
             const { platform, services, state } = testServices();
             let published = false;
             const retained: Array<UiActionBinding> = [];
@@ -1656,10 +1732,11 @@ for (const port of ['visible', 'checkInput', 'invoke'] as const)
             /**
              * Rewrite identity, version and flat input without bypassing the readonly contract with casts.
              *
+             * Change nested input as well as top-level identity to detect shallow-copy isolation independently.
+             *
              * @param entry - Binding to mutate in place.
              */
             const corruptBinding = (entry: UiActionBinding) => {
-                // Change nested input as well as top-level identity to detect shallow-copy isolation independently.
                 Object.assign(entry, { action: 'sample.changed', version: 9 });
                 Object.assign(entry.input, { target: 'changed' });
             };
@@ -1678,8 +1755,12 @@ for (const port of ['visible', 'checkInput', 'invoke'] as const)
                              */
                             visible: (module, entry) =>
                                 Effect.gen(
-                                    /** Preserve the viewer decision while corrupting only callback data. */ function* () {
-                                        // Capture the real visibility result before mutating the disposable view supplied to this port.
+                                    /**
+                                     * Preserve the viewer decision while corrupting only callback data.
+                                     *
+                                     * Capture the real visibility result before mutating the disposable view supplied
+                                     * to this port.
+                                     */ function* () {
                                         const visible = yield* platform.visible(module, entry);
                                         if (port === 'visible') {
                                             if (entry.binding !== undefined) {
@@ -1702,8 +1783,13 @@ for (const port of ['visible', 'checkInput', 'invoke'] as const)
                              */
                             checkInput: (entry) =>
                                 Effect.gen(
-                                    /** Registration remains an unchanged control; later validation cannot rebind dispatch. */ function* () {
-                                        // Genuine schema validation must succeed first, otherwise refusal could hide alias corruption.
+                                    /**
+                                     * Registration remains an unchanged control; later validation cannot rebind
+                                     * dispatch.
+                                     *
+                                     * Genuine schema validation must succeed first, otherwise refusal could hide alias
+                                     * corruption.
+                                     */ function* () {
                                         yield* platform.checkInput(entry);
                                         if (port === 'checkInput' && published) {
                                             retained.push(entry);
@@ -1719,8 +1805,12 @@ for (const port of ['visible', 'checkInput', 'invoke'] as const)
                              */
                             invoke: (entry) =>
                                 Effect.gen(
-                                    /** Snapshot observable dispatch independently before retaining the adapter argument. */ function* () {
-                                        // Preserve a detached pre-mutation observation so a later retained-reference write cannot falsify history.
+                                    /**
+                                     * Snapshot observable dispatch independently before retaining the adapter argument.
+                                     *
+                                     * Preserve a detached pre-mutation observation so a later retained-reference write
+                                     * cannot falsify history.
+                                     */ function* () {
                                         yield* platform.invoke(entry);
                                         dispatched.push({ ...entry, input: { ...entry.input } });
                                         if (port === 'invoke') {
@@ -1735,8 +1825,11 @@ for (const port of ['visible', 'checkInput', 'invoke'] as const)
             );
             return Effect.scoped(
                 Effect.gen(
-                    /** Compare two projections and dispatches, then revoke the live inventory. */ function* () {
-                        // Distinct canonical component, labels and version make substituted values observable.
+                    /**
+                     * Compare two projections and dispatches, then revoke the live inventory.
+                     *
+                     * Distinct canonical component, labels and version make substituted values observable.
+                     */ function* () {
                         const registry = yield* DeclarativeRegistry;
                         const registration = yield* registry.register(JSON.stringify(fixture()));
                         published = true;
@@ -1781,16 +1874,20 @@ it.effect(
     /**
      * Reject a definition that could hide protected content by suppressing its ancestor.
      *
+     * Use an accepting platform so rejection is attributable to the author definition's protection hierarchy.
+     *
      * @returns The test effect, run by the Effect test runner.
      */
     () => {
-        // Use an accepting platform so rejection is attributable to the author definition's protection hierarchy.
         const { layer } = testServices();
         const definition = fixture();
         return Effect.scoped(
             Effect.gen(
-                /** Hide the root while protecting its action descendant and require registration-time refusal. */ function* () {
-                    // The ancestor, not the protected node itself, carries the author-controlled suppression.
+                /**
+                 * Hide the root while protecting its action descendant and require registration-time refusal.
+                 *
+                 * The ancestor, not the protected node itself, carries the author-controlled suppression.
+                 */ function* () {
                     const registry = yield* DeclarativeRegistry;
                     const json = JSON.stringify({
                         ...definition,
@@ -1820,15 +1917,20 @@ it.effect(
     /**
      * Exercise the serialization boundary between an in-flight platform invocation and replacement publication.
      *
+     * Retain the actual platform while injecting the dispatch barrier; a substitute registry would not prove
+     * publication ordering.
+     *
      * @returns The test effect, run by the Effect test runner.
      */
     () => {
-        // Retain the actual platform while injecting the dispatch barrier; a substitute registry would not prove publication ordering.
         const { platform, services } = testServices();
         return Effect.scoped(
             Effect.gen(
-                /** Install an invocation barrier so replacement cannot complete until dispatch settles. */ function* () {
-                    // Deferred barriers locate the operation inside platform invocation rather than relying on timing.
+                /**
+                 * Install an invocation barrier so replacement cannot complete until dispatch settles.
+                 *
+                 * Deferred barriers locate the operation inside platform invocation rather than relying on timing.
+                 */ function* () {
                     const started = yield* Deferred.make<void>();
                     const finish = yield* Deferred.make<void>();
                     const custom = Layer.succeed(UiPlatform, {
@@ -1842,8 +1944,13 @@ it.effect(
                             Deferred.succeed(started, undefined).pipe(Effect.zipRight(Deferred.await(finish))),
                     });
                     const result = Effect.gen(
-                        /** Fork replacement during dispatch and assert pending publication followed by old-handle invalidation. */ function* () {
-                            // Polling before release checks the lock boundary; joining afterward observes completed publication.
+                        /**
+                         * Fork replacement during dispatch and assert pending publication followed by old-handle
+                         * invalidation.
+                         *
+                         * Polling before release checks the lock boundary; joining afterward observes completed
+                         * publication.
+                         */ function* () {
                             const registry = yield* DeclarativeRegistry;
                             const first = yield* registry.register(JSON.stringify(fixture()));
                             const running = yield* Effect.fork(first.invoke('open'));
@@ -1871,8 +1978,11 @@ it.effect(
 
 it(
     'keeps concrete input/output/error/environment types with negative assignability fixtures',
-    /** Pin public Effect channels and reject executable config, version ranges and erased failure/environment types. */ () => {
-        // Positive equalities prevent widening; negative controls ensure the API has not collapsed to permissive types.
+    /**
+     * Pin public Effect channels and reject executable config, version ranges and erased failure/environment types.
+     *
+     * Positive equalities prevent widening; negative controls ensure the API has not collapsed to permissive types.
+     */ () => {
         /** Signature of the registry's register operation, pinned by the assertions below. */
         type Register = Context.Tag.Service<DeclarativeRegistry>['register'];
         expectTypeOf<Parameters<Register>>().toEqualTypeOf<[json: string, replace?: boolean | undefined]>();
@@ -1935,8 +2045,11 @@ it(
 
 it(
     'interprets exact installed components and uses injected unavailable rendering',
-    /** Compare installed rendering, host-owned fallbacks and the empty available projection without mounting a DOM. */ () => {
-        // React element equality establishes interpreter selection only, not browser accessibility or focus behavior.
+    /**
+     * Compare installed rendering, host-owned fallbacks and the empty available projection without mounting a DOM.
+     *
+     * React element equality establishes interpreter selection only, not browser accessibility or focus behavior.
+     */ () => {
         const projection: UiProjection = {
             format: 1,
             module: 'sample',
@@ -1994,11 +2107,12 @@ const MAX_AUDIT_NODES_PER_FILE = 1_000_000;
 /**
  * Return the module specifier of an import or export declaration, or of an import type with a literal argument.
  *
+ * Type-only edges still constrain architecture even though emit removes them.
+ *
  * @param node - AST node to inspect.
  * @returns The specifier node, or undefined when the node is not such a declaration or type.
  */
 const declarationSpecifier = (node: ts.Node): ts.Node | undefined => {
-    // Type-only edges still constrain architecture even though emit removes them.
     if (ts.isImportDeclaration(node) || ts.isExportDeclaration(node)) return node.moduleSpecifier;
     if (ts.isImportTypeNode(node) && ts.isLiteralTypeNode(node.argument)) return node.argument.literal;
     return undefined;
@@ -2064,6 +2178,8 @@ interface AuditFrame {
  * keeps the active path on an explicit stack and fails with an Error when it would enter more than
  * {@link MAX_AUDIT_FILES} files.
  *
+ * Active-path and completed sets must remain separate: a shared dependency is not a cycle.
+ *
  * @param entry - Absolute path of the first source file to visit.
  * @param read - Returns the source text of a file, so cycle fixtures can use an in-memory graph instead of disk.
  * @param resolveImport - Resolves a specifier from an importing file to an audit-owned source; undefined deliberately stops traversal at external or unresolved edges.
@@ -2077,7 +2193,6 @@ const auditSources = (
         from: string
     ) => string | undefined
 ) => {
-    // Active-path and completed sets must remain separate: a shared dependency is not a cycle.
     const active = new Set<string>();
     const done = new Set<string>();
     const visited: Array<string> = [];
@@ -2086,10 +2201,11 @@ const auditSources = (
     /**
      * Enter each resolved file once while keeping the active DFS path distinct from completed files.
      *
+     * Completed shared dependencies are legal; only an edge into the active path proves a cycle.
+     *
      * @param file - Resolved source file to visit.
      */
     const enter = (file: string): void => {
-        // Completed shared dependencies are legal; only an edge into the active path proves a cycle.
         if (done.has(file)) return;
         if (visited.length >= MAX_AUDIT_FILES)
             throw new Error(`source audit entered more than ${MAX_AUDIT_FILES} files`);
@@ -2101,11 +2217,12 @@ const auditSources = (
     /**
      * Follow one literal module edge and record the importing source line for active-path cycles.
      *
+     * Dynamic computed specifiers cannot be resolved statically and are outside this literal-edge audit.
+     *
      * @param frame - The file whose specifier is followed.
      * @param specifier - Module specifier node of an import, export, import type or call.
      */
     const edge = (frame: AuditFrame, specifier: ts.Node): void => {
-        // Dynamic computed specifiers cannot be resolved statically and are outside this literal-edge audit.
         if (!ts.isStringLiteral(specifier)) return;
         const target = resolveImport(specifier.text, frame.file);
         if (target === undefined) return;
@@ -2130,8 +2247,11 @@ const auditSources = (
 
 it(
     'audits transitive source edges including type-only imports, aliases and reexports without cycles',
-    /** Check the real registry's resolved dependency closure reaches contracts but never backend runtime or extensions. */ () => {
-        // Use the test compiler configuration so aliases and source conditions match the compilation being checked.
+    /**
+     * Check the real registry's resolved dependency closure reaches contracts but never backend runtime or extensions.
+     *
+     * Use the test compiler configuration so aliases and source conditions match the compilation being checked.
+     */ () => {
         const root = resolve(import.meta.dirname, '../../..');
         const configPath = resolve(root, 'tests/ui-modules/tsconfig.json');
         const diagnostics: Array<ts.Diagnostic> = [];
@@ -2165,12 +2285,14 @@ it(
             /**
              * Follow compiler-resolved workspace files but stop at installed dependencies.
              *
+             * Stop at installed dependencies to measure authored workspace coupling without traversing vendor
+             * internals.
+             *
              * @param name - Module specifier to resolve.
              * @param file - File that contains the specifier.
              * @returns The resolved workspace file, or undefined for installed or unresolved modules.
              */
             (name, file) => {
-                // Stop at installed dependencies to measure authored workspace coupling without traversing vendor internals.
                 const options = config.options;
                 const target = ts.resolveModuleName(name, file, options, ts.sys).resolvedModule?.resolvedFileName;
                 return target !== undefined && target.startsWith(root) && !target.includes('/node_modules/')
@@ -2206,8 +2328,11 @@ it(
 
 it(
     'detects aliased type-only/reexport cycles with exact source lines and accepts A -> C <- B',
-    /** Calibrate cycle detection across import forms and distinguish shared dependencies from active-path back-edges. */ () => {
-        // Reuse the same graph while changing C's edge syntax, then remove its back-edge as a negative control.
+    /**
+     * Calibrate cycle detection across import forms and distinguish shared dependencies from active-path back-edges.
+     *
+     * Reuse the same graph while changing C's edge syntax, then remove its back-edge as a negative control.
+     */ () => {
         const files = new Map([
             ['/a.ts', 'import type { B } from "@lane/b";\nexport type A = B;'],
             ['/b.ts', 'export type { C as B } from "./c.ts";'],
