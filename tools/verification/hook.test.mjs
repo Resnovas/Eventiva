@@ -100,7 +100,7 @@ await test('installed hook runs only static and affected tests while standalone 
     assert.equal(tooling.status, 0, tooling.stderr);
     const toolingStages = (tooling.stdout + tooling.stderr).match(/\b[A-Z]+_OK\b/g);
     assert.equal(toolingStages[0], 'STATIC_OK', 'The static gate reports first.');
-    assert.deepEqual(toolingStages.slice(1, -1).sort(), ['BOUNDARIES_OK', 'RUNNER_OK', 'TYPES_OK'], 'Tooling tests run beside the static gate.');
+    assert.deepEqual(toolingStages.slice(1, -1).sort(), ['BOUNDARIES_OK', 'RUNNER_OK', 'TYPES_OK'], 'Tooling tests run after the static gate, before the Nx tests.');
     assert.equal(toolingStages.at(-1), 'AFFECTED_OK', 'The Nx affected tests run last, alone.');
 
     writeFileSync(join(cwd, 'tools/verification/run.test.mjs'), "console.log('RUNNER_FAILED'); process.exit(3);\n");
@@ -152,7 +152,7 @@ await test('static failure stops installed hook and standalone verification befo
     assert.doesNotMatch(
         standalone.stdout + standalone.stderr,
         /BOUNDARIES_OK/,
-        'Full verification stops at the static stage; only the hook runs tooling tests beside it.'
+        'Full verification stops at the static stage, before its tooling regressions.'
     );
     assert.equal(git('rev-parse', 'HEAD'), head);
 });
@@ -234,7 +234,7 @@ console.log(stage + '_HISTORY_OK');
     git('add', '.');
     const tree = git('write-tree');
     const primaryHead = primary.git('rev-parse', 'HEAD');
-    execFileSync(process.execPath, ['tools/verification/pre-commit.mjs', '--install'], { cwd });
+    execFileSync(process.execPath, ['tools/verification/pre-commit.mjs', '--install'], { cwd, env: primary.env });
     const commit = spawnSync('git', ['-c', 'commit.gpgsign=false', 'commit', '--quiet', '-m', 'outer receipt'], {
         cwd,
         encoding: 'utf8',
@@ -272,7 +272,7 @@ console.log(stage + '_HISTORY_OK');
             assert.doesNotMatch(
                 mutation.stdout + mutation.stderr,
                 /CHECK_OK|AGGREGATE_OK|SMOKE_OK|FEATURES_OK/,
-                'The barrier after the first stage, where tooling tests run beside the static gate, stops the commit.'
+                'The barrier after the static stage stops the commit before any test runs.'
             );
         else assert.match(mutation.stdout + mutation.stderr, /STATIC_OK/);
     }
