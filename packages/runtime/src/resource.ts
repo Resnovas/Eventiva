@@ -33,7 +33,7 @@ import {
     type ResourceRecord,
     type ResourceValue,
 } from '@eventiva/contracts/resource';
-import { Effect, Layer, Option, Redacted, Schema } from 'effect';
+import { Effect, FiberRef, Layer, Option, Redacted, Ref, Schema } from 'effect';
 
 /** Expose bounded resource diagnostics while keeping an optional underlying error redacted. */
 const failure = (reason: ResourceFailure['reason'], detail: string, cause?: Error) =>
@@ -56,12 +56,39 @@ type ResourceAuthorize = (
 
 /** The composed provider routing, live policy and validated active catalogue every resource operation is checked against. */
 interface ResourceContext {
+    /** Tenant and provider key that names this policy in stored replay evidence, independent of provider version. */
+    readonly key: string;
     readonly tenant: ResourceProvider['tenant'];
     readonly driver: ResourceProvider['driver'];
     readonly storage: ResourceProvider['storage'];
     readonly authorize: ResourceAuthorize;
     readonly catalog: ReadonlyMap<string, ResourceDefinition>;
 }
+
+/**
+ * One Resource authorization a mutation handler passed, stored with its idempotent result so replay can ask again.
+ *
+ * @since 0.0.1
+ * @example
+ * const access = Schema.decodeUnknownSync(ResourceAccess)({ provider: '["t","m","i"]', resource: '*', operation: 'transaction' });
+ */
+export const ResourceAccess = Schema.Struct({
+    provider: Schema.String,
+    resource: Schema.String,
+    operation: Schema.Literal('read', 'write', 'history', 'transaction'),
+});
+/**
+ * A stored Resource authorization: provider key, resource identifier or transaction wildcard, and operation.
+ *
+ * @since 0.0.1
+ */
+export type ResourceAccess = typeof ResourceAccess.Type;
+
+/** The open recording, if any, that collects Resource checks the current handler passes. */
+const accessLog = FiberRef.unsafeMake<Option.Option<Ref.Ref<ReadonlyArray<ResourceAccess>>>>(Option.none());
+
+/** Composed providers by stored key; more than one live composition of a key must all allow a replayed access. */
+const liveProviders = new Map<string, Set<ResourceContext>>();
 
 /**
  * Validate every active definition once and reject duplicate identifiers.
@@ -104,7 +131,70 @@ const check = (context: ResourceContext, id: string, operation: ResourceOperatio
             )
                 return yield* failure('denied', 'Authenticated tenant scope does not match this resource provider');
             yield* context.authorize(caller.value, id, operation);
+            const log = yield* FiberRef.get(accessLog);
+            if (Option.isSome(log))
+                yield* Ref.update(
+                    log.value,
+                    /** Append the passed check under this provider's stored key. */ (entries) => [
+                        ...entries,
+                        { provider: context.key, resource: id, operation },
+                    ]
+                );
         }
+    );
+
+/**
+ * Run an effect and collect, without duplicates, every Resource authorization it passes.
+ *
+ * @param effect - The handler run whose Resource checks a later replay must repeat.
+ * @returns The effect's value and the Resource authorizations it passed.
+ * @since 0.0.1
+ * @example
+ * const { value, accesses } = yield* recordResourceAccess(prepared.run);
+ */
+export const recordResourceAccess = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+    Effect.gen(
+        /** Scope a fresh log to this run so nested mutations keep their own evidence. */ function* () {
+            const log = yield* Ref.make<ReadonlyArray<ResourceAccess>>([]);
+            const value = yield* Effect.locally(effect, accessLog, Option.some(log));
+            const unique = new Map(
+                (yield* Ref.get(log)).map(
+                    /** Key each access by its whole value so repeated checks are stored once. */ (access) => [
+                        JSON.stringify(access),
+                        access,
+                    ]
+                )
+            );
+            return { value, accesses: [...unique.values()] };
+        }
+    );
+
+/**
+ * Ask each live provider policy again for a stored Resource authorization, as a fresh handler run would.
+ *
+ * @param caller - The freshly resolved caller replaying the stored result.
+ * @param accesses - The Resource authorizations the original handler passed.
+ * @returns Success only when every provider is still composed and still allows every access.
+ * @since 0.0.1
+ * @example
+ * yield* recheckResourceAccess(caller, record.resources);
+ */
+export const recheckResourceAccess = (caller: CallerIdentity, accesses: ReadonlyArray<ResourceAccess>) =>
+    Effect.forEach(
+        accesses,
+        /** A replay never outlives the provider or policy that admitted the original handler. */ (access) =>
+            Effect.gen(
+                /** Fail closed when the provider is gone or its tenant no longer matches the caller. */ function* () {
+                    const contexts = [...(liveProviders.get(access.provider) ?? [])];
+                    if (contexts.length === 0) return yield* failure('denied', 'Resource provider is not composed');
+                    for (const context of contexts) {
+                        if (caller.tenant !== context.tenant)
+                            return yield* failure('denied', 'Caller tenant does not match this resource provider');
+                        yield* context.authorize(caller, access.resource, access.operation);
+                    }
+                }
+            ),
+        { discard: true }
     );
 /**
  * Authorize access only through the exact currently composed definition, including its ownership/version pins.
@@ -360,15 +450,31 @@ export const resourceRuntime = (
         operation: ResourceOperation
     ) => Effect.Effect<void, ResourceFailure>
 ) =>
-    Layer.effect(
+    Layer.scoped(
         Resources,
         Effect.gen(
             /** Build a validated active-definition catalogue and enforce tenant/policy checks before driver access. */ function* () {
                 // A named provider may expose only its validated active composed definitions, never arbitrary caller-supplied schemas.
-                yield* decode(ResourceProviderIdentity, provider.identity);
+                const identity = yield* decode(ResourceProviderIdentity, provider.identity);
                 const { tenant, driver, storage } = provider;
                 const catalog = yield* activeCatalog(provider);
-                return resourcesOf({ tenant, driver, storage, authorize, catalog });
+                const key = JSON.stringify([tenant, identity.key.module, identity.key.instance]);
+                const context: ResourceContext = { key, tenant, driver, storage, authorize, catalog };
+                yield* Effect.acquireRelease(
+                    Effect.sync(
+                        /** Join the live compositions of this key. */ () =>
+                            liveProviders.set(key, (liveProviders.get(key) ?? new Set()).add(context))
+                    ),
+                    /** Forget this composition so a stored access cannot reach a released policy. */ () =>
+                        Effect.sync(
+                            /** Drop the key once no composition of it remains. */ () => {
+                                const contexts = liveProviders.get(key);
+                                contexts?.delete(context);
+                                if (contexts?.size === 0) liveProviders.delete(key);
+                            }
+                        )
+                );
+                return resourcesOf(context);
             }
         )
     );

@@ -161,7 +161,7 @@ docker run --detach --rm --name eventiva-storage-test \
     --tmpfs /var/lib/postgresql/data:rw,size=256m \
     --env POSTGRES_DB=eventiva_test --env POSTGRES_PASSWORD \
     --env 'POSTGRES_INITDB_ARGS=--auth-local=scram-sha-256 --auth-host=scram-sha-256' \
-    docker.io/library/postgres:17.12-alpine3.24@sha256:a77aa70e641402a21411b92b721c58d10f23b50ae5fdd2333efd22d166e1e5f7
+    public.ecr.aws/docker/library/postgres:17.12-alpine3.24@sha256:a77aa70e641402a21411b92b721c58d10f23b50ae5fdd2333efd22d166e1e5f7
 export PGPASSWORD="$POSTGRES_PASSWORD"
 for _ in {1..30}; do
     if docker exec --env PGPASSWORD eventiva-storage-test \

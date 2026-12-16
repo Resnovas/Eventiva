@@ -281,7 +281,7 @@ resolver test is not a demonstrated production-ingress exploit, module sandbox
 or production approval-provider acceptance. Explicit trusted handler-internal
 service overrides and construction-time closures are outside the guarantee.
 
-Execution: refresh trusted identity/delegation; resolve current registration and flags; coarse permission before decode; strict decode; resource permission; canonical input hash; live ExecutionPolicy; timing, state/version, dependency and capacity gates; approval floor/binding/limits; protected audit availability; read handler or A1 integrity transaction; durable receipt. The mutation callback repeats live gates inside the transaction after lock waits. Each replay attempt repeats live gates before returning and records a fresh invocation receipt while the committed `action_commit` receipt stays immutable. A new mutation returns exactly its transaction-committed successful receipt.
+Execution: refresh trusted identity/delegation; resolve current registration and flags; coarse permission before decode; strict decode; resource permission; canonical input hash; live ExecutionPolicy; timing, state/version, dependency and capacity gates; approval floor/binding/limits; protected audit availability; read handler or A1 integrity transaction; durable receipt. The mutation callback repeats live gates inside the transaction after lock waits. Each replay attempt repeats live gates before returning and records a fresh invocation receipt while the committed `action_commit` receipt stays immutable. A mutation stores, with its output, every Resource authorization (provider, resource or `*`, operation) its handler passed; replay asks each still-composed provider policy again with the refreshed caller and denies with `resource-denied` when any refuses or the provider is gone. A new mutation returns exactly its transaction-committed successful receipt.
 
 EVE-275 / Eventiva#1063 adds a private commit phase after a new mutation handler returns, before Integrity receives its output/success receipt. Refresh identity, captured registration/flags, coarse and decoded-target authority, policy/approval requirements and evidence, timing and audit readiness. Only admission/replay enforces expectedVersion/expectedState/dependenciesReady/capacityAvailable: successful self-mutation can legitimately consume these preconditions. Do not cache approval or replace policy inspection with the earlier observation. Target policies must remain authority checks that can inspect post-mutation state, not duplicate optimistic business preconditions. Public APIs/options/defaults, read execution and replay admission semantics do not change. The real-SQL batch fixture in `apps/server/tests/http-action-batch.spec.ts` preserves this distinction: in-handler session/membership/permission/action revocation rolls back the current item, whereas batch/transport-only admission switches stop the suffix but retain an authorized committed prefix and its original replay evidence.
 
@@ -3409,9 +3409,10 @@ These are bounded engineering/storage limits, not financial approval or tax rule
 Keep identities and invocation inputs detached; policy gets disposable views,
 with live reauthorization before/after SQL contention. Refuse canonical identity
 mismatch instead of switching captured tenant providers. The protected execution
-seam is unchanged; this is not a global host/caller/replay fix. Successful shared
-replays still use existing host admission without rerunning handler Resource
-checks. Recover lost acknowledgement using original key/input; changed retries
+seam is unchanged; this is not a global host/caller fix. Successful shared
+replays do not rerun the handler, but the host repeats every Resource check the
+original handler passed (EVE-300), so withdrawn Resource access denies replay
+with `resource-denied`. Recover lost acknowledgement using original key/input; changed retries
 conflict, stable stored receipts are distinct from fresh attempt audit receipts.
 
 No statutory issue/send/approval/number/PDF/legal snapshot/hold, provider or sandbox
