@@ -14,7 +14,7 @@ Nx Cloud picks the first credential it finds:
 
 ## Who writes to the shared cache
 
-Only CI writes: the static and test jobs of a push to `main`, with the token in the `nx-cloud-write` environment. Jonathan decided this on 2026-11-29. The Nx Cloud Workers that run the static job's build, lint and typecheck write with that job's token; Jonathan approved this on 2026-12-14 because the repository still decides who writes ([CI Workers](#ci-workers-eve-412)). Machines set up by this guide (workstations, T3 worktrees, agent sandboxes and Amp orbs) only read, and so do pull requests when they are authenticated. Pull requests (Dependabot's included) and the merge queue use `read-only` tokens, and the merge queue also skips the cache. A fork pull request has no token, so CI sets `NX_NO_CLOUD=true` and the run uses no remote cache. A clone with no login or token gets the **Default access level**, `none`. Every machine still keeps its own local cache.
+Only CI writes: the static and test jobs of a push to `main`, with the token in the `nx-cloud-write` environment. Jonathan decided this on 2026-11-29. The Nx Cloud Workers that run the static job's build, lint and typecheck write with that job's token; Jonathan approved this on 2026-12-14 because the repository still decides who writes ([CI Workers](#ci-workers-eve-412)). Machines set up by this guide (workstations, T3 worktrees, agent sandboxes and Amp orbs) only read, and so do pull requests when they are authenticated. Pull requests (Dependabot's included) and the merge queue use `read-only` tokens; both replay unchanged tasks from the cache. A fork pull request has no token, so CI sets `NX_NO_CLOUD=true` and the run uses no remote cache. A clone with no login or token gets the **Default access level**, `none`. Every machine still keeps its own local cache.
 
 Machines do not write because a cache hit replays a task without running it, and the task hash cannot see every piece of machine state. The clearest case here is the `prepare` script, `effect-language-service patch`, which patches the installed TypeScript. A machine installed with `--ignore-scripts`, as the house check does, typechecks with unpatched TypeScript and misses the Effect diagnostics. That typecheck still has the same hash, so if that machine could write, CI would replay its pass. The package `build` and `typecheck` targets also do not hash the Node version (see [your workstation](#your-workstation)). Keeping writes in CI also keeps the `ci.yml` header's rule that pull-request code never publishes to a cache a trusted run restores.
 
@@ -108,7 +108,7 @@ Done locally: the workflow, launch template and distribution file parse; `tools/
 Still needed, from a trial CI run on the pull request:
 
 - [ ] Workers start, install and run build, lint and typecheck, and the boundary checks see the returned build outputs.
-- [ ] The merge-queue run, which skips the cache, still gets build outputs back. If it does not, keep the merge queue on the GitHub runner.
+- [ ] The merge-queue run, which replays cached tasks, still gets build outputs back. If it does not, keep the merge queue on the GitHub runner.
 - [ ] Self-healing reads the `-static` run on a failed pull request.
 - [ ] `nx-cloud validate --workflow-file=.nx/workflows/agents.yaml` passes in CI once the file is committed.
 - [ ] Credit use stays inside the 50,000 monthly credits. A large Worker costs 20 credits a minute, so three Workers for ten minutes cost 600. December used 20,844 by the 14th.

@@ -5,8 +5,9 @@
 # (tools/verification/ci-scope.mjs): pushes, merge groups and manual runs are
 # the full safety net; a pull request runs only the Nx tasks its changes reach,
 # by Nx's task-level affected selection over declared inputs; a docs-only pull
-# request runs only the always-run checks. The merge queue skips the Nx cache,
-# so nothing lands without a complete uncached run.
+# request runs only the always-run checks. The merge queue selects every task
+# but replays a cached result when the task's hash is unchanged (Jonathan,
+# 2026-12-16, EVE-412), so it reruns only what the merged change reaches.
 #
 # "application check" is the one context the ruleset needs from this workflow
 # (.github/smartcloud.yml). It runs even when a job fails or is cancelled and
@@ -100,7 +101,6 @@ jobs:
             SCOPE: ${{ needs.scope.outputs.scope }}
             NX_BASE: ${{ needs.scope.outputs.nx-base }}
             NX_HEAD: ${{ needs.scope.outputs.nx-head }}
-            NX_SKIP_NX_CACHE: ${{ github.event_name == 'merge_group' }}
             NX_CLOUD_ACCESS_TOKEN: ${{ secrets.NX_CLOUD_ACCESS_TOKEN }}
             NX_NO_CLOUD: ${{ secrets.NX_CLOUD_ACCESS_TOKEN == '' }}
             # The static job's own Nx Cloud run. Every job of a workflow run otherwise shares one,
@@ -178,7 +178,7 @@ jobs:
                   node tools/resources/boundaries.mjs --declarations
 
             - name: Boundary, type, runner, scoping and telemetry-structure regressions
-              run: node --test tools/resources/boundaries.test.mjs tools/resources/types.test.mjs tools/verification/run.test.mjs tools/verification/hook.test.mjs tools/verification/affected-inputs.test.mjs tools/verification/ci-scope.test.mjs tools/verification/ci-tasks.test.mjs tools/verification/format-scope.test.mjs tools/verification/static-affected.test.mjs tools/verification/processes.test.mjs tools/verification/typecheck-inputs.test.mjs tools/function-telemetry/structure.test.mjs tools/verification/oracle-gate.test.mjs
+              run: node --test tools/resources/boundaries.test.mjs tools/resources/types.test.mjs tools/resources/types-checked.test.mjs tools/verification/run.test.mjs tools/verification/hook.test.mjs tools/verification/affected-inputs.test.mjs tools/verification/ci-scope.test.mjs tools/verification/ci-tasks.test.mjs tools/verification/format-scope.test.mjs tools/verification/static-affected.test.mjs tools/verification/typecheck-inputs.test.mjs tools/function-telemetry/structure.test.mjs tools/verification/oracle-gate.test.mjs
 
             - name: Feature registry maps every application source
               run: node tools/verification/run.mjs --check
@@ -216,7 +216,6 @@ jobs:
             SCOPE: ${{ needs.scope.outputs.scope }}
             NX_BASE: ${{ needs.scope.outputs.nx-base }}
             NX_HEAD: ${{ needs.scope.outputs.nx-head }}
-            NX_SKIP_NX_CACHE: ${{ github.event_name == 'merge_group' }}
             NX_CLOUD_ACCESS_TOKEN: ${{ secrets.NX_CLOUD_ACCESS_TOKEN }}
             NX_NO_CLOUD: ${{ secrets.NX_CLOUD_ACCESS_TOKEN == '' }}
             GROUP_PROJECTS: ${{ matrix.projects }}
@@ -300,7 +299,6 @@ jobs:
         permissions:
             contents: read
         env:
-            NX_SKIP_NX_CACHE: ${{ github.event_name == 'merge_group' }}
             NX_CLOUD_ACCESS_TOKEN: ${{ secrets.NX_CLOUD_ACCESS_TOKEN }}
             NX_NO_CLOUD: ${{ secrets.NX_CLOUD_ACCESS_TOKEN == '' }}
             VERIFICATION_BASE: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before }}

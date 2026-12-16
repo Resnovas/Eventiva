@@ -19,8 +19,9 @@
  *
  * The pre-commit hook leaves them to CI (Jonathan's 2026-11-29 decision for EVE-395): they take
  * minutes, need a fixture started by hand and carry CPU-timing contracts a busy workstation breaks.
- * CI runs each on its own runner with its own fixture on every pull request, and uncached in the
- * merge queue, so a commit never lands without them. `pipeline.test.mjs` proves every entry is a
+ * CI runs each on its own runner with its own fixture on every pull request and in the merge queue,
+ * so a commit never lands without them. Their targets replay a cached pass only when the
+ * migrations, the digest-pinned fixture and their code are unchanged (EVE-412). `pipeline.test.mjs` proves every entry is a
  * CI test group, so the hook can only skip what CI runs.
  *
  * @since 0.0.1

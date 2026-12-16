@@ -31,6 +31,7 @@ const securityScan =
 const regressionTests = [
     'tools/resources/boundaries.test.mjs',
     'tools/resources/types.test.mjs',
+    'tools/resources/types-checked.test.mjs',
     'tools/verification/run.test.mjs',
     'tools/verification/hook.test.mjs',
     'tools/verification/affected-inputs.test.mjs',
@@ -38,7 +39,6 @@ const regressionTests = [
     'tools/verification/ci-tasks.test.mjs',
     'tools/verification/format-scope.test.mjs',
     'tools/verification/static-affected.test.mjs',
-    'tools/verification/processes.test.mjs',
     'tools/verification/typecheck-inputs.test.mjs',
     'tools/function-telemetry/structure.test.mjs',
 ];
@@ -248,8 +248,8 @@ await test('CI runs every verification gate in a job the application check requi
     assert.equal(upload.with.path, 'test-output/verification/');
     assert.equal(upload.with['retention-days'], 7);
 
-    for (const name of ['static', 'test', 'features'])
-        assert.equal(jobs[name].env.NX_SKIP_NX_CACHE, "${{ github.event_name == 'merge_group' }}", `${name}: the merge queue proves the change uncached.`);
+    for (const [name, job] of Object.entries(jobs))
+        assert.equal(job.env?.NX_SKIP_NX_CACHE, undefined, `${name}: the merge queue replays unchanged tasks from the cache (EVE-412).`);
     assertCloudEnvironments(jobs);
     const settings = workflow('smartcloud.yml').settings;
     assert.ok(settings.environments.names.includes('nx-cloud-write'), 'smartcloud limits the write environment to main.');
@@ -381,6 +381,34 @@ await test('every Workers count names a pinned launch template', /** Guard the p
     for (const [name, template] of Object.entries(templates)) assertLaunchTemplate(name, template);
 });
 
+/**
+ * Jonathan allowed the database suites to replay from the cache (EVE-412, 2026-12-15) only while the
+ * database is prepared identically each time. So every cacheable target a suite's test runs must hash
+ * the migrations and the fixture definition, and the fixture must pin its image by digest.
+ */
+await test('cached database targets hash the migrations and the digest-pinned fixture', /** Guard the resolved Nx configuration, not the raw project files. */ () => {
+    const fixture = readFileSync(new URL('../../.github/actions/postgres/action.yml', import.meta.url), 'utf8');
+    assert.match(fixture, /docker\.io\/library\/postgres:[\w.-]+@sha256:[0-9a-f]{64}/, 'The fixture image is pinned by digest.');
+    assert.deepEqual(nx.namedInputs.postgresFixture, ['{workspaceRoot}/.github/actions/postgres/action.yml']);
+    for (const project of databaseSuites) {
+        const { targets } = JSON.parse(
+            execFileSync(process.execPath, ['node_modules/nx/dist/bin/nx.js', 'show', 'project', project, '--json'], {
+                cwd: resolve(import.meta.dirname, '../..'),
+                encoding: 'utf8',
+                env: { ...process.env, NX_DAEMON: 'false', NX_NO_CLOUD: 'true', NX_TUI: 'false' },
+            })
+        );
+        const names = ['test'];
+        for (const dep of targets.test.dependsOn ?? []) if (typeof dep === 'string' && !dep.startsWith('^')) names.push(dep);
+        for (const name of names) {
+            const target = targets[name];
+            if (target.cache !== true) continue;
+            for (const input of ['migrations', 'postgresFixture'])
+                assert.ok(target.inputs.includes(input), `${project}:${name} is cached, so it must hash ${input}.`);
+        }
+    }
+});
+
 await test('CI fails Node deprecations and preserves application warning logs', /** Exercise the flag inherited by child processes in both workflows. */ async () => {
     const options = workflow('workflows/ci.yml').env.NODE_OPTIONS;
     const house = workflow('workflows/smartcloud.yml').jobs['house-check'];
@@ -427,7 +455,7 @@ await test('Nx test hashes include every reused spec family and restore exactly 
     /**
      * Extract a fresh copy of the committed workspace with the candidate Nx configuration on top.
      *
-     * Each probe gets its own copy, so the mutations run concurrently without sharing a tree. The
+     * Each probe gets its own copy, so no mutation leaks into another probe's tree. The
      * candidate nx.json travels with the candidate project files, because a project file may name an
      * input that only the candidate nx.json defines.
      *
@@ -535,7 +563,8 @@ const { createTaskGraph } = req('./node_modules/nx/dist/src/tasks-runner/create-
         const strict = await hashes(fixture(), workflow('workflows/ci.yml').env.NODE_OPTIONS);
         assert.notEqual(strict[0], before[0], 'Contracts must rerun under fatal deprecations.');
         assert.notEqual(strict[1], before[1], 'Runtime must rerun under fatal deprecations.');
-        await Promise.all([...paths.map(mutate), unrelated()]);
+        for (const path of paths) await mutate(path);
+        await unrelated();
     } finally {
         for (const cwd of copies) rmSync(cwd, { recursive: true, force: true });
     }

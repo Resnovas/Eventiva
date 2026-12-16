@@ -16,23 +16,15 @@
 
 import { strict as assert } from 'node:assert';
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, writeFileSync, rmSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { test } from 'node:test';
 import { ESLint } from 'eslint';
 import ts from 'typescript';
+import { compilerOptions as options, preciseTypes } from './type-audit.mjs';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
-const config = ts.readConfigFile(join(root, 'tsconfig.base.json'), ts.sys.readFile).config;
-const options = {
-    ...ts.parseJsonConfigFileContent(config, ts.sys, root).options,
-    composite: false,
-    noEmit: true,
-    emitDeclarationOnly: false,
-    rewriteRelativeImportExtensions: false,
-    rootDir: root,
-};
 const prefix = `import { Effect } from 'effect';
 import { declareResource, contributeFields, decodeResource, validateDefinition, type Resources } from ${JSON.stringify(join(root, 'packages/contracts/src/resource.ts'))};
 const contact = declareResource({id:'crm.contact',owner:'crm',moduleVersion:'1.0.0',fields:{name:{type:'text',optional:false},seats:{type:'integer',optional:false}}});
@@ -214,192 +206,6 @@ for (const [index, [name, , code]] of cases.entries())
         }
     );
 
-/** The most syntax nodes one audited file may hold; a larger tree fails the audit rather than being cut short. */
-const MAX_AUDIT_NODES = 2_000_000;
-
-/**
- * List a node and every node below it in depth-first source order, walking an explicit stack capped at
- * {@link MAX_AUDIT_NODES} nodes.
- *
- * @param {ts.Node} top - The subtree to list.
- * @returns {Array<ts.Node>} The root and its descendants, parents before children, siblings in source order.
- */
-const subtree = (top) => {
-    const nodes = [];
-    const stack = [top];
-    while (stack.length > 0 && nodes.length < MAX_AUDIT_NODES) {
-        const node = stack.pop();
-        nodes.push(node);
-        const children = [];
-        ts.forEachChild(
-            node,
-            /**
-             * Collect one child; returning nothing keeps `forEachChild` iterating.
-             *
-             * @param {ts.Node} child - One direct child.
-             * @returns {void} Nothing.
-             */
-            (child) => {
-                children.push(child);
-            }
-        );
-        stack.push(...children.reverse());
-    }
-    if (stack.length > 0) throw new Error(`Type audit exceeded ${MAX_AUDIT_NODES} syntax nodes`);
-    return nodes;
-};
-
-/**
- * Report whether a node writes `any`, `unknown`, `object`, `{}`, `Object`, `Function`, a cast or a non-null assertion.
- *
- * @param {ts.Node} node - One syntax node.
- * @param {ts.SourceFile} ast - The file the node belongs to, used to read type text.
- * @returns {boolean} Whether the node erases or asserts a type.
- */
-const isErasedType = (node, ast) =>
-    [ts.SyntaxKind.AnyKeyword, ts.SyntaxKind.UnknownKeyword, ts.SyntaxKind.ObjectKeyword].includes(node.kind) ||
-    ts.isTypeAssertionExpression(node) ||
-    ts.isNonNullExpression(node) ||
-    (ts.isAsExpression(node) && node.type.getText(ast) !== 'const') ||
-    (ts.isTypeLiteralNode(node) && node.members.length === 0) ||
-    (ts.isTypeReferenceNode(node) && ['Object', 'Function'].includes(node.typeName.getText(ast)));
-
-/**
- * Assert that TypeScript text has no erased, placeholder or asserted types and no suppression comments.
- *
- * @param {string} path - The file name used to parse the text and label findings.
- * @param {string} text - The TypeScript source or declaration text to audit.
- */
-const preciseTypes = (path, text) => {
-    const ast = ts.createSourceFile(path, text, ts.ScriptTarget.Latest, true);
-    const findings = [];
-    for (const node of subtree(ast))
-        if (isErasedType(node, ast))
-            findings.push(
-                `${path}:${ast.getLineAndCharacterOfPosition(node.getStart()).line + 1}: ${node.getText(ast)}`
-            );
-    assert.doesNotMatch(text, /@ts-(?:ignore|nocheck|expect-error)|eslint-disable|@effect-diagnostics[^\n]*:off/);
-    assert.deepEqual(findings, []);
-};
-
-const testConfig = ts.readConfigFile(join(root, 'tests/resources/tsconfig.json'), ts.sys.readFile).config;
-const testOptions = ts.parseJsonConfigFileContent(testConfig, ts.sys, join(root, 'tests/resources')).options;
-
-/**
- * Report whether a node is a variable, parameter, property or binding declaration whose name the checker types as `any`.
- *
- * @param {ts.Node} node - One syntax node.
- * @param {ts.TypeChecker} checker - The program's type checker.
- * @returns {boolean} Whether the node declares an `any`-typed name.
- */
-const isAnyDeclaration = (node, checker) =>
-    (ts.isVariableDeclaration(node) ||
-        ts.isParameter(node) ||
-        ts.isPropertyDeclaration(node) ||
-        ts.isPropertySignature(node) ||
-        ts.isPropertyAssignment(node) ||
-        ts.isShorthandPropertyAssignment(node) ||
-        ts.isBindingElement(node)) &&
-    (checker.getTypeAtLocation(node.name).flags & ts.TypeFlags.Any) !== 0;
-
-/**
- * List every variable, parameter, property or binding declaration whose checked type is `any`, written or inferred.
- *
- * The syntactic audit only sees written escapes; this pass also catches an unannotated binding that inherits `any`
- * from an untyped value or a library signature.
- *
- * @param {ReadonlyArray<string>} files - Absolute TypeScript paths to check with the resource test compiler options.
- * @returns {Array<string>} One `path:line: declaration` finding per `any`-typed declaration.
- */
-const anyDeclarations = (files) => {
-    const program = ts.createProgram(files, testOptions);
-    const checker = program.getTypeChecker();
-    const findings = [];
-    for (const file of files) {
-        const ast = program.getSourceFile(file);
-        assert.ok(ast, file);
-        for (const node of subtree(ast))
-            if (isAnyDeclaration(node, checker))
-                findings.push(
-                    `${file}:${ast.getLineAndCharacterOfPosition(node.getStart()).line + 1}: ${node.name.getText(ast)}`
-                );
-    }
-    return findings;
-};
-
-await test(
-    'owned resource TypeScript and emitted contract declarations contain no erasure or unsafe assertions',
-    /** Audit the resource sources, every resource test source and the declaration the contracts module actually emits. */ () => {
-        const tests = readdirSync(join(root, 'tests/resources/src'))
-            .filter(
-                /**
-                 * Keep TypeScript sources, so a new spec or helper is audited without being listed here.
-                 *
-                 * @param {string} name - One entry of the resource test source directory.
-                 * @returns {boolean} Whether it is a TypeScript source.
-                 */
-                (name) => name.endsWith('.ts')
-            )
-            .map(
-                /**
-                 * Address the test source from the repository root.
-                 *
-                 * @param {string} name - One TypeScript source name.
-                 * @returns {string} Its root-relative path.
-                 */
-                (name) => `tests/resources/src/${name}`
-            );
-        assert.ok(tests.includes('tests/resources/src/resource.spec.ts'));
-        assert.ok(tests.includes('tests/resources/src/crm-organisation.spec.ts'));
-        for (const path of [
-            'packages/contracts/src/resource.ts',
-            'packages/runtime/src/resource.ts',
-            'packages/integrations/sql/src/resource.ts',
-            ...tests,
-        ])
-            preciseTypes(path, readFileSync(join(root, path), 'utf8'));
-        assert.deepEqual(
-            anyDeclarations(
-                tests.map(
-                    /**
-                     * Address the test source absolutely for the checker program.
-                     *
-                     * @param {string} source - One root-relative resource test source.
-                     * @returns {string} Its absolute path.
-                     */
-                    (source) => join(root, source)
-                )
-            ),
-            []
-        );
-        const path = join(root, 'packages/contracts/src/resource.ts');
-        const program = ts.createProgram([path], {
-            ...options,
-            noEmit: false,
-            declaration: true,
-            emitDeclarationOnly: true,
-        });
-        assert.equal(ts.getPreEmitDiagnostics(program).length, 0);
-        let declarations = 0;
-        /**
-         * Audit the emitted contracts declaration in memory instead of writing it to disk.
-         *
-         * @param {string} name - The path the declaration would be written to.
-         * @param {string} text - The emitted declaration text.
-         */
-        const writeFile = (name, text) => {
-            if (name.endsWith('/contracts/src/resource.d.ts')) {
-                preciseTypes(name, text);
-                declarations++;
-            }
-        };
-        const result = program.emit(undefined, writeFile);
-        assert.equal(result.emitSkipped, false);
-        assert.equal(result.diagnostics.length, 0);
-        assert.equal(declarations, 1);
-    }
-);
-
 await test(
     'strict type audit rejects erasure, casts, non-null, placeholders and suppressions',
     /** Prove the audit fails each unsafe shape and passes a precise one. */ () => {
@@ -420,26 +226,6 @@ await test(
                 }
             );
         preciseTypes('positive.ts', 'type T = {readonly value:string}; const x = {value:"one"} as const');
-    }
-);
-
-await test(
-    'checked type audit rejects inferred any bindings and accepts precise inference',
-    /** Prove the checker pass fails an evolving and inherited `any` that the syntactic audit passes. */ () => {
-        mkdirSync(join(root, '.amp/in'), { recursive: true });
-        const directory = mkdtempSync(join(root, '.amp/in/resource-any-'));
-        try {
-            const negative = join(directory, 'negative.ts');
-            const positive = join(directory, 'positive.ts');
-            const leak = "let probe;\nprobe = JSON.parse('1');\nexport const leaked = probe;\n";
-            writeFileSync(negative, leak);
-            writeFileSync(positive, "const value: number = JSON.parse('1');\nexport const kept = value + 1;\n");
-            preciseTypes(negative, leak);
-            assert.deepEqual(anyDeclarations([negative]), [`${negative}:1: probe`, `${negative}:3: leaked`]);
-            assert.deepEqual(anyDeclarations([positive]), []);
-        } finally {
-            rmSync(directory, { recursive: true, force: true });
-        }
     }
 );
 

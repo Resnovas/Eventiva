@@ -35,7 +35,7 @@ const copyTools = (cwd) => {
     );
     mkdirSync(join(cwd, 'docs/verification'), { recursive: true });
     mkdirSync(join(cwd, 'apps/billing'), { recursive: true });
-    for (const name of ['run.mjs', 'pre-commit.mjs', 'pipeline.mjs', 'affected.mjs', 'static-affected.mjs', 'database-suites.mjs', 'processes.mjs'])
+    for (const name of ['run.mjs', 'pre-commit.mjs', 'pipeline.mjs', 'affected.mjs', 'static-affected.mjs', 'database-suites.mjs'])
         copyFileSync(join(import.meta.dirname, name), join(cwd, 'tools/verification', name));
 };
 
