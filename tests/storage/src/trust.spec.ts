@@ -85,8 +85,11 @@ const replayFor = (sql: SqlClient.SqlClient) =>
 /** Allocate and migrate an isolated replay database whose lifetime belongs to the enclosing test scope. */
 const fixture = (dialect: Dialect) =>
     Effect.gen(
-        /** Bind each replay port to fresh durable tables, never a production database. */ function* () {
-            // PostgreSQL cleanup belongs to the outer scope so its clients close before database removal.
+        /**
+         * Bind each replay port to fresh durable tables, never a production database.
+         *
+         * PostgreSQL cleanup belongs to the outer scope so its clients close before database removal.
+         */ function* () {
             let connection;
             if (dialect === 'postgres') {
                 const admin = Context.get(yield* Layer.build(pg(local)), SqlClient.SqlClient);
@@ -108,9 +111,12 @@ const fixture = (dialect: Dialect) =>
             return { sql, replay: yield* replayFor(sql) };
         }
     );
-/** Require bounded replay failures with no underlying cause or private sentinel disclosure. */
+/**
+ * Require bounded replay failures with no underlying cause or private sentinel disclosure.
+ *
+ * Exact bounded fields and the private canary check cover both structural and serialized diagnostic leakage.
+ */
 const safe = (failure: TrustFailure, reason: TrustFailure['reason']) => {
-    // Exact bounded fields and the private canary check cover both structural and serialized diagnostic leakage.
     expect(failure).toEqual(new TrustFailure({ gate: 'replay', reason }));
     expect(failure).not.toHaveProperty('cause');
     expect(JSON.stringify(failure)).not.toContain('synthetic-private');
@@ -132,7 +138,11 @@ const composeSyntheticGates =
      */
     () =>
         Effect.gen(
-            /** Revoke live evidence after consumption so replay cannot bypass an earlier gate. */ function* () {
+            /**
+             * Revoke live evidence after consumption so replay cannot bypass an earlier gate.
+             *
+             * Synthetic ports test orchestration, not actual authority or provider independence.
+             */ function* () {
                 const { sql, replay } = yield* fixture(dialect);
                 let revoked = false;
                 /** Model one revocable gate with a caller-supplied evidence reference, not real verification. */
@@ -154,7 +164,6 @@ const composeSyntheticGates =
                                       })
                         ),
                 });
-                // Synthetic ports test orchestration, not actual authority or provider independence.
                 const gates = Layer.mergeAll(
                     Layer.succeed(IdentityGate, verifier('identity', id(201))),
                     Layer.succeed(ResourceGate, verifier('resource', id(202))),
@@ -197,8 +206,11 @@ const persistExactMetadata =
      */
     () =>
         Effect.gen(
-            /** Compare retained evidence with the request before retrying alternate nonce bindings. */ function* () {
-                // Reconstructing only the service must not reset the database-owned consumption boundary.
+            /**
+             * Compare retained evidence with the request before retrying alternate nonce bindings.
+             *
+             * Reconstructing only the service must not reset the database-owned consumption boundary.
+             */ function* () {
                 const { sql, replay } = yield* fixture(dialect);
                 const audit = yield* replay.consume(request, policy);
                 expect(Schema.is(Schema.UUID)(audit)).toBe(true);
@@ -244,8 +256,11 @@ const admitOneConcurrentWinner =
      */
     () =>
         Effect.gen(
-            /** Race equivalent claims and verify exactly one retained evidence row. */ function* () {
-                // Alternating instances prevents a layer-local lock from being the sole arbiter.
+            /**
+             * Race equivalent claims and verify exactly one retained evidence row.
+             *
+             * Alternating instances prevents a layer-local lock from being the sole arbiter.
+             */ function* () {
                 const { sql, replay } = yield* fixture(dialect);
                 const other = yield* replayFor(sql);
                 const results = yield* Effect.all(
@@ -280,8 +295,11 @@ const rejectAmbientTransactions =
      */
     () =>
         Effect.gen(
-            /** Exercise both ambient-client identities and observe that no acknowledgement escapes. */ function* () {
-                // Either ambient transaction could roll back after the replay port returns, so both must fail closed.
+            /**
+             * Exercise both ambient-client identities and observe that no acknowledgement escapes.
+             *
+             * Either ambient transaction could roll back after the replay port returns, so both must fail closed.
+             */ function* () {
                 const { sql, replay } = yield* fixture(dialect);
                 const foreign = Context.get(yield* Layer.build(memory()), SqlClient.SqlClient);
                 for (const owner of [sql, foreign]) {
@@ -328,8 +346,11 @@ const rejectMalformedRequests =
      */
     () =>
         Effect.gen(
-            /** Reject malformed nested metadata before proving the original nonce remains usable. */ function* () {
-                // Successful consumption after all rejections detects validation paths that accidentally reserve a nonce.
+            /**
+             * Reject malformed nested metadata before proving the original nonce remains usable.
+             *
+             * Successful consumption after all rejections detects validation paths that accidentally reserve a nonce.
+             */ function* () {
                 const { sql, replay } = yield* fixture(dialect);
                 const secret = 'synthetic-private-trust-sentinel';
                 const extraRequest = { ...request, secret };
@@ -372,8 +393,12 @@ const rollBackWriteFailures =
      */
     () =>
         Effect.gen(
-            /** Inject a disposable database failure, recover, then test a missing replay table. */ function* () {
-                // PostgreSQL's deferred trigger additionally exercises failure at commit, after an insert appears successful.
+            /**
+             * Inject a disposable database failure, recover, then test a missing replay table.
+             *
+             * PostgreSQL's deferred trigger additionally exercises failure at commit, after an insert appears
+             * successful.
+             */ function* () {
                 const { sql, replay } = yield* fixture(dialect);
                 if (dialect === 'postgres') {
                     yield* sql`CREATE FUNCTION reject_trust() RETURNS trigger LANGUAGE plpgsql AS 'BEGIN RAISE EXCEPTION ''synthetic-private-database''; END;'`;

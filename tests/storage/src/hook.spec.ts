@@ -123,7 +123,9 @@ const databaseNow = (sql: SqlClient.SqlClient, dialect: Dialect) =>
 /** Configure a scoped PostgreSQL client only from fixture-owned connection URLs. */
 const pg = (url: string) =>
     client.pipe(Layer.provide(Layer.setConfigProvider(ConfigProvider.fromMap(new Map([['DATABASE_URL', url]])))));
-// Match the other storage suites' disposable-fixture override, never the application's DATABASE_URL.
+/**
+ * Match the other storage suites' disposable-fixture override, never the application's DATABASE_URL.
+ */
 const local = process.env['STORAGE_TEST_POSTGRES_URL'] ?? 'postgres://postgres@127.0.0.1:5432/eventiva_test';
 const target = new URL(local);
 if (!['127.0.0.1', 'localhost', '[::1]'].includes(target.hostname) || target.pathname !== '/eventiva_test')
@@ -131,8 +133,11 @@ if (!['127.0.0.1', 'localhost', '[::1]'].includes(target.hostname) || target.pat
 /** Allocate isolated durable hook state, optionally stopping migrations before feed support for upgrade tests. */
 const fixture = (dialect: Dialect, beforeFeed = false) =>
     Effect.gen(
-        /** Share only fixture-owned database state across independently scoped clients and trusted roots. */ function* () {
-            // File-backed SQLite permits reconnect tests; PostgreSQL receives a unique disposable database.
+        /**
+         * Share only fixture-owned database state across independently scoped clients and trusted roots.
+         *
+         * File-backed SQLite permits reconnect tests; PostgreSQL receives a unique disposable database.
+         */ function* () {
             yield* TestClock.setTime(1000);
             const directory = yield* Effect.acquireRelease(
                 Effect.sync(
@@ -238,8 +243,11 @@ const additiveSecurity = (
             /** Resolve only the currently active fixture service principal with exact subject/session/tenant binding. */
             resolve: (presented) =>
                 Effect.gen(
-                    /** Count and apply live identity checks even for a previously successful durable key. */ function* () {
-                        // A retained receipt cannot revive a service identity that is no longer active.
+                    /**
+                     * Count and apply live identity checks even for a previously successful durable key.
+                     *
+                     * A retained receipt cannot revive a service identity that is no longer active.
+                     */ function* () {
                         yield* Ref.update(
                             checks,
                             /** Preserve other gate counts while tracking identity revalidation. */ (n) => ({
@@ -266,8 +274,11 @@ const additiveSecurity = (
             /** Require the live service permission for this exact canonical action. */
             canInvoke: (caller, action) =>
                 Effect.gen(
-                    /** Check action permission independently of identity resolution and retained results. */ function* () {
-                        // Identity equivalence alone cannot authorize this action or another tenant's principal.
+                    /**
+                     * Check action permission independently of identity resolution and retained results.
+                     *
+                     * Identity equivalence alone cannot authorize this action or another tenant's principal.
+                     */ function* () {
                         yield* Ref.update(
                             checks,
                             /** Track action-permission rechecks without changing other observations. */ (n) => ({
@@ -287,8 +298,11 @@ const additiveSecurity = (
             /** Authorize only the fixed fixture resource ID after canonical input decoding. */
             check: (_caller, action, input) =>
                 Effect.gen(
-                    /** Count resource-level checks and deny malformed or foreign resource references. */ function* () {
-                        // Broad action permission does not grant access to arbitrary resource identifiers.
+                    /**
+                     * Count resource-level checks and deny malformed or foreign resource references.
+                     *
+                     * Broad action permission does not grant access to arbitrary resource identifiers.
+                     */ function* () {
                         yield* Ref.update(
                             checks,
                             /** Count input authorization separately from action-level permission. */ (n) => ({
@@ -311,8 +325,11 @@ const additiveSecurity = (
             /** Expose independently mutable approval and capacity gates with a fixed resource version. */
             inspect: () =>
                 Effect.gen(
-                    /** Recompute execution constraints rather than caching the first successful policy decision. */ function* () {
-                        // Counting inspections separately lets a prepared action be tested against later policy changes.
+                    /**
+                     * Recompute execution constraints rather than caching the first successful policy decision.
+                     *
+                     * Counting inspections separately lets a prepared action be tested against later policy changes.
+                     */ function* () {
                         yield* Ref.update(
                             checks,
                             /** Count policy inspection independently from preparation. */ (n) => ({
@@ -420,11 +437,14 @@ const additiveSink = (bound: {
         /** Validate trusted subscription, principal and producer provenance before invoking the pinned canonical action. */
         deliver: (requested, fact, key) =>
             Effect.gen(
-                /** Map only the admitted domain projection and retain the host result for durable replay assertions. */ function* () {
+                /**
+                 * Map only the admitted domain projection and retain the host result for durable replay assertions.
+                 *
+                 * Exact trusted subscription binding; a positive generation is not proof of provenance.
+                 */ function* () {
                     const caller = yield* Ref.get(boundPrincipal);
                     const capability = additiveCapability(requested, spec.name);
                     const projection = domainChange(fact);
-                    // Exact trusted subscription binding; a positive generation is not proof of provenance.
                     if (
                         !pinMatches(requested.pin, d.pin) ||
                         !callerMatches(caller, principal, requested.pin.tenant, fact.tenant) ||
@@ -461,12 +481,20 @@ const additiveSink = (bound: {
     });
 };
 
-// Trusted composition fixture, NOT a production principal registry or generic event-to-input mapper.
-/** Compose a canonical action sink with independently controllable live identity, permission, policy and preparation evidence. */
+/**
+ * Compose a canonical action sink with independently controllable live identity, permission, policy and preparation
+ * evidence.
+ *
+ * Trusted composition fixture, NOT a production principal registry or generic event-to-input mapper.
+ */
 const additive = (f: Effect.Effect.Success<ReturnType<typeof fixture>>) =>
     Effect.gen(
-        /** Bind synthetic provenance explicitly before allowing observed facts to invoke the real durable ActionHost. */ function* () {
-            // The trusted sink validates an exact fixed mapping; this fixture does not authorize arbitrary hook-to-action dispatch.
+        /**
+         * Bind synthetic provenance explicitly before allowing observed facts to invoke the real durable ActionHost.
+         *
+         * The trusted sink validates an exact fixed mapping; this fixture does not authorize arbitrary hook-to-action
+         * dispatch.
+         */ function* () {
             const principal = Schema.decodeUnknownSync(CallerIdentity)({
                 subject: id(80),
                 session: id(81),
@@ -596,7 +624,11 @@ const authorizeDeadLetterRedrive =
      */
     () =>
         Effect.gen(
-            /** Redrive a dead letter under live operator policy and compare old versus replacement lease fences. */ function* () {
+            /**
+             * Redrive a dead letter under live operator policy and compare old versus replacement lease fences.
+             *
+             * A repeated operator request cannot reset the new worker, even before its acknowledgement.
+             */ function* () {
                 const f = yield* fixture(dialect);
                 const d = declaration();
                 const allowed = Layer.succeed(HookOperatorPolicy, {
@@ -654,7 +686,6 @@ const authorizeDeadLetterRedrive =
                 expect(next.event).toEqual(first.event);
                 expect(next.attempt).toBe(1);
                 expect(next.lease).not.toBe(first.lease);
-                // A repeated operator request cannot reset the new worker, even before its acknowledgement.
                 expect(yield* f.recovery.replay(d, first.idempotencyKey, id(90)).pipe(Effect.provide(allowed))).toBe(
                     false
                 );
@@ -686,8 +717,11 @@ const arbitrateOperatorRequests =
      */
     () =>
         Effect.gen(
-            /** Race independent connections and inspect exact replay behavior for winner and loser. */ function* () {
-                // Different pin locks do not serialize a shared request UUID; the database must arbitrate it globally.
+            /**
+             * Race independent connections and inspect exact replay behavior for winner and loser.
+             *
+             * Different pin locks do not serialize a shared request UUID; the database must arbitrate it globally.
+             */ function* () {
                 const f = yield* fixture(dialect);
                 const allowed = Layer.succeed(HookOperatorPolicy, {
                     /** Permit recovery so shared request-ID arbitration is the tested boundary. */ authorize: () =>
@@ -699,8 +733,13 @@ const arbitrateOperatorRequests =
                     declarations,
                     /** Allocate a terminal delivery and independent recovery client for each subscription. */ (d) =>
                         Effect.gen(
-                            /** Retain the exact terminal claim while rebuilding recovery against the same persisted state. */ function* () {
-                                // Each contender holds a different subscription lock and cannot rely on one in-memory service instance.
+                            /**
+                             * Retain the exact terminal claim while rebuilding recovery against the same persisted
+                             * state.
+                             *
+                             * Each contender holds a different subscription lock and cannot rely on one in-memory
+                             * service instance.
+                             */ function* () {
                                 const claim = yield* required(yield* f.outbox.claim(d, 0));
                                 yield* f.outbox.settle(claim, { state: 'dead-letter', reason: 'exhausted' });
                                 const connection = Context.get(yield* f.connect(), SqlClient.SqlClient);
@@ -770,8 +809,11 @@ const rollBackReplayHistory =
      */
     () =>
         Effect.gen(
-            /** Reject the delivery update after replay admission, then retry the unchanged operator request. */ function* () {
-                // A history-only partial commit would incorrectly turn the later clean retry into an acknowledged replay.
+            /**
+             * Reject the delivery update after replay admission, then retry the unchanged operator request.
+             *
+             * A history-only partial commit would incorrectly turn the later clean retry into an acknowledged replay.
+             */ function* () {
                 const f = yield* fixture(dialect);
                 const d = declaration();
                 const allowed = Layer.succeed(HookOperatorPolicy, {
@@ -822,8 +864,12 @@ const redriveObeysPolicy =
      */
     () =>
         Effect.gen(
-            /** Exercise admission constraints before dispatching a redriven item under deny-by-default release. */ function* () {
-                // Resetting terminal work grants only a new bounded delivery attempt, never permission to release its contents.
+            /**
+             * Exercise admission constraints before dispatching a redriven item under deny-by-default release.
+             *
+             * Resetting terminal work grants only a new bounded delivery attempt, never permission to release its
+             * contents.
+             */ function* () {
                 const f = yield* fixture(dialect);
                 const d = declaration('fixture.observe', 1);
                 const allowed = Layer.succeed(HookOperatorPolicy, {
@@ -922,7 +968,12 @@ const upgradeWithoutRewriting =
      */
     () =>
         Effect.gen(
-            /** Seed the pre-feed schema, migrate twice and reopen before observing new feed admissions. */ function* () {
+            /**
+             * Seed the pre-feed schema, migrate twice and reopen before observing new feed admissions.
+             *
+             * An existing 0003 producer stored only deliveries; it had no global event/cursor table.
+             * New binaries open their client AFTER migration; SQLite caches failed pre-DDL prepares.
+             */ function* () {
                 const f = yield* fixture(dialect, true);
                 expect(yield* Effect.flip(f.feed.read(0, 1))).toMatchObject({ reason: 'unavailable' });
                 const pin = JSON.stringify([
@@ -933,7 +984,6 @@ const upgradeWithoutRewriting =
                     'fixture.observe',
                     1,
                 ]);
-                // An existing 0003 producer stored only deliveries; it had no global event/cursor table.
                 yield* f.sql`INSERT INTO hook_subscription (pin, tenant, declaration) VALUES (${pin}, ${tenant}, ${JSON.stringify(declaration())})`;
                 yield* f.sql`INSERT INTO hook_delivery (idempotency_key, subscription, event_id, resource, sequence, event, state) VALUES (${id(80)}, ${pin}, ${event().id}, ${event().resource}, 1, ${JSON.stringify(event())}, 'pending')`;
                 const apply = migrate(
@@ -942,7 +992,6 @@ const upgradeWithoutRewriting =
                 ).pipe(Effect.provideService(SqlClient.SqlClient, f.sql));
                 yield* apply;
                 yield* apply;
-                // New binaries open their client AFTER migration; SQLite caches failed pre-DDL prepares.
                 const upgraded = yield* f.services(Context.get(yield* f.connect(), SqlClient.SqlClient));
                 const feed = Context.get(upgraded, HookChangeFeed);
                 const outbox = Context.get(upgraded, HookOutbox);
@@ -975,7 +1024,11 @@ const pageCommittedFacts =
      */
     () =>
         Effect.gen(
-            /** Stage repeated facts and an observer-free fact before resuming through an independent connection. */ function* () {
+            /**
+             * Stage repeated facts and an observer-free fact before resuming through an independent connection.
+             *
+             * Delivery/acknowledgement is independent of feed retention and cursor order.
+             */ function* () {
                 const f = yield* fixture(dialect);
                 const first = event(7);
                 const second = event(2, 'fixture.other');
@@ -1001,7 +1054,6 @@ const pageCommittedFacts =
                     events: [{ cursor: 2, event: second }],
                 });
                 expect(yield* resumed.read(2, 100)).toEqual({ cursor: 2, events: [] });
-                // Delivery/acknowledgement is independent of feed retention and cursor order.
                 yield* f.outbox.settle(yield* required(yield* f.outbox.claim(declaration(), 0)), {
                     state: 'delivered',
                 });
@@ -1029,8 +1081,11 @@ const rollBackFeedAdmission =
      */
     () =>
         Effect.gen(
-            /** Fail capacity and origin commits before probing read validation and corrupt retained facts. */ function* () {
-                // Aborted admissions must not consume a visible cursor or replace the original admitted event body.
+            /**
+             * Fail capacity and origin commits before probing read validation and corrupt retained facts.
+             *
+             * Aborted admissions must not consume a visible cursor or replace the original admitted event body.
+             */ function* () {
                 const f = yield* fixture(dialect);
                 const d = declaration('fixture.limited', 1);
                 yield* f.store.transaction(f.outbox.stage(event(), [d]));
@@ -1088,7 +1143,12 @@ const hideUncommittedCursor =
      */
     () =>
         Effect.gen(
-            /** Hold the first origin transaction open while an independent reader and later writer contend. */ function* () {
+            /**
+             * Hold the first origin transaction open while an independent reader and later writer contend.
+             *
+             * PostgreSQL uses an independent connection to exercise the database head lock. SQLite's synchronous driver
+             * serializes writers on its captured client.
+             */ function* () {
                 const f = yield* fixture(dialect);
                 const staged = yield* Deferred.make<void>();
                 const release = yield* Deferred.make<void>();
@@ -1106,8 +1166,6 @@ const hideUncommittedCursor =
                 const readerSql = Context.get(yield* f.connect(), SqlClient.SqlClient);
                 const reader = Context.get(yield* f.services(readerSql), HookChangeFeed);
                 expect(yield* reader.read(0, 100)).toEqual({ cursor: 0, events: [] });
-                // PostgreSQL uses an independent connection to exercise the database head lock.
-                // SQLite's synchronous driver serializes writers on its captured client.
                 const writer = dialect === 'postgres' ? yield* f.services(readerSql) : yield* f.services(f.sql);
                 const started = yield* Deferred.make<void>();
                 const second = yield* Deferred.succeed(started, undefined).pipe(
@@ -1148,7 +1206,11 @@ const pinCapturedActionVersion =
      */
     () =>
         Effect.gen(
-            /** Probe invalid action pins before allowing the exact canonical version to prepare. */ function* () {
+            /**
+             * Probe invalid action pins before allowing the exact canonical version to prepare.
+             *
+             * A cached success is not permission to execute a different registered version.
+             */ function* () {
                 const f = yield* fixture(dialect);
                 const a = yield* additive(f);
                 /** Invoke with the tested action version while keeping the resource-version precondition fixed. */
@@ -1199,7 +1261,6 @@ const pinCapturedActionVersion =
                             .pipe(Effect.provideService(Caller, a.principal))
                     )
                 ).toMatchObject({ reason: 'version-conflict' });
-                // A cached success is not permission to execute a different registered version.
                 expect(yield* Effect.flip(invoke(2))).toMatchObject({ reason: 'action-version-conflict' });
                 expect(yield* f.sql`SELECT * FROM hook_action_effect`).toHaveLength(1);
             }
@@ -1221,7 +1282,12 @@ const reclaimAfterSinkSuccess =
      */
     () =>
         Effect.gen(
-            /** Reclaim a delivery after worker loss and inspect live authorization plus durable replay evidence. */ function* () {
+            /**
+             * Reclaim a delivery after worker loss and inspect live authorization plus durable replay evidence.
+             *
+             * Inject only acknowledgement loss: the real claim and canonical SQL commit both succeed.
+             * Same durable key, changed mapped input cannot replay or apply a second effect.
+             */ function* () {
                 const f = yield* fixture(dialect);
                 const a = yield* additive(f);
                 yield* f.store.commit(
@@ -1235,8 +1301,12 @@ const reclaimAfterSinkSuccess =
                 /** Register a scoped dispatcher using the chosen queue implementation and real canonical sink. */
                 const dispatchWith = (queue: typeof HookOutbox.Service) =>
                     Effect.gen(
-                        /** Keep release authorization observable for both original and recovered delivery attempts. */ function* () {
-                            // Rebuild the real dispatcher around each queue while sharing the sink and live release counter.
+                        /**
+                         * Keep release authorization observable for both original and recovered delivery attempts.
+                         *
+                         * Rebuild the real dispatcher around each queue while sharing the sink and live release
+                         * counter.
+                         */ function* () {
                             const dispatcher = Context.get(
                                 yield* Layer.build(
                                     HookDispatcherLive.pipe(
@@ -1273,7 +1343,6 @@ const reclaimAfterSinkSuccess =
                             Effect.zipRight(Effect.fail(new HookOutboxFailure({ reason: 'unavailable' })))
                         ),
                 }).pipe(Scope.extend(worker));
-                // Inject only acknowledgement loss: the real claim and canonical SQL commit both succeed.
                 expect((yield* Effect.flip(first.dispatch)).reason).toBe('unavailable');
                 const claim = yield* required(yield* Ref.get(lost));
                 expect(yield* f.sql`SELECT * FROM hook_action_effect`).toEqual([{ resource_id: id(5), revision: 1 }]);
@@ -1306,7 +1375,6 @@ const reclaimAfterSinkSuccess =
                 ]);
                 expect((yield* Effect.flip(f.outbox.settle(claim, { state: 'delivered' }))).reason).toBe('lease-lost');
                 expect(yield* handle.dispatch).toBe('empty');
-                // Same durable key, changed mapped input cannot replay or apply a second effect.
                 const changed = {
                     ...claim.event,
                     projection: {
@@ -1344,8 +1412,12 @@ const rejectSubstitutions =
      */
     () =>
         Effect.gen(
-            /** Alter each provenance dimension independently and inspect that no canonical invocation was admitted. */ function* () {
-                // Positive generation numbers or matching action names cannot replace exact trusted subscription provenance.
+            /**
+             * Alter each provenance dimension independently and inspect that no canonical invocation was admitted.
+             *
+             * Positive generation numbers or matching action names cannot replace exact trusted subscription
+             * provenance.
+             */ function* () {
                 const f = yield* fixture(dialect);
                 const a = yield* additive(f);
                 for (const caller of [
@@ -1416,8 +1488,11 @@ const recheckRevokedIdentity =
      */
     () =>
         Effect.gen(
-            /** Deny each gate for both an accepted key and a fresh key before restoring permission. */ function* () {
-                // Comparing old and new keys prevents cached success from becoming authorization to skip live checks.
+            /**
+             * Deny each gate for both an accepted key and a fresh key before restoring permission.
+             *
+             * Comparing old and new keys prevents cached success from becoming authorization to skip live checks.
+             */ function* () {
                 const f = yield* fixture(dialect);
                 const a = yield* additive(f);
                 yield* a.sink.deliver(a.d, event(), 'accepted');
@@ -1463,8 +1538,12 @@ const preservePairedRollback =
      */
     () =>
         Effect.gen(
-            /** Contrast failures handled inside a transaction with failures escaping its commit boundary. */ function* () {
-                // Converting failure to Either inside the transaction commits the reservation; catching outside must roll it back.
+            /**
+             * Contrast failures handled inside a transaction with failures escaping its commit boundary.
+             *
+             * Converting failure to Either inside the transaction commits the reservation; catching outside must roll
+             * it back.
+             */ function* () {
                 const f = yield* fixture(dialect);
                 yield* f.store.ready;
                 yield* f.store.stock(id(70), 7);
@@ -1514,8 +1593,11 @@ const commitAtomically =
      */
     () =>
         Effect.gen(
-            /** Compare raw transaction rejection with paired aborted, committed and replayed origins. */ function* () {
-                // An ambient SQL connection is not the private ownership proof required to stage a hook fact.
+            /**
+             * Compare raw transaction rejection with paired aborted, committed and replayed origins.
+             *
+             * An ambient SQL connection is not the private ownership proof required to stage a hook fact.
+             */ function* () {
                 const f = yield* fixture(dialect);
                 const d = declaration();
                 expect((yield* Effect.flip(f.outbox.stage(event(), [d]))).reason).toBe('transaction-required');
@@ -1523,8 +1605,11 @@ const commitAtomically =
                     reason: 'transaction-required',
                 });
                 const write = Effect.gen(
-                    /** Persist the domain record and stage its fact under the same origin commit. */ function* () {
-                        // Failure after staging must remove both participants; replay must not reinsert either identity.
+                    /**
+                     * Persist the domain record and stage its fact under the same origin commit.
+                     *
+                     * Failure after staging must remove both participants; replay must not reinsert either identity.
+                     */ function* () {
                         yield* f.store.create({
                             id: id(50),
                             state: 'committed',
@@ -1569,7 +1654,11 @@ const deduplicateAdmission =
      */
     () =>
         Effect.gen(
-            /** Repeat admitted content, then fail a later capacity check after an earlier pin could have inserted. */ function* () {
+            /**
+             * Repeat admitted content, then fail a later capacity check after an earlier pin could have inserted.
+             *
+             * The first pin's insert must roll back even if the surrounding operation handles the failure.
+             */ function* () {
                 const f = yield* fixture(dialect);
                 const limited = declaration('fixture.z', 1);
                 const other = declaration('fixture.a');
@@ -1583,7 +1672,6 @@ const deduplicateAdmission =
                 expect(
                     yield* Effect.flip(f.store.transaction(f.outbox.stage(event(), [{ ...limited, capacity: 2 }])))
                 ).toMatchObject({ reason: 'conflict' });
-                // The first pin's insert must roll back even if the surrounding operation handles the failure.
                 yield* f.store.transaction(f.outbox.stage(event(2), [other, limited]).pipe(Effect.either));
                 expect(yield* f.outbox.claim(other, 1000)).toBeUndefined();
                 const claim = yield* required(yield* f.outbox.claim(limited, 1000));
@@ -1614,8 +1702,11 @@ const serializeConcurrentClaims =
      */
     () =>
         Effect.gen(
-            /** Race two admissions into one slot, then race two workers for the retained delivery. */ function* () {
-                // Admission exclusivity and lease exclusivity are separate races and both must choose one winner.
+            /**
+             * Race two admissions into one slot, then race two workers for the retained delivery.
+             *
+             * Admission exclusivity and lease exclusivity are separate races and both must choose one winner.
+             */ function* () {
                 const f = yield* fixture(dialect);
                 const d = declaration('fixture.observe', 1);
                 const admissions = yield* Effect.all(
@@ -1662,15 +1753,22 @@ const orderRetryingStreams =
      */
     () =>
         Effect.gen(
-            /** Delay one stream head while testing unrelated resources, another observer and stale fences. */ function* () {
-                // Retrying work keeps its sink key but must receive a fresh lease before later sequence numbers proceed.
+            /**
+             * Delay one stream head while testing unrelated resources, another observer and stale fences.
+             *
+             * Retrying work keeps its sink key but must receive a fresh lease before later sequence numbers proceed.
+             */ function* () {
                 const f = yield* fixture(dialect);
                 const d = declaration();
                 const good = declaration('fixture.good');
                 yield* f.store.transaction(
                     Effect.gen(
-                        /** Stage two ordered facts for both observers and an unrelated resource for one observer. */ function* () {
-                            // One transaction creates a controlled feed whose observer and resource dimensions differ independently.
+                        /**
+                         * Stage two ordered facts for both observers and an unrelated resource for one observer.
+                         *
+                         * One transaction creates a controlled feed whose observer and resource dimensions differ
+                         * independently.
+                         */ function* () {
                             yield* f.outbox.stage(event(), [d, good]);
                             yield* f.outbox.stage(event(2), [d, good]);
                             yield* f.outbox.stage(event(3, 'fixture.other'), [d]);
@@ -1714,7 +1812,11 @@ const surviveWorkerLoss =
      */
     () =>
         Effect.gen(
-            /** Commit sink acceptance before closing the worker, then reclaim and accept idempotently. */ function* () {
+            /**
+             * Commit sink acceptance before closing the worker, then reclaim and accept idempotently.
+             *
+             * Durable side effect succeeds, but its acknowledgement is lost with this worker.
+             */ function* () {
                 const f = yield* fixture(dialect);
                 const d = declaration();
                 yield* f.store.commit(
@@ -1727,7 +1829,6 @@ const surviveWorkerLoss =
                 const context = yield* f.services(connection).pipe(Scope.extend(worker));
                 const first = Context.get(context, HookOutbox);
                 const claim = yield* required(yield* first.claim(d, 1000));
-                // Durable side effect succeeds, but its acknowledgement is lost with this worker.
                 yield* connection`INSERT INTO hook_test_sink (id) VALUES (${claim.idempotencyKey}) ON CONFLICT (id) DO NOTHING`;
                 yield* Scope.close(worker, Exit.void);
                 expect(yield* f.outbox.claim(d, 1000)).toBeUndefined();
@@ -1761,8 +1862,11 @@ const usePostLockExpiry =
      */
     () =>
         Effect.gen(
-            /** Expire a held lease while settlement waits behind the subscription lock. */ function* () {
-                // The single-attempt budget forbids replacement work after the abandoned lease is reclaimed.
+            /**
+             * Expire a held lease while settlement waits behind the subscription lock.
+             *
+             * The single-attempt budget forbids replacement work after the abandoned lease is reclaimed.
+             */ function* () {
                 const f = yield* fixture(dialect);
                 const d = { ...declaration(), maxAttempts: 1 };
                 yield* f.store.transaction(f.outbox.stage(event(), [d]));
@@ -1772,8 +1876,12 @@ const usePostLockExpiry =
                 const holder = yield* f.sql
                     .withTransaction(
                         Effect.gen(
-                            /** Own the subscription lock until the test can expire the delivery before releasing settlement. */ function* () {
-                                // Expiry changes while the contender waits, forcing a post-lock clock/fence check.
+                            /**
+                             * Own the subscription lock until the test can expire the delivery before releasing
+                             * settlement.
+                             *
+                             * Expiry changes while the contender waits, forcing a post-lock clock/fence check.
+                             */ function* () {
                                 yield* f.sql`UPDATE hook_subscription SET declaration = declaration`;
                                 yield* Deferred.succeed(locked, undefined);
                                 yield* Deferred.await(release);
@@ -1818,8 +1926,11 @@ const bindTransactionProvenance =
      */
     () =>
         Effect.gen(
-            /** Probe foreign roots and tenant substitutions before injecting malformed persisted delivery bodies. */ function* () {
-                // Sharing a client does not share root authority; matching a row key does not validate its JSON payload.
+            /**
+             * Probe foreign roots and tenant substitutions before injecting malformed persisted delivery bodies.
+             *
+             * Sharing a client does not share root authority; matching a row key does not validate its JSON payload.
+             */ function* () {
                 const f = yield* fixture(dialect);
                 const otherDatabase = yield* fixture(dialect);
                 const d = declaration();
@@ -1894,8 +2005,11 @@ const dispatchAfterCommit =
      */
     () =>
         Effect.gen(
-            /** Compare dispatch during origin work, denied release and an authorized but failing observer. */ function* () {
-                // Release policy is a distinct post-commit security boundary, not inherited from origin authorization.
+            /**
+             * Compare dispatch during origin work, denied release and an authorized but failing observer.
+             *
+             * Release policy is a distinct post-commit security boundary, not inherited from origin authorization.
+             */ function* () {
                 const f = yield* fixture(dialect);
                 const d = declaration();
                 const calls = yield* Ref.make(0);
@@ -1922,8 +2036,11 @@ const dispatchAfterCommit =
                 const handle = yield* denied.register(d);
                 yield* f.store.transaction(
                     Effect.gen(
-                        /** Stage a real origin record and reject dispatch before the outer transaction commits. */ function* () {
-                            // Observers must never see tentative state or join the transaction that produced the fact.
+                        /**
+                         * Stage a real origin record and reject dispatch before the outer transaction commits.
+                         *
+                         * Observers must never see tentative state or join the transaction that produced the fact.
+                         */ function* () {
                             yield* f.store.create({
                                 id: id(60),
                                 state: 'committed',
@@ -1953,8 +2070,12 @@ const dispatchAfterCommit =
                                         /** Fail observation only after checking that no origin transaction is inherited. */
                                         deliver: () =>
                                             Effect.gen(
-                                                /** Inspect ambient SQL ownership at the post-commit sink boundary. */ function* () {
-                                                    // A failing observer must run after commit, without the origin connection available to roll it back.
+                                                /**
+                                                 * Inspect ambient SQL ownership at the post-commit sink boundary.
+                                                 *
+                                                 * A failing observer must run after commit, without the origin
+                                                 * connection available to roll it back.
+                                                 */ function* () {
                                                     expect(
                                                         Option.isNone(
                                                             yield* Effect.serviceOption(SqlClient.TransactionConnection)
@@ -2135,8 +2256,11 @@ for (const dialect of ['sqlite', 'postgres'] as const)
 
 it(
     'preserves precise outbox, error and dispatcher layer types',
-    /** Verify public outbox result/error environments and dispatcher layer requirements remain exact. */ () => {
-        // Type-level service requirements and runtime error decoding protect different parts of the public boundary.
+    /**
+     * Verify public outbox result/error environments and dispatcher layer requirements remain exact.
+     *
+     * Type-level service requirements and runtime error decoding protect different parts of the public boundary.
+     */ () => {
         expectTypeOf<Context.Tag.Service<typeof HookOutbox>['claim']>().returns.toEqualTypeOf<
             Effect.Effect<HookClaim | undefined, HookOutboxFailure>
         >();

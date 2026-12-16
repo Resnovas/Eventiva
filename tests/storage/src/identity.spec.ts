@@ -70,8 +70,11 @@ const pg = (url: string) =>
 /** Allocate a fresh migrated identity database with cleanup owned by the enclosing scope. */
 const database = (dialect: Dialect) =>
     Effect.gen(
-        /** Keep fixture state isolated across tests and across nested physical-database checks. */ function* () {
-            // Unique PostgreSQL names and in-memory SQLite clients prevent identities leaking between cases.
+        /**
+         * Keep fixture state isolated across tests and across nested physical-database checks.
+         *
+         * Unique PostgreSQL names and in-memory SQLite clients prevent identities leaking between cases.
+         */ function* () {
             let connection;
             if (dialect === 'postgres') {
                 const admin = Context.get(yield* Layer.build(pg(local)), SqlClient.SqlClient);
@@ -107,8 +110,11 @@ const defined = <A>(value: A | null | undefined, label: string): A => {
 /** Seed administrator, restricted viewer and delegated-agent identities plus a durable ActionHost. */
 const fixture = (dialect: Dialect) =>
     Effect.gen(
-        /** Compose real SQL identity/security services with controllable approvals and enabled fixture flags. */ function* () {
-            // Distinct role and delegation grants let public host calls test privilege intersection, not just store writes.
+        /**
+         * Compose real SQL identity/security services with controllable approvals and enabled fixture flags.
+         *
+         * Distinct role and delegation grants let public host calls test privilege intersection, not just store writes.
+         */ function* () {
             yield* TestClock.setTime(1000);
             const sql = yield* database(dialect);
             const tenant = Layer.succeed(CurrentTenant, { id: defined(caller.tenant, 'caller tenant') });
@@ -206,10 +212,12 @@ const fixture = (dialect: Dialect) =>
                     get: (key) =>
                         Ref.get(approvals).pipe(
                             Effect.flatMap(
-                                /** Preserve a missing proof as an invocation denial rather than inventing approval. */ (
-                                    entries
-                                ) => {
-                                    // An unknown proof id must not inherit another request's approval or a permissive fixture default.
+                                /**
+                                 * Preserve a missing proof as an invocation denial rather than inventing approval.
+                                 *
+                                 * An unknown proof id must not inherit another request's approval or a permissive
+                                 * fixture default.
+                                 */ (entries) => {
                                     const approval = entries.get(key);
                                     return approval
                                         ? Effect.succeed(approval)
@@ -264,7 +272,11 @@ const keepIssuerLinksStable =
      */
     () =>
         Effect.gen(
-            /** Compare same-subject links across issuers before opening an independent tenant database. */ function* () {
+            /**
+             * Compare same-subject links across issuers before opening an independent tenant database.
+             *
+             * A separate physical DB knows nothing about the same external key or canonical subject.
+             */ function* () {
                 const f = yield* fixture(dialect);
                 const external = { issuer: 'https://enterprise-a.test', subject: 'same-subject' };
                 yield* f.store.link(external, caller.subject);
@@ -290,7 +302,6 @@ const keepIssuerLinksStable =
                 expect(
                     yield* Effect.either(f.store.link({ ...external, subject: 'missing' }, SubjectId.make(id(99))))
                 ).toMatchObject({ _tag: 'Left' });
-                // A separate physical DB knows nothing about the same external key or canonical subject.
                 const sqlB = yield* database(dialect);
                 const storeB = Context.get(
                     yield* Layer.build(
@@ -347,12 +358,18 @@ const persistIdentityAtomically =
      */
     () =>
         Effect.gen(
-            /** Supply a durable host while retaining direct SQL observations of committed evidence. */ function* () {
-                // Keep SQL observation outside host provision so adapter answers alone cannot prove durable receipts.
+            /**
+             * Supply a durable host while retaining direct SQL observations of committed evidence.
+             *
+             * Keep SQL observation outside host provision so adapter answers alone cannot prove durable receipts.
+             */ function* () {
                 const f = yield* fixture(dialect);
                 yield* Effect.gen(
-                    /** Exercise successful and denied actions with live role and membership changes. */ function* () {
-                        // Public results and receipt rows must agree, including denials and reauthorized replays.
+                    /**
+                     * Exercise successful and denied actions with live role and membership changes.
+                     *
+                     * Public results and receipt rows must agree, including denials and reauthorized replays.
+                     */ function* () {
                         const host = yield* ActionHost;
                         yield* host.register(yield* identityModule.pipe(Effect.provide(f.context)));
                         let count = 0;
@@ -486,8 +503,11 @@ const hideInvalidStoredData =
      */
     () =>
         Effect.gen(
-            /** Inject invalid stored payloads before checking direct and durable public failures. */ function* () {
-                // A stored sentinel must not escape via error fields, public results or retained receipts.
+            /**
+             * Inject invalid stored payloads before checking direct and durable public failures.
+             *
+             * A stored sentinel must not escape via error fields, public results or retained receipts.
+             */ function* () {
                 const f = yield* fixture(dialect);
                 const secret = 'synthetic-private-identity-sentinel';
                 yield* f.store.put('organization', { id: 'organization', name: 'Valid' }, null);
@@ -497,8 +517,11 @@ const hideInvalidStoredData =
                 expect(invalid).not.toHaveProperty('cause');
                 expect(JSON.stringify(invalid)).not.toContain(secret);
                 yield* Effect.gen(
-                    /** Execute the corrupt organization read through the real identity action host. */ function* () {
-                        // The failure receipt is durable evidence, but it must not become a second copy of private input.
+                    /**
+                     * Execute the corrupt organization read through the real identity action host.
+                     *
+                     * The failure receipt is durable evidence, but it must not become a second copy of private input.
+                     */ function* () {
                         const host = yield* ActionHost;
                         yield* host.register(yield* identityModule.pipe(Effect.provide(f.context)));
                         const result = yield* host
@@ -536,7 +559,12 @@ const rollBackIdentityConflicts =
      */
     () =>
         Effect.gen(
-            /** Race profile revisions and remove audit infrastructure after constructing a mutation. */ function* () {
+            /**
+             * Race profile revisions and remove audit infrastructure after constructing a mutation.
+             *
+             * Make the append fail after the mutation, not just the readiness preflight.
+             * Storage outages remain typed failures, never empty identities, links or grants.
+             */ function* () {
                 const f = yield* fixture(dialect);
                 const s = Context.get(yield* Layer.build(f.context), Storage);
                 yield* f.store.put('profile', { id: caller.subject, displayName: 'Original' }, null);
@@ -563,13 +591,11 @@ const rollBackIdentityConflicts =
                         }
                     )
                 );
-                // Make the append fail after the mutation, not just the readiness preflight.
                 yield* f.sql`DROP TABLE action_receipt`;
                 expect(yield* Effect.either(failed)).toMatchObject({ _tag: 'Left' });
                 expect(yield* f.store.get('profile', caller.subject)).toEqual(profile);
                 expect(yield* f.sql`SELECT * FROM action_commit`).toHaveLength(0);
                 expect(yield* Effect.either(f.store.audit(1))).toMatchObject({ _tag: 'Left' });
-                // Storage outages remain typed failures, never empty identities, links or grants.
                 yield* f.sql`DROP TABLE identity_organization`;
                 yield* f.sql`DROP TABLE identity_team`;
                 yield* f.sql`DROP TABLE identity_federation`;
@@ -602,11 +628,18 @@ const observeWaitingRevocation =
      */
     () =>
         Effect.gen(
-            /** Construct the real SQL host for an observed PostgreSQL lock-order race. */ function* () {
-                // Retain the fixture outside host execution to coordinate a second SQL writer against its real guard.
+            /**
+             * Construct the real SQL host for an observed PostgreSQL lock-order race.
+             *
+             * Retain the fixture outside host execution to coordinate a second SQL writer against its real guard.
+             */ function* () {
                 const f = yield* fixture(dialect);
                 yield* Effect.gen(
-                    /** Hold the identity guard until the action writer is visibly blocked, then commit revocation. */ function* () {
+                    /**
+                     * Hold the identity guard until the action writer is visibly blocked, then commit revocation.
+                     *
+                     * Observe the database lock wait, not merely a fork that might start after revocation.
+                     */ function* () {
                         const host = yield* ActionHost;
                         yield* host.register(yield* identityModule.pipe(Effect.provide(f.context)));
                         const held = yield* Deferred.make<void>();
@@ -614,8 +647,12 @@ const observeWaitingRevocation =
                         const revoker = yield* Effect.fork(
                             f.sql.withTransaction(
                                 Effect.gen(
-                                    /** Serialize revocation ahead of the waiting action under the same identity guard. */ function* () {
-                                        // The barrier keeps authorization state unchanged until the contender has reached the guard.
+                                    /**
+                                     * Serialize revocation ahead of the waiting action under the same identity guard.
+                                     *
+                                     * The barrier keeps authorization state unchanged until the contender has reached
+                                     * the guard.
+                                     */ function* () {
                                         yield* f.store.lock;
                                         yield* Deferred.succeed(held, undefined);
                                         yield* Deferred.await(release);
@@ -641,7 +678,6 @@ const observeWaitingRevocation =
                                 )
                                 .pipe(Effect.provideService(Caller, caller))
                         );
-                        // Observe the database lock wait, not merely a fork that might start after revocation.
                         let waiting = false;
                         for (let attempt = 0; attempt < 200; attempt++) {
                             const rows =
@@ -665,8 +701,11 @@ const observeWaitingRevocation =
 for (const dialect of ['postgres', 'sqlite'] as const)
     describe(
         `${dialect} identity foundation`,
-        /** Register identity persistence and live security invariants for each SQL dialect. */ () => {
-            // Shared scenarios require the same identity semantics; only the lock-observation race is PostgreSQL-specific.
+        /**
+         * Register identity persistence and live security invariants for each SQL dialect.
+         *
+         * Shared scenarios require the same identity semantics; only the lock-observation race is PostgreSQL-specific.
+         */ () => {
             it.scoped(
                 'stable issuer/subject links never silently relink, collide across issuers or authorize another database',
                 keepIssuerLinksStable(dialect)

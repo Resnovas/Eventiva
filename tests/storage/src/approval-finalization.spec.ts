@@ -65,8 +65,12 @@ const pg = (url: string) =>
 /** Open two independent physical clients to an isolated, actually migrated database. */
 const database = (dialect: Dialect) =>
     Effect.gen(
-        /** Close both clients before deleting this scenario's physical database. */ function* () {
-            // Register database disposal before clients, so connections close first even after a failed assertion.
+        /**
+         * Close both clients before deleting this scenario's physical database.
+         *
+         * Register database disposal before clients, so connections close first even after a failed assertion.
+         * A fresh layer identity prevents Layer memoization from returning the writer as its own observer.
+         */ function* () {
             let layer;
             if (dialect === 'postgres') {
                 const admin = Context.get(yield* Layer.build(pg(local)), SqlClient.SqlClient);
@@ -95,7 +99,6 @@ const database = (dialect: Dialect) =>
                 layer = localFile(Redacted.make(join(directory, 'tenant.sqlite')));
             }
             const sql = Context.get(yield* Layer.build(layer), SqlClient.SqlClient);
-            // A fresh layer identity prevents Layer memoization from returning the writer as its own observer.
             const observer = Context.get(yield* Layer.build(Layer.fresh(layer)), SqlClient.SqlClient);
             yield* migrate(
                 dialect,
@@ -108,8 +111,11 @@ const database = (dialect: Dialect) =>
 /** Build real producer/maintenance services; no transaction, statement or persistence implementation is replaced. */
 const fixture = (dialect: Dialect) =>
     Effect.gen(
-        /** Route the public services to the writer, never the observer. */ function* () {
-            // Both services capture the writer; independent reads never inherit its transaction context.
+        /**
+         * Route the public services to the writer, never the observer.
+         *
+         * Both services capture the writer; independent reads never inherit its transaction context.
+         */ function* () {
             const { sql, observer } = yield* database(dialect);
             const context = yield* Layer.build(
                 Layer.merge(approvalStore, approvalRetentionMaintenance).pipe(
@@ -156,8 +162,11 @@ type Fault = 'commit-before' | 'commit-ack' | 'rollback-before' | 'defect' | 'in
 /** Patch only the actual driver's finalization method; BEGIN, body statements and installed transaction owner stay real. */
 const finalizationFault = (sql: SqlClient.SqlClient, fault: Fault) =>
     Effect.gen(
-        /** Preserve the installed transaction implementation and restore the driver descriptor on every exit. */ function* () {
-            // Pg constructs a ConnectionImpl for each reservation; its per-client prototype is the shared driver seam.
+        /**
+         * Preserve the installed transaction implementation and restore the driver descriptor on every exit.
+         *
+         * Pg constructs a ConnectionImpl for each reservation; its per-client prototype is the shared driver seam.
+         */ function* () {
             const connection = yield* Effect.scoped(sql.reserve);
             const owner: SqlConnection.Connection = Object.hasOwn(connection, 'executeUnprepared')
                 ? connection
@@ -177,14 +186,17 @@ const finalizationFault = (sql: SqlClient.SqlClient, fault: Fault) =>
             );
             Object.defineProperty(owner, 'executeUnprepared', {
                 ...descriptor,
-                /** Inject one fault at the real connection boundary, preserving receiver and real COMMIT when selected. */
+                /**
+                 * Inject one fault at the real connection boundary, preserving receiver and real COMMIT when selected.
+                 *
+                 * Fail once so explicit fixture recovery and retry cannot be mistaken for automatic service retry.
+                 */
                 value: function (
                     this: SqlConnection.Connection,
                     statement: string,
                     params: ReadonlyArray<unknown>,
                     transform: Parameters<SqlConnection.Connection['executeUnprepared']>[2]
                 ) {
-                    // Fail once so explicit fixture recovery and retry cannot be mistaken for automatic service retry.
                     const command = fault === 'rollback-before' ? 'ROLLBACK' : 'COMMIT';
                     if (!armed || statement !== command) return execute.call(this, statement, params, transform);
                     armed = false;
@@ -313,15 +325,27 @@ const expectedRetry = (fault: Fault, first: string) =>
 for (const dialect of ['sqlite', 'postgres'] as const) {
     describe(
         `approval finalization ${dialect}`,
-        /** Exercise both installed drivers with the same observable contract. */ () => {
-            // The same page and independent snapshots distinguish acknowledgement loss from pre-commit rejection.
+        /**
+         * Exercise both installed drivers with the same observable contract.
+         *
+         * The same page and independent snapshots distinguish acknowledgement loss from pre-commit rejection.
+         */ () => {
             for (const fault of ['commit-before', 'commit-ack', 'rollback-before', 'none'] as const) {
                 it.scoped(
                     fault,
                     /** A failed acknowledgement never grants cursor progress or deletion counts. */ () =>
                         Effect.gen(
-                            /** Observe state before asserting privacy so red evidence also qualifies the real commit outcome. */ function* () {
-                                // Lookahead forces a next cursor on ordinary success, exposing accidental success after finalization faults.
+                            /**
+                             * Observe state before asserting privacy so red evidence also qualifies the real commit
+                             * outcome.
+                             *
+                             * Lookahead forces a next cursor on ordinary success, exposing accidental success after
+                             * finalization faults.
+                             * The lost-ack case really commits; rejection/failed rollback leave the prior committed
+                             * snapshot visible.
+                             * Faults before finalization leave a transaction open in these drivers. Settle only in the
+                             * test, never in the service.
+                             */ function* () {
                                 const f = yield* fixture(dialect);
                                 const a = record(10);
                                 const b = record(11);
@@ -334,7 +358,6 @@ for (const dialect of ['sqlite', 'postgres'] as const) {
                                 expect(injection.observed()).toBe(1);
                                 injection.disarm();
                                 const after = yield* snapshot(f.observer);
-                                // The lost-ack case really commits; rejection/failed rollback leave the prior committed snapshot visible.
                                 if (fault === 'commit-ack' || fault === 'none') {
                                     expect(after).toEqual({
                                         ...before,
@@ -343,7 +366,6 @@ for (const dialect of ['sqlite', 'postgres'] as const) {
                                     });
                                 } else expect(after).toEqual(before);
                                 expect(after.permits).toEqual([]);
-                                // Faults before finalization leave a transaction open in these drivers. Settle only in the test, never in the service.
                                 if (fault === 'commit-before' || fault === 'rollback-before') {
                                     yield* Effect.scoped(
                                         Effect.flatMap(
@@ -381,8 +403,11 @@ for (const dialect of ['sqlite', 'postgres'] as const) {
                 'ordinary typed rollback remains invalid and restores earlier deletion',
                 /** Preserve typed body failure precedence when rollback succeeds. */ () =>
                     Effect.gen(
-                        /** Malformation after the first deletion must preserve the original committed page. */ function* () {
-                            // A late typed error distinguishes rollback from rejection before any destructive work.
+                        /**
+                         * Malformation after the first deletion must preserve the original committed page.
+                         *
+                         * A late typed error distinguishes rollback from rejection before any destructive work.
+                         */ function* () {
                             const f = yield* fixture(dialect);
                             const a = record(10);
                             yield* f.store.save(a, human, 'issued');
@@ -405,8 +430,12 @@ for (const dialect of ['sqlite', 'postgres'] as const) {
                     `preserves unrelated ${fault}`,
                     /** SQL-only normalization must not swallow arbitrary defects or interruption. */ () =>
                         Effect.gen(
-                            /** Normalize SQL errors only; preserve the defect/interruption channels in both dialects. */ function* () {
-                                // No business rows are needed: finalizing an empty real transaction reaches the same driver seam.
+                            /**
+                             * Normalize SQL errors only; preserve the defect/interruption channels in both dialects.
+                             *
+                             * No business rows are needed: finalizing an empty real transaction reaches the same driver
+                             * seam.
+                             */ function* () {
                                 const f = yield* fixture(dialect);
                                 const injection = yield* finalizationFault(f.sql, fault);
                                 const exit = yield* Effect.exit(f.maintenance.run({ tenant, limit: 1 }));

@@ -96,8 +96,11 @@ const pg = (url: string) =>
 /** Allocate a migrated isolated database, refusing destructive work outside the disposable loopback target. */
 const database = (dialect: Dialect) =>
     Effect.gen(
-        /** Keep all marketplace corruption and outage injection confined to scope-owned fixture state. */ function* () {
-            // Validate the administrative endpoint before allocating anything that the finalizer may later destroy.
+        /**
+         * Keep all marketplace corruption and outage injection confined to scope-owned fixture state.
+         *
+         * Validate the administrative endpoint before allocating anything that the finalizer may later destroy.
+         */ function* () {
             let context;
             if (dialect === 'postgres') {
                 const target = new URL(
@@ -135,8 +138,11 @@ const database = (dialect: Dialect) =>
 /** Compose real marketplace persistence with independently revocable synthetic identity, operator and metadata policies. */
 const fixture = (dialect: Dialect) =>
     Effect.gen(
-        /** Provision one exact snapshot grant and expose public operations plus SQL evidence. */ function* () {
-            // Policy switches remain independent so a retry cannot borrow an earlier decision from another authority.
+        /**
+         * Provision one exact snapshot grant and expose public operations plus SQL evidence.
+         *
+         * Policy switches remain independent so a retry cannot borrow an earlier decision from another authority.
+         */ function* () {
             const sql = yield* database(dialect);
             expect(yield* sql`SELECT id FROM marketplace_guard`).toHaveLength(1);
             const services = yield* Layer.build(
@@ -185,8 +191,12 @@ it.scoped(
     'removes a PostgreSQL fixture with a lingering own-role session',
     /** Verify database cleanup closes an independently scoped session without a cluster-wide signal grant. */ () =>
         Effect.gen(
-            /** Keep a second client alive beyond the database scope and inspect database and backend removal. */ function* () {
-                // The extra client belongs to the outer scope, preventing ordinary pool cleanup from faking session termination.
+            /**
+             * Keep a second client alive beyond the database scope and inspect database and backend removal.
+             *
+             * The extra client belongs to the outer scope, preventing ordinary pool cleanup from faking session
+             * termination.
+             */ function* () {
                 const outer = yield* Scope.Scope;
                 const target = new URL(
                     process.env['STORAGE_TEST_POSTGRES_URL'] ?? 'postgres://postgres@127.0.0.1:5432/eventiva_test'
@@ -196,13 +206,17 @@ it.scoped(
                 const admin = Context.get(yield* Layer.build(pg(target.href)), SqlClient.SqlClient);
                 const retained = yield* Effect.scoped(
                     Effect.gen(
-                        /** Acquire the extra client in the outer scope so normal pool disposal cannot satisfy this check. */ function* () {
+                        /**
+                         * Acquire the extra client in the outer scope so normal pool disposal cannot satisfy this
+                         * check.
+                         *
+                         * The fixture pool closes first; this independent pool deliberately survives its finalizer.
+                         */ function* () {
                             const sql = yield* database('postgres');
                             const rows = yield* sql<{ name: string }>`SELECT current_database() AS name`;
                             const name = rows[0]?.name;
                             if (name === undefined) return yield* Effect.die('Expected fixture database name');
                             target.pathname = `/${name}`;
-                            // The fixture pool closes first; this independent pool deliberately survives its finalizer.
                             const connection = yield* Layer.build(pg(target.href)).pipe(Scope.extend(outer));
                             const lingering = Context.get(connection, SqlClient.SqlClient);
                             const sessions = yield* lingering<{ pid: number }>`SELECT pg_backend_pid() AS pid`;
@@ -237,7 +251,11 @@ const serializeCommandRetries =
      */
     () =>
         Effect.gen(
-            /** Compare concurrent stage results with retained intent, outbox and audit evidence. */ function* () {
+            /**
+             * Compare concurrent stage results with retained intent, outbox and audit evidence.
+             *
+             * Command and administration IDs have independent namespaces, even when correlated.
+             */ function* () {
                 const f = yield* fixture(dialect);
                 const results = yield* Effect.all([f.stage, f.stage], { concurrency: 'unbounded' });
                 expect(results[0]).toEqual(results[1]);
@@ -259,7 +277,6 @@ const serializeCommandRetries =
                 expect(yield* Effect.flip(privateExchangeUnavailable)).toMatchObject({
                     reason: 'trust-unapproved',
                 });
-                // Command and administration IDs have independent namespaces, even when correlated.
                 yield* stageExchange({ ...command, command: provision.request }).pipe(Effect.provide(f.context));
                 expect(yield* f.sql`SELECT * FROM marketplace_intent`).toHaveLength(2);
             }
@@ -281,8 +298,11 @@ const reauthorizeIdenticalRetries =
      */
     () =>
         Effect.gen(
-            /** Exercise foreign callers, policy revocation and grant revocation around exact retries. */ function* () {
-                // Reprovisioning an identical request cannot resurrect a separately revoked grant.
+            /**
+             * Exercise foreign callers, policy revocation and grant revocation around exact retries.
+             *
+             * Reprovisioning an identical request cannot resurrect a separately revoked grant.
+             */ function* () {
                 const f = yield* fixture(dialect);
                 yield* f.stage;
                 const outsider = { ...caller, tenant: TenantId.make(id(90)) };
@@ -344,8 +364,11 @@ const rejectAbsentAuthority =
      */
     () =>
         Effect.gen(
-            /** Alter immutable bindings and private extras before exercising the denying policy layer. */ function* () {
-                // Even a new administration request ID cannot rewrite the original snapshot's source identity.
+            /**
+             * Alter immutable bindings and private extras before exercising the denying policy layer.
+             *
+             * Even a new administration request ID cannot rewrite the original snapshot's source identity.
+             */ function* () {
                 const f = yield* fixture(dialect);
                 expect(
                     yield* Effect.flip(
@@ -395,9 +418,12 @@ const rollBackIntentOnAuditFailure =
      */
     () =>
         Effect.gen(
-            /** Inject audit collision after business writes and verify a fresh command still succeeds. */ function* () {
+            /**
+             * Inject audit collision after business writes and verify a fresh command still succeeds.
+             *
+             * Inject a primary-key audit conflict after intent and delivery inserts, without dropping audit protection.
+             */ function* () {
                 const f = yield* fixture(dialect);
-                // Inject a primary-key audit conflict after intent and delivery inserts, without dropping audit protection.
                 yield* f.sql`INSERT INTO marketplace_audit (id, scope_key, body) VALUES (${`intent:${command.command}`}, 'synthetic', '{}')`;
                 expect(yield* Effect.flip(f.stage)).toMatchObject({ reason: 'unavailable' });
                 for (const table of ['marketplace_intent', 'marketplace_delivery'])
@@ -424,8 +450,11 @@ const rollBackRevocationOnAuditFailure =
      */
     () =>
         Effect.gen(
-            /** Force request-audit collisions and inspect the resulting grant and snapshot state. */ function* () {
-                // A failed revocation must leave staging usable; failed provisioning must leave neither grant nor snapshot.
+            /**
+             * Force request-audit collisions and inspect the resulting grant and snapshot state.
+             *
+             * A failed revocation must leave staging usable; failed provisioning must leave neither grant nor snapshot.
+             */ function* () {
                 const f = yield* fixture(dialect);
                 yield* f.sql`INSERT INTO marketplace_audit (id, scope_key, body) VALUES (${`request:${id(12)}`}, 'synthetic', '{}')`;
                 expect(yield* Effect.flip(f.revoke)).toMatchObject({ reason: 'unavailable' });
@@ -462,7 +491,11 @@ const preserveCallbackFailures =
      */
     () =>
         Effect.gen(
-            /** Exercise each unsuccessful exit before attempting escaped and ambient transaction reuse. */ function* () {
+            /**
+             * Exercise each unsuccessful exit before attempting escaped and ambient transaction reuse.
+             *
+             * A callback cannot acknowledge an intent without its matching local outbox item.
+             */ function* () {
                 const f = yield* fixture(dialect);
                 const intent: ExchangeIntent = {
                     command: command.command,
@@ -537,7 +570,6 @@ const preserveCallbackFailures =
                         )
                     )
                 ).toMatchObject({ reason: 'unavailable' });
-                // A callback cannot acknowledge an intent without its matching local outbox item.
                 expect(
                     yield* Effect.flip(
                         f.store.transaction(
@@ -569,8 +601,11 @@ const persistRetryBudget =
      */
     () =>
         Effect.gen(
-            /** Pin the largest valid budget and reject a changed budget on subsequent claim. */ function* () {
-                // Backend integer width must not silently narrow a portable contract accepted by schema validation.
+            /**
+             * Pin the largest valid budget and reject a changed budget on subsequent claim.
+             *
+             * Backend integer width must not silently narrow a portable contract accepted by schema validation.
+             */ function* () {
                 const f = yield* fixture(dialect);
                 yield* f.stage;
                 const request = { ...claimRequest, maxAttempts: Number.MAX_SAFE_INTEGER };
@@ -603,8 +638,11 @@ const serializeClaims =
      */
     () =>
         Effect.gen(
-            /** Race claims, replay a settlement and advance attempts until the pinned budget exhausts. */ function* () {
-                // A command identity survives retries, but every new attempt needs a different lease fence.
+            /**
+             * Race claims, replay a settlement and advance attempts until the pinned budget exhausts.
+             *
+             * A command identity survives retries, but every new attempt needs a different lease fence.
+             */ function* () {
                 const f = yield* fixture(dialect);
                 yield* f.stage;
                 const claims = yield* Effect.all([f.claim, f.claim], { concurrency: 'unbounded' });
@@ -685,8 +723,11 @@ const refuseExpiredSettlement =
      */
     () =>
         Effect.gen(
-            /** Delay live metadata authorization past lease expiry and inspect unchanged running state. */ function* () {
-                // This wall-clock delay models an external policy check; expiry must be rechecked after it settles.
+            /**
+             * Delay live metadata authorization past lease expiry and inspect unchanged running state.
+             *
+             * This wall-clock delay models an external policy check; expiry must be rechecked after it settles.
+             */ function* () {
                 const f = yield* fixture(dialect);
                 yield* f.stage;
                 const claim = yield* f.outbox.claim({ ...claimRequest, leaseMs: 1000 }).pipe(Effect.provide(f.context));
@@ -736,8 +777,11 @@ const recheckGrantsOnClaim =
      */
     () =>
         Effect.gen(
-            /** Revoke a leased grant, then deny metadata for a separately provisioned pending command. */ function* () {
-                // Denial must commit its blocked transition even though the public operation returns failure.
+            /**
+             * Revoke a leased grant, then deny metadata for a separately provisioned pending command.
+             *
+             * Denial must commit its blocked transition even though the public operation returns failure.
+             */ function* () {
                 const f = yield* fixture(dialect);
                 yield* f.stage;
                 const claim = yield* f.claim;
@@ -796,8 +840,11 @@ const rollBackClaimOnAuditFailure =
      */
     () =>
         Effect.gen(
-            /** Remove audit separately at each mutation phase and compare all delivery fence fields. */ function* () {
-                // Snapshot before infrastructure loss so even a changed lease or attempt exposes a partial commit.
+            /**
+             * Remove audit separately at each mutation phase and compare all delivery fence fields.
+             *
+             * Snapshot before infrastructure loss so even a changed lease or attempt exposes a partial commit.
+             */ function* () {
                 for (const phase of ['claim', 'settle'] as const) {
                     const f = yield* fixture(dialect);
                     yield* f.stage;
@@ -835,8 +882,11 @@ const honorRetryDeadlines =
      */
     () =>
         Effect.gen(
-            /** Revoke identity and grant after completion before scheduling another command far in the future. */ function* () {
-                // Immutable completion remains recorded even when later replay access is denied.
+            /**
+             * Revoke identity and grant after completion before scheduling another command far in the future.
+             *
+             * Immutable completion remains recorded even when later replay access is denied.
+             */ function* () {
                 const f = yield* fixture(dialect);
                 yield* f.stage;
                 const claim = yield* f.claim;
@@ -888,8 +938,11 @@ const sanitizePolicyDefects =
      */
     () =>
         Effect.gen(
-            /** Inject private defects independently into operator and classified-metadata policies. */ function* () {
-                // Infrastructure defects are not evidence of revocation and must not persist a blocked transition.
+            /**
+             * Inject private defects independently into operator and classified-metadata policies.
+             *
+             * Infrastructure defects are not evidence of revocation and must not persist a blocked transition.
+             */ function* () {
                 const f = yield* fixture(dialect);
                 yield* f.stage;
                 const defective = f.context.pipe(
@@ -934,8 +987,11 @@ const failClosedOnSqlFaults =
      */
     () =>
         Effect.gen(
-            /** Delete the fixture serialization guard and verify no intent can be admitted. */ function* () {
-                // The guard is a required serialization participant, not an optional optimization.
+            /**
+             * Delete the fixture serialization guard and verify no intent can be admitted.
+             *
+             * The guard is a required serialization participant, not an optional optimization.
+             */ function* () {
                 const f = yield* fixture(dialect);
                 yield* f.sql`DELETE FROM marketplace_guard`;
                 expect(yield* Effect.flip(f.stage)).toMatchObject({ reason: 'unavailable' });
@@ -961,8 +1017,12 @@ const rejectInvalidGrantBoundaries =
      */
     () =>
         Effect.gen(
-            /** Probe malformed grants, foreign subjects, unavailable authority and corrupt persisted snapshots. */ function* () {
-                // Missing or defective authority must not consume an attempt; invalid persisted metadata is never trusted by key alone.
+            /**
+             * Probe malformed grants, foreign subjects, unavailable authority and corrupt persisted snapshots.
+             *
+             * Missing or defective authority must not consume an attempt; invalid persisted metadata is never trusted
+             * by key alone.
+             */ function* () {
                 const f = yield* fixture(dialect);
                 for (const grant of [
                     { ...provision.grant, scope: { ...snapshot.scope, purpose: 'other-purpose' } },
@@ -1091,8 +1151,11 @@ const preserveConstraintEvidence =
      */
     () =>
         Effect.gen(
-            /** Attempt direct mutation and deletion after staging and revoking a grant. */ function* () {
-                // SQL constraints are defense in depth: public policy checks alone cannot preserve immutable evidence.
+            /**
+             * Attempt direct mutation and deletion after staging and revoking a grant.
+             *
+             * SQL constraints are defense in depth: public policy checks alone cannot preserve immutable evidence.
+             */ function* () {
                 const f = yield* fixture(dialect);
                 yield* f.stage;
                 yield* f.revoke;
@@ -1134,8 +1197,11 @@ const observeCommittedDenial =
      */
     () =>
         Effect.gen(
-            /** Observe a real PostgreSQL guard wait before releasing the revocation transaction. */ function* () {
-                // Merely forking a contender is insufficient evidence that its authorization happened after a lock wait.
+            /**
+             * Observe a real PostgreSQL guard wait before releasing the revocation transaction.
+             *
+             * Merely forking a contender is insufficient evidence that its authorization happened after a lock wait.
+             */ function* () {
                 const f = yield* fixture(dialect);
                 const held = yield* Deferred.make<void>();
                 const release = yield* Deferred.make<void>();
@@ -1174,8 +1240,12 @@ const observeCommittedDenial =
 for (const dialect of ['sqlite', 'postgres'] as const)
     describe(
         `${dialect} durable marketplace`,
-        /** Register local marketplace durability and authorization contracts for both dialects. */ () => {
-            // Both engines must persist the same command, grant and audit evidence despite their different locking primitives.
+        /**
+         * Register local marketplace durability and authorization contracts for both dialects.
+         *
+         * Both engines must persist the same command, grant and audit evidence despite their different locking
+         * primitives.
+         */ () => {
             it.scoped(
                 'serializes competing command retries into one intent, delivery and audit',
                 serializeCommandRetries(dialect)

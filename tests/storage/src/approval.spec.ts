@@ -108,9 +108,12 @@ const pg = (url: string) =>
 /** Own one fresh migrated database, with cleanup after all fixture clients close. */
 const database = (dialect: Dialect) =>
     Effect.gen(
-        /** Use distinct physical databases, not tenant predicates, to isolate concurrent scenarios. */
+        /**
+         * Use distinct physical databases, not tenant predicates, to isolate concurrent scenarios.
+         *
+         * Register database cleanup before opening fixture connections so LIFO finalization closes clients first.
+         */
         function* () {
-            // Register database cleanup before opening fixture connections so LIFO finalization closes clients first.
             let connection;
             if (dialect === 'postgres') {
                 const admin = Context.get(yield* Layer.build(pg(local)), SqlClient.SqlClient);
@@ -135,9 +138,12 @@ const database = (dialect: Dialect) =>
 /** Compose actual SQL identity/proof services; only fixed-target module authorization/policy is synthetic. */
 const fixture = (dialect: Dialect) =>
     Effect.gen(
-        /** Seed live human/agent authority and retain one tenant SQL client across every service. */
+        /**
+         * Seed live human/agent authority and retain one tenant SQL client across every service.
+         *
+         * A single routed client is essential: separate clients would falsely exercise independent transactions.
+         */
         function* () {
-            // A single routed client is essential: separate clients would falsely exercise independent transactions.
             yield* TestClock.setTime(1_000_000);
             const sql = yield* database(dialect);
             const root = Layer.merge(
@@ -242,9 +248,12 @@ const persistHumanConsent =
      */
     () =>
         Effect.gen(
-            /** Assert stored evidence and public lookup results, not private helper call order. */
+            /**
+             * Assert stored evidence and public lookup results, not private helper call order.
+             *
+             * Shorten the actual session below the approved window to detect a policy-only expiry implementation.
+             */
             function* () {
-                // Shorten the actual session below the approved window to detect a policy-only expiry implementation.
                 const f = yield* fixture(dialect);
                 const session = defined(yield* f.identities.get('session', human.session), 'session human.session');
                 yield* f.identities.put('session', { ...session.value, expiresAt: 1_120_000 }, session.version);
@@ -313,9 +322,12 @@ const allowOwnPendingCancellation =
      */
     () =>
         Effect.gen(
-            /** Exercise independent grants, live team roles and denial of used or expired cancellation. */
+            /**
+             * Exercise independent grants, live team roles and denial of used or expired cancellation.
+             *
+             * Give the same actor misleading event and foreign-tenant grants before granting the exact permitted scope.
+             */
             function* () {
-                // Give the same actor misleading event and foreign-tenant grants before granting the exact permitted scope.
                 const f = yield* fixture(dialect);
                 const a = yield* f.run(issueApproval(binding, input, human, 'own', settings));
                 const b = yield* f.run(issueApproval(binding, input, human, 'other', settings));
@@ -390,9 +402,12 @@ const refreshLiveDelegation =
      */
     () =>
         Effect.gen(
-            /** Keep one successful delegated control before independently withdrawing authority. */
+            /**
+             * Keep one successful delegated control before independently withdrawing authority.
+             *
+             * Establish success first so denial cannot be explained by a permanently unusable agent fixture.
+             */
             function* () {
-                // Establish success first so denial cannot be explained by a permanently unusable agent fixture.
                 const f = yield* fixture(dialect);
                 const record = yield* f.run(issueApproval(binding, input, agent, 'agent', settings));
                 expect(
@@ -449,9 +464,14 @@ const requireResourceAssociation =
      */
     () =>
         Effect.gen(
-            /** Persist server-derived scope and independently invalidate association availability, reassignment and permission. */
+            /**
+             * Persist server-derived scope and independently invalidate association availability, reassignment and
+             * permission.
+             *
+             * Keep the granting actor distinct from the consenting human so own-cancel cannot mask missing event
+             * checks.
+             */
             function* () {
-                // Keep the granting actor distinct from the consenting human so own-cancel cannot mask missing event checks.
                 const f = yield* fixture(dialect);
                 const event = yield* Ref.make('event-a');
                 const associationAvailable = yield* Ref.make(true);
@@ -459,9 +479,13 @@ const requireResourceAssociation =
                     /** Return only the canonical target's authoritative event association, not arbitrary request fields. */
                     resolve: (requested, wire) =>
                         Effect.gen(
-                            /** These checks make accidental forwarding of decoded input or another principal visible. */
+                            /**
+                             * These checks make accidental forwarding of decoded input or another principal visible.
+                             *
+                             * The authority port receives registered wire data; accepting decoded values would hide a
+                             * binding mismatch.
+                             */
                             function* () {
-                                // The authority port receives registered wire data; accepting decoded values would hide a binding mismatch.
                                 if (
                                     requested.principal !== human.subject ||
                                     JSON.stringify(wire) !== JSON.stringify(input)
@@ -557,9 +581,13 @@ const resourceEvents = (event: Ref.Ref<string>, available: Ref.Ref<boolean>): Ap
     /** Resolve stable target references from registered canonical input, not cancellation parameters. */
     resolve: (_target, wire) =>
         Effect.gen(
-            /** The registered codec encodes amount as text; the association source receives that wire projection. */
+            /**
+             * The registered codec encodes amount as text; the association source receives that wire projection.
+             *
+             * Only validated registered wire data may select a trusted target; the cancellation id carries no
+             * association.
+             */
             function* () {
-                // Only validated registered wire data may select a trusted target; the cancellation id carries no association.
                 const value = yield* Schema.decodeUnknown(
                     Schema.Struct({ amount: Schema.String, items: Schema.Array(Schema.String) })
                 )(wire).pipe(
@@ -633,9 +661,16 @@ const cancelGrantedResources =
      */
     () =>
         Effect.gen(
-            /** Keep both proofs pending across independent denials before accepting the exact-resource control. */
+            /**
+             * Keep both proofs pending across independent denials before accepting the exact-resource control.
+             *
+             * Sharing an event distinguishes resource authority from the superseded event-wide grant shortcut.
+             * Each authority withdrawal is restored independently, so later success cannot hide a permanently denying
+             * fixture.
+             * Force the decision insert to fail after proof UPDATE, proving exact-resource cancellation still rolls
+             * back atomically.
+             */
             function* () {
-                // Sharing an event distinguishes resource authority from the superseded event-wide grant shortcut.
                 const f = yield* fixture(dialect);
                 const event = yield* Ref.make('shared-event');
                 const available = yield* Ref.make(true);
@@ -708,7 +743,6 @@ const cancelGrantedResources =
                     _tag: 'Left',
                 });
                 yield* Ref.set(event, 'shared-event');
-                // Each authority withdrawal is restored independently, so later success cannot hide a permanently denying fixture.
                 yield* f.identities.put('team', { ...team, members: [] }, 0);
                 expect(yield* run(Effect.either(cancelApproval(first.id)), other)).toMatchObject({
                     _tag: 'Left',
@@ -756,7 +790,6 @@ const cancelGrantedResources =
                     { kind: 'issued', actor: human },
                     { kind: 'cancelled', actor: other },
                 ]);
-                // Force the decision insert to fail after proof UPDATE, proving exact-resource cancellation still rolls back atomically.
                 const auditFailure = yield* run(issueApproval(binding, input, human, 'resource-audit', settings));
                 yield* f.sql`INSERT INTO approval_decision (proof_id, revision, body) VALUES (${auditFailure.id}, 1, '{}')`;
                 expect(yield* run(Effect.either(cancelApproval(auditFailure.id)), other)).toMatchObject({
@@ -791,9 +824,13 @@ const rollBackOnAuditFailure =
      */
     () =>
         Effect.gen(
-            /** Use duplicate decision identities to fail audit after the optimistic proof write, then inspect rollback. */
+            /**
+             * Use duplicate decision identities to fail audit after the optimistic proof write, then inspect rollback.
+             *
+             * A conflicting immutable decision fails after proof UPDATE, distinguishing rollback from preflight
+             * rejection.
+             */
             function* () {
-                // A conflicting immutable decision fails after proof UPDATE, distinguishing rollback from preflight rejection.
                 const f = yield* fixture(dialect);
                 const record = yield* f.run(issueApproval(binding, input, human, 'audit', settings));
                 yield* f.sql`INSERT INTO approval_decision (proof_id, revision, body) VALUES (${record.id}, 1, '{}')`;
@@ -847,9 +884,16 @@ const keepUseAtomic =
      */
     () =>
         Effect.gen(
-            /** Keep exact domain/outbox/receipt counts while changing the live consenting session between replays. */
+            /**
+             * Keep exact domain/outbox/receipt counts while changing the live consenting session between replays.
+             *
+             * Keep the handler ignorant of the approval id so removing executor use breaks the stored-state assertions.
+             * A use-decision collision occurs after the handler, so a wrong-client lifecycle adapter leaks the domain
+             * write.
+             * The append-only collision cannot be removed; use fresh consent/key for the independent successful
+             * control.
+             */
             function* () {
-                // Keep the handler ignorant of the approval id so removing executor use breaks the stored-state assertions.
                 const f = yield* fixture(dialect);
                 const proof = yield* f.run(issueApproval(binding, input, human, 'host-key', settings));
                 const failAfterUse = yield* Ref.make(true);
@@ -857,9 +901,13 @@ const keepUseAtomic =
                     spec,
                     /** Stage a domain effect and success-use marker in the authoritative transaction. */ (value) =>
                         Effect.gen(
-                            /** Neither mutation nor lifecycle evidence may survive a later host/audit refusal. */
+                            /**
+                             * Neither mutation nor lifecycle evidence may survive a later host/audit refusal.
+                             *
+                             * Fail after domain/outbox writes; only the executor, never this handler, may mark consent
+                             * used.
+                             */
                             function* () {
-                                // Fail after domain/outbox writes; only the executor, never this handler, may mark consent used.
                                 yield* f.sql`INSERT INTO approval_host_effect (amount) VALUES (${value.amount})`;
                                 yield* Context.get(f.services, Storage).enqueue(id(50), {
                                     operation: 'fixture',
@@ -907,7 +955,6 @@ const keepUseAtomic =
                     Number(defined(outbox, 'outbox').count),
                 ]).toEqual([0, 0]);
                 yield* Ref.set(failAfterUse, false);
-                // A use-decision collision occurs after the handler, so a wrong-client lifecycle adapter leaks the domain write.
                 yield* f.sql`INSERT INTO approval_decision (proof_id, revision, body) VALUES (${proof.id}, 1, '{}')`;
                 expect((yield* f.run(host.execute(spec.name, input, intent))).result._tag).toBe('Failure');
                 expect((yield* f.proofs.get(proof.id))?.usedAt).toBeNull();
@@ -915,7 +962,6 @@ const keepUseAtomic =
                     count: number | string;
                 }>`SELECT COUNT(*) AS count FROM approval_host_effect`;
                 expect(Number(defined(stillRolledBack, 'stillRolledBack').count)).toBe(0);
-                // The append-only collision cannot be removed; use fresh consent/key for the independent successful control.
                 const accepted = yield* f.run(issueApproval(binding, input, human, 'host-key', settings));
                 const acceptedIntent = { approvalId: accepted.id, idempotencyKey: 'host-key' };
                 expect((yield* f.run(host.execute(spec.name, input, acceptedIntent))).result._tag).toBe('Success');
@@ -949,9 +995,13 @@ const rollBackApprovedRead =
      */
     () =>
         Effect.gen(
-            /** Distinguish mandatory accepting audit from best-effort read receipt delivery and business deduplication. */
+            /**
+             * Distinguish mandatory accepting audit from best-effort read receipt delivery and business deduplication.
+             *
+             * Reuse the target's codec/permission but declare a read so Integrity cannot accidentally provide
+             * atomicity.
+             */
             function* () {
-                // Reuse the target's codec/permission but declare a read so Integrity cannot accidentally provide atomicity.
                 const f = yield* fixture(dialect);
                 const read = { ...spec, sideEffect: 'read' as const };
                 const readBinding = implement(
@@ -968,9 +1018,14 @@ const rollBackApprovedRead =
                         /** Fail after the real successful receipt write, not on admission or a later denial receipt. */
                         record: (receipt, allowSpool) =>
                             Effect.gen(
-                                /** This failure must unwind the same-client SQL transaction, including its already-written use decision. */
+                                /**
+                                 * This failure must unwind the same-client SQL transaction, including its
+                                 * already-written use decision.
+                                 *
+                                 * Fail after persistence so an implementation with an independent audit transaction
+                                 * cannot pass.
+                                 */
                                 function* () {
-                                    // Fail after persistence so an implementation with an independent audit transaction cannot pass.
                                     const mode = yield* originalAudit.record(receipt, allowSpool);
                                     if (receipt.outcome === 'succeeded' && (yield* Ref.get(failAudit)))
                                         return yield* new AuditUnavailable({ action: receipt.action });
@@ -1042,9 +1097,13 @@ const serializeUseBeforeCancel =
      */
     () =>
         Effect.gen(
-            /** The cancellation starts while the proof transaction owns the authority guard and finishes only after its commit. */
+            /**
+             * The cancellation starts while the proof transaction owns the authority guard and finishes only after its
+             * commit.
+             *
+             * Hold a real SQL transaction, not a synthetic proof map, while the competing fiber attempts cancellation.
+             */
             function* () {
-                // Hold a real SQL transaction, not a synthetic proof map, while the competing fiber attempts cancellation.
                 const f = yield* fixture(dialect);
                 const proof = yield* f.run(issueApproval(binding, input, human, 'race', settings));
                 const admitted = yield* Deferred.make<void>();
@@ -1054,9 +1113,12 @@ const serializeUseBeforeCancel =
                     .run(
                         f.proofs.transaction(
                             Effect.gen(
-                                /** Hold the proof/identity guard across an intentional handler wait. */
+                                /**
+                                 * Hold the proof/identity guard across an intentional handler wait.
+                                 *
+                                 * The barrier represents staged local work; no external call is made under this lock.
+                                 */
                                 function* () {
-                                    // The barrier represents staged local work; no external call is made under this lock.
                                     yield* lookupApproval(proof.id, binding, input, 'race');
                                     yield* Deferred.succeed(admitted, undefined);
                                     yield* Deferred.await(release);

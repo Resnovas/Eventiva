@@ -71,7 +71,11 @@ const persistConsentRevocation =
      */
     () =>
         Effect.gen(
-            /** Each case owns its disposable database; no identity, consent or credentials are auto-seeded. */ function* () {
+            /**
+             * Each case owns its disposable database; no identity, consent or credentials are auto-seeded.
+             *
+             * Corrupt/absent storage must not become permissive consent or retain SQL/identity diagnostics.
+             */ function* () {
                 let connection: Layer.Layer<
                     SqlClient.SqlClient,
                     import('@effect/sql/SqlError').SqlError | import('effect/ConfigError').ConfigError,
@@ -162,7 +166,6 @@ const persistConsentRevocation =
                 ).toBe(true);
                 expect(Exit.isFailure(yield* Effect.exit(a.put(binding, identity, -1, 2)))).toBe(true);
                 expect(Exit.isFailure(yield* Effect.exit(a.put(binding, identity, 10, -1)))).toBe(true);
-                // Corrupt/absent storage must not become permissive consent or retain SQL/identity diagnostics.
                 yield* first`ALTER TABLE telemetry_consent RENAME TO unavailable_consent`;
                 expect(String(yield* Effect.exit(a.get(binding, identity)))).not.toContain('canonical-subject');
                 expect(Exit.isFailure(yield* Effect.exit(a.put(binding, identity, 19000, 2)))).toBe(true);
@@ -171,8 +174,12 @@ const persistConsentRevocation =
 
 describe(
     'durable exact-scope telemetry consent',
-    /** Register both SQL dialects without treating an absent database as a pass. */ () => {
-        // Register identical persistence guarantees for each driver; SQLite success cannot substitute for PostgreSQL execution.
+    /**
+     * Register both SQL dialects without treating an absent database as a pass.
+     *
+     * Register identical persistence guarantees for each driver; SQLite success cannot substitute for PostgreSQL
+     * execution.
+     */ () => {
         for (const dialect of ['sqlite', 'postgres'] as const) {
             it.scopedLive(
                 `persists revocation and rejects stale grants across independent ${dialect} clients`,

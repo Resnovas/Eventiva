@@ -84,7 +84,9 @@ if (role === 'worker') {
             process.send({ boundary, value });
             yield* Deferred.await(yield* Deferred.make());
         });
-    // Intercept only the transaction boundary in this fixture, not nonce semantics.
+    /**
+     * Intercept only the transaction boundary in this fixture, not nonce semantics.
+     */
     const port = await replay(
         phase === 'before'
             ? new Proxy(sql, {
@@ -100,7 +102,6 @@ if (role === 'worker') {
     process.once('disconnect', disconnected);
     const input = nonce ? Schema.decodeUnknownSync(TrustRequest)({ ...request, nonce }) : request;
     if (phase === 'race') {
-        // Establish each independent connection before the parent releases all contenders.
         await run(sql`SELECT 1`);
         const released = once(process, 'message');
         process.send({ boundary: 'ready', value: process.pid });
@@ -199,7 +200,6 @@ if (role === 'worker') {
             const admin = Context.get(await run(Layer.build(pg(url.href))), SqlClient.SqlClient);
             const name = `trust_process_${randomUUID().replaceAll('-', '')}`;
             await run(admin`CREATE DATABASE ${admin(name)} TEMPLATE template0`);
-            // FORCE also checks roleless autovacuum workers; signal only sessions owned by this fixture role.
             await run(
                 Effect.addFinalizer(() =>
                     admin`SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = ${name} AND usename = current_user AND pid <> pg_backend_pid()`.pipe(
@@ -236,7 +236,9 @@ if (role === 'worker') {
         await kill(retry.child);
         assert.deepEqual(await run(sql`SELECT nonce, request, consumed_at, audit FROM trust_replay`), [row]);
 
-        // Keep race nonces separate from the original crash scenario and its stdout contract.
+        /**
+         * Keep race nonces separate from the original crash scenario and its stdout contract.
+         */
         const retained = [row];
         const pids = new Set([process.pid, first.child.pid, committed.child.pid, retry.child.pid]);
         for (const mixedCase of [false, true]) {
@@ -258,7 +260,9 @@ if (role === 'worker') {
                 await run(sql`SELECT nonce, request, consumed_at, audit FROM trust_replay ORDER BY nonce`),
                 retained
             );
-            // Install every result listener before releasing any worker. Never retry contenders.
+            /**
+             * Install every result listener before releasing any worker. Never retry contenders.
+             */
             const results = contenders.map((worker) => nextMessage(worker.child));
             for (const worker of contenders) worker.child.send({ boundary: 'go' });
             const messages = await Promise.all(results);
@@ -279,7 +283,6 @@ if (role === 'worker') {
             assert.ok(retained.every((prior) => prior.audit !== winner.audit));
             retained.push(winner);
             retained.sort((a, b) => a.nonce.localeCompare(b.nonce));
-            // All racing clients have closed. Each spelling must now deterministically refuse.
             for (const spelling of [lower, lower.toUpperCase()]) {
                 const reopened = launch(database, 'retry', spelling);
                 assert.ok(!pids.has(reopened.child.pid));
@@ -314,7 +317,6 @@ if (role === 'worker') {
             await run(sql`SELECT nonce, request, consumed_at, audit FROM trust_replay ORDER BY nonce`),
             retained
         );
-        // Keep new evidence off stdout: the existing wrapper parses its exact recovery JSON.
         console.error(
             JSON.stringify({
                 event: 'trust-process-races-passed',

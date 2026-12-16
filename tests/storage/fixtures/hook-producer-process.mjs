@@ -32,8 +32,6 @@ import { load, migrate } from '@eventiva/integrations.sql/migrations';
 import { client } from '@eventiva/integrations.sql/postgres';
 import { ConfigProvider, Context, Deferred, Effect, Exit, Layer, Scope } from 'effect';
 
-// Trusted synthetic mutation owner and authoritative status source, NOT automatic
-// Kernel production, a production release policy, or arbitrary exactly-once effects.
 const tenant = TenantId.make('019b0000-0000-7000-8000-000000000001');
 const request = '019b0000-0000-7000-8000-000000000002';
 const intent = { kind: 'module.lifecycle', module: 'fixture', operation: 'install' };
@@ -82,12 +80,14 @@ if (role !== 'proof') {
                 Effect.map((rows) => (rows.length === 1 ? 'committed' : 'unresolved'))
             ),
     });
+    /**
+     * Callback committed, but producer confirmation has not even started.
+     */
     const task = Effect.gen(function* () {
         const begun = yield* producer.begin(request, intent);
         if (role === 'callback') {
             assert.equal(begun.fresh, true);
             yield* sql`INSERT INTO producer_callback (request) VALUES (${request})`;
-            // Callback committed, but producer confirmation has not even started.
         } else {
             assert.equal(begun.fresh, false);
             assert.equal(begun.attempt.incarnation === producer.runtime.incarnation, false);
@@ -177,7 +177,10 @@ if (role !== 'proof') {
         assert.equal(committed.events[0].event.id, request);
         assert.equal(committed.events[0].event.profile, 'restricted');
         assert.equal(committed.events[0].event.operation, 'protected');
-        await stop(second.child); // Durable confirmation committed; acknowledgement deliberately lost.
+        await stop(second.child);
+        /**
+         * Durable confirmation committed; acknowledgement deliberately lost.
+         */
         const third = await launch('retry', database);
         assert.deepEqual(await run(feed.read(0, 10)), committed);
         assert.equal((await run(sql`SELECT request FROM producer_callback`)).length, 1);

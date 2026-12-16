@@ -43,9 +43,6 @@ import { client } from '@eventiva/integrations.sql/postgres';
 import { HookDispatcher, HookDispatcherLive, HookSink } from '@eventiva/runtime/hook';
 import { Cause, ConfigProvider, Context, Deferred, Effect, Exit, FiberSet, Layer, Schema, Scope } from 'effect';
 
-// Reviewed synthetic SQL sink only. This is not a production accepting sink,
-// principal registry, or substitute for canonical ActionHost authorization.
-// Its deduplication is not a general exactly-once delivery guarantee.
 const id = (n) => `019b0000-0000-7000-8000-${n.toString(16).padStart(12, '0')}`;
 const tenant = TenantId.make(id(1));
 const consumer = 'trusted-synthetic-consumer';
@@ -118,8 +115,10 @@ if (role === 'worker') {
     const feed = Context.get(context, HookChangeFeed);
     const tasks = await run(FiberSet.make());
     const runFork = await run(FiberSet.runtime(tasks)());
-    // Fixture state is shared by independent connections, not captured in a
-    // worker's registration or claim. It grants no production release authority.
+    /**
+     * Fixture state is shared by independent connections, not captured in a worker's registration or claim. It grants
+     * no production release authority.
+     */
     const releasePolicy = {
         /** Read and retain the current synthetic decision on every dispatcher attempt. */
         authorize: (selected, fact) =>
@@ -133,22 +132,30 @@ if (role === 'worker') {
                 if (!allowed) return yield* new HookDenied({ reason: 'policy-denied' });
             }),
     };
+    /**
+     * Only SIGKILL releases these barriers. No delivery/ack can run ahead of the parent proving durable state at the
+     * named crash boundary.
+     */
     const barrier = (name, value) =>
         Effect.gen(function* () {
             process.send({ barrier: name, value, pid: process.pid });
-            // Only SIGKILL releases these barriers. No delivery/ack can run ahead
-            // of the parent proving durable state at the named crash boundary.
             yield* Deferred.await(yield* Deferred.make());
         });
-    // Trusted host synthetic consumer only: no lifecycle producer, transport
-    // authorization, production/native release or general exactly-once claim.
+    /**
+     * Trusted host synthetic consumer only: no lifecycle producer, transport authorization, production/native release
+     * or general exactly-once claim.
+     * The cursor and idempotent application marker committed together; the coordinator may kill this process before its
+     * IPC acknowledgement.
+     */
     const consume = (phase) =>
         Effect.gen(function* () {
             const [checkpoint] =
                 yield* sql`SELECT cursor FROM hook_process_consumer_cursor WHERE tenant = ${tenant} AND consumer = ${consumer}`;
             const after = checkpoint === undefined ? 0 : Number(checkpoint.cursor);
-            // Public feed.read must run outside an ambient SQL transaction.
-            // Only the subsequent local metadata sink uses this exact client.
+            /**
+             * Public feed.read must run outside an ambient SQL transaction. Only the subsequent local metadata sink
+             * uses this exact client.
+             */
             const page = yield* feed.read(after, 1);
             const result = {
                 after,
@@ -170,8 +177,6 @@ if (role === 'worker') {
                     if (phase === 'before-commit') yield* barrier('consumer-before-commit', result);
                 })
             );
-            // The cursor and idempotent application marker committed together;
-            // the coordinator may kill this process before its IPC acknowledgement.
             if (phase === 'after-commit') yield* barrier('consumer-committed', result);
             return result;
         });
@@ -188,6 +193,12 @@ if (role === 'worker') {
         });
     const dispatch = (phase) =>
         Effect.gen(function* () {
+            /**
+             * Dispatcher over a reviewed synthetic SQL sink only. This is not a production accepting sink, principal
+             * registry, or substitute for canonical ActionHost authorization. Its deduplication is not a general
+             * exactly-once delivery guarantee. Settlement pauses after the sink returns, outside its timeout, but before
+             * the real public settlement can acknowledge it.
+             */
             const dispatcher = Context.get(
                 yield* Layer.build(
                     HookDispatcherLive.pipe(
@@ -211,8 +222,6 @@ if (role === 'worker') {
                                                         )
                                             )
                                         ),
-                                    // Pause after the sink returns, outside its timeout, but
-                                    // before the real public settlement can acknowledge it.
                                     settle: (claim, settlement) =>
                                         phase === 'sink' && settlement.state === 'delivered'
                                             ? barrier('accepted', { key: claim.idempotencyKey })
@@ -242,6 +251,11 @@ if (role === 'worker') {
             return yield* (yield* dispatcher.register(declaration)).dispatch;
         }).pipe(Effect.scoped);
     process.on('message', (message) => {
+        /**
+         * Synthetic trusted operator authority, not a production principal registry.
+         * Public replay has returned only after its transaction committed. Hold the IPC acknowledgement until the
+         * coordinator kills this worker.
+         */
         const operation =
             message.command === 'dispatch'
                 ? dispatch(message.phase)
@@ -250,15 +264,12 @@ if (role === 'worker') {
                   : message.command === 'replay'
                     ? recovery.replay(message.declaration ?? declaration, message.key, message.requestId).pipe(
                           Effect.provideService(HookOperatorPolicy, {
-                              // Synthetic trusted operator authority, not a production principal registry.
                               authorize: (pin, requested) =>
                                   Effect.sync(() => {
                                       assert.deepEqual(pin, declaration.pin);
                                       assert.equal(requested, 'replay');
                                   }),
                           }),
-                          // Public replay has returned only after its transaction committed.
-                          // Hold the IPC acknowledgement until the coordinator kills this worker.
                           Effect.tap((accepted) =>
                               message.phase === 'commit' ? barrier('replayed', { accepted }) : Effect.void
                           ),
@@ -280,7 +291,6 @@ if (role === 'worker') {
             )
         );
     });
-    // A failed/timed-out coordinator must not leave fixture workers behind.
     process.once('disconnect', () => process.kill(process.pid, 'SIGKILL'));
     process.send({ ready: true, pid: process.pid });
 } else {
@@ -357,7 +367,6 @@ if (role === 'worker') {
             const admin = Context.get(await run(Layer.build(pg(adminUrl.href))), SqlClient.SqlClient);
             const name = `hook_process_${randomUUID().replaceAll('-', '')}`;
             await run(admin`CREATE DATABASE ${admin(name)} TEMPLATE template0`);
-            // FORCE also checks roleless autovacuum workers; signal only sessions owned by this fixture role.
             await run(
                 Effect.addFinalizer(() =>
                     admin`SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = ${name} AND usename = current_user AND pid <> pg_backend_pid()`.pipe(
@@ -421,8 +430,6 @@ if (role === 'worker') {
             [{ state: 'running', lease: claim1.lease, attempt: 1 }]
         );
         await stop(winner);
-        // Wait on the database's own clock, never update lease/due state. A
-        // forged future caller timestamp also must not steal a current lease.
         assert.equal(await run(outbox.claim(declaration, Number.MAX_SAFE_INTEGER)), undefined);
         const expire = async () => {
             const deadline = Date.now() + 10000;
@@ -480,8 +487,10 @@ if (role === 'worker') {
             [{ state: 'delivered', attempt: 3 }]
         );
 
-        // Exhaust a second staged event through public claims/settlements only.
-        // No lease, attempt, due time or terminal state is rewritten by the proof.
+        /**
+         * Exhaust a second staged event through public claims/settlements only. No lease, attempt, due time or terminal
+         * state is rewritten by the proof.
+         */
         const replayEvent = { ...event, id: id(12), commit: id(22), sequence: 2 };
         await run(store.transaction(outbox.stage(replayEvent, [declaration])));
         let terminalClaim;
@@ -563,7 +572,6 @@ if (role === 'worker') {
         assert.equal(Number(runningReplay[0].attempt), 2);
         const retryAccepted = await request(operatorReplacement, replayRequest);
         assert.equal(retryAccepted, false);
-        // Same UUID with changed delivery or declaration must conflict, not alias the accepted request.
         assert.equal(await request(operatorReplacement, { ...replayRequest, key: claim1.idempotencyKey }), 'conflict');
         assert.equal(
             await request(operatorReplacement, {
@@ -575,20 +583,15 @@ if (role === 'worker') {
         assert.equal(await request(operatorReplacement, { ...replayRequest, requestId: id(91) }), 'conflict');
         for (const claim of [terminalClaim, freshFirst])
             assert.equal(await request(operatorReplacement, { command: 'settle', claim }), 'lease-lost');
-        // Byte-for-byte row equality includes the live lease deadline and remaining attempt budget.
         assert.deepEqual(await delivery(), runningReplay);
         assert.deepEqual(await history(), committedHistory);
         assert.equal(await request(replacement, { command: 'settle', claim: fresh }), 'settled');
         assert.equal(await request(operatorReplacement, replayRequest), false);
         assert.equal((await delivery())[0].state, 'delivered');
         assert.deepEqual(await history(), committedHistory);
-        // This direct outbox/recovery scenario never calls the synthetic accepting sink.
         assert.equal((await run(sql`SELECT * FROM hook_process_sink`)).length, 1);
         assert.equal((await run(sql`SELECT * FROM hook_process_attempt`)).length, 2);
 
-        // Consume the already committed synthetic domain.change facts, without
-        // inventing lifecycle producers or treating observation as release authority.
-        // These two tables contain metadata only, never projected domain payloads.
         await run(
             sql`CREATE TABLE hook_process_consumer_cursor (tenant text NOT NULL, consumer text NOT NULL, cursor integer NOT NULL, PRIMARY KEY (tenant, consumer))`
         );
@@ -641,7 +644,6 @@ if (role === 'worker') {
         );
         const consumerRollbackMessageId = sequence;
         const secondPage = { after: 1, cursor: 2, eventIds: [replayEvent.id], applied: 1 };
-        // A distinct process reopened at the committed cursor, not at event one.
         assert.deepEqual(
             (await waitFor(consumerBeforeCommit, (value) => value.barrier === 'consumer-before-commit')).value,
             secondPage
@@ -677,9 +679,10 @@ if (role === 'worker') {
             ],
         });
 
-        // A permitted committed fact is claimed, then revoked through the
-        // parent's independent connection before SIGKILL. Neither reclaim nor
-        // explicitly authorized operator replay may reuse the earlier permission.
+        /**
+         * A permitted committed fact is claimed, then revoked through the parent's independent connection before
+         * SIGKILL. Neither reclaim nor explicitly authorized operator replay may reuse the earlier permission.
+         */
         const revokedEvent = { ...event, id: id(13), commit: id(23), sequence: 3 };
         await run(sql`INSERT INTO hook_process_release_policy (event_id, allowed) VALUES (${revokedEvent.id}, 1)`);
         const revokedOrigin = store.commit(
@@ -740,8 +743,10 @@ if (role === 'worker') {
         assert.equal(Number(denied.attempt), 2);
         assert.equal(await request(deniedWorker, { command: 'settle', claim: revokedClaim }), 'lease-lost');
 
-        // Operator authorization permits redrive, never metadata release. Keep
-        // the retained denied attempt and exact fact while resetting its budget.
+        /**
+         * Operator authorization permits redrive, never metadata release. Keep the retained denied attempt and exact
+         * fact while resetting its budget.
+         */
         const revokedReplay = { command: 'replay', key: revokedClaim.idempotencyKey, requestId: id(92) };
         assert.equal(await request(operatorReplacement, revokedReplay), true);
         const deniedHistory = await run(
@@ -792,9 +797,6 @@ if (role === 'worker') {
         const feed = Context.get(context, HookChangeFeed);
         assert.deepEqual(await run(feed.read(2, 10)), { cursor: 3, events: [{ cursor: 3, event: revokedEvent }] });
 
-        // The independent allowed control already lost its sink acknowledgement
-        // and retried with the same stable key. Recheck its retained evidence
-        // after revocation to rule out a fixture that simply denies everything.
         assert.deepEqual(await run(sql`SELECT key, event_id FROM hook_process_sink`), [
             { key: claim1.idempotencyKey, event_id: event.id },
         ]);

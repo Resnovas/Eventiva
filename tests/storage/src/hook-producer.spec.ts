@@ -78,7 +78,9 @@ const binding = (incarnation: string, target: HookProducerTarget): HookProducerB
 /** Configure a disposable PostgreSQL connection without reading application credentials. */
 const pg = (url: string) =>
     client.pipe(Layer.provide(Layer.setConfigProvider(ConfigProvider.fromMap(new Map([['DATABASE_URL', url]])))));
-// Disposable test endpoint only; never use the application's DATABASE_URL.
+/**
+ * Disposable test endpoint only; never use the application's DATABASE_URL.
+ */
 const local = process.env['STORAGE_TEST_POSTGRES_URL'] ?? 'postgres://postgres@127.0.0.1:5432/eventiva_test';
 const endpoint = new URL(local);
 if (!['127.0.0.1', 'localhost', '[::1]'].includes(endpoint.hostname) || endpoint.pathname !== '/eventiva_test')
@@ -87,12 +89,19 @@ if (!['127.0.0.1', 'localhost', '[::1]'].includes(endpoint.hostname) || endpoint
 /** Build isolated journal storage and a controllable synthetic mutation-owner policy, not production provenance. */
 const fixture = (dialect: Dialect) =>
     Effect.gen(
-        /** Allocate scoped storage and expose policy controls for restart and revocation scenarios. */ function* () {
-            // Multiple clients share only this fixture's files; their independent acquisitions model restart identity.
+        /**
+         * Allocate scoped storage and expose policy controls for restart and revocation scenarios.
+         *
+         * Multiple clients share only this fixture's files; their independent acquisitions model restart identity.
+         */ function* () {
             const directory = yield* Effect.acquireRelease(
                 Effect.sync(
-                    /** Keep SQLite state disposable while allowing multiple connections during a test. */ () => {
-                        // A shared unique directory permits real reconnects without sharing state with another test invocation.
+                    /**
+                     * Keep SQLite state disposable while allowing multiple connections during a test.
+                     *
+                     * A shared unique directory permits real reconnects without sharing state with another test
+                     * invocation.
+                     */ () => {
                         const root = join(process.cwd(), '.amp/in/orb-backup');
                         mkdirSync(root, { recursive: true });
                         return mkdtempSync(join(root, 'hook-producer-'));
@@ -167,8 +176,12 @@ const fixture = (dialect: Dialect) =>
                 /** Record captured tenant attribution and return the policy snapshot for a fresh attempt. */
                 bind: (capturedTenant, _runtime, incarnation, target) =>
                     Effect.gen(
-                        /** Apply live denial before supplying either the normal or deliberately altered binding. */ function* () {
-                            // Retain captured tenant attribution even for denial, without deriving it from ambient caller state.
+                        /**
+                         * Apply live denial before supplying either the normal or deliberately altered binding.
+                         *
+                         * Retain captured tenant attribution even for denial, without deriving it from ambient caller
+                         * state.
+                         */ function* () {
                             yield* Ref.update(
                                 binds,
                                 /** Count binding decisions to detect accidental rebinding on replay. */ (n) => n + 1
@@ -241,10 +254,13 @@ const kernelPolicy = (f: Effect.Effect.Success<ReturnType<typeof fixture>>, cont
         /** Use only the kernel-owned transition; retain the fixture's classification and denial controls. */
         bind: (owner, runtime, incarnation, target) =>
             Effect.gen(
-                /** Missing mutation context is not permission to fall back to synthetic lifecycle provenance. */ function* () {
+                /**
+                 * Missing mutation context is not permission to fall back to synthetic lifecycle provenance.
+                 *
+                 * Synthetic classification is reusable, but it must never supply a kernel transition.
+                 */ function* () {
                     const mutation = yield* Effect.serviceOption(KernelMutation);
                     if (Option.isNone(mutation)) return yield* new HookDenied({ reason: 'policy-denied' });
-                    // Synthetic classification is reusable, but it must never supply a kernel transition.
                     const classification = yield* f.policy.bind(owner, runtime, incarnation, target);
                     if (
                         contradictoryInstall &&
@@ -284,7 +300,11 @@ const moduleDefinitions =
         record: (slot: string) => Effect.Effect<void, KernelError>,
         finalized: Ref.Ref<ReadonlyArray<string>>
     ) =>
-    /** Build a scoped executable module with typed hook failures and independently observable resource release. */
+    /**
+     * Build a scoped executable module with typed hook failures and independently observable resource release.
+     *
+     * Lifecycle faults are injected independently of manifest identity so journal bindings stay comparable.
+     */
     (
         name = 'fixture',
         extra: Partial<KernelManifest> = {},
@@ -295,7 +315,6 @@ const moduleDefinitions =
             readonly ready?: Ref.Ref<boolean>;
         } = {}
     ): ModuleDefinition => {
-        // Lifecycle faults are injected independently of manifest identity so journal bindings stay comparable.
         const manifest: KernelManifest = {
             id: name,
             version: '1.0.0',
@@ -322,9 +341,12 @@ const moduleDefinitions =
             layer: Layer.scoped(
                 KernelModule,
                 Effect.gen(
-                    /** Resource finalization is observable even when deactivation or durable admission fails. */ function* () {
+                    /**
+                     * Resource finalization is observable even when deactivation or durable admission fails.
+                     *
+                     * A failing deactivate hook must not own or suppress actual resource finalization.
+                     */ function* () {
                         yield* hook('build');
-                        // A failing deactivate hook must not own or suppress actual resource finalization.
                         yield* Effect.addFinalizer(
                             /** Release once per acquired incarnation, independently of the lifecycle hook result. */ () =>
                                 Ref.update(
@@ -372,8 +394,12 @@ const moduleDefinitions =
 /** Compose the real kernel with the fixture's SQL producer, independently controllable admission and confirmation. */
 const kernelFixture = (f: Effect.Effect.Success<ReturnType<typeof fixture>>, contradictoryInstall = false) =>
     Effect.gen(
-        /** Capture host services at layer construction, keeping later caller context out of provenance decisions. */ function* () {
-            // Admission, mutation callbacks and finalization are observed separately: none alone proves durable publication.
+        /**
+         * Capture host services at layer construction, keeping later caller context out of provenance decisions.
+         *
+         * Admission, mutation callbacks and finalization are observed separately: none alone proves durable
+         * publication.
+         */ function* () {
             const confirmationFails = yield* Ref.make(false);
             const forcedRequest = yield* Ref.make<string | undefined>(undefined);
             const requests = yield* Ref.make(1000);
@@ -385,8 +411,12 @@ const kernelFixture = (f: Effect.Effect.Success<ReturnType<typeof fixture>>, con
                 /** Fail before SQL confirmation without changing admission or callback behavior. */
                 confirm: (request) =>
                     Effect.gen(
-                        /** Keep retained intent unresolved to model a failed commit acknowledgement boundary. */ function* () {
-                            // Only confirmation is withheld; the original admission and callback must remain independently observable.
+                        /**
+                         * Keep retained intent unresolved to model a failed commit acknowledgement boundary.
+                         *
+                         * Only confirmation is withheld; the original admission and callback must remain independently
+                         * observable.
+                         */ function* () {
                             if (yield* Ref.get(confirmationFails))
                                 return yield* new HookOutboxFailure({ reason: 'unavailable' });
                             return yield* f.producer.confirm(request);
@@ -401,8 +431,13 @@ const kernelFixture = (f: Effect.Effect.Success<ReturnType<typeof fixture>>, con
                                 producer,
                                 policy,
                                 requestId: Effect.gen(
-                                    /** Allocate distinct intents unless a test deliberately supplies a retained duplicate. */ function* () {
-                                        // Forced identities exercise replay fences without advancing the fresh-request sequence.
+                                    /**
+                                     * Allocate distinct intents unless a test deliberately supplies a retained
+                                     * duplicate.
+                                     *
+                                     * Forced identities exercise replay fences without advancing the fresh-request
+                                     * sequence.
+                                     */ function* () {
                                         const forced = yield* Ref.get(forcedRequest);
                                         if (forced !== undefined) return forced;
                                         return id(
@@ -440,8 +475,11 @@ const kernelFixture = (f: Effect.Effect.Success<ReturnType<typeof fixture>>, con
             /** Inspect the real retained request from inside a module callback, including teardown without admission. */
             const record = (slot: string): Effect.Effect<void, KernelError> =>
                 Effect.gen(
-                    /** A callback must observe a kernel mutation context, never invent its own request or transition. */ function* () {
-                        // Inspect evidence at the callback boundary instead of inferring admission from public success.
+                    /**
+                     * A callback must observe a kernel mutation context, never invent its own request or transition.
+                     *
+                     * Inspect evidence at the callback boundary instead of inferring admission from public success.
+                     */ function* () {
                         const mutation = yield* Effect.serviceOption(KernelMutation);
                         if (Option.isNone(mutation))
                             return yield* new KernelError({ module: 'fixture', reason: 'invalid-contract' });
@@ -472,8 +510,12 @@ const kernelFixture = (f: Effect.Effect.Success<ReturnType<typeof fixture>>, con
             const start = (module: ModuleDefinition) =>
                 run(
                     Effect.gen(
-                        /** Registration ownership stays with the caller's scope for explicit cascade/disposal tests. */ function* () {
-                            // Do not add a helper-local scope: it would remove the module before the caller can test teardown.
+                        /**
+                         * Registration ownership stays with the caller's scope for explicit cascade/disposal tests.
+                         *
+                         * Do not add a helper-local scope: it would remove the module before the caller can test
+                         * teardown.
+                         */ function* () {
                             yield* kernel.register(module);
                             yield* kernel.validate(module.manifest.id);
                             yield* kernel.install(module.manifest.id);
@@ -503,8 +545,11 @@ const admissionFailsClosed =
      */
     () =>
         Effect.gen(
-            /** A duplicate retained attempt is status evidence only, including when it was never committed. */ function* () {
-                // Restoring policy must not turn sticky recovery state into permission to replay module callbacks.
+            /**
+             * A duplicate retained attempt is status evidence only, including when it was never committed.
+             *
+             * Restoring policy must not turn sticky recovery state into permission to replay module callbacks.
+             */ function* () {
                 const f = yield* fixture(dialect);
                 const k = yield* kernelFixture(f, admission === 'contradictory');
                 yield* k.run(k.kernel.register(k.definition()));
@@ -589,8 +634,11 @@ const updateCommitsSwap =
      */
     () =>
         Effect.gen(
-            /** Old finalizers must run after the state write even when neither later acknowledgement succeeds. */ function* () {
-                // A failed public update can still have swapped active code; inspect state and journal independently.
+            /**
+             * Old finalizers must run after the state write even when neither later acknowledgement succeeds.
+             *
+             * A failed public update can still have swapped active code; inspect state and journal independently.
+             */ function* () {
                 const f = yield* fixture(dialect);
                 const k = yield* kernelFixture(f);
                 yield* k.start(k.definition('fixture', {}, { deactivate: true }));
@@ -663,7 +711,11 @@ const cascadedRemovalFinalizes =
      */
     () =>
         Effect.gen(
-            /** Only the provider registration scope closes; its live dependent must still be removed first. */ function* () {
+            /**
+             * Only the provider registration scope closes; its live dependent must still be removed first.
+             *
+             * Combine denied admission with a typed teardown failure to prove disposal is unconditional.
+             */ function* () {
                 const f = yield* fixture(dialect);
                 const k = yield* kernelFixture(f);
                 const denyDisposal = disposal === 'denied';
@@ -672,7 +724,6 @@ const cascadedRemovalFinalizes =
                     /** Avoid leaking a failed assertion's registration scope. */ (scope) =>
                         Scope.close(scope, Exit.void)
                 );
-                // Combine denied admission with a typed teardown failure to prove disposal is unconditional.
                 yield* k
                     .start(
                         k.definition(
@@ -768,8 +819,11 @@ const publishExactTransitions =
      */
     () =>
         Effect.gen(
-            /** Public kernel state, callback observations and SQL facts must describe the same transitions. */ function* () {
-                // Callback-time unresolved intent must later agree with committed feed order and actual kernel generations.
+            /**
+             * Public kernel state, callback observations and SQL facts must describe the same transitions.
+             *
+             * Callback-time unresolved intent must later agree with committed feed order and actual kernel generations.
+             */ function* () {
                 const f = yield* fixture(dialect);
                 const k = yield* kernelFixture(f);
                 yield* k.start(k.definition());
@@ -869,8 +923,11 @@ const interruptionFinalizesScope =
      */
     () =>
         Effect.gen(
-            /** Interrupt only after the hook starts so this exercises the owned-release boundary. */ function* () {
-                // Cancellation must not transfer resource ownership back to an unfinished deactivation hook.
+            /**
+             * Interrupt only after the hook starts so this exercises the owned-release boundary.
+             *
+             * Cancellation must not transfer resource ownership back to an unfinished deactivation hook.
+             */ function* () {
                 const f = yield* fixture(dialect);
                 const k = yield* kernelFixture(f);
                 const started = yield* Deferred.make<void>();
@@ -881,8 +938,12 @@ const interruptionFinalizesScope =
                     layer: Layer.scoped(
                         KernelModule,
                         Effect.gen(
-                            /** A single resource outlives its cancellable deactivation hook. */ function* () {
-                                // Register cleanup before installing the never-ending hook so cancellation still has a physical release witness.
+                            /**
+                             * A single resource outlives its cancellable deactivation hook.
+                             *
+                             * Register cleanup before installing the never-ending hook so cancellation still has a
+                             * physical release witness.
+                             */ function* () {
                                 yield* Effect.addFinalizer(
                                     /** The finalizer is independent of journal and callback success. */ () =>
                                         Ref.update(
@@ -946,8 +1007,11 @@ const recordDependentFailureCleanup =
      */
     () =>
         Effect.gen(
-            /** Failure transitions can commit while the failed ready intents remain explicitly unresolved. */ function* () {
-                // Arm health failure only after both modules are active so dependent-first physical cleanup is observable.
+            /**
+             * Failure transitions can commit while the failed ready intents remain explicitly unresolved.
+             *
+             * Arm health failure only after both modules are active so dependent-first physical cleanup is observable.
+             */ function* () {
                 const f = yield* fixture(dialect);
                 const k = yield* kernelFixture(f);
                 const failHealth = yield* Ref.make(false);
@@ -1022,7 +1086,11 @@ const persistFreshIncarnation =
      */
     () =>
         Effect.gen(
-            /** Compare persisted attempts across independently scoped producer acquisitions. */ function* () {
+            /**
+             * Compare persisted attempts across independently scoped producer acquisitions.
+             *
+             * Racing one retained UUID must not grant two callers permission to execute the mutation.
+             */ function* () {
                 const f = yield* fixture(dialect);
                 const owner = yield* Effect.acquireRelease(
                     Scope.make(),
@@ -1074,7 +1142,6 @@ const persistFreshIncarnation =
                 expect(yield* f.sql`SELECT incarnation FROM hook_runtime WHERE tenant = ${tenant}`).toHaveLength(4);
                 expect(yield* f.sql`SELECT state FROM hook_producer_attempt`).toEqual([{ state: 'unresolved' }]);
                 expect(yield* f.feed.read(0, 100)).toEqual({ cursor: 0, events: [] });
-                // Racing one retained UUID must not grant two callers permission to execute the mutation.
                 const raced = yield* f.run(
                     Effect.all([rebuilt.begin(id(11), lifecycle), rebuilt.begin(id(11), lifecycle)], {
                         concurrency: 'unbounded',
@@ -1105,8 +1172,12 @@ const reconcileAuthoritativeStatus =
      */
     () =>
         Effect.gen(
-            /** Verify terminal facts cannot change when the synthetic authority later changes its answer. */ function* () {
-                // Reconciliation consults authority only for unresolved attempts; terminal replay cannot reclassify evidence.
+            /**
+             * Verify terminal facts cannot change when the synthetic authority later changes its answer.
+             *
+             * Reconciliation consults authority only for unresolved attempts; terminal replay cannot reclassify
+             * evidence.
+             */ function* () {
                 const f = yield* fixture(dialect);
                 for (const request of [id(10), id(11), id(12)]) yield* f.run(f.producer.begin(request, lifecycle));
                 const restarted = yield* f.build(yield* f.connect());
@@ -1151,8 +1222,11 @@ const stageImmutableBinding =
      */
     () =>
         Effect.gen(
-            /** Change live policy after begin and verify the original binding remains the published fact. */ function* () {
-                // Confirmation publishes the admitted snapshot, while live authorization remains independently revocable.
+            /**
+             * Change live policy after begin and verify the original binding remains the published fact.
+             *
+             * Confirmation publishes the admitted snapshot, while live authorization remains independently revocable.
+             */ function* () {
                 const f = yield* fixture(dialect);
                 const started = yield* f.run(f.producer.begin(id(10), lifecycle));
                 yield* Ref.set(f.override, {
@@ -1223,8 +1297,12 @@ const allowOneReadyFact =
      */
     () =>
         Effect.gen(
-            /** Compare duplicate requests, new generations and new incarnations against the feed. */ function* () {
-                // Request uniqueness is weaker than ready identity: separate requests cannot publish the same incarnation/generation twice.
+            /**
+             * Compare duplicate requests, new generations and new incarnations against the feed.
+             *
+             * Request uniqueness is weaker than ready identity: separate requests cannot publish the same
+             * incarnation/generation twice.
+             */ function* () {
                 const f = yield* fixture(dialect);
                 for (const request of [id(10), id(11)]) yield* f.run(f.producer.begin(request, ready()));
                 yield* f.run(f.producer.confirm(id(10)));
@@ -1281,10 +1359,13 @@ const rollBackStagedFeed =
      */
     () =>
         Effect.gen(
-            /** Inject a database failure at the final status write, then retry after removing it. */ function* () {
+            /**
+             * Inject a database failure at the final status write, then retry after removing it.
+             *
+             * Fail after publication staging to prove status, feed and cursor share one transaction.
+             */ function* () {
                 const f = yield* fixture(dialect);
                 yield* f.run(f.producer.begin(id(10), lifecycle));
-                // Fail after publication staging to prove status, feed and cursor share one transaction.
                 if (dialect === 'sqlite')
                     yield* f.sql`CREATE TRIGGER producer_fail BEFORE UPDATE OF state ON hook_producer_attempt WHEN NEW.state = 'committed' BEGIN SELECT RAISE(ABORT, 'synthetic producer failure'); END`;
                 else {
@@ -1334,8 +1415,11 @@ const recheckCurrentAuthority =
      */
     () =>
         Effect.gen(
-            /** Revoke authority around confirmation to prove replay never bypasses permission checks. */ function* () {
-                // Test denial both before and after a terminal commit so retained status cannot act as authorization.
+            /**
+             * Revoke authority around confirmation to prove replay never bypasses permission checks.
+             *
+             * Test denial both before and after a terminal commit so retained status cannot act as authorization.
+             */ function* () {
                 const f = yield* fixture(dialect);
                 yield* f.run(f.producer.begin(id(10), lifecycle));
                 yield* Ref.set(f.allowed, false);
@@ -1398,7 +1482,11 @@ const rejectMalformedRequests =
      */
     () =>
         Effect.gen(
-            /** Submit malformed and forged inputs and verify none become durable intent or feed facts. */ function* () {
+            /**
+             * Submit malformed and forged inputs and verify none become durable intent or feed facts.
+             *
+             * Even an owned outer SQL transaction must not swallow the journal's independent intent commit.
+             */ function* () {
                 const f = yield* fixture(dialect);
                 for (const request of ['', 'not-a-uuid']) {
                     for (const operation of [
@@ -1488,7 +1576,6 @@ const rejectMalformedRequests =
                 expect(yield* Effect.flip(f.build(f.sql, tenant, 'INVALID'))).toMatchObject({
                     reason: 'invalid',
                 });
-                // Even an owned outer SQL transaction must not swallow the journal's independent intent commit.
                 for (const operation of [
                     f.producer.begin(id(20), lifecycle),
                     f.producer.inspect(id(20)),
@@ -1541,7 +1628,11 @@ const fenceStaleReconciliation =
      */
     () =>
         Effect.gen(
-            /** Pause a reconciliation while another client commits the same retained request. */ function* () {
+            /**
+             * Pause a reconciliation while another client commits the same retained request.
+             *
+             * Both authorities have read unresolved; the stale result cannot overwrite this commit.
+             */ function* () {
                 const f = yield* fixture(dialect);
                 const second = yield* f.build(yield* f.connect());
                 for (const [request, verdict] of [
@@ -1565,7 +1656,6 @@ const fenceStaleReconciliation =
                         Effect.fork
                     );
                     yield* Deferred.await(entered);
-                    // Both authorities have read unresolved; the stale result cannot overwrite this commit.
                     yield* f.run(f.producer.confirm(request));
                     yield* Deferred.succeed(release, undefined);
                     expect(yield* Fiber.join(stale)).toMatchObject(
@@ -1586,8 +1676,11 @@ const fenceStaleReconciliation =
 for (const dialect of ['sqlite', 'postgres'] as const)
     describe(
         `producer journal prerequisite ${dialect}`,
-        /** Register the same journal invariants for both SQL dialects. */ () => {
-            // The same lifecycle evidence must survive both dialects; no in-memory journal stands in for SQL confirmation.
+        /**
+         * Register the same journal invariants for both SQL dialects.
+         *
+         * The same lifecycle evidence must survive both dialects; no in-memory journal stands in for SQL confirmation.
+         */ () => {
             it.scoped(
                 'kernel publishes exact transitions in commit order and deduplicates same-generation ready',
                 publishExactTransitions(dialect)
