@@ -151,6 +151,8 @@ export const integer = (): ValueField<typeof Schema.Int> => field('integer', Sch
  * platform rounds it: up to `precision - scale` whole digits and an optional fraction of up to `scale` digits.
  * Supply integer precision greater than scale, with nonnegative scale; option validation is not performed here.
  *
+ * Bound lexical digits without converting through Number; omitting the fractional arm forbids fractions at scale zero.
+ *
  * @since 0.0.1
  * @param options - The digit limits of the decimal value.
  * @param options.precision - The total number of significant digits, whole and fractional together.
@@ -163,7 +165,6 @@ export const decimal = (options: {
     readonly precision: number;
     readonly scale: number;
 }): ValueField<Schema.Schema<string>> => {
-    // Bound lexical digits without converting through Number; omitting the fractional arm forbids fractions at scale zero.
     const whole = options.precision - options.scale;
     const fraction = options.scale > 0 ? `(\\.\\d{1,${options.scale}})?` : '';
     return field('decimal', Schema.String.pipe(Schema.pattern(new RegExp(`^-?\\d{1,${whole}}${fraction}$`))));

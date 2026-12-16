@@ -1,13 +1,11 @@
 {
     "version": 1,
     "policy": "Ban non-JSDoc inline and block comments; monotonic ratchet allows only downward reduction until zero.",
-    "total": 15,
+    "total": 12,
     "files": {
         "apps/client/metro.config.js": 3,
         "apps/client/src/App.tsx": 1,
         "apps/client/src/bootstrap.spec.ts": 4,
-        "apps/client/src/polyfills.ts": 4,
-        "packages/schema/src/compose.ts": 2,
-        "packages/schema/src/field.ts": 1
+        "apps/client/src/polyfills.ts": 4
     }
 }

@@ -131,8 +131,11 @@ interface InvalidNameFields {
     readonly name: string;
 }
 
-// Concrete constructor annotations keep the vendor's open generic out of declarations.
-/** Construct an exact yieldable resource-collision diagnostic without exporting open vendor generics. */
+/**
+ * Construct an exact yieldable resource-collision diagnostic without exporting open vendor generics.
+ *
+ * Concrete constructor annotations keep the vendor's open generic out of declarations.
+ */
 const duplicateResourceBase: new (
     fields: DuplicateResourceFields
 ) => Cause.YieldableError & DuplicateResourceFields & { readonly _tag: 'DuplicateResource' } = Data.TaggedError(
@@ -426,6 +429,8 @@ const composeFields = (
 /**
  * Composes resources and contributions into one checked schema, independent of the order either arrives in.
  *
+ * Sorting first makes every error, and the result, independent of input order.
+ *
  * @since 0.0.1
  * @param resources - Every resource the installed modules declare.
  * @param contributions - Every field contribution the installed modules declare.
@@ -442,7 +447,6 @@ export const compose = (
     resources: ReadonlyArray<Resource>,
     contributions: ReadonlyArray<Contribution>
 ): Either.Either<Composed, ComposeError> => {
-    // Sorting first makes every error, and the result, independent of input order.
     const ordered = [...resources].sort(
         byName(
             /**
