@@ -1088,6 +1088,44 @@ const registerSchemaOwnershipCases = (): void => {
     );
 };
 
+/** Register the shared absent-metadata isolation case. */
+const registerAbsentMetadataCases = (): void => {
+    it.scoped(
+        "keeps another module's absent metadata absent when a caller writes through its own view",
+        /** Write through one module's unset label and require a second module's unset label, which starts as the same Effect None, to stay unset. */ () =>
+            Effect.gen(
+                /** Register two owners whose fields both lack labels, then forge one through the public view. */ function* () {
+                    const actions = yield* ActionHost;
+                    for (const id of ['first', 'second'])
+                        yield* actions.register({
+                            manifest: manifest(id, [], { resources: [`${id}.record`] }),
+                            actions: [],
+                            resources: [
+                                Resource.make(`${id}.record`, {
+                                    module: id,
+                                    version: 1,
+                                    plane: 'tenant',
+                                    consistency: 'record',
+                                    security: 'sensitive',
+                                    fields: { note: Field.text().pipe(Field.classify('sensitive')) },
+                                }),
+                            ],
+                        });
+                    const forged = (yield* actions.schema).resources.find(
+                        /** Select the first owner's view as the caller's write target. */ (view) =>
+                            view.resource.module === 'first'
+                    )?.fields[0]?.field.label;
+                    expect(forged).toBeDefined();
+                    Reflect.set(forged ?? {}, '_tag', 'Some');
+                    Reflect.set(forged ?? {}, 'value', 'first.forged');
+                    for (const view of (yield* actions.schema).resources)
+                        for (const field of view.fields) expect(field.field.label.pipe(Option.isNone)).toBe(true);
+                    expect(Option.none().pipe(Option.isNone)).toBe(true);
+                }
+            ).pipe(Effect.provide(host))
+    );
+};
+
 /** Register the preflight snapshot and concurrent conflict recheck case. */
 const registerSchemaConflictCases = (): void => {
     it.scoped(
@@ -1302,6 +1340,7 @@ describe(
     'module schema',
     /** Register resource/contribution ownership, conflict and scoped removal cases. */ () => {
         registerSchemaOwnershipCases();
+        registerAbsentMetadataCases();
         registerSchemaConflictCases();
         registerSchemaTracingCases();
     }
