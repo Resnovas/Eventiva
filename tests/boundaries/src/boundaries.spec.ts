@@ -373,6 +373,35 @@ describe(
                 ).toEqual(['no-restricted-syntax']);
             }
         );
+
+        it(
+            'refuses rebuilding library values through a set prototype in production sources',
+            /** Reject the removed copied-fields host snapshot and admit its public-constructor replacement in apps and packages. */ async () => {
+                const imports = "import { Option } from 'effect';\n";
+                const correction =
+                    "Do not rebuild library values by copying fields and setting a prototype. Construct them through the library's public API.";
+                for (const file of [
+                    'packages/runtime/src/snapshot-probe.ts',
+                    'packages/contracts/src/snapshot-probe.ts',
+                    'apps/server/src/snapshot-probe.ts',
+                    'apps/client/src/snapshot-probe.ts',
+                ]) {
+                    for (const call of ['Object.setPrototypeOf', 'Reflect.setPrototypeOf'])
+                        expect(
+                            await rulesInText(
+                                file,
+                                `${imports}export const snapshot = <A>(option: Option.Option<A>): Option.Option<A> => { const copy = { ...option }; ${call}(copy, Reflect.getPrototypeOf(option)); return copy; };`
+                            )
+                        ).toEqual([['no-restricted-syntax', correction]]);
+                    expect(
+                        await rulesInText(
+                            file,
+                            `${imports}export const snapshot = <A>(option: Option.Option<A>): Option.Option<A> => Option.match(option, { onNone: () => Object.freeze(Option.none<A>()), onSome: Option.some });`
+                        )
+                    ).toEqual([]);
+                }
+            }
+        );
     }
 );
 

@@ -245,13 +245,18 @@ const mismatch = (
     return Option.none();
 };
 
-/** Detach optional scalar metadata, including the shared None instance, while retaining Effect's Option protocols. */
-const snapshotOption = <A>(option: Option.Option<A>): Option.Option<A> => {
-    // A constructor round-trip reuses None; copy instance properties and retain only the library prototype instead.
-    const snapshot = { ...option };
-    Object.setPrototypeOf(snapshot, Reflect.getPrototypeOf(option));
-    return snapshot;
-};
+/**
+ * Detach optional scalar metadata through Effect's public constructors, so a caller writing into one view reaches only
+ * that view. Every Some is a fresh object per snapshot. None is one process-wide value, so it is frozen instead: Effect
+ * never writes to it (its hash is a constant), and a frozen None stops one caller rewriting every module's absent
+ * metadata.
+ */
+const snapshotOption = <A>(option: Option.Option<A>): Option.Option<A> =>
+    Option.match(option, {
+        /** Return the shared None frozen, since it is the one Option a snapshot cannot copy. */
+        onNone: () => Object.freeze(Option.none<A>()),
+        onSome: Option.some,
+    });
 
 /** Detach field metadata while preserving opaque Effect value schemas, ASTs and schema-compatible field operations. */
 const snapshotFields = (fields: Fields): Fields =>
