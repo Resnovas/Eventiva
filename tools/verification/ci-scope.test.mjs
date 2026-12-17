@@ -60,9 +60,9 @@ await test('the safety-net events always run everything and unknown changes neve
 });
 
 await test('a pull request that changes CI or the workspace manifest proves the whole pipeline', /** Nx affected cannot see workflow or catalogue changes. */ () => {
-    for (const path of ['.github/workflows/ci.yml', '.github/actions/postgres/action.yml', 'pnpm-workspace.yaml'])
+    for (const path of ['.github/workflows/ci.yml', '.github/actions/postgres/action.yml', 'pnpm-workspace.yaml', '.nx/workflows/agents.yaml'])
         assert.equal(forcesFullRun(path), true, path);
-    for (const path of ['.github/workflows/house-codeql.yml', 'nx.json', 'apps/client/src/App.tsx'])
+    for (const path of ['.github/workflows/house-codeql.yml', 'nx.json', 'apps/client/src/App.tsx', '.nx/workflowsX/agents.yaml'])
         assert.equal(forcesFullRun(path), false, path);
     assert.equal(classify('pull_request', ['docs/foundation.md', '.github/workflows/ci.yml']), 'full');
 });

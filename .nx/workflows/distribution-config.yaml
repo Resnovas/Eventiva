@@ -1,0 +1,8 @@
+# Workers for the CI static job by change size (EVE-412). Nx Cloud measures the
+# share of projects a run touches; pushes, the merge queue and pull requests
+# that change CI run everything and take the large count. Each Worker keeps
+# nx.json's measured two-task parallelism.
+distribute-on:
+    small-changeset: 1 linux-large-js
+    medium-changeset: 2 linux-large-js
+    large-changeset: 3 linux-large-js

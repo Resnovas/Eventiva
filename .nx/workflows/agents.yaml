@@ -1,0 +1,37 @@
+# Nx Cloud Workers launch template for the CI static job (EVE-412).
+#
+# The static job (.github/workflows/ci.yml) starts a Workers run with
+# distribution-config.yaml, which names this template. Workers run only the
+# distributable Nx tasks of that job: build, lint and typecheck. Every step is
+# pinned to the nrwl/nx-cloud-workflows v6.1.1 commit.
+#
+# Toolchain: Node from .nvmrc, pnpm from packageManager, both checked against
+# the repository before any task runs. The install runs package scripts, so
+# the `prepare` patch adds the Effect diagnostics to TypeScript, as it does in
+# .github/actions/setup. Only the pnpm store is cached, keyed on the lockfile:
+# pull requests use a read-only token, so they restore main's store but never
+# save one, and pnpm checks every package against the lockfile's integrity
+# hashes. node_modules is never cached.
+launch-templates:
+    linux-large-js:
+        resource-class: 'docker_linux_amd64/large'
+        image: 'ubuntu22.04-node24.14-v1'
+        init-steps:
+            - name: Checkout
+              uses: 'nrwl/nx-cloud-workflows/5655c2bc5ccb62a86fdb036daa9db961720e1bc9/workflow-steps/checkout/main.yaml'
+            - name: Install Node from .nvmrc
+              uses: 'nrwl/nx-cloud-workflows/5655c2bc5ccb62a86fdb036daa9db961720e1bc9/workflow-steps/install-node/main.yaml'
+            - name: Activate pnpm from packageManager
+              script: |
+                  package_manager=$(node -p "require('./package.json').packageManager")
+                  corepack prepare "$package_manager" --activate
+                  test "$(node --version)" = "v$(cat .nvmrc)"
+                  test "pnpm@$(pnpm --version)" = "$package_manager"
+            - name: Restore the pnpm store
+              uses: 'nrwl/nx-cloud-workflows/5655c2bc5ccb62a86fdb036daa9db961720e1bc9/workflow-steps/cache/main.yaml'
+              inputs:
+                  key: 'pnpm-lock.yaml'
+                  paths: '~/.pnpm-store'
+                  base-branch: 'main'
+            - name: Install dependencies
+              script: pnpm install --frozen-lockfile --store-dir ~/.pnpm-store

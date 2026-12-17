@@ -160,7 +160,7 @@ Run `pnpm nx test @eventiva/boundaries-tests` from the root so Nx supplies the c
     node --run verify
     ```
 
-Nx Cloud holds the remote task cache (EVE-395). Only CI writes it (Jonathan, 2026-11-29): the static and test jobs of a push to main, with the read-write token in the `nx-cloud-write` environment that smartcloud limits to the default branch. Machines set up by the [Nx Cloud guide](nx-cloud.md) and pull-request runs and the merge queue read with read-only credentials, and runs without a token stay local. Set `NX_NO_CLOUD=true` to keep a machine local. Nothing in the workspace deploys, builds through EAS or sends data to PostHog.
+Nx Cloud holds the remote task cache (EVE-395). Only CI writes it (Jonathan, 2026-11-29): the static and test jobs of a push to main, with the read-write token in the `nx-cloud-write` environment that smartcloud limits to the default branch. The static job runs its build, lint and typecheck on Nx Cloud Workers, which write with that job's token (EVE-412, Jonathan, 2026-12-14; [Workers](nx-cloud.md#ci-workers-eve-412)). Machines set up by the [Nx Cloud guide](nx-cloud.md) and pull-request runs and the merge queue read with read-only credentials, and runs without a token stay local. Set `NX_NO_CLOUD=true` to keep a machine local. Nothing in the workspace deploys, builds through EAS or sends data to PostHog.
 
 ## Example: add an action
 
