@@ -65,3 +65,9 @@ settings:
         application check: true
 required:
   expect: [house check, application check]
+
+# EVE-419: agents open Eventiva's pull requests, so smartcloud v2.2.0+ stops
+# requiring the Human review field (rule AI-21). The preset leaves this unset.
+# Accountable human is still checked, and requireDraft stays on.
+disclosure:
+  requireReview: false
