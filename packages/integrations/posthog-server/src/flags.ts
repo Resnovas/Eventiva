@@ -72,6 +72,7 @@ export interface PostHogOptions {
 export const telemetryFlagKeys: Readonly<Record<string, string>> = {
     'telemetry.export.enabled': 'eventiva-telemetry-export-enabled',
     'telemetry.correlation.pseudonymous.enabled': 'eventiva-telemetry-correlation-pseudonymous-enabled',
+    'telemetry.export.tool-call-attributes': 'eventiva-telemetry-export-tool-call-attributes',
 };
 
 /**

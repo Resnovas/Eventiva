@@ -26,6 +26,7 @@ import { define } from '@eventiva/contracts/action';
 import { AgentOutputLog, AgentOutputFailure, type OutputEvent } from '@eventiva/contracts/agent-output';
 import { CallerIdentity } from '@eventiva/contracts/caller';
 import { FlagsSafeDefaults } from '@eventiva/contracts/flags';
+import { type TelemetryRecord, TelemetrySink } from '@eventiva/contracts/observability';
 import {
     Conflict,
     JsonValue,
@@ -34,11 +35,13 @@ import {
     Storage,
     StorageFailure,
 } from '@eventiva/contracts/storage';
+import { GenAiAttributes, ToolCallAttributes, toolCallSpan } from '@eventiva/contracts/telemetry';
 import { router } from '@eventiva/integrations.sql/router';
 import { implement } from '@eventiva/runtime/action';
 import { ActionHost, ActionHostLive } from '@eventiva/runtime/host';
 import { IdentityResolver } from '@eventiva/runtime/invocation';
 import { makeTestOnlyHarness, testOnlyDigest } from '@eventiva/runtime/testing';
+import { TelemetryControl, telemetryLayer } from '@eventiva/runtime/telemetry';
 import { Clock, Context, Deferred, Effect, Either, Layer, Ref, Schema } from 'effect';
 import {
     AgentRunAccess,
@@ -47,6 +50,7 @@ import {
     AgentRunModel,
     agentRuns,
     registerAgentRuns,
+    toolCallTelemetryPolicy,
 } from '../src/agent-run.ts';
 import {
     ClusterActionDenied,
@@ -799,6 +803,180 @@ const pendingWithoutModel = () =>
         }
     );
 
+const inputCanary = 'canary-input-alice@example.test';
+const outputCanary = 'canary-output-4111111111111111';
+
+/** Build a real ActionHost whose read-only fixture.echo returns its input with an output canary appended. */
+const echoAction = Effect.gen(
+    /** Register fixture.echo so a payload-copying exporter would expose both canaries. */ function* () {
+        const audit = yield* makeTestOnlyHarness(caller);
+        const host = Context.get(
+            yield* Layer.build(ActionHostLive.pipe(Layer.provide(audit.TestOnly), Layer.provide(FlagsSafeDefaults))),
+            ActionHost
+        );
+        const action = define('fixture.echo', {
+            version: 1,
+            description: 'Echo a payload that analytics must never export.',
+            input: Schema.String,
+            output: Schema.String,
+            permission: 'fixture.echo',
+            sideEffect: 'read',
+            offline: 'online-only',
+        });
+        yield* host.register({
+            manifest: {
+                format: 1,
+                id: 'fixture',
+                version: '1.0.0',
+                description: 'Analytics fixture.',
+                actions: [action.name],
+                flags: [],
+            },
+            actions: [
+                implement(
+                    action,
+                    /** Return both canaries so a payload-copying exporter would be observable. */ (value) =>
+                        Effect.succeed(`${value}|${outputCanary}`)
+                ),
+            ],
+        });
+        return { host, action };
+    }
+);
+
+/**
+ * Run one single-tool definition through a fixture's handle to its terminal public snapshot.
+ *
+ * @param runs - The fixture's public run handle.
+ * @param runId - A distinct run identifier.
+ * @param name - The submitted action name, which may be unregistered or non-canonical.
+ * @returns The final public snapshot.
+ */
+const runTool = (runs: Effect.Effect.Success<ReturnType<typeof fixture>>['runs'], runId: string, name: string) =>
+    Effect.gen(
+        /** Start the run and wait for a final state rather than scheduler ordering. */ function* () {
+            const tool: AgentRunInput = {
+                ...input,
+                runId,
+                steps: [
+                    {
+                        _tag: 'Action',
+                        action: name,
+                        entityKey: 'resource:analytics',
+                        input: { _tag: 'Literal', value: inputCanary },
+                    },
+                ],
+            };
+            yield* runs.start(tool);
+            return yield* runs.status(tool).pipe(
+                Effect.delay('10 millis'),
+                Effect.repeat({
+                    /** Wait for a final public result. */
+                    until: (snapshot) => snapshot.state !== 'pending',
+                }),
+                Effect.timeout('10 seconds')
+            );
+        }
+    );
+
+/**
+ * Assert the exported tool-call spans carry exactly the allow-listed metadata and nothing identifying.
+ *
+ * @param records - Every record the minimizing telemetry layer exported.
+ */
+const expectMetadataOnly = (records: ReadonlyArray<TelemetryRecord>) =>
+    Effect.gen(
+        /** Decode each span strictly, compare its dimensions, then search the whole stream for forbidden values. */ function* () {
+            const calls = records.filter(
+                /** Select only the tool-call analytics signal. */ (record) => record.code === toolCallSpan
+            );
+            expect(calls).toHaveLength(4);
+            for (const call of calls) {
+                expect(call.signal).toBe('span');
+                expect(call.text).toBe('Agent tool call completed.');
+                expect(call.durationMs).toBeGreaterThanOrEqual(0);
+                yield* Schema.decodeUnknown(ToolCallAttributes)(call.attributes, { onExcessProperty: 'error' });
+            }
+            const metadata = { 'gen_ai.operation.name': 'execute_tool', 'gen_ai.tool.type': 'function' };
+            expect(
+                calls
+                    .filter(/** Keep the succeeded call. */ (call) => call.outcome === 'succeeded')
+                    .map(/** Compare only the exported dimensions. */ (call) => call.attributes)
+            ).toEqual([{ ...metadata, 'gen_ai.tool.name': 'fixture.echo' }]);
+            expect(
+                calls
+                    .filter(/** Keep the denied calls. */ (call) => call.outcome === 'failed')
+                    .map(/** Compare only the exported dimensions. */ (call) => call.attributes)
+            ).toEqual([
+                { ...metadata, 'error.type': 'denied' },
+                { ...metadata, 'error.type': 'denied' },
+                { ...metadata, 'gen_ai.tool.name': 'fixture.echo', 'error.type': '_OTHER' },
+            ]);
+            const exported = JSON.stringify(records);
+            for (const forbidden of [
+                'canary',
+                'alice@example.test',
+                '4111111111111111',
+                'private.unapproved',
+                'Fixture.Echo',
+                'invocation-denied',
+                '019b0000-0000-7000-8000-00000000200',
+                caller.subject,
+                caller.session,
+                String(caller.tenant),
+                'resource:analytics',
+            ])
+                expect(exported).not.toContain(forbidden);
+        }
+    );
+
+/**
+ * Run real ActionHost dispatch under the central minimizing telemetry layer and inspect every exported record. The
+ * business result still carries the full payload; only analytics is minimized. `Fixture.Echo` is export-approved on
+ * purpose so that only the source gate can keep a non-canonical name off the span. The fourth run has no host, so its
+ * executor fails with a reason outside the closed table and exports only the `_OTHER` fallback.
+ */
+const toolCallAnalytics = () => {
+    const records: Array<TelemetryRecord> = [];
+    const sink = Layer.succeed(TelemetrySink, {
+        /** Capture each minimized record exactly as an exporter receives it. */
+        write: (record) =>
+            Effect.sync(
+                /** Retain the record for whole-stream assertions. */ () => {
+                    records.push(record);
+                }
+            ),
+        flush: Effect.void,
+    });
+    const approved = toolCallTelemetryPolicy(['fixture.echo']);
+    const policy = {
+        ...approved,
+        attributes: { ...approved.attributes, [GenAiAttributes.toolName]: ['fixture.echo', 'Fixture.Echo'] },
+    };
+    return Effect.gen(
+        /** Drive one succeeded and three failed tool calls, then assert the complete exported stream. */ function* () {
+            const { host, action } = yield* echoAction;
+            const h = yield* fixture({ host });
+            expect(yield* runTool(h.runs, '019b0000-0000-7000-8000-000000002001', action.name)).toEqual({
+                state: 'succeeded',
+                output: `${inputCanary}|${outputCanary}`,
+            });
+            expect(yield* runTool(h.runs, '019b0000-0000-7000-8000-000000002002', 'private.unapproved')).toEqual({
+                state: 'failed',
+            });
+            expect(yield* runTool(h.runs, '019b0000-0000-7000-8000-000000002003', 'Fixture.Echo')).toEqual({
+                state: 'failed',
+            });
+            const bare = yield* fixture();
+            expect(yield* runTool(bare.runs, '019b0000-0000-7000-8000-000000002004', action.name)).toEqual({
+                state: 'failed',
+            });
+            yield* (yield* TelemetryControl).flush;
+            yield* expectMetadataOnly(records);
+        }
+    ).pipe(Effect.provide(telemetryLayer(policy).pipe(Layer.provide(sink))));
+};
+
 describe(
     'AgentRun internal handle',
     /** Exercise the reusable Workflow source without claiming process recovery. */ function agentRunContract() {
@@ -844,6 +1022,11 @@ describe(
             'returns pending without awaiting a model and denies the next effect after live revocation',
             pendingWithoutModel,
             15000
+        );
+        it.scopedLive(
+            'exports agent tool calls as allow-listed metadata only, never payloads, denial text or unapproved names',
+            toolCallAnalytics,
+            20000
         );
         it(
             'rejects invalid step data, non-JSON values and unimplemented module-bound definitions',

@@ -25,7 +25,8 @@ import {
     TelemetryExportPolicy,
     TelemetryExportProvider,
 } from '@eventiva/contracts/telemetry-export';
-import { governedTelemetrySinkLayer } from '@eventiva/runtime/telemetry-export';
+import { GenAiAttributes, toolCallSpan } from '@eventiva/contracts/telemetry';
+import { governedTelemetrySinkLayer, toolCallAttributesExportFlag } from '@eventiva/runtime/telemetry-export';
 import { telemetryLayer, TelemetryControl } from '@eventiva/runtime/telemetry';
 import { Config, Context, Deferred, Effect, Exit, Fiber, Layer, Schema, Scope } from 'effect';
 
@@ -564,6 +565,72 @@ const preserveAdmittedScope = (adapter: 'control' | 'authority' | 'provider', op
         }
     );
 
+/**
+ * Write three tool-call spans and one ordinary span through the governed sink and return what the provider received.
+ *
+ * @param forward - Whether the tool-call forwarding flag is on; the export flag stays on.
+ * @returns The attributes of each delivered record, in write order.
+ */
+const deliveredToolCallAttributes = (forward: boolean) =>
+    Effect.gen(
+        /** Only the first record carries a strictly valid tool-call attribute set. */ function* () {
+            const metadata = {
+                [GenAiAttributes.operationName]: 'execute_tool',
+                [GenAiAttributes.toolType]: 'function',
+                [GenAiAttributes.toolName]: 'fixture.echo',
+                [GenAiAttributes.errorType]: 'stale',
+            };
+            const span: TelemetryRecord = { ...record, signal: 'span', code: toolCallSpan, attributes: metadata };
+            const records: Array<TelemetryRecord> = [];
+            yield* Effect.gen(
+                /** Deliver each record through the real projection. */ function* () {
+                    const sink = yield* TelemetrySink;
+                    yield* sink.write(span);
+                    yield* sink.write({ ...span, attributes: { ...metadata, secret: 'private-canary' } });
+                    yield* sink.write({ ...span, signal: 'log' });
+                    yield* sink.write({ ...record, signal: 'span', attributes: metadata });
+                }
+            ).pipe(
+                Effect.provide(
+                    governedTelemetrySinkLayer(binding, {
+                        messages: { ...policy.messages, [toolCallSpan]: 'Tool call.' },
+                    }).pipe(
+                        Layer.provide(provider(records)),
+                        Layer.provide(allow),
+                        Layer.provide(
+                            Layer.succeed(Flags, {
+                                /**
+                                 * Keep export admitted and switch only the forwarding flag.
+                                 *
+                                 * @param flag - The flag the sink evaluates.
+                                 * @returns Its safe-default evaluation with the scenario's value.
+                                 */
+                                evaluate: (flag) =>
+                                    Effect.succeed({
+                                        ...safeDefault(flag),
+                                        value: forward || flag.key !== toolCallAttributesExportFlag.key,
+                                    }),
+                            })
+                        )
+                    )
+                )
+            );
+            expect(JSON.stringify(records)).not.toContain('private-canary');
+            return {
+                metadata,
+                attributes: records.map(
+                    /**
+                     * Compare only attributes.
+                     *
+                     * @param value - One delivered record.
+                     * @returns Its attributes.
+                     */
+                    (value) => value.attributes
+                ),
+            };
+        }
+    );
+
 describe(
     'governed telemetry export',
     /** Register vendor-independent export authorization and privacy regressions. */ () => {
@@ -650,6 +717,24 @@ describe(
                             );
                             expect(records).toEqual([]);
                         }
+                    }
+                )
+        );
+
+        it.effect(
+            "forwards a tool-call span's strictly valid GenAI attributes only while the forwarding flag is on",
+            /**
+             * Compare the provider boundary with the forwarding flag on and off.
+             *
+             * @returns The scenario that checks each delivered attribute set.
+             */
+            () =>
+                Effect.gen(
+                    /** The flag-off run is the control that the same records otherwise leave bare. */ function* () {
+                        const on = yield* deliveredToolCallAttributes(true);
+                        expect(on.attributes).toEqual([on.metadata, {}, {}, {}]);
+                        expect((yield* deliveredToolCallAttributes(false)).attributes).toEqual([{}, {}, {}, {}]);
+                        expect(toolCallAttributesExportFlag.safeDefault).toBe(true);
                     }
                 )
         );
