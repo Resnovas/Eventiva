@@ -1019,7 +1019,11 @@ const refusesInvoke = (f: ClientFixture) =>
 /** The committed result the durable executor stored for the first invocation. */
 const CommittedResult = Schema.parseJson(
     Schema.Struct({
-        output: Schema.Struct({ total: Schema.Int }),
+        output: Schema.Struct({
+            format: Schema.Literal(1),
+            output: Schema.Struct({ total: Schema.Int }),
+            resources: Schema.Array(Schema.Unknown),
+        }),
         receipt: Schema.Struct({ id: Schema.String }),
     })
 );
@@ -1036,7 +1040,10 @@ const canonicalReplay = (f: ClientFixture) =>
             }>`SELECT result FROM action_commit WHERE result IS NOT NULL`;
             expect(committed).toHaveLength(1);
             const original = yield* Schema.decodeUnknown(CommittedResult)(committed[0]?.result);
-            expect(original).toEqual({ output: { total: 33 }, receipt: { id: first.receiptId } });
+            expect(original).toEqual({
+                output: { format: 1, output: { total: 33 }, resources: [] },
+                receipt: { id: first.receiptId },
+            });
             const replay = yield* f.invoke(write, input);
             expect(replay.output).toEqual({ total: 33 });
             // A fresh wire invocation records reauthorization; it does not replace the original commit receipt.

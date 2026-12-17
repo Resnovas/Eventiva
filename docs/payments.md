@@ -144,9 +144,9 @@ action policy and flag inside the transaction and after SQL CAS contention.
 Resources independently checks current resource access. Canonical Caller mismatch
 refuses rather than redirecting the captured tenant provider. This is a bounded
 module adaptation of the protected execution seam, **not a global host fix**.
-The common successful replay path still skips handler execution/Resource rereads;
-it retains current host identity/action/flag admission semantics. Do not claim
-that this slice adds Resource-policy revalidation to all shared replays.
+The common successful replay path still skips handler execution. Since EVE-300
+the shared host repeats every Resource authorization the original handler passed
+before releasing a replay, alongside its identity/action/flag admission.
 
 Focused public-host tests use real SQLite and PostgreSQL, synthetic paired
 organisations and the shared Storage owner. They cover exact money, persisted

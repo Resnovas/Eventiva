@@ -161,7 +161,7 @@ docker run --detach --rm --name eventiva-storage-test \
     --tmpfs /var/lib/postgresql/data:rw,size=256m \
     --env POSTGRES_DB=eventiva_test --env POSTGRES_PASSWORD \
     --env 'POSTGRES_INITDB_ARGS=--auth-local=scram-sha-256 --auth-host=scram-sha-256' \
-    docker.io/library/postgres:17.12-alpine3.24@sha256:a77aa70e641402a21411b92b721c58d10f23b50ae5fdd2333efd22d166e1e5f7
+    public.ecr.aws/docker/library/postgres:17.12-alpine3.24@sha256:a77aa70e641402a21411b92b721c58d10f23b50ae5fdd2333efd22d166e1e5f7
 export PGPASSWORD="$POSTGRES_PASSWORD"
 for _ in {1..30}; do
     if docker exec --env PGPASSWORD eventiva-storage-test \
@@ -214,6 +214,6 @@ an independently scoped own-role session and checks that both its backend and
 database disappear. Process fixtures retain their existing scenario output,
 parsers and timeouts; this changes only PostgreSQL test cleanup.
 
-The package suite feeds Nx verify and CI's `test (storage)` job; the required `application check` aggregates every CI job. Root `check` never loads drivers or connects to a database. No provider infrastructure, telemetry ingestion, EAS or paid service is enabled; Nx Cloud holds only the task cache.
+The package suite feeds Nx verify and CI's `test (storage)` job; the required `application check` aggregates every CI job. The database targets are cacheable (Jonathan, 2026-12-15, EVE-412): each hashes the migrations and `.github/actions/postgres/action.yml`, which pins the PostgreSQL image by digest and holds the fixture's setup SQL, so a cached pass replays only while the database is prepared identically. Only pushes to `main` write those results, pull requests and the merge queue replay them while their hash is unchanged, and `--skip-nx-cache` forces a fresh run locally. Root `check` never loads drivers or connects to a database. No provider infrastructure, telemetry ingestion, EAS or paid service is enabled; Nx Cloud holds only the task cache.
 
 Common failures: a refused migration checksum means stop and investigate deployed history; do not edit its ledger. A stale/illegal/expired command is a user-visible conflict, not grounds for an unconditional write. Audit failure is fail-closed, not permission to drop evidence. A missing native prebuild is a platform blocker, not permission to relax pnpm policy. A missing local database fails conformance rather than skipping PostgreSQL.

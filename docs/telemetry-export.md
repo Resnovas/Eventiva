@@ -72,6 +72,7 @@ contain dots, so the server integration maps them to these vendor aliases:
 | --- | --- | --- |
 | `telemetry.export.enabled` | `eventiva-telemetry-export-enabled` / 367969 | Server-only, 100% where `eventiva_environment` exactly matches development or staging |
 | `telemetry.correlation.pseudonymous.enabled` | `eventiva-telemetry-correlation-pseudonymous-enabled` / 367970 | Same condition |
+| `telemetry.export.tool-call-attributes` | `eventiva-telemetry-export-tool-call-attributes` / not created | Defaults on, so tool-call attributes follow `telemetry.export.enabled`; create the flag set to false to stop only that forwarding |
 
 The composition supplies the environment attribute from host configuration.
 Missing/production environments do not match. A remote true cannot override the
@@ -384,7 +385,7 @@ Build one pipeline per trusted tenant/security scope. Never attach one tenant bi
 
 The existing `Flags` service evaluates `telemetry.export.enabled` before every release and flush. Its safe default is `false`. The flag grants no authority and does not replace the existing local telemetry opt-out. Local diagnostics, mandatory audit and app composition are unchanged. This increment does not create a remote flag, configure credentials, provision a project or enable a service.
 
-The governed sink decodes input against the existing `TelemetryRecord`, requires a static registered catalog code, substitutes reviewed catalog text and drops every input attribute. `TelemetryExportPolicy.messages` has the same code/text schemas and 128-entry bound as the existing local catalog. It must contain reviewed source constants, never user or remote text. Authorize when the worker delivers each record, not when it queues it. Revocation rejects queued work and rejects flush; a flush cannot release an old protected payload. An already authorized in-flight network request cannot be recalled after its bytes have left the process.
+The governed sink decodes input against the existing `TelemetryRecord`, requires a static registered catalog code, substitutes reviewed catalog text and drops every input attribute. The one exception is an agent tool-call span (`gen_ai.execute_tool`): while `telemetry.export.tool-call-attributes` is on, its four allow-listed GenAI attributes pass if they decode strictly as `ToolCallAttributes` ([agent tool-call analytics](agent-tool-call-analytics.md)). `TelemetryExportPolicy.messages` has the same code/text schemas and 128-entry bound as the existing local catalog. It must contain reviewed source constants, never user or remote text. Authorize when the worker delivers each record, not when it queues it. Revocation rejects queued work and rejects flush; a flush cannot release an old protected payload. An already authorized in-flight network request cannot be recalled after its bytes have left the process.
 
 ## Select providers without changing instrumentation
 

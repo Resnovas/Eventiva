@@ -6,7 +6,7 @@
     "implicitDependencies": ["@eventiva/resource-tests"],
     "targets": {
         "test": {
-            "cache": false,
+            "cache": true,
             "dependsOn": ["migration-proof"],
             "inputs": [
                 "...",
@@ -19,7 +19,7 @@
         },
         "migration-proof": {
             "executor": "nx:run-commands",
-            "cache": false,
+            "cache": true,
             "inputs": [
                 "default",
                 "^default",

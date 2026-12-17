@@ -26,7 +26,8 @@ import {
     type TelemetryExportBinding,
 } from '@eventiva/contracts/telemetry-export';
 import { otlpConfig, otlpTelemetryLayer, type OtlpOptions } from '@eventiva/integrations.telemetry.server/otlp';
-import { governedTelemetrySinkLayer } from '@eventiva/runtime/telemetry-export';
+import { GenAiAttributes, toolCallSpan } from '@eventiva/contracts/telemetry';
+import { governedTelemetrySinkLayer, toolCallAttributesExportFlag } from '@eventiva/runtime/telemetry-export';
 import { telemetryLayer } from '@eventiva/runtime/telemetry';
 import { Cause, Config, ConfigProvider, Effect, Exit, Fiber, Layer, Redacted, Schema, Scope, TestClock } from 'effect';
 import { vi } from 'vitest';
@@ -439,6 +440,146 @@ const rejectUnsafeConfiguration = () =>
         }
     );
 
+/** The OTLP span attributes on the wire, decoded loosely enough to see anything an exporter might add. */
+const AttributeWire = Schema.parseJson(
+    Schema.Struct({
+        resourceSpans: Schema.Array(
+            Schema.Struct({
+                scopeSpans: Schema.Array(
+                    Schema.Struct({
+                        spans: Schema.Array(
+                            Schema.Struct({
+                                name: Schema.String,
+                                attributes: Schema.Array(
+                                    Schema.Struct({
+                                        key: Schema.String,
+                                        value: Schema.Struct({ stringValue: Schema.String }),
+                                    })
+                                ),
+                            })
+                        ),
+                    })
+                ),
+            })
+        ),
+    })
+);
+
+const toolCall: TelemetryRecord = {
+    ...record,
+    code: toolCallSpan,
+    attributes: {
+        [GenAiAttributes.operationName]: 'execute_tool',
+        [GenAiAttributes.toolType]: 'function',
+        [GenAiAttributes.toolName]: 'fixture.echo',
+        [GenAiAttributes.errorType]: 'denied',
+    },
+};
+
+/**
+ * Write tool-call and ordinary spans through the governed sink into the real OTLP encoder, then directly to the
+ * provider, and return each request's span attributes in order.
+ *
+ * @param forward - Whether the tool-call forwarding flag is on; every other flag is on.
+ * @returns The span name and wire attributes of every collector request.
+ */
+const forwardedAttributes = (forward: boolean) =>
+    Effect.gen(
+        /** Records are asymmetric so a sink that forwards the wrong set, or every set, is visible. */ function* () {
+            const http = transport();
+            const flags = Layer.succeed(Flags, {
+                /**
+                 * Turn only the tool-call forwarding flag off when asked; export stays admitted.
+                 *
+                 * @param flag - The flag the sink evaluates.
+                 * @returns Its safe-default evaluation with the scenario's value.
+                 */
+                evaluate: (flag) =>
+                    Effect.succeed({
+                        ...safeDefault(flag),
+                        value: forward || flag.key !== toolCallAttributesExportFlag.key,
+                    }),
+            });
+            const exporter = otlpTelemetryLayer(binding, Config.succeed(settings)).pipe(Layer.provide(http.layer));
+            yield* Effect.gen(
+                /** Three governed writes, then two provider writes that skip the governed projection. */ function* () {
+                    const sink = yield* TelemetrySink;
+                    yield* sink.write(toolCall);
+                    yield* sink.write({ ...toolCall, attributes: { ...toolCall.attributes, secret: 'PRIVATE' } });
+                    yield* sink.write({ ...record, attributes: { [GenAiAttributes.toolName]: 'fixture.echo' } });
+                    const provider = yield* TelemetryExportProvider;
+                    yield* provider.write(binding, toolCall);
+                    yield* provider.write(binding, {
+                        ...toolCall,
+                        attributes: { ...toolCall.attributes, [GenAiAttributes.toolName]: 'Fixture.Echo' },
+                    });
+                }
+            ).pipe(
+                Effect.provide(
+                    Layer.merge(
+                        governedTelemetrySinkLayer(binding, {
+                            messages: { [toolCallSpan]: 'Tool.', ...catalog.messages },
+                        }).pipe(Layer.provide(exporter), Layer.provide(flags), Layer.provide(allow)),
+                        exporter
+                    )
+                )
+            );
+            return yield* Effect.forEach(
+                http.requests,
+                /**
+                 * Decode one collector request down to its single span's name and attributes.
+                 *
+                 * @param request - One recorded collector request.
+                 * @returns The span name and its wire attributes.
+                 */
+                (request) =>
+                    Schema.decode(AttributeWire)(request.body).pipe(
+                        Effect.map(
+                            /**
+                             * Keep only what the assertion compares.
+                             *
+                             * @param wire - The decoded collector envelope.
+                             * @returns The single span's name and attributes.
+                             */
+                            (wire) => {
+                                const span = present(wire.resourceSpans[0]?.scopeSpans[0]?.spans[0], 'span');
+                                return { name: span.name, attributes: span.attributes };
+                            }
+                        )
+                    )
+            );
+        }
+    );
+
+/**
+ * Prove only a strictly valid tool-call attribute set reaches the collector, and only while its flag is on.
+ *
+ * @returns The scenario that compares the wire attributes with the flag on and off.
+ */
+const forwardsToolCallAttributesOnlyWhenFlagged = () =>
+    Effect.gen(
+        /** The flag-off run is the control that the same records otherwise leave bare. */ function* () {
+            const encoded = [
+                { key: 'gen_ai.operation.name', value: { stringValue: 'execute_tool' } },
+                { key: 'gen_ai.tool.type', value: { stringValue: 'function' } },
+                { key: 'gen_ai.tool.name', value: { stringValue: 'fixture.echo' } },
+                { key: 'error.type', value: { stringValue: 'denied' } },
+            ];
+            expect(yield* forwardedAttributes(true)).toEqual([
+                { name: toolCallSpan, attributes: encoded },
+                { name: toolCallSpan, attributes: [] },
+                { name: 'sample.completed', attributes: [] },
+                { name: toolCallSpan, attributes: encoded },
+                { name: toolCallSpan, attributes: [] },
+            ]);
+            expect((yield* forwardedAttributes(false)).slice(0, 3)).toEqual([
+                { name: toolCallSpan, attributes: [] },
+                { name: toolCallSpan, attributes: [] },
+                { name: 'sample.completed', attributes: [] },
+            ]);
+        }
+    );
+
 describe(
     'optional OTLP span export',
     /** Exercise wire compatibility, safe defaults and the existing release gates. */ () => {
@@ -618,6 +759,16 @@ describe(
                         expect(http.fetch).toHaveBeenCalledTimes(2);
                     }
                 )
+        );
+    }
+);
+
+describe(
+    'OTLP tool-call metadata export',
+    /** Wire-level check of the one attribute set governed export may forward. */ () => {
+        it.effect(
+            'forwards only strictly valid tool-call GenAI attributes, and only while their export flag is on',
+            forwardsToolCallAttributesOnlyWhenFlagged
         );
     }
 );
