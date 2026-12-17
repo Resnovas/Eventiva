@@ -41,9 +41,10 @@ const CODE_DIRECTORIES = new Set([
 const MACHINE_READ_DOCS = new Set(['docs/verification/registry.md']);
 
 /**
- * Changes that must run everything even on a pull request: the CI definition itself, which Nx
- * affected cannot see, and the workspace manifest, whose catalogue and overrides reach every
- * project without changing their own manifests.
+ * Changes that must run everything even on a pull request: the CI definition itself and the Nx
+ * Cloud Workers configuration under `.nx/workflows/`, which Nx affected cannot see, and the
+ * workspace manifest, whose catalogue and overrides reach every project without changing their own
+ * manifests.
  *
  * @since 0.0.1
  * @param {string} path - A repository-relative path from `git diff --name-only`.
@@ -52,7 +53,10 @@ const MACHINE_READ_DOCS = new Set(['docs/verification/registry.md']);
  * forcesFullRun('.github/workflows/ci.yml'); // true
  */
 export const forcesFullRun = (path) =>
-    path === '.github/workflows/ci.yml' || path.startsWith('.github/actions/') || path === 'pnpm-workspace.yaml';
+    path === '.github/workflows/ci.yml' ||
+    path.startsWith('.github/actions/') ||
+    path.startsWith('.nx/workflows/') ||
+    path === 'pnpm-workspace.yaml';
 
 /**
  * Whether one changed path cannot affect any CI job other than the always-run checks.

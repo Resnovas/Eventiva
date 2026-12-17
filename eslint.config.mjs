@@ -32,6 +32,7 @@ import { escalateWarnings, powerOfTen } from './tools/lint/eventiva/power-of-ten
 import {
     baseSyntaxRestrictions,
     noPositionalUnionMemberIndexRestriction,
+    noPrototypeRebuildRestriction,
     reactLifecycleMessage,
     reactLifecycleRestriction,
     zodRestriction,
@@ -354,12 +355,17 @@ export default escalateWarnings([
         },
     },
     {
+        files: ['apps/**/src/**/*.{ts,tsx,mts,js,jsx,mjs}', 'packages/**/src/**/*.{tsx,mts,js,jsx,mjs}'],
+        rules: { 'no-restricted-syntax': ['error', ...baseSyntaxRestrictions, noPrototypeRebuildRestriction] },
+    },
+    {
         files: ['packages/**/src/**/*.ts'],
         rules: {
             'no-restricted-syntax': [
                 'error',
                 ...baseSyntaxRestrictions,
                 { selector: 'ExportAllDeclaration', message: 'No barrels: export each name explicitly.' },
+                noPrototypeRebuildRestriction,
             ],
         },
     },
@@ -371,6 +377,7 @@ export default escalateWarnings([
                 ...baseSyntaxRestrictions,
                 { selector: 'ExportAllDeclaration', message: 'No barrels: export each name explicitly.' },
                 noPositionalUnionMemberIndexRestriction,
+                noPrototypeRebuildRestriction,
             ],
         },
     },

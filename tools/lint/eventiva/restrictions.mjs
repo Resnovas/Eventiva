@@ -57,6 +57,20 @@ export const noPositionalUnionMemberIndexRestriction = {
     message:
         'Do not index Schema.Union.members by numeric position. Extract named schema constants and reference them directly in both unions.',
 };
+/**
+ * Restricted-syntax entry banning `Object.setPrototypeOf` and `Reflect.setPrototypeOf` in production sources, where
+ * it was used to rebuild a library value from copied private fields.
+ *
+ * @since 0.0.1
+ * @example
+ * ['error', ...baseSyntaxRestrictions, noPrototypeRebuildRestriction];
+ */
+export const noPrototypeRebuildRestriction = {
+    selector:
+        'CallExpression > MemberExpression.callee[object.name=/^(Object|Reflect)$/][property.name="setPrototypeOf"]',
+    message:
+        "Do not rebuild library values by copying fields and setting a prototype. Construct them through the library's public API.",
+};
 const powerOfTenSyntaxRestrictions = [
     {
         selector: 'DoWhileStatement',
