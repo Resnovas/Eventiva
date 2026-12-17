@@ -17,7 +17,7 @@
 import type { ActionSpec, ApprovalPolicy } from '@eventiva/contracts/action';
 import { Authorizer, Caller, type CallerIdentity } from '@eventiva/contracts/caller';
 import { type ActionFailed, type PlatformError } from '@eventiva/contracts/errors';
-import { CurrentRunFence, JsonDocumentText, type JsonValue } from '@eventiva/contracts/storage';
+import { CurrentRunFence, JsonDocument, JsonDocumentText, type JsonValue } from '@eventiva/contracts/storage';
 import { Cause, Clock, Effect, Either, Exit, Option, Random, Schema } from 'effect';
 import type { ActionBinding } from './action.ts';
 import {
@@ -38,8 +38,16 @@ import {
     type ApprovalTarget,
     canonicalJson,
 } from './invocation.ts';
+import { recheckResourceAccess, recordResourceAccess, ResourceAccess } from './resource.ts';
 
 export type InvocationError = PlatformError | InvocationDenied | AuditUnavailable;
+
+/** What a mutation stores for replay: its output and the Resource authorizations its handler passed. */
+const ReplayRecord = Schema.Struct({
+    format: Schema.Literal(1),
+    output: JsonDocument,
+    resources: Schema.Array(ResourceAccess),
+});
 
 /** Captured action binding whose availability must remain valid across live rechecks and transaction waits. */
 export interface Executable extends ActionBinding {
@@ -408,7 +416,7 @@ const sameIdentity = (current: CallerIdentity, admitted: CallerIdentity) =>
  * @param invocation - The admitted invocation.
  * @param admitted - Its admission state; proof becomes required if either check requires it.
  * @param phase - The transaction boundary being checked.
- * @returns Success when identity, availability, grants, target policy and audit readiness still hold.
+ * @returns The refreshed caller, once identity, availability, grants, target policy and audit readiness still hold.
  */
 const revalidate = (invocation: Invocation, admitted: Admitted, phase: 'admission' | 'commit') =>
     Effect.gen(
@@ -444,6 +452,7 @@ const revalidate = (invocation: Invocation, admitted: Admitted, phase: 'admissio
             });
             admitted.proofRequired = required || admitted.proofRequired;
             yield* services.audit.ready(action);
+            return currentCaller;
         }
     );
 
@@ -524,15 +533,16 @@ const mutationBody = (invocation: Invocation, admitted: Admitted) =>
         /**
          * Produce mutation output and success evidence inside the integrity adapter's atomic transaction.
          *
-         * Revalidate inside the transaction callback because waiting for its lock can expire earlier authority.
-         * Handler waits can outlive approval, grants or deadlines; denial here rolls back the paired transaction.
+         * Revalidate at admission inside the transaction callback, because waiting for its lock can expire earlier
+         * authority. Revalidate again at commit, because handler waits can outlive approval, grants or deadlines; a denial
+         * at commit rolls back the paired transaction.
          */ function* () {
             yield* revalidate(invocation, admitted, 'admission');
-            const output = yield* admitted.run;
+            const { value: output, accesses } = yield* recordResourceAccess(admitted.run);
             yield* revalidate(invocation, admitted, 'commit');
             yield* consumeProof(invocation, admitted);
             return {
-                output,
+                output: { format: 1, output, resources: accesses } satisfies typeof ReplayRecord.Type,
                 receipt: receiptFor(invocation, Exit.succeed(output), yield* Clock.currentTimeMillis),
             };
         }
@@ -568,9 +578,23 @@ const executeMutation = (invocation: Invocation, admitted: Admitted) =>
                 },
                 mutationBody(invocation, admitted)
             );
-            if (saved.replayed) yield* revalidate(invocation, admitted, 'admission');
+            const record = yield* Schema.decodeUnknown(ReplayRecord)(saved.output).pipe(
+                Effect.mapError(
+                    /** A stored result without its Resource evidence cannot prove a replay is still allowed. */ () =>
+                        new InvocationDenied({ action, reason: 'replay-record-invalid' })
+                )
+            );
+            if (saved.replayed) {
+                const current = yield* revalidate(invocation, admitted, 'admission');
+                yield* recheckResourceAccess(current, record.resources).pipe(
+                    Effect.mapError(
+                        /** Keep provider policy detail out of the public denial. */ () =>
+                            new InvocationDenied({ action, reason: 'resource-denied' })
+                    )
+                );
+            }
             invocation.committed = saved;
-            return yield* canonicalJson(saved.output).pipe(
+            return yield* canonicalJson(record.output).pipe(
                 Effect.flatMap(Schema.decode(JsonDocumentText)),
                 Effect.orDie
             );

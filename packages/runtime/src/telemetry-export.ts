@@ -23,6 +23,7 @@ import {
     TelemetryExportProvider,
     type TelemetryExportOperation,
 } from '@eventiva/contracts/telemetry-export';
+import { ToolCallAttributes, toolCallSpan } from '@eventiva/contracts/telemetry';
 import { type Context, Effect, Layer, Schema } from 'effect';
 
 /** Optional remote export remains off even when existing local diagnostics are enabled. */
@@ -32,6 +33,39 @@ export const telemetryExportFlag: Flag = {
     description: 'Allow explicitly authorized minimized diagnostic export.',
     safeDefault: false,
 };
+
+/**
+ * Forward the four allow-listed GenAI attributes of agent tool-call spans through the governed export (owner decision,
+ * 16 Dec 2026, EVE-371). It is on whenever `telemetry.export.enabled` admits export and can be turned off on its own;
+ * with it off, tool-call spans leave with no attributes, like every other record.
+ */
+export const toolCallAttributesExportFlag: Flag = {
+    key: 'telemetry.export.tool-call-attributes',
+    owner: 'platform',
+    description: 'Forward allow-listed agent tool-call metadata attributes with governed export.',
+    safeDefault: true,
+};
+
+/** The only attributes a governed export forwards: a tool-call span's, decoded strictly, and nothing on failure. */
+const decodeToolCallAttributes = Schema.decodeUnknownOption(ToolCallAttributes, { onExcessProperty: 'error' });
+
+/**
+ * Choose the attributes a projected record carries: none, except a tool-call span's allow-listed metadata while the
+ * forwarding flag admits it.
+ *
+ * @param pipeline - The pipeline releasing the record.
+ * @param record - The decoded, catalog-approved record.
+ * @returns The strictly decoded tool-call attributes, or an empty record.
+ */
+const exportedAttributes = (pipeline: ExportPipeline, record: TelemetryRecord) =>
+    Effect.gen(
+        /** Evaluate the flag only for tool-call spans so other records never depend on it. */ function* () {
+            if (record.signal !== 'span' || record.code !== toolCallSpan) return {};
+            if (!(yield* pipeline.flags.evaluate(toolCallAttributesExportFlag)).value) return {};
+            const decoded = decodeToolCallAttributes(record.attributes);
+            return decoded._tag === 'Some' ? { ...decoded.value } : {};
+        }
+    );
 
 /** One pipeline's admitted scope, reviewed catalog, live services and admission state. */
 interface ExportPipeline {
@@ -102,7 +136,7 @@ const writeExport = (pipeline: ExportPipeline, input: TelemetryRecord) =>
                 ...record,
                 profile: trusted.profile,
                 text: catalog.messages[record.code] ?? '',
-                attributes: {},
+                attributes: yield* exportedAttributes(pipeline, record),
             };
             yield* authorizeExport(pipeline, record.signal);
             yield* pipeline.provider.write({ ...trusted }, projected);

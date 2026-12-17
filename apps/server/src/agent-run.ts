@@ -30,7 +30,15 @@ import {
     UuidV7,
     type RunFence,
 } from '@eventiva/contracts/storage';
+import {
+    GenAiAttributes,
+    ToolCallError,
+    ToolCallName,
+    type ToolCallError as ToolCallErrorClass,
+    toolCallSpan,
+} from '@eventiva/contracts/telemetry';
 import { canonicalJson, IdentityResolver } from '@eventiva/runtime/invocation';
+import type { TelemetryPolicy } from '@eventiva/runtime/telemetry';
 import { type Cause, Context, Data, Effect, Either, Exit, Layer, Option, Schema } from 'effect';
 import { ClusterActions, entityId } from './cluster-actions.ts';
 import { actionEntity } from './cluster-entity.ts';
@@ -136,6 +144,63 @@ const Control = actionEntity('EventivaAgentRunControl-v1', [
     Rpc.make('Status', { payload: AgentRunReference, success: Snapshot, error: Failure }),
     Rpc.make('Interrupt', { payload: AgentRunReference, error: Failure }),
 ]);
+
+/** Coarse closed classes for Cluster denial reasons; any other reason exports OpenTelemetry's `_OTHER` fallback. */
+const toolCallErrors: ReadonlyMap<string, ToolCallErrorClass> = new Map([
+    ['invocation-denied', 'denied'],
+    ['tenant-route-mismatch', 'denied'],
+    ['identity-unavailable', 'unavailable'],
+    ['audit-unavailable', 'unavailable'],
+    ['stale-attempt', 'stale'],
+]);
+
+/**
+ * Trace one agent tool call as allow-listed metadata only (EVE-371): operation, tool type, a canonical tool name and a
+ * closed failure class. Inputs, outputs, denial text and run, tenant or principal identifiers are never span attributes.
+ */
+const traceToolCall = <A, E, R>(action: string, call: Effect.Effect<A, E, R>) =>
+    call.pipe(
+        Effect.tapError(
+            /** Export only the coarse closed class of a known denial reason, never reason text, transport errors or causes. */ (
+                error
+            ) =>
+                Effect.annotateCurrentSpan(
+                    GenAiAttributes.errorType,
+                    (typeof error === 'object' &&
+                    error !== null &&
+                    'reason' in error &&
+                    typeof error.reason === 'string'
+                        ? toolCallErrors.get(error.reason)
+                        : undefined) ?? '_OTHER'
+                )
+        ),
+        Effect.withSpan(toolCallSpan, {
+            captureStackTrace: false,
+            attributes: {
+                [GenAiAttributes.operationName]: 'execute_tool',
+                [GenAiAttributes.toolType]: 'function',
+                ...(Schema.is(ToolCallName)(action) ? { [GenAiAttributes.toolName]: action } : {}),
+            },
+        })
+    );
+
+/**
+ * The trusted telemetry policy fragment that lets metadata-only tool-call spans leave the process. Merge it into the
+ * deployment policy; `tools` must be registered action names, at most 32 (the policy's per-dimension limit), and any
+ * name that is not a canonical action name is dropped.
+ */
+export const toolCallTelemetryPolicy = (tools: ReadonlyArray<string>): TelemetryPolicy => ({
+    messages: { [toolCallSpan]: 'Agent tool call completed.' },
+    attributes: {
+        [GenAiAttributes.operationName]: ['execute_tool'],
+        [GenAiAttributes.toolType]: ['function'],
+        [GenAiAttributes.toolName]: tools.filter(
+            /** Approve only canonical action names; the span never carries any other tool name. */ (tool) =>
+                Schema.is(ToolCallName)(tool)
+        ),
+        [GenAiAttributes.errorType]: ToolCallError.literals,
+    },
+});
 
 /** Canonical JSON distinguishes changed definitions without depending on transport property ordering. */
 const canonical = <A>(value: A) =>
@@ -511,28 +576,28 @@ const actionStep = (context: StepContext, step: ActionStep, caller: CallerIdenti
          * Completion metadata is safe; never implicitly copy tool output or its input into this log.
          */ function* () {
             const fence = context.fence;
-            const result: Effect.Effect.Success<ReturnType<ClusterActions['Type']['execute']>> =
-                yield* context.ports.actions
-                    .execute({
-                        caller,
-                        entityKey: step.entityKey,
-                        action: step.action,
-                        input: context.input,
-                        ...(fence === undefined ? {} : { fence }),
-                        intent: {
-                            idempotencyKey,
-                            ...(step.approvalId === undefined ? {} : { approvalId: step.approvalId }),
-                            ...(step.deadline === undefined ? {} : { deadline: step.deadline }),
-                            ...(step.expectedState === undefined ? {} : { expectedState: step.expectedState }),
-                            ...(step.expectedVersion === undefined ? {} : { expectedVersion: step.expectedVersion }),
-                        },
-                    })
-                    .pipe(
-                        Effect.mapError(
-                            /** Preserve fail-closed tool denial without leaking action internals. */
-                            () => new AgentRunDenied({ reason: 'denied' })
-                        )
-                    );
+            const result: Effect.Effect.Success<ReturnType<ClusterActions['Type']['execute']>> = yield* traceToolCall(
+                step.action,
+                context.ports.actions.execute({
+                    caller,
+                    entityKey: step.entityKey,
+                    action: step.action,
+                    input: context.input,
+                    ...(fence === undefined ? {} : { fence }),
+                    intent: {
+                        idempotencyKey,
+                        ...(step.approvalId === undefined ? {} : { approvalId: step.approvalId }),
+                        ...(step.deadline === undefined ? {} : { deadline: step.deadline }),
+                        ...(step.expectedState === undefined ? {} : { expectedState: step.expectedState }),
+                        ...(step.expectedVersion === undefined ? {} : { expectedVersion: step.expectedVersion }),
+                    },
+                })
+            ).pipe(
+                Effect.mapError(
+                    /** Preserve fail-closed tool denial without leaking action internals. */
+                    () => new AgentRunDenied({ reason: 'denied' })
+                )
+            );
             yield* appendCompletion(context);
             return result.output;
         }

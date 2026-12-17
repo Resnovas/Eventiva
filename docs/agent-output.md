@@ -5,6 +5,9 @@ AgentRun. A reader resumes after its last consumed offset instead of depending
 on volatile runner RPC chunks. This slice does not select a public transport,
 model provider or production deployment. No paid model is used.
 
+This log never copies tool inputs or outputs. Tool-call analytics are a
+separate, metadata-only span; see [agent tool-call analytics](agent-tool-call-analytics.md).
+
 ## Compose the log
 
 1. Apply the forward-only paired `0010.sql` migration with the existing storage

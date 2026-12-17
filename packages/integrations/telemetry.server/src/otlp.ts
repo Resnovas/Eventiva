@@ -27,6 +27,7 @@ import {
     TelemetryExportProvider,
     correlationEpochMs,
 } from '@eventiva/contracts/telemetry-export';
+import { ToolCallAttributes, toolCallSpan } from '@eventiva/contracts/telemetry';
 import { Cause, Clock, Config, Context, Effect, Layer, Option, Redacted, Schema, Stream } from 'effect';
 
 /**
@@ -391,8 +392,33 @@ const correlationAttributes = (pair: TelemetryCorrelation | undefined) =>
               { key: 'posthog.distinct_id', value: { stringValue: pair.person } },
           ];
 
+/** Re-check what the governed sink forwarded; only a strictly valid tool-call attribute set is ever encoded. */
+const decodeToolCallAttributes = Schema.decodeUnknownOption(ToolCallAttributes, { onExcessProperty: 'error' });
+
 /**
- * Encode one span as an OTLP JSON body without text, arbitrary attributes or identity.
+ * Encode the allow-listed GenAI metadata of an agent tool-call span as OTLP string attributes.
+ *
+ * @param record - The decoded span record.
+ * @returns The tool-call attributes, or none for any other span or any attribute set outside the schema.
+ */
+const toolCallAttributes = (record: TelemetryRecord) => {
+    if (record.code !== toolCallSpan) return [];
+    const decoded = decodeToolCallAttributes(record.attributes);
+    if (decoded._tag === 'None') return [];
+    return Object.entries(decoded.value).map(
+        /**
+         * Every allow-listed value is a closed or canonical string.
+         *
+         * @param entry - One decoded attribute key and value.
+         * @returns The OTLP string attribute.
+         */
+        (entry) => ({ key: entry[0], value: { stringValue: String(entry[1]) } })
+    );
+};
+
+/**
+ * Encode one span as an OTLP JSON body without text, identity or arbitrary attributes; a tool-call span keeps only
+ * its allow-listed GenAI metadata.
  *
  * @param record - The decoded span record.
  * @param pair - Decoded correlation pseudonyms, or undefined.
@@ -422,7 +448,7 @@ const spanBody = (
                                 kind: 1,
                                 startTimeUnixNano: String(times.end - times.duration),
                                 endTimeUnixNano: String(times.end),
-                                attributes: correlationAttributes(pair),
+                                attributes: [...toolCallAttributes(record), ...correlationAttributes(pair)],
                                 events: [],
                                 links: [],
                                 status: { code: statusCode(record.outcome) },

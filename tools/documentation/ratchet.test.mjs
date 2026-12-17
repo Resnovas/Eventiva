@@ -606,3 +606,39 @@ await test(
     'duplicate substitutions on added lines cannot inherit a reconciled legacy identity',
     duplicateSubstitutionContract
 );
+
+/**
+ * Fixture histories ignore a hostile host: a global hook that always fails and forced signing through a failing signer.
+ *
+ * @param {import('node:test').TestContext} t - The node:test context, used to restore the environment and clean up.
+ */
+const hostileGlobalGitContract = (t) => {
+    const scratch = resolve('.amp/in/orb-backup');
+    mkdirSync(scratch, { recursive: true });
+    const host = mkdtempSync(join(scratch, 'hostile-git-'));
+    const previous = process.env.GIT_CONFIG_GLOBAL;
+    t.after(
+        /** Restore the host Git configuration and remove the hostile setup. */ () => {
+            if (previous === undefined) delete process.env.GIT_CONFIG_GLOBAL;
+            else process.env.GIT_CONFIG_GLOBAL = previous;
+            rmSync(host, { recursive: true, force: true });
+        }
+    );
+    mkdirSync(join(host, 'hooks'));
+    for (const hook of ['pre-commit', 'prepare-commit-msg', 'commit-msg', 'post-commit'])
+        writeFileSync(join(host, 'hooks', hook), '#!/bin/sh\necho hostile global hook >&2\nexit 1\n', { mode: 0o755 });
+    const config = join(host, 'gitconfig');
+    writeFileSync(
+        config,
+        `[core]\n\thooksPath = ${join(host, 'hooks')}\n[commit]\n\tgpgSign = true\n[gpg]\n\tprogram = false\n`
+    );
+    process.env.GIT_CONFIG_GLOBAL = config;
+    const fixture = historicalFixture(t);
+    assert.equal(fixture.run().status, 0);
+    writeFileSync(join(fixture.root, 'packages/new.ts'), '/** Return a constant. */\nexport const value = () => 1;\n');
+    fixture.git('add', '.');
+    fixture.git('commit', '--quiet', '-m', 'fixture follow-up');
+    assert.match(fixture.git('log', '-1', '--format=%s'), /^fixture follow-up$/);
+};
+
+await test('fixture histories ignore global Git hooks and signing on the host', hostileGlobalGitContract);
