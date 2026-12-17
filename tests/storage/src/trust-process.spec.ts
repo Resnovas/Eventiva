@@ -24,8 +24,11 @@ for (const dialect of ['sqlite', 'postgres'] as const)
         /** Register nonce durability proofs for both SQL dialects. */ () => {
             it(
                 'rolls back before commit and refuses a consumed nonce after SIGKILL and reopen',
-                /** Verify process loss never resurrects a committed nonce or retains an uncommitted claim. */ async () => {
-                    // A fresh process must consult persisted nonce evidence, not a surviving verifier cache.
+                /**
+                 * Verify process loss never resurrects a committed nonce or retains an uncommitted claim.
+                 *
+                 * A fresh process must consult persisted nonce evidence, not a surviving verifier cache.
+                 */ async () => {
                     const stdout = await new Promise<string>(
                         /** Execute the bounded trust crash harness and retain diagnostic output. */ (
                             resolve,
@@ -39,12 +42,12 @@ for (const dialect of ['sqlite', 'postgres'] as const)
                                     dialect,
                                 ],
                                 { timeout: 60000, maxBuffer: 1024 * 1024 },
-                                /** Reject failed crash proofs with captured streams or resolve their completed report. */ (
-                                    error,
-                                    output,
-                                    stderr
-                                ) => {
-                                    // A truncated crash-proof report cannot count as success even when stdout contains valid JSON.
+                                /**
+                                 * Reject failed crash proofs with captured streams or resolve their completed report.
+                                 *
+                                 * A truncated crash-proof report cannot count as success even when stdout contains
+                                 * valid JSON.
+                                 */ (error, output, stderr) => {
                                     if (error) reject(new Error(`${error.message}\n${output}\n${stderr}`));
                                     else resolve(output);
                                 }

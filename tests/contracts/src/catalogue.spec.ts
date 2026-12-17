@@ -43,8 +43,12 @@ it.effect(
      */
     () =>
         Effect.gen(
-            /** Compare exact, punctuation-different, variant and manufacturer-different stock rows. */ function* () {
-                // Vary model punctuation and variant separately so case normalization cannot accidentally become fuzzy matching.
+            /**
+             * Compare exact, punctuation-different, variant and manufacturer-different stock rows.
+             *
+             * Vary model punctuation and variant separately so case normalization cannot accidentally become fuzzy
+             * matching.
+             */ function* () {
                 const rows = [
                     { ...stock, quantity: 0 },
                     { ...stock, supplierSku: 'S-02', model: 'A10' },
@@ -76,8 +80,11 @@ it.effect(
      */
     () =>
         Effect.gen(
-            /** Keep invalid rows in place and ensure valid neighboring rows remain independently previewable. */ function* () {
-                // Both colliding rows lose, while the independent SKU still matches; input order must not select a winner.
+            /**
+             * Keep invalid rows in place and ensure valid neighboring rows remain independently previewable.
+             *
+             * Both colliding rows lose, while the independent SKU still matches; input order must not select a winner.
+             */ function* () {
                 expect(
                     yield* previewStockImport(
                         [stock, { ...stock, supplierSku: 's-01' }, { ...stock, supplierSku: 'S-02' }],
@@ -108,8 +115,12 @@ it.effect(
      */
     () =>
         Effect.gen(
-            /** Validate each row separately without losing its original one-based position. */ function* () {
-                // Retain a valid final control so rejecting the entire batch cannot masquerade as safe row-level validation.
+            /**
+             * Validate each row separately without losing its original one-based position.
+             *
+             * Retain a valid final control so rejecting the entire batch cannot masquerade as safe row-level
+             * validation.
+             */ function* () {
                 const rows = [
                     null,
                     { ...stock, quantity: -1 },
@@ -141,8 +152,12 @@ it.effect(
      */
     () =>
         Effect.gen(
-            /** Check both sides of batch limits and preserve the original inputs across deterministic retries. */ function* () {
-                // Exact limits must pass before overflow/private-field failures; retries must not mutate either input domain.
+            /**
+             * Check both sides of batch limits and preserve the original inputs across deterministic retries.
+             *
+             * Exact limits must pass before overflow/private-field failures; retries must not mutate either input
+             * domain.
+             */ function* () {
                 expect((yield* previewStockImport(Array(1000).fill(stock), [reference])).length).toBe(1000);
                 expect(yield* previewStockImport([], Array(10000).fill(reference))).toEqual([]);
                 for (const [rows, references] of [
@@ -170,8 +185,11 @@ it.effect(
      */
     () =>
         Effect.gen(
-            /** Reject each absent mapping independently, plus legacy direct-CSV intake and untrusted extra metadata. */ function* () {
-                // Asymmetric IDs and row position distinguish an explicit mapping from order-based identity guessing.
+            /**
+             * Reject each absent mapping independently, plus legacy direct-CSV intake and untrusted extra metadata.
+             *
+             * Asymmetric IDs and row position distinguish an explicit mapping from order-based identity guessing.
+             */ function* () {
                 const plan = '019b0000-0000-7000-8000-000000000001';
                 const row = '019b0000-0000-7000-8000-000000000002';
                 const product = '019b0000-0000-7000-8000-000000000003';
@@ -257,7 +275,12 @@ it.effect(
      */
     () =>
         Effect.gen(
-            /** Exercise fixed synthetic outcomes without reimplementing matching, SKU counting or schema validation. */ function* () {
+            /**
+             * Exercise fixed synthetic outcomes without reimplementing matching, SKU counting or schema validation.
+             *
+             * Expected dispositions are reviewed fixture facts, not derived from reference lookup or SKU normalization.
+             * Extensions and removals change only explicitly named fixture outcomes, never a rematched expected result.
+             */ function* () {
                 /** A handwritten disposition is independent of the implementation's keys and matching algorithm. */
                 type Fixture = {
                     readonly input: StockImportRow;
@@ -283,7 +306,6 @@ it.effect(
                      */
                     (entry) => Object.freeze({ ...entry })
                 );
-                // Expected dispositions are reviewed fixture facts, not derived from reference lookup or SKU normalization.
                 const fixtures: readonly Fixture[] = [
                     {
                         input: { ...stock, supplierSku: 'Unique-zero', quantity: 0 },
@@ -332,12 +354,13 @@ it.effect(
                         /**
                          * Reverse each rotation to expose different neighbors and first/last candidates.
                          *
+                         * Fresh arrays keep reversal from changing the fixture order used by subsequent rotations.
+                         *
                          * @param _ - The element at this position, unused because only the offset matters.
                          * @param offset - How far to rotate the values.
                          * @returns The rotation and its reversal.
                          */
                         (_, offset) => {
-                            // Fresh arrays keep reversal from changing the fixture order used by subsequent rotations.
                             const rotated = [...values.slice(offset), ...values.slice(0, offset)];
                             return [rotated, rotated.toReversed()];
                         }
@@ -372,7 +395,12 @@ it.effect(
                  */
                 const check = (rows: readonly Fixture[], publicRows: readonly ProductReference[], label: string) =>
                     Effect.gen(
-                        /** Preserve a pre-call snapshot so deterministic retries cannot conceal input mutation. */ function* () {
+                        /**
+                         * Preserve a pre-call snapshot so deterministic retries cannot conceal input mutation.
+                         *
+                         * Complete object equality catches detached quantities and private diagnostic fields before
+                         * testing retries.
+                         */ function* () {
                             const inputs = Object.freeze(
                                 rows.map(
                                     /**
@@ -387,7 +415,6 @@ it.effect(
                             const catalogue = Object.freeze([...publicRows]);
                             const before = JSON.stringify({ inputs, catalogue });
                             const expected = oracle(rows);
-                            // Complete object equality catches detached quantities and private diagnostic fields before testing retries.
                             expect(yield* previewStockImport(inputs, catalogue), label).toEqual(expected);
                             expect(yield* previewStockImport(inputs, catalogue), `${label}: repeat`).toEqual(expected);
                             expect(JSON.stringify({ inputs, catalogue }), `${label}: unchanged`).toBe(before);
@@ -400,7 +427,6 @@ it.effect(
                     for (const [referenceIndex, publicRows] of referenceOrders.entries())
                         yield* check(rows, publicRows, `rows=${rowIndex}, references=${referenceIndex}`);
 
-                // Extensions and removals change only explicitly named fixture outcomes, never a rematched expected result.
                 yield* check(
                     fixtures,
                     [

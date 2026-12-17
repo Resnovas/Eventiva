@@ -97,17 +97,21 @@ afterEach(
 /** Assert serialized output rather than assuming adapter acquisition means ingestion. */
 const consentGatedExport = () =>
     Effect.gen(
-        /** The controlled identity seam represents verified OIDC output; production authentication is a separate entrypoint requirement. */ function* () {
-            // Reuse the acquired sink after SQL revocation to detect cached consent, not just denied reconstruction.
+        /**
+         * The controlled identity seam represents verified OIDC output; production authentication is a separate
+         * entrypoint requirement.
+         *
+         * Reuse the acquired sink after SQL revocation to detect cached consent, not just denied reconstruction.
+         */ function* () {
             const bodies: Array<{ url: string; body: string }> = [];
             vi.stubGlobal(
                 'fetch',
                 vi.fn<typeof fetch>(
-                    /** Capture compressed SDK and ordinary OTLP requests, with no external network path. */ async (
-                        url,
-                        options
-                    ) => {
-                        // Inspect decompressed wire bytes so compression cannot conceal a raw-identity leak.
+                    /**
+                     * Capture compressed SDK and ordinary OTLP requests, with no external network path.
+                     *
+                     * Inspect decompressed wire bytes so compression cannot conceal a raw-identity leak.
+                     */ async (url, options) => {
                         const bytes = Buffer.from(await new Response(options?.body).arrayBuffer());
                         bodies.push({
                             url: String(url),
@@ -156,16 +160,18 @@ const consentGatedExport = () =>
             Layer.merge(
                 storage,
                 Layer.succeed(Flags, {
-                    /** Only the two remotely representable telemetry aliases may match this host-owned dev target. */ evaluate:
-                        (flag, context) => {
-                            // A true result is valid only for host-owned environment/destination targeting, not raw identity.
-                            expect(flag.key).toMatch(/^eventiva-telemetry-/);
-                            expect(context).toEqual({
-                                targetingKey: binding.destinationId,
-                                attributes: { eventiva_environment: 'development' },
-                            });
-                            return Effect.succeed({ ...safeDefault(flag), value: true, fallback: false });
-                        },
+                    /**
+                     * Only the two remotely representable telemetry aliases may match this host-owned dev target.
+                     *
+                     * A true result is valid only for host-owned environment/destination targeting, not raw identity.
+                     */ evaluate: (flag, context) => {
+                        expect(flag.key).toMatch(/^eventiva-telemetry-/);
+                        expect(context).toEqual({
+                            targetingKey: binding.destinationId,
+                            attributes: { eventiva_environment: 'development' },
+                        });
+                        return Effect.succeed({ ...safeDefault(flag), value: true, fallback: false });
+                    },
                 })
             )
         ),
@@ -179,8 +185,12 @@ describe(
             'caps an explicit consent grant at session expiry and rejects expired, stale and unauthenticated changes',
             /** Read actual SQL results so an unconditional accepting consent callback cannot satisfy the contract. */ () =>
                 Effect.gen(
-                    /** Independently chosen short deadline differs from the command hour cap. */ function* () {
-                        // The short session isolates the expiry cap, while revision reuse probes stale-grant resurrection after revoke.
+                    /**
+                     * Independently chosen short deadline differs from the command hour cap.
+                     *
+                     * The short session isolates the expiry cap, while revision reuse probes stale-grant resurrection
+                     * after revoke.
+                     */ function* () {
                         const short = Effect.succeed({ ...session, sessionExpiresAt: 5000 });
                         expect(yield* updateTelemetryConsent(binding, short, true, null)).toEqual({
                             expiresAt: 5000,
@@ -222,16 +232,22 @@ describe(
             'keeps every independent local, environment, classification, identity, remote and credential gate closed',
             /** An outbound trap makes accidental network access fail rather than count as a successful denial. */ () =>
                 Effect.gen(
-                    /** Test gates with all other accepting dependencies present wherever the path reaches them. */ function* () {
-                        // Change one gate at a time against valid stored consent; an unrelated missing grant must not explain denial.
+                    /**
+                     * Test gates with all other accepting dependencies present wherever the path reaches them.
+                     *
+                     * Change one gate at a time against valid stored consent; an unrelated missing grant must not
+                     * explain denial.
+                     */ function* () {
                         const requests: string[] = [];
                         vi.stubGlobal(
                             'fetch',
                             vi.fn<typeof fetch>(
-                                /** Do not send fixture credentials to the public internet, even for a regression. */ (
-                                    url
-                                ) => {
-                                    // Record the forbidden attempt before rejecting so a swallowed transport error cannot pass as prevention.
+                                /**
+                                 * Do not send fixture credentials to the public internet, even for a regression.
+                                 *
+                                 * Record the forbidden attempt before rejecting so a swallowed transport error cannot
+                                 * pass as prevention.
+                                 */ (url) => {
                                     requests.push(String(url));
                                     return Promise.reject(new Error('unexpected network'));
                                 }

@@ -101,8 +101,11 @@ const digest = (canonical: string) => createHash('sha256').update(canonical).dig
 
 /** Deliberately volatile unit fixture, not a production store or durability proof. */
 const fixture = Effect.gen(
-    /** Seed live authority records and assemble tenant-scoped identity services over a volatile store. */ function* () {
-        // Fix time before seeding sessions and approvals so exact expiry boundaries are reproducible.
+    /**
+     * Seed live authority records and assemble tenant-scoped identity services over a volatile store.
+     *
+     * Fix time before seeding sessions and approvals so exact expiry boundaries are reproducible.
+     */ function* () {
         yield* TestClock.setTime(1000);
         const data = new Map<string, { version: number; value: unknown }>();
         const links = new Map<string, SubjectId>();
@@ -120,8 +123,11 @@ const fixture = Effect.gen(
             /** Apply create-or-compare version semantics without claiming durable transaction isolation. */
             put: (kind, value, expectedVersion) =>
                 Effect.gen(
-                    /** Reject stale writes before replacing the row and incrementing its version. */ function* () {
-                        // Null means create-only; an explicit version must match the currently stored row.
+                    /**
+                     * Reject stale writes before replacing the row and incrementing its version.
+                     *
+                     * Null means create-only; an explicit version must match the currently stored row.
+                     */ function* () {
                         const key = `${kind}:${value.id}`;
                         const previous = data.get(key);
                         if (
@@ -169,8 +175,12 @@ const fixture = Effect.gen(
         /** Update a fixture record using its current version to model live revocation. */
         const replace = <K extends IdentityKind>(kind: K, value: IdentityRecords[K]) =>
             Effect.gen(
-                /** Preserve optimistic-version discipline when changing seeded authority. */ function* () {
-                    // Reuse the current version so a revocation fixture cannot silently bypass the store's write-conflict contract.
+                /**
+                 * Preserve optimistic-version discipline when changing seeded authority.
+                 *
+                 * Reuse the current version so a revocation fixture cannot silently bypass the store's write-conflict
+                 * contract.
+                 */ function* () {
                     const previous = yield* store.get(kind, value.id);
                     yield* store.put(kind, value, previous?.version ?? null);
                 }
@@ -244,11 +254,18 @@ it.scoped(
     'identity actions share authorization, explicit approval, idempotency and one receipt per call',
     /** Run identity actions in an isolated volatile host fixture. */ () =>
         Effect.gen(
-            /** Exercise identity reads and writes through the same host policy and receipt boundary. */ function* () {
-                // Provide this fixture's host only inside the scenario so action registrations cannot leak between tests.
+            /**
+             * Exercise identity reads and writes through the same host policy and receipt boundary.
+             *
+             * Provide this fixture's host only inside the scenario so action registrations cannot leak between tests.
+             */ function* () {
                 const f = yield* fixture;
                 yield* Effect.gen(
-                    /** Verify approval, reference validation and privacy across registered identity operations. */ function* () {
+                    /**
+                     * Verify approval, reference validation and privacy across registered identity operations.
+                     *
+                     * Even a fully authorized agent cannot write before a bound human confirmation.
+                     */ function* () {
                         const host = yield* ActionHost;
                         yield* host.register(yield* identityModule.pipe(Effect.provide(f.context)));
                         let calls = 0;
@@ -326,7 +343,6 @@ it.scoped(
                         expect((yield* execute('identity.membership.set', missing, true)).result).toMatchObject({
                             cause: { error: { error: { reason: 'missing-reference' } } },
                         });
-                        // Even a fully authorized agent cannot write before a bound human confirmation.
                         yield* f.replace('membership', { id: viewer.subject, active: true, roles: [adminRole] });
                         const delegatedProfile = {
                             value: { id: viewer.subject, displayName: 'Confirmed Profile' },
@@ -355,13 +371,20 @@ it.scoped(
     'identity is off by default and rejects unrecognized resource policies',
     /** Exercise default-off registration separately from explicit identity authorization. */ () =>
         Effect.gen(
-            /** Verify neither a disabled capability nor an unknown resource grammar grants access. */ function* () {
-                // Use safe defaults for the host, then test the independent closed resource-policy boundary directly.
+            /**
+             * Verify neither a disabled capability nor an unknown resource grammar grants access.
+             *
+             * Use safe defaults for the host, then test the independent closed resource-policy boundary directly.
+             */ function* () {
                 const f = yield* fixture;
                 expect(identityFlag.safeDefault).toBe(false);
                 yield* Effect.gen(
-                    /** Invoke a registered identity action with the production safe-default flag layer. */ function* () {
-                        // Register successfully before invoking; denial must come from the disabled feature, not an unknown action.
+                    /**
+                     * Invoke a registered identity action with the production safe-default flag layer.
+                     *
+                     * Register successfully before invoking; denial must come from the disabled feature, not an unknown
+                     * action.
+                     */ function* () {
                         const host = yield* ActionHost;
                         yield* host.register(yield* identityModule.pipe(Effect.provide(f.context)));
                         expect(
@@ -395,8 +418,11 @@ it.scoped(
     'agents intersect own, human and delegation resource grants; live revocation and expiry win',
     /** Build isolated live grants for delegated-agent checks. */ () =>
         Effect.gen(
-            /** Confirm delegated access cannot exceed human resources and observes stored grant revocation. */ function* () {
-                // Change stored delegation and role authority without refreshing the presented caller claims.
+            /**
+             * Confirm delegated access cannot exceed human resources and observes stored grant revocation.
+             *
+             * Change stored delegation and role authority without refreshing the presented caller claims.
+             */ function* () {
                 const f = yield* fixture;
                 const auth = yield* Authorizer.pipe(Effect.provide(f.security));
                 expect(yield* Effect.either(auth.check(delegated, profileGet, { subject: viewer.subject }))).toEqual(
@@ -434,8 +460,11 @@ it.scoped(
     'tenant, kind, subject, session, delegation and human-session forgeries fail closed',
     /** Run forged caller and storage-failure cases against the real identity resolver. */ () =>
         Effect.gen(
-            /** Reject mismatched presented claims and invalid live delegation chains before granting identity. */ function* () {
-                // Presented claims are untrusted; both the agent session and its human authority must remain live.
+            /**
+             * Reject mismatched presented claims and invalid live delegation chains before granting identity.
+             *
+             * Presented claims are untrusted; both the agent session and its human authority must remain live.
+             */ function* () {
                 const f = yield* fixture;
                 const resolver = yield* IdentityResolver.pipe(Effect.provide(f.security));
                 for (const forged of [
@@ -508,8 +537,11 @@ it.scoped(
     'teams grant only to active members and revocation takes effect without a new session',
     /** Exercise team-derived authority using an unchanged presented session. */ () =>
         Effect.gen(
-            /** Verify live team removal and inactive membership override previously available write grants. */ function* () {
-                // Keep the caller constant so revocation cannot be attributed to new session claims.
+            /**
+             * Verify live team removal and inactive membership override previously available write grants.
+             *
+             * Keep the caller constant so revocation cannot be attributed to new session claims.
+             */ function* () {
                 const f = yield* fixture;
                 const auth = yield* Authorizer.pipe(Effect.provide(f.security));
                 yield* f.seed('team', { id: teamId, name: 'Writers', members: [viewer.subject], roles: [adminRole] });
@@ -526,8 +558,12 @@ it.scoped(
     'standards verifier seam rejects issuer/audience/scope/time/mapping failures without trusting claims as roles',
     /** Exercise the standards-verifier seam without treating the fake token as cryptographic proof. */ () =>
         Effect.gen(
-            /** Validate claims, local mapping and live authority independently of asserted token roles. */ function* () {
-                // The verifier is stubbed; these cases prove post-verification checks, not signature implementation.
+            /**
+             * Validate claims, local mapping and live authority independently of asserted token roles.
+             *
+             * The verifier is stubbed; these cases prove post-verification checks, not signature implementation.
+             * A short-lived token inside a longer live session is the normal OIDC shape and must authenticate.
+             */ function* () {
                 const f = yield* fixture;
                 const claims: typeof VerifiedTokenClaims.Type = {
                     issuer: 'https://issuer.test/realm',
@@ -552,7 +588,6 @@ it.scoped(
                     );
                 expect(yield* authenticate(claims)).toEqual(viewer);
                 expect(yield* authenticate({ ...claims, notBefore: -1 })).toEqual(viewer);
-                // A short-lived token inside a longer live session is the normal OIDC shape and must authenticate.
                 expect(yield* authenticate({ ...claims, expiresAt: 1001 })).toEqual(viewer);
                 expect(
                     yield* f.run(authenticateTokenSession(Redacted.make('TEST-NOT-A-TOKEN'), policy)).pipe(

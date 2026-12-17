@@ -19,15 +19,18 @@ import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from '@effect/vitest';
 import { Schema } from 'effect';
 
-// Child Node processes use emitted public package subpaths, never source aliases.
 for (const dialect of ['sqlite', 'postgres'] as const)
     describe(
         `${dialect} resource process recovery`,
         /** Register local resource transaction recovery proofs against emitted packages. */ () => {
             it(
                 'rolls back SIGKILL before the outer resource commit and replays a lost acknowledgement in a new process',
-                /** Verify local transaction evidence across process loss, without claiming external-effect or migration recovery. */ async () => {
-                    // Reopening from independent processes rules out in-memory deduplication as recovery evidence.
+                /**
+                 * Verify local transaction evidence across process loss, without claiming external-effect or migration
+                 * recovery.
+                 *
+                 * Reopening from independent processes rules out in-memory deduplication as recovery evidence.
+                 */ async () => {
                     const stdout = await new Promise<string>(
                         /** Execute the crash harness with bounded runtime and captured diagnostics. */ (
                             resolve,
@@ -41,12 +44,12 @@ for (const dialect of ['sqlite', 'postgres'] as const)
                                     dialect,
                                 ],
                                 { timeout: 60000, maxBuffer: 1024 * 1024 },
-                                /** Preserve child failure diagnostics or resolve the completed proof report. */ (
-                                    error,
-                                    output,
-                                    stderr
-                                ) => {
-                                    // Printed migration observations are accepted only after the orchestrating child exits successfully.
+                                /**
+                                 * Preserve child failure diagnostics or resolve the completed proof report.
+                                 *
+                                 * Printed migration observations are accepted only after the orchestrating child exits
+                                 * successfully.
+                                 */ (error, output, stderr) => {
                                     if (error) reject(new Error(`${error.message}\n${output}\n${stderr}`));
                                     else resolve(output);
                                 }

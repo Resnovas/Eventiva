@@ -18,16 +18,18 @@ import { execFile } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from '@effect/vitest';
 
-// Node deliberately resolves emitted package subpaths, not Vitest's source
-// condition. The normal verify pipeline builds workspace dependencies first.
 for (const dialect of ['sqlite', 'postgres'] as const)
     describe(
         `${dialect} hook process recovery`,
         /** Verify emitted SQL recovery protocols in independent processes for each supported dialect. */ () => {
             it(
                 'survives SIGKILL with stale delivery fencing, operator replay and trusted synthetic consumer cursor recovery',
-                /** Assert durable delivery and consumer recovery without treating in-memory state as evidence. */ async () => {
-                    // This proves retained SQL recovery across process loss, not general exactly-once delivery or production release.
+                /**
+                 * Assert durable delivery and consumer recovery without treating in-memory state as evidence.
+                 *
+                 * This proves retained SQL recovery across process loss, not general exactly-once delivery or
+                 * production release.
+                 */ async () => {
                     const stdout = await new Promise<string>(
                         /** Run the existing child-process proof and preserve its failure diagnostics. */ (
                             resolve,
@@ -41,9 +43,14 @@ for (const dialect of ['sqlite', 'postgres'] as const)
                                     dialect,
                                 ],
                                 { timeout: 60000, maxBuffer: 1024 * 1024 },
-                                /** Reject failed child execution with captured diagnostics, otherwise return its proof report. */
+                                /**
+                                 * Reject failed child execution with captured diagnostics, otherwise return its proof
+                                 * report.
+                                 *
+                                 * Partial stdout is not proof: even a printed report must come from a successful child
+                                 * exit.
+                                 */
                                 (error, output, stderr) => {
-                                    // Partial stdout is not proof: even a printed report must come from a successful child exit.
                                     if (error) reject(new Error(`${error.message}\n${output}\n${stderr}`));
                                     else resolve(output);
                                 }
@@ -86,8 +93,11 @@ for (const dialect of ['sqlite', 'postgres'] as const)
 
             it(
                 'retains unresolved producer callbacks across SIGKILL and reconciles without replay',
-                /** Verify crash recovery in distinct emitted-code processes, without replaying the mutation. */ async () => {
-                    // Separate processes prevent in-memory state from masquerading as durable intent or reconciliation.
+                /**
+                 * Verify crash recovery in distinct emitted-code processes, without replaying the mutation.
+                 *
+                 * Separate processes prevent in-memory state from masquerading as durable intent or reconciliation.
+                 */ async () => {
                     const stdout = await new Promise<string>(
                         /** Run the crash proof and retain diagnostics if any child process fails. */ (
                             resolve,
@@ -101,9 +111,13 @@ for (const dialect of ['sqlite', 'postgres'] as const)
                                     dialect,
                                 ],
                                 { timeout: 60000, maxBuffer: 1024 * 1024 },
-                                /** Surface child failure output or return the completed producer recovery report. */
+                                /**
+                                 * Surface child failure output or return the completed producer recovery report.
+                                 *
+                                 * Recovery may emit diagnostics before failing, so exit status remains authoritative
+                                 * over captured output.
+                                 */
                                 (error, output, stderr) => {
-                                    // Recovery may emit diagnostics before failing, so exit status remains authoritative over captured output.
                                     if (error) reject(new Error(`${error.message}\n${output}\n${stderr}`));
                                     else resolve(output);
                                 }

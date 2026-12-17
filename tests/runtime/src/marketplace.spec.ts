@@ -77,8 +77,11 @@ type Fault = 'none' | 'before-insert' | 'after-insert' | 'after-enqueue' | 'defe
 
 /** Volatile transactional conformance fixture. Not a SQL adapter or a process-crash durability proof. */
 const fixture = Effect.gen(
-    /** Model serialized copy-on-success transactions and independently revocable authority. */ function* () {
-        // Revocation uses the same mutex as transactions so tests can distinguish committed evidence from partial state.
+    /**
+     * Model serialized copy-on-success transactions and independently revocable authority.
+     *
+     * Revocation uses the same mutex as transactions so tests can distinguish committed evidence from partial state.
+     */ function* () {
         yield* TestClock.setTime(1000);
         const mutex = yield* Effect.makeSemaphore(1);
         const entered = yield* Deferred.make<void>();
@@ -97,7 +100,11 @@ const fixture = Effect.gen(
             transaction: (use) =>
                 mutex.withPermits(1)(
                     Effect.gen(
-                        /** Isolate tentative intent/outbox changes until the callback completes. */ function* () {
+                        /**
+                         * Isolate tentative intent/outbox changes until the callback completes.
+                         *
+                         * Only successful callbacks publish either map. No partial transaction escapes.
+                         */ function* () {
                             const intents = new Map(state.intents);
                             const outbox = new Map(state.outbox);
                             const tx: MarketplaceTransaction = {
@@ -121,8 +128,14 @@ const fixture = Effect.gen(
                                 /** Insert uniquely with controllable failure before or after tentative mutation. */
                                 insertIntent: (value) =>
                                     Effect.gen(
-                                        /** Expose rollback boundaries around unique intent insertion. */ function* () {
-                                            // Mutate only the working copy so injected post-insert failure must not publish an orphan intent.
+                                        /**
+                                         * Expose rollback boundaries around unique intent insertion.
+                                         *
+                                         * Mutate only the working copy so injected post-insert failure must not publish
+                                         * an orphan intent.
+                                         * A port may retain or rewrite its argument after persisting its own
+                                         * independent row.
+                                         */ function* () {
                                             if (state.fault === 'before-insert') return yield* unavailable();
                                             if (intents.has(value.command))
                                                 return yield* new MarketplaceFailure({ reason: 'conflict' });
@@ -130,7 +143,6 @@ const fixture = Effect.gen(
                                                 value.command,
                                                 state.mutateWrite === 'insert' ? structuredClone(value) : value
                                             );
-                                            // A port may retain or rewrite its argument after persisting its own independent row.
                                             if (state.mutateWrite === 'insert') {
                                                 Object.assign(value, { subject: SubjectId.make(id(90)) });
                                                 Object.assign(value.snapshot, { sourceVersion: 2 });
@@ -142,8 +154,12 @@ const fixture = Effect.gen(
                                 /** Stage outbox state with typed failure, defect or interruption injection. */
                                 enqueue: (value) =>
                                     Effect.gen(
-                                        /** Suspend or fail after tentative enqueue to test transaction rollback. */ function* () {
-                                            // Signal interruption only after both tentative writes exist, exercising rollback rather than no-op cancellation.
+                                        /**
+                                         * Suspend or fail after tentative enqueue to test transaction rollback.
+                                         *
+                                         * Signal interruption only after both tentative writes exist, exercising
+                                         * rollback rather than no-op cancellation.
+                                         */ function* () {
                                             outbox.set(
                                                 value.command,
                                                 state.mutateWrite === 'enqueue' ? structuredClone(value) : value
@@ -164,7 +180,6 @@ const fixture = Effect.gen(
                                     ),
                             };
                             const result = yield* use(tx);
-                            // Only successful callbacks publish either map. No partial transaction escapes.
                             state.intents = intents;
                             state.outbox = outbox;
                             return result;
@@ -209,7 +224,11 @@ it.effect(
     'reads only exact authorized references and stages one pending intent/outbox across concurrent retries',
     /** Exercise read authorization and concurrent command idempotency. */ () =>
         Effect.gen(
-            /** Verify concurrent and later retries converge on one committed intent/outbox pair. */ function* () {
+            /**
+             * Verify concurrent and later retries converge on one committed intent/outbox pair.
+             *
+             * A new effect invocation after a lost response finds committed state, not a process-local result cache.
+             */ function* () {
                 const f = yield* fixture;
                 f.state.grant.action = 'read';
                 expect(yield* f.run(readSnapshot(request))).toEqual(snapshot);
@@ -231,7 +250,6 @@ it.effect(
                 ]);
                 expect([...f.state.intents.keys()]).toEqual([command.command]);
                 expect([...f.state.outbox.values()]).toEqual([results[0]]);
-                // A new effect invocation after a lost response finds committed state, not a process-local result cache.
                 expect(yield* f.run(stageExchange(command))).toEqual(results[0]);
             }
         )
@@ -248,8 +266,12 @@ for (const [field, value] of [
         `denies a mismatched ${field} without leaking a reference or staging`,
         /** Substitute one scope dimension without changing the grant. */ () =>
             Effect.gen(
-                /** Verify exact scope binding rejects the substituted reference before persistence. */ function* () {
-                    // Keep the grant valid and alter only the command, distinguishing scope substitution from expired authority.
+                /**
+                 * Verify exact scope binding rejects the substituted reference before persistence.
+                 *
+                 * Keep the grant valid and alter only the command, distinguishing scope substitution from expired
+                 * authority.
+                 */ function* () {
                     const f = yield* fixture;
                     const result = yield* f
                         .run(stageExchange({ ...command, scope: { ...command.scope, [field]: value } }))
@@ -267,8 +289,11 @@ for (const kind of ['human', 'service', 'first-party-agent', 'external-agent'] a
         `requires both participant grant and independent policy for ${kind}`,
         /** Exercise participant and policy requirements for this caller kind. */ () =>
             Effect.gen(
-                /** Verify a previously authorized principal cannot bypass subsequently denied metadata policy. */ function* () {
-                    // Reuse the same command after denial so idempotent replay must still reauthorize.
+                /**
+                 * Verify a previously authorized principal cannot bypass subsequently denied metadata policy.
+                 *
+                 * Reuse the same command after denial so idempotent replay must still reauthorize.
+                 */ function* () {
                     const f = yield* fixture;
                     const identity: CallerIdentity = {
                         ...caller,
@@ -289,8 +314,12 @@ it.effect(
     'revokes reads, new commands and identical replay while preserving already committed evidence',
     /** Revoke after committing one authorized exchange intent. */ () =>
         Effect.gen(
-            /** Verify revocation blocks replay and new access without deleting historical evidence. */ function* () {
-                // Preserve committed state as a control: revocation denies further authority, not the existence of prior evidence.
+            /**
+             * Verify revocation blocks replay and new access without deleting historical evidence.
+             *
+             * Preserve committed state as a control: revocation denies further authority, not the existence of prior
+             * evidence.
+             */ function* () {
                 const f = yield* fixture;
                 const saved = yield* f.run(stageExchange(command));
                 yield* f.revoke;
@@ -308,8 +337,12 @@ it.effect(
     'allows the exact recipient grant but denies a reference from a sibling exchange or participant',
     /** Exercise recipient authority against stored scope substitutions. */ () =>
         Effect.gen(
-            /** Verify recipient membership cannot authorize sibling exchange or participant metadata. */ function* () {
-                // First authorize the recipient, then replace stored scope to test exact binding rather than generic tenant membership.
+            /**
+             * Verify recipient membership cannot authorize sibling exchange or participant metadata.
+             *
+             * First authorize the recipient, then replace stored scope to test exact binding rather than generic tenant
+             * membership.
+             */ function* () {
                 const f = yield* fixture;
                 f.state.grant.participantTenant = recipient;
                 const invoke = stageExchange(command).pipe(
@@ -333,8 +366,12 @@ it.effect(
     'authorizes the stored classified metadata, not a requester-selected weaker profile',
     /** Require the policy to inspect persisted classification and scope. */ () =>
         Effect.gen(
-            /** Verify changing stored classification changes authorization without changing the request. */ function* () {
-                // Keep the request constant while changing persisted metadata to expose authorization of requester-selected substitutes.
+            /**
+             * Verify changing stored classification changes authorization without changing the request.
+             *
+             * Keep the request constant while changing persisted metadata to expose authorization of requester-selected
+             * substitutes.
+             */ function* () {
                 const f = yield* fixture;
                 const invoke = stageExchange(command).pipe(
                     Effect.provideService(MarketplaceAuthority, {
@@ -361,8 +398,11 @@ it.effect(
     'checks exact expiry, live identity and live metadata policy even on replay',
     /** Replay a committed command while independently revoking each authority source. */ () =>
         Effect.gen(
-            /** Verify expiry is exclusive and cached results never bypass live identity or policy checks. */ function* () {
-                // Restore time and identity between controls so every denied replay isolates one live authority check.
+            /**
+             * Verify expiry is exclusive and cached results never bypass live identity or policy checks.
+             *
+             * Restore time and identity between controls so every denied replay isolates one live authority check.
+             */ function* () {
                 const f = yield* fixture;
                 yield* f.run(stageExchange(command));
                 yield* TestClock.setTime(1999);
@@ -384,8 +424,11 @@ it.effect(
     'denies a grant that expires while the independent metadata gate is running',
     /** Advance trusted time inside the metadata authorization boundary. */ () =>
         Effect.gen(
-            /** Verify expiry is checked again after an otherwise successful metadata gate. */ function* () {
-                // The adapter returns successfully after expiry; denial must come from the post-adapter lifetime check.
+            /**
+             * Verify expiry is checked again after an otherwise successful metadata gate.
+             *
+             * The adapter returns successfully after expiry; denial must come from the post-adapter lifetime check.
+             */ function* () {
                 const f = yield* fixture;
                 const result = yield* f
                     .run(
@@ -408,8 +451,11 @@ it.effect(
     'denies unrelated tenants, substituted principals, wrong action and wrong participant',
     /** Exercise independent principal and participant binding failures. */ () =>
         Effect.gen(
-            /** Verify mismatched caller, tenant, action and resolved identity cannot stage intents. */ function* () {
-                // Each effect changes one authority dimension while sharing the otherwise valid command and grant.
+            /**
+             * Verify mismatched caller, tenant, action and resolved identity cannot stage intents.
+             *
+             * Each effect changes one authority dimension while sharing the otherwise valid command and grant.
+             */ function* () {
                 const f = yield* fixture;
                 const deniedEffects: ReadonlyArray<
                     Effect.Effect<
@@ -454,9 +500,12 @@ it.effect(
     'keeps stale-version conflicts even when authority rewrites its snapshot',
     /** Compare an untouched stale request with a corrupting authority under the same stored version. */ () =>
         Effect.gen(
-            /** Require both stale attempts to fail before either local write. */ function* () {
+            /**
+             * Require both stale attempts to fail before either local write.
+             *
+             * The nonmutating control must remain a conflict, not merely a replay mismatch after staging.
+             */ function* () {
                 const f = yield* fixture;
-                // The nonmutating control must remain a conflict, not merely a replay mismatch after staging.
                 const stale = stageExchange({ ...command, expectedVersion: 2 });
                 expect((yield* f.run(stale).pipe(Effect.flip)).reason).toBe('conflict');
                 const result = yield* f
@@ -490,21 +539,29 @@ for (const action of ['read', 'stage'] as const) {
         `keeps stored references and refreshed subjects despite authority rewrites on ${action}`,
         /** Exercise public metadata operations with a corrupting authority and unchanged bindings. */ () =>
             Effect.gen(
-                /** Reject substituted replay bindings while retaining canonical read and staged values. */ function* () {
+                /**
+                 * Reject substituted replay bindings while retaining canonical read and staged values.
+                 *
+                 * Keep the presented fixture independent so a buggy runtime cannot rewrite the test's expectation.
+                 * Turning the corrupting adapter off must not change identical retry recognition.
+                 */ function* () {
                     const f = yield* fixture;
                     const authority = MarketplaceAuthority.of({
                         /** Attempt nested purpose and principal replacement after ordinary grant checks. */
                         authorize: (identity, reference, requestedAction) =>
                             Effect.sync(
-                                /** Rewrite only the values supplied to this adapter. */ () => {
-                                    // Mutating both principal and nested scope exposes shallow copies at the authority boundary.
+                                /**
+                                 * Rewrite only the values supplied to this adapter.
+                                 *
+                                 * Mutating both principal and nested scope exposes shallow copies at the authority
+                                 * boundary.
+                                 */ () => {
                                     Object.assign(identity, { subject: SubjectId.make(id(92)) });
                                     Object.assign(reference.scope, { purpose: 'authority-rewrite' });
                                     if (requestedAction === 'read') Object.assign(reference, { sourceVersion: 2 });
                                 }
                             ),
                     });
-                    // Keep the presented fixture independent so a buggy runtime cannot rewrite the test's expectation.
                     const dependencies = Layer.mergeAll(
                         Layer.succeed(Caller, { ...caller }),
                         Layer.succeed(MarketplaceAuthority, authority)
@@ -523,7 +580,6 @@ for (const action of ['read', 'stage'] as const) {
                     expect(saved.snapshot).toEqual(snapshot);
                     expect([...f.state.intents.values()]).toEqual([saved]);
                     expect([...f.state.outbox.values()]).toEqual([saved]);
-                    // Turning the corrupting adapter off must not change identical retry recognition.
                     expect(yield* f.run(stageExchange(command))).toEqual(saved);
                     expect(yield* f.run(stageExchange(command).pipe(Effect.provide(dependencies)))).toEqual(saved);
                     f.state.snapshot = { ...snapshot, sourceRecord: id(93) };
@@ -542,8 +598,11 @@ for (const direction of ['insert', 'enqueue'] as const) {
         `isolates ${direction} input from the other write, result and identical retry`,
         /** Let one persistence port rewrite its argument after saving its row. */ () =>
             Effect.gen(
-                /** Verify nested and principal rewrites cannot cross the intent/outbox boundary. */ function* () {
-                    // Saving before mutation distinguishes detached rows from accidental aliasing across writes and replay.
+                /**
+                 * Verify nested and principal rewrites cannot cross the intent/outbox boundary.
+                 *
+                 * Saving before mutation distinguishes detached rows from accidental aliasing across writes and replay.
+                 */ function* () {
                     const f = yield* fixture;
                     f.state.mutateWrite = direction;
                     const saved = yield* f.run(stageExchange(command));
@@ -565,13 +624,16 @@ it.effect(
     'rejects changed expected version and command reuse with another authorized snapshot or grant',
     /** Reuse a committed command under conflicting version or metadata bindings. */ () =>
         Effect.gen(
-            /** Verify command identity cannot overwrite previously committed exchange evidence. */ function* () {
+            /**
+             * Verify command identity cannot overwrite previously committed exchange evidence.
+             *
+             * Even a buggy store returning a different reference at the same key cannot overwrite an intent.
+             */ function* () {
                 const f = yield* fixture;
                 const saved = yield* f.run(stageExchange(command));
                 expect(yield* f.run(stageExchange({ ...command, expectedVersion: 2 })).pipe(Effect.flip)).toEqual(
                     new MarketplaceFailure({ reason: 'conflict' })
                 );
-                // Even a buggy store returning a different reference at the same key cannot overwrite an intent.
                 f.state.snapshot = { ...snapshot, sourceRecord: id(99) };
                 expect(yield* f.run(stageExchange(command)).pipe(Effect.flip)).toEqual(
                     new MarketplaceFailure({ reason: 'conflict' })
@@ -592,8 +654,12 @@ for (const fault of ['before-insert', 'after-insert', 'after-enqueue', 'defect']
         `rolls back ${fault} and retries without duplicate or orphan outbox`,
         /** Inject this fault before retrying the identical command. */ () =>
             Effect.gen(
-                /** Verify failed tentative writes publish neither map and later retries commit exactly once. */ function* () {
-                    // Remove the fault only after checking both maps; successful retry must not conceal leaked partial state.
+                /**
+                 * Verify failed tentative writes publish neither map and later retries commit exactly once.
+                 *
+                 * Remove the fault only after checking both maps; successful retry must not conceal leaked partial
+                 * state.
+                 */ function* () {
                     const f = yield* fixture;
                     f.state.fault = fault;
                     expect(Exit.isFailure(yield* f.run(stageExchange(command)).pipe(Effect.exit))).toBe(true);
@@ -613,8 +679,12 @@ it.effect(
     'interruption before local commit exposes no partial state and does not block revocation',
     /** Interrupt a transaction after tentative enqueue but before publication. */ () =>
         Effect.gen(
-            /** Verify cancellation rolls back both maps and releases the permit needed for revocation. */ function* () {
-                // Wait for tentative enqueue before interrupting, then revoke through the same mutex to prove permit release.
+            /**
+             * Verify cancellation rolls back both maps and releases the permit needed for revocation.
+             *
+             * Wait for tentative enqueue before interrupting, then revoke through the same mutex to prove permit
+             * release.
+             */ function* () {
                 const f = yield* fixture;
                 f.state.fault = 'interrupt';
                 const fiber = yield* f.run(stageExchange(command)).pipe(Effect.fork);
@@ -633,7 +703,11 @@ it.effect(
     'rejects private fields, weakened classification and malformed or cross-party scope',
     /** Exercise strict input schemas and validation of stored metadata. */ () =>
         Effect.gen(
-            /** Verify neither request nor persistence output can introduce private payload fields. */ function* () {
+            /**
+             * Verify neither request nor persistence output can introduce private payload fields.
+             *
+             * Runtime validates persistence output too; a store cannot smuggle private fields in metadata.
+             */ function* () {
                 const f = yield* fixture;
                 for (const input of [
                     { ...command, privatePrice: 300 },
@@ -646,7 +720,6 @@ it.effect(
                     expect(Schema.decodeUnknownEither(SnapshotReference)({ ...snapshot, classification })._tag).toBe(
                         'Left'
                     );
-                // Runtime validates persistence output too; a store cannot smuggle private fields in metadata.
                 const polluted = { ...snapshot, privatePrice: 100 };
                 f.state.snapshot = polluted;
                 expect((yield* f.run(stageExchange(command)).pipe(Effect.flip)).reason).toBe('invalid');
@@ -658,8 +731,11 @@ it.effect(
     'defaults off, denies without trusted authority/store, and never releases private payloads',
     /** Substitute fail-closed flag, policy and storage layers independently. */ () =>
         Effect.gen(
-            /** Verify missing integration authority remains unavailable and stages no intent. */ function* () {
-                // Substitute one prerequisite at a time so no default denial conceals another missing integration boundary.
+            /**
+             * Verify missing integration authority remains unavailable and stages no intent.
+             *
+             * Substitute one prerequisite at a time so no default denial conceals another missing integration boundary.
+             */ function* () {
                 const f = yield* fixture;
                 expect(
                     (yield* f.run(stageExchange(command).pipe(Effect.provide(FlagsSafeDefaults))).pipe(Effect.flip))

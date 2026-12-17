@@ -40,9 +40,12 @@ const admission = (
     authorize: (tenant: TenantId) => Effect.Effect<void, RoutingDenied>
 ) =>
     Effect.gen(
-        /** A nested request can reuse its tenant but cannot switch to another physical database. */
+        /**
+         * A nested request can reuse its tenant but cannot switch to another physical database.
+         *
+         * Caller and CurrentTenant are evidence to compare, never a caller-controlled SQL connection selector.
+         */
         function* () {
-            // Caller and CurrentTenant are evidence to compare, never a caller-controlled SQL connection selector.
             const caller = yield* Effect.serviceOption(Caller);
             const current = yield* Effect.serviceOption(CurrentTenant);
             if (
@@ -84,8 +87,11 @@ export const router = (
              */
             run: (tenant, effect) =>
                 Effect.gen(
-                    /** Provide authenticated tenant context only after the injected admission check succeeds. */ function* () {
-                        // Share the same admission rules with SQL-capability routing below.
+                    /**
+                     * Provide authenticated tenant context only after the injected admission check succeeds.
+                     *
+                     * Share the same admission rules with SQL-capability routing below.
+                     */ function* () {
                         yield* admission(tenant, authorize);
                         const routed = yield* resolve(tenant);
                         return yield* Effect.provide(
@@ -126,6 +132,8 @@ export class TenantSqlRouter extends Context.Tag('@eventiva/integrations.sql/Ten
 /**
  * Resolve tenant SQL only after live admission and expose both secure server composition and portable Storage routing.
  *
+ * Keep the portable output narrow even though server composition needs the complete same-client persistence set.
+ *
  * @param dialect - The SQL engine of every resolved tenant client.
  * @param resolve - The trusted control-plane lookup from an admitted tenant to its own SQL client.
  * @param authorize - The live admission check run before every routed operation.
@@ -141,7 +149,6 @@ export const sqlRouter = (
     /** This live admission check runs on every operation, not just connection acquisition. */
     authorize: (tenant: TenantId) => Effect.Effect<void, RoutingDenied>
 ) => {
-    // Keep the portable output narrow even though server composition needs the complete same-client persistence set.
     /**
      * Resolve all persistence owners together for either integration-only or portable route consumers.
      *
@@ -152,9 +159,13 @@ export const sqlRouter = (
     const layerFor = (tenant: TenantId) =>
         Layer.unwrapEffect(
             Effect.gen(
-                /** Physical routing precedes store construction, preventing an ambient compute client from satisfying tenant persistence. */
+                /**
+                 * Physical routing precedes store construction, preventing an ambient compute client from satisfying
+                 * tenant persistence.
+                 *
+                 * Do not capture Caller or a transaction connection when resolving reusable client capabilities.
+                 */
                 function* () {
-                    // Do not capture Caller or a transaction connection when resolving reusable client capabilities.
                     yield* admission(tenant, authorize);
                     const client = yield* resolve(tenant);
                     const root = Layer.merge(

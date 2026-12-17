@@ -89,8 +89,11 @@ const pg = (url: string) =>
 
 /** Create, finalize and migrate one owned disposable database on the loopback test endpoint. */
 const httpDatabase = Effect.gen(
-    /** Own the database lifecycle so teardown runs after every client built from it closes. */ function* () {
-        // A private database and real runner keep replay/revocation assertions independent of other tests' authority.
+    /**
+     * Own the database lifecycle so teardown runs after every client built from it closes.
+     *
+     * A private database and real runner keep replay/revocation assertions independent of other tests' authority.
+     */ function* () {
         const target = new URL(
             process.env['STORAGE_TEST_POSTGRES_URL'] ?? 'postgres://postgres@127.0.0.1:5432/eventiva_test'
         );
@@ -245,8 +248,11 @@ const fixtureHandler =
 /** Reuse this exact module initializer for discovery and for the backend's independently routed execution host. */
 const initializeFixture = (host: ActionHost['Type']) =>
     Effect.gen(
-        /** Capture only the router-selected Storage, not a transport-selected client or caller. */ function* () {
-            // Discovery and execution register the same definitions but must obtain their own trusted tenant route.
+        /**
+         * Capture only the router-selected Storage, not a transport-selected client or caller.
+         *
+         * Discovery and execution register the same definitions but must obtain their own trusted tenant route.
+         */ function* () {
             const bound = yield* CurrentTenant;
             expect(bound.id).toBe(tenant);
             const routed = yield* Storage;
@@ -356,11 +362,12 @@ const minter =
      * Sign one RS256 access token for the fixture issuer, audience, client and provider subject; overrides replace
      * default claims before signing, so negative controls still carry a valid signature.
      *
+     * Sign overridden claims too, so negative cases test claim enforcement rather than merely a broken signature.
+     *
      * @param overrides - Claims that replace the defaults, such as an expired `exp` or another `aud`.
      * @returns The compact signed JWT.
      */
     (overrides: object = {}) => {
-        // Sign overridden claims too, so negative cases test claim enforcement rather than merely a broken signature.
         const header = Buffer.from(JSON.stringify({ alg: 'RS256', typ: 'at+jwt', kid: 'http-test' })).toString(
             'base64url'
         );
@@ -764,8 +771,12 @@ const durableEvidence = (f: HttpFixture) =>
 /** An actual unrepresentable registered definition must fail discovery closed, without a fallback route list. */
 const unsupportedDiscovery = (f: HttpFixture) =>
     Effect.gen(
-        /** Register an action whose array input cannot be advertised and require the document to fail with 503; the caller's scope unregisters it. */ function* () {
-            // Register unsupported input in the real inventory; a synthetic projection error could hide fallback routes.
+        /**
+         * Register an action whose array input cannot be advertised and require the document to fail with 503; the
+         * caller's scope unregisters it.
+         *
+         * Register unsupported input in the real inventory; a synthetic projection error could hide fallback routes.
+         */ function* () {
             const unsupported = define('unsupported.decode', { ...common, input: Schema.Array(Schema.Number) });
             yield* f.register({
                 manifest: {
@@ -876,8 +887,12 @@ describe(
             'denies invalid proof, routes canonical identity, replays safely, and reconciles OpenAPI from registered inventory',
             /** Exercise both successful routes and all security boundaries over actual sockets. */ () =>
                 Effect.gen(
-                    /** Reuse one owned runner so revocation tests distinguish live reads from cached authority. */ function* () {
-                        // Mutate authority behind the same socket and token to expose transport or runner authorization caches.
+                    /**
+                     * Reuse one owned runner so revocation tests distinguish live reads from cached authority.
+                     *
+                     * Mutate authority behind the same socket and token to expose transport or runner authorization
+                     * caches.
+                     */ function* () {
                         const f = yield* fixture;
                         yield* rejectsInvalidProof(f);
                         const documentText = yield* reconcilesOpenApi(f);

@@ -46,8 +46,6 @@ import {
     Scope,
 } from 'effect';
 
-// The default proof covers record transactions only. The separate migration-proof
-// mode exercises declaration migration process loss, never power/device failure.
 const id = (n) => `019b0000-0000-7000-8000-${n.toString(16).padStart(12, '0')}`;
 const caller = Schema.decodeUnknownSync(CallerIdentity)({
     subject: id(1),
@@ -239,7 +237,12 @@ if (role === 'migration-worker') {
             process.send({ barrier: name, value, pid: process.pid });
             yield* Deferred.await(yield* Deferred.make());
         });
-    /** Delegate the real public migration transaction, adding only fixture-local IPC barriers. */
+    /**
+     * Delegate the real public migration transaction, adding only fixture-local IPC barriers.
+     *
+     * No alternate migration implementation: intercept only the boundary that the real migrator owns, preserving its
+     * actual SQL connection.
+     */
     const execute = (message) =>
         Effect.gen(function* () {
             if (message.command === 'observe') {
@@ -255,8 +258,6 @@ if (role === 'migration-worker') {
                     })
                 );
             }
-            // No alternate migration implementation: intercept only the boundary
-            // that the real migrator owns, preserving its actual SQL connection.
             const observed = new Proxy(sql, {
                 get(connection, key) {
                     if (key !== 'withTransaction') return Reflect.get(connection, key);
@@ -299,10 +300,12 @@ if (role === 'migration-worker') {
     const { provider, api, integrity } = await run(services(sql));
     const tasks = await run(FiberSet.make());
     const runFork = await run(FiberSet.runtime(tasks)());
+    /**
+     * No cancellation/finalizer releases this boundary: the parent SIGKILLs us.
+     */
     const barrier = (name, value) =>
         Effect.gen(function* () {
             process.send({ barrier: name, value, pid: process.pid });
-            // No cancellation/finalizer releases this boundary: the parent SIGKILLs us.
             yield* Deferred.await(yield* Deferred.make());
         });
     const observe = auth(
@@ -314,6 +317,10 @@ if (role === 'migration-worker') {
             };
         })
     );
+    /**
+     * Integrity and create have returned from their nested calls, but this OUTER resource transaction still has not
+     * committed.
+     */
     const execute = (phase) => {
         let workRuns = 0;
         const work = Effect.gen(function* () {
@@ -330,8 +337,6 @@ if (role === 'migration-worker') {
                     Effect.gen(function* () {
                         const committed = yield* integrity.commit(request, work);
                         const value = { committed, workRuns };
-                        // Integrity and create have returned from their nested calls,
-                        // but this OUTER resource transaction still has not committed.
                         if (phase === 'before')
                             yield* barrier('before-outer-commit', { ...value, observed: yield* observe });
                         return value;
@@ -445,7 +450,6 @@ if (role === 'migration-worker') {
             const admin = Context.get(await run(Layer.build(pg(adminUrl.href))), SqlClient.SqlClient);
             const name = `resource_process_${randomUUID().replaceAll('-', '')}`;
             await run(admin`CREATE DATABASE ${admin(name)} TEMPLATE template0`);
-            // FORCE also checks roleless autovacuum workers; signal only sessions owned by this fixture role.
             await run(
                 Effect.addFinalizer(() =>
                     admin`SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = ${name} AND usename = current_user AND pid <> pg_backend_pid()`.pipe(
@@ -459,8 +463,6 @@ if (role === 'migration-worker') {
         }
         const sql = Context.get(await run(connect(database)), SqlClient.SqlClient);
         if (dialect === 'sqlite') assert.equal(Number((await run(sql`PRAGMA foreign_keys`))[0].foreign_keys), 1);
-        // Storage infrastructure and v1 finish before either proof. Only the
-        // migration-proof mode evolves the resource declaration in crash workers.
         await run(
             load(fileURLToPath(new URL(`../../../storage/migrations/${dialect}`, import.meta.url))).pipe(
                 Effect.flatMap((files) => migrate(dialect, files)),
@@ -530,7 +532,6 @@ if (role === 'migration-worker') {
                     })),
                 ]
             );
-            // The independent connection cannot see either provisional version.
             assert.deepEqual(await run(migrationSnapshot(sql)), seed.retained);
             unacknowledged(before, first.id);
             const beforeExit = await kill(before);
@@ -540,7 +541,9 @@ if (role === 'migration-worker') {
 
             const committed = await launch(database);
             assert.deepEqual(await requestWorker(committed, { command: 'observe' }).response, seed);
-            // A real old-provider write proves rollback left v1 usable, not merely readable.
+            /**
+             * A real old-provider write proves rollback left v1 usable, not merely readable.
+             */
             const usable = await run(auth(old.update(definition, record.id, 3, { seats: 28 })));
             assert.deepEqual(usable, { ...seed.record, revision: 4, value: { name: 'revised-north', seats: 28 } });
             const baseline = await run(migrationSnapshot(sql));
@@ -572,8 +575,10 @@ if (role === 'migration-worker') {
                 });
                 assert.deepEqual(await run(migrationSnapshot(sql)), retained);
             }
-            // Keep evolution valid so refusal must come from the applied-prefix
-            // check, not preflight rejecting an invalid declaration sequence.
+            /**
+             * Keep evolution valid so refusal must come from the applied-prefix check, not preflight rejecting an
+             * invalid declaration sequence.
+             */
             const changed = history.map((entry) => ({ ...entry, moduleVersion: '9.0.0' }));
             assert.equal((await run(planResourceMigrations(changed, policy))).status, 'ready');
             const refused = await run(
@@ -651,7 +656,6 @@ if (role === 'migration-worker') {
             assert.deepEqual(Object.keys(tentative.observed.state), Object.keys(empty));
             for (const rows of Object.values(tentative.observed.state)) assert.equal(rows.length, 1);
             unacknowledged(before, first.id);
-            // A second client cannot see the in-flight resource, revision, outbox or evidence.
             assert.deepEqual(await run(snapshot(sql)), empty);
             const beforeExit = await kill(before);
             assert.match(await interrupted, /Resource worker exited at IPC barrier: null\/SIGKILL/);
@@ -713,8 +717,6 @@ if (role === 'migration-worker') {
             const replayed = await requestWorker(replay, { command: 'execute', phase: 'replay' }).response;
             assert.deepEqual(replayed, { committed: { output: record, receipt, replayed: true }, workRuns: 0 });
             assert.deepEqual(await run(snapshot(sql)), retained);
-            // Prove the retained revision/receipt/completed commit cannot be edited
-            // or deleted, in addition to byte-for-byte equality across exact-key replay.
             for (const table of ['resource_revision', 'action_receipt', 'action_commit']) {
                 assert.equal(Exit.isFailure(await run(Effect.exit(sql`DELETE FROM ${sql(table)}`))), true);
             }

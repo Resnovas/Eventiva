@@ -23,6 +23,10 @@ const positiveInt = Schema.Int.pipe(Schema.between(1, 2147483647));
 const defaulted = <A, I>(schema: Schema.Schema<A, I>, value: A) =>
     Schema.optionalWith(schema, { /** Reuse the configured fallback only for missing input. */ default: () => value });
 
+/**
+ * Only lease-row ownership is supported here. No session-advisory route is implicitly selected for a transaction-pooled
+ * SQL connection.
+ */
 const settings = {
     host: defaulted(Schema.NonEmptyTrimmedString, '127.0.0.1'),
     port: defaulted(Schema.Int.pipe(Schema.between(1, 65535)), 34431),
@@ -37,8 +41,6 @@ const settings = {
     drainMs: defaulted(positiveInt, 15000),
     messagePollMs: defaulted(positiveInt, 1000),
     replyPollMs: defaulted(positiveInt, 200),
-    // Only lease-row ownership is supported here. No session-advisory route
-    // is implicitly selected for a transaction-pooled SQL connection.
     storage: defaulted(Schema.Literal('sql'), 'sql'),
 };
 
@@ -69,13 +71,16 @@ export class DeploymentProfileFailure extends Data.TaggedError('DeploymentProfil
     readonly reason: 'configuration';
 }> {}
 
-/** Validate configuration without disabling Cluster or exposing private Config/Schema failures to callers. */
+/**
+ * Validate configuration without disabling Cluster or exposing private Config/Schema failures to callers.
+ *
+ * Sanitize at the exported boundary: outer bootstrap logging cannot protect other callers' Cause/Exit rendering.
+ */
 export const deploymentProfile: Effect.Effect<DeploymentProfile, DeploymentProfileFailure> = Config.string(
     'EVENTIVA_CLUSTER_PROFILE'
 ).pipe(
     Config.withDefault('{"edition":"community"}'),
     Effect.flatMap(Schema.decodeUnknown(Schema.parseJson(DeploymentProfile))),
-    // Sanitize at the exported boundary: outer bootstrap logging cannot protect other callers' Cause/Exit rendering.
     Effect.mapError(
         /** Replace both provider and decoder failures without retaining their input, message or cause. */ () =>
             new DeploymentProfileFailure({ reason: 'configuration' })

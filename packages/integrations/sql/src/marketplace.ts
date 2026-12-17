@@ -172,8 +172,11 @@ const unavailable = () => Effect.fail(failure('unavailable'));
 const databaseNow = (sql: SqlClient.SqlClient, dialect: Dialect) =>
     safe(
         Effect.gen(
-            /** Read database epoch milliseconds so grant expiration and worker fences do not trust process time. */ function* () {
-                // Normalize driver numeric representations only after selecting the same millisecond unit on both dialects.
+            /**
+             * Read database epoch milliseconds so grant expiration and worker fences do not trust process time.
+             *
+             * Normalize driver numeric representations only after selecting the same millisecond unit on both dialects.
+             */ function* () {
                 const [row] = yield* dialect === 'postgres'
                     ? sql<{
                           now: string | number;
@@ -188,6 +191,8 @@ const databaseNow = (sql: SqlClient.SqlClient, dialect: Dialect) =>
 
 /**
  * Run one guarded, nonambient transaction while preserving the callback's original typed failure or cause.
+ *
+ * Wrap callback failures so only adapter-owned errors are sanitized before the original cause is restored.
  *
  * @template A - The callback's success value.
  * @template E - The callback's typed failure.
@@ -205,19 +210,25 @@ const atomic = <A, E, R>(
     class CallbackFailure extends Data.TaggedError('MarketplaceCallbackFailure')<{
         readonly original: Cause.Cause<E>;
     }> {}
-    // Wrap callback failures so only adapter-owned errors are sanitized before the original cause is restored.
     return Effect.gen(
-        /** Reject inherited connections and hold the singleton marketplace guard through the callback. */ function* () {
+        /**
+         * Reject inherited connections and hold the singleton marketplace guard through the callback.
+         *
+         * A new transaction is required; a savepoint in a foreign transaction would not own the commit boundary.
+         */ function* () {
             if (Option.isSome(yield* Effect.serviceOption(SqlClient.TransactionConnection)))
                 return yield* failure('unavailable');
-            // A new transaction is required; a savepoint in a foreign transaction would not own the commit boundary.
             return yield* sql.withTransaction(
                 Effect.gen(
-                    /** Verify that the global guard exists before running any transaction callback work. */ function* () {
+                    /**
+                     * Verify that the global guard exists before running any transaction callback work.
+                     *
+                     * Retain the full callback cause privately so rollback cannot convert domain failures into SQL
+                     * errors.
+                     */ function* () {
                         const guard =
                             yield* sql`UPDATE marketplace_guard SET version = version WHERE id = 1 RETURNING id`;
                         if (guard.length !== 1) return yield* failure('unavailable');
-                        // Retain the full callback cause privately so rollback cannot convert domain failures into SQL errors.
                         return yield* use.pipe(
                             Effect.catchAllCause(
                                 /**
@@ -275,13 +286,16 @@ const read = <A extends { readonly id: string } | { readonly command: string }, 
     key: string
 ) =>
     Effect.gen(
-        /** Distinguish missing marketplace records from schema-valid bodies stored under the wrong key. */ function* () {
+        /**
+         * Distinguish missing marketplace records from schema-valid bodies stored under the wrong key.
+         *
+         * A valid JSON body is not sufficient evidence that it belongs to the requested database key.
+         */ function* () {
             const [row] = yield* sql<{
                 body: string;
             }>`SELECT body FROM ${sql(table)} WHERE id = ${key}`;
             if (row === undefined) return undefined;
             const value = yield* decode(Schema.parseJson(schema), row.body);
-            // A valid JSON body is not sufficient evidence that it belongs to the requested database key.
             if (('id' in value ? value.id : value.command) !== key) return yield* failure('invalid');
             return value;
         }
@@ -298,10 +312,13 @@ const read = <A extends { readonly id: string } | { readonly command: string }, 
 const grant = (sql: SqlClient.SqlClient, key: string) =>
     safe(
         Effect.gen(
-            /** Overlay live revocation state on the immutable grant body within the guarded caller transaction. */ function* () {
+            /**
+             * Overlay live revocation state on the immutable grant body within the guarded caller transaction.
+             *
+             * Revocation changes a dedicated column; the original provisioned JSON is intentionally not rewritten.
+             */ function* () {
                 const value = yield* read(sql, 'marketplace_grant', ParticipantGrant, key);
                 if (value === undefined) return undefined;
-                // Revocation changes a dedicated column; the original provisioned JSON is intentionally not rewritten.
                 const [row] = yield* sql<{
                     revoked: number;
                 }>`SELECT revoked FROM marketplace_grant WHERE id = ${key}`;
@@ -321,8 +338,11 @@ const grant = (sql: SqlClient.SqlClient, key: string) =>
  */
 const audit = (sql: SqlClient.SqlClient, event: MarketplaceAuditEvent) =>
     Effect.gen(
-        /** Encode both event and scope before inserting their searchable audit representation. */ function* () {
-            // The indexed scope must be derived from the same checked event, not a separate caller-supplied key.
+        /**
+         * Encode both event and scope before inserting their searchable audit representation.
+         *
+         * The indexed scope must be derived from the same checked event, not a separate caller-supplied key.
+         */ function* () {
             const body = yield* encode(MarketplaceAuditEvent, event);
             const scope = yield* encode(ExchangeScope, event.scope);
             yield* sql`INSERT INTO marketplace_audit (id, scope_key, body) VALUES (${event.id}, ${scope}, ${body})`;
@@ -339,10 +359,13 @@ const audit = (sql: SqlClient.SqlClient, event: MarketplaceAuditEvent) =>
  */
 const operator = (scope: ExchangeScope, operation: 'provision' | 'revoke' | 'audit' | 'process') =>
     Effect.gen(
-        /** Bind the decoded caller to the authenticated tenant before consulting operator policy. */ function* () {
+        /**
+         * Bind the decoded caller to the authenticated tenant before consulting operator policy.
+         *
+         * An allowing policy cannot override the caller/tenant binding or owner-only provisioning and revocation.
+         */ function* () {
             const caller = yield* decode(CallerIdentity, yield* Caller);
             const tenant = yield* CurrentTenant;
-            // An allowing policy cannot override the caller/tenant binding or owner-only provisioning and revocation.
             if (
                 caller.tenant !== tenant.id ||
                 (tenant.id !== scope.ownerTenant && tenant.id !== scope.recipientTenant) ||
@@ -405,14 +428,17 @@ const isInadmissibleGrant = (snapshot: SnapshotReference, value: ParticipantGran
  */
 const provision = (market: Market, input: ProvisionExchange) =>
     Effect.gen(
-        /** Validate current owner authority and grant admission before checking or recording the exact request. */ function* () {
+        /**
+         * Validate current owner authority and grant admission before checking or recording the exact request.
+         *
+         * Repeated request IDs still require current authority; persisted request evidence grants no new access.
+         */ function* () {
             const { sql } = market;
             const request = yield* decode(ProvisionExchange, input);
             const { snapshot, grant: value } = request;
             const caller = yield* operator(snapshot.scope, 'provision');
             if (isInadmissibleGrant(snapshot, value) || value.expiresAt <= (yield* market.now))
                 return yield* failure('invalid');
-            // Repeated request IDs still require current authority; persisted request evidence grants no new access.
             const body = yield* encode(ProvisionExchange, request);
             const actor = yield* encode(CallerIdentity, caller);
             if (yield* isRepeatedRequest(sql, request.request, { body, actor })) return;
@@ -446,13 +472,16 @@ const provision = (market: Market, input: ProvisionExchange) =>
  */
 const revoke = (market: Market, input: RevokeParticipant) =>
     Effect.gen(
-        /** Authorize revocation before recognizing an exact repeat or atomically recording the new request. */ function* () {
+        /**
+         * Authorize revocation before recognizing an exact repeat or atomically recording the new request.
+         *
+         * Bind replay recognition to the exact request and caller, not merely the grant's revoked bit.
+         */ function* () {
             const { sql } = market;
             const request = yield* decode(RevokeParticipant, input);
             const caller = yield* operator(request.scope, 'revoke');
             const value = yield* grant(sql, request.grant);
             if (value === undefined || !sameScope(value.scope, request.scope)) return yield* failure('denied');
-            // Bind replay recognition to the exact request and caller, not merely the grant's revoked bit.
             const body = yield* encode(RevokeParticipant, request);
             const actor = yield* encode(CallerIdentity, caller);
             if (yield* isRepeatedRequest(sql, request.request, { body, actor })) return;
@@ -479,10 +508,13 @@ const revoke = (market: Market, input: RevokeParticipant) =>
  */
 const auditPage = (sql: SqlClient.SqlClient, input: MarketplaceAuditQuery) =>
     Effect.gen(
-        /** Check operator authority before reading scope-indexed audit records. */ function* () {
+        /**
+         * Check operator authority before reading scope-indexed audit records.
+         *
+         * Scope equality is encoded consistently with append; no cross-scope record scan is exposed.
+         */ function* () {
             const request = yield* decode(MarketplaceAuditQuery, input);
             yield* operator(request.scope, 'audit');
-            // Scope equality is encoded consistently with append; no cross-scope record scan is exposed.
             const key = yield* encode(ExchangeScope, request.scope);
             const rows = yield* sql<{
                 body: string;
@@ -511,10 +543,13 @@ const auditPage = (sql: SqlClient.SqlClient, input: MarketplaceAuditQuery) =>
  */
 const callbackFence = (connection: Connection, token: symbol, lifetime: { readonly active: boolean }) =>
     Effect.gen(
-        /** Reject escaped, expired or foreign-connection use of this callback's transaction methods. */ function* () {
+        /**
+         * Reject escaped, expired or foreign-connection use of this callback's transaction methods.
+         *
+         * Connection identity alone is reusable; the private origin and active lifetime fence this specific callback.
+         */ function* () {
             const current = yield* Effect.serviceOption(SqlClient.TransactionConnection);
             const origin = yield* Effect.serviceOption(Origin);
-            // Connection identity alone is reusable; the private origin and active lifetime fence this specific callback.
             if (
                 !lifetime.active ||
                 Option.isNone(current) ||
@@ -537,11 +572,14 @@ const callbackFence = (connection: Connection, token: symbol, lifetime: { readon
  */
 const insertIntent = (sql: SqlClient.SqlClient, pending: Set<string>, input: ExchangeIntent) =>
     Effect.gen(
-        /** Encode and insert intent metadata before tracking its required delivery staging. */ function* () {
+        /**
+         * Encode and insert intent metadata before tracking its required delivery staging.
+         *
+         * The callback cannot commit this insertion without subsequently staging its matching delivery.
+         */ function* () {
             const value = yield* decode(ExchangeIntent, input);
             const body = yield* encode(ExchangeIntent, value);
             yield* sql`INSERT INTO marketplace_intent (id, grant_id, snapshot_id, body) VALUES (${value.command}, ${value.grant}, ${value.snapshot.id}, ${body})`;
-            // The callback cannot commit this insertion without subsequently staging its matching delivery.
             pending.add(value.command);
         }
     );
@@ -557,7 +595,11 @@ const insertIntent = (sql: SqlClient.SqlClient, pending: Set<string>, input: Exc
  */
 const enqueueIntent = (market: Market, pending: Set<string>, input: ExchangeIntent) =>
     Effect.gen(
-        /** Cross-check intent contents before atomically inserting delivery and clearing its pending marker. */ function* () {
+        /**
+         * Cross-check intent contents before atomically inserting delivery and clearing its pending marker.
+         *
+         * Only an exact persisted intent can satisfy the callback's insert-and-enqueue invariant.
+         */ function* () {
             const { sql } = market;
             const value = yield* decode(ExchangeIntent, input);
             const stored = yield* read(sql, 'marketplace_intent', ExchangeIntent, value.command);
@@ -566,7 +608,6 @@ const enqueueIntent = (market: Market, pending: Set<string>, input: ExchangeInte
                 (yield* encode(ExchangeIntent, stored)) !== (yield* encode(ExchangeIntent, value))
             )
                 return yield* failure('conflict');
-            // Only an exact persisted intent can satisfy the callback's insert-and-enqueue invariant.
             yield* sql`INSERT INTO marketplace_delivery (command, state, attempt, available_at) VALUES (${value.command}, 'pending', 0, 0)`;
             yield* audit(sql, {
                 id: `intent:${value.command}`,
@@ -657,13 +698,17 @@ const callbackTransaction = (market: Market): MarketplaceStore['Type']['transact
         atomic(
             market.sql,
             Effect.gen(
-                /** Bind transaction methods to one live callback, connection and private origin capability. */ function* () {
+                /**
+                 * Bind transaction methods to one live callback, connection and private origin capability.
+                 *
+                 * Capturing a transaction object must not let a caller use it after callback completion or in another
+                 * root.
+                 */ function* () {
                     const connection = yield* Effect.serviceOption(SqlClient.TransactionConnection);
                     if (Option.isNone(connection)) return yield* failure('unavailable');
                     const token = Symbol();
                     const lifetime = { active: true };
                     const pending = new Set<string>();
-                    // Capturing a transaction object must not let a caller use it after callback completion or in another root.
                     const required = callbackFence(connection.value[0], token, lifetime);
                     /**
                      * Recheck callback ownership at execution time before running each captured SQL operation.
@@ -738,7 +783,12 @@ const isForeignCaller = (caller: CallerIdentity, value: ExchangeIntent) =>
  */
 const live = (market: Market, value: ExchangeIntent) =>
     Effect.gen(
-        /** Verify immutable reference agreement and current staging authority, including expiration after policy evaluation. */ function* () {
+        /**
+         * Verify immutable reference agreement and current staging authority, including expiration after policy
+         * evaluation.
+         *
+         * A policy check can suspend; grant validity must still hold when it returns before new evidence is recorded.
+         */ function* () {
             const current = yield* grant(market.sql, value.grant);
             const reference = yield* read(market.sql, 'marketplace_snapshot', SnapshotReference, value.snapshot.id);
             if (
@@ -750,7 +800,6 @@ const live = (market: Market, value: ExchangeIntent) =>
             if (current === undefined || current.revoked) return yield* failure('denied');
             if (isStaleGrant(current, value, yield* market.now) || isForeignCaller(caller, value))
                 return yield* failure('denied');
-            // A policy check can suspend; grant validity must still hold when it returns before new evidence is recorded.
             yield* (yield* MarketplaceAuthority).authorize(caller, value.snapshot, 'stage');
             if (current.expiresAt <= (yield* market.now)) return yield* failure('denied');
         }
@@ -766,11 +815,14 @@ const live = (market: Market, value: ExchangeIntent) =>
  */
 const processing = (sql: SqlClient.SqlClient, command: string) =>
     Effect.gen(
-        /** Resolve the stored command and reject a different tenant, subject or represented human. */ function* () {
+        /**
+         * Resolve the stored command and reject a different tenant, subject or represented human.
+         *
+         * Generic process permission does not permit adopting another caller's staged command.
+         */ function* () {
             const value = yield* read(sql, 'marketplace_intent', ExchangeIntent, command);
             if (value === undefined) return yield* failure('denied');
             const caller = yield* operator(value.snapshot.scope, 'process');
-            // Generic process permission does not permit adopting another caller's staged command.
             if (isForeignCaller(caller, value)) return yield* failure('denied');
             return value;
         }
@@ -788,8 +840,11 @@ const processing = (sql: SqlClient.SqlClient, command: string) =>
  */
 const block = (market: Market, value: ExchangeIntent, operation: 'blocked' | 'exhausted', key: string) =>
     Effect.gen(
-        /** Clear the worker lease together with evidence explaining why this intent no longer progresses. */ function* () {
-            // Persist the terminal transition and its audit event under the same atomic owner.
+        /**
+         * Clear the worker lease together with evidence explaining why this intent no longer progresses.
+         *
+         * Persist the terminal transition and its audit event under the same atomic owner.
+         */ function* () {
             yield* market.sql`UPDATE marketplace_delivery SET state = ${operation}, lease = NULL, lease_until = NULL WHERE command = ${value.command}`;
             yield* audit(market.sql, {
                 id: `block:${key}`,
@@ -859,7 +914,11 @@ const isUnclaimable = (row: ClaimRow, time: number) =>
  */
 const claimDelivery = (market: Market, input: ClaimExchange) =>
     Effect.gen(
-        /** Serialize live authorization, terminal-state admission and fresh lease allocation for one delivery. */ function* () {
+        /**
+         * Serialize live authorization, terminal-state admission and fresh lease allocation for one delivery.
+         *
+         * Return denial as data until commit so a blocking transition is retained rather than rolled back.
+         */ function* () {
             const { sql } = market;
             const request = yield* decode(ClaimExchange, input);
             const value = yield* processing(sql, request.command);
@@ -867,7 +926,6 @@ const claimDelivery = (market: Market, input: ClaimExchange) =>
                 yield* sql<ClaimRow>`SELECT state, attempt, max_attempts, lease_until, available_at FROM marketplace_delivery WHERE command = ${request.command}`;
             if (row === undefined) return yield* failure('unavailable');
             const authorization = yield* live(market, value).pipe(Effect.either);
-            // Return denial as data until commit so a blocking transition is retained rather than rolled back.
             if (Either.isLeft(authorization)) {
                 if (authorization.left.reason !== 'denied') return yield* authorization.left;
                 if (!terminalStates.includes(row.state)) yield* block(market, value, 'blocked', yield* freshKey());
@@ -946,7 +1004,11 @@ const settledState = (outcome: SettleExchange['outcome'], row: SettleRow) =>
  */
 const settleDelivery = (market: Market, input: SettleExchange) =>
     Effect.gen(
-        /** Verify caller, prior evidence and current lease before committing an outcome and audit event together. */ function* () {
+        /**
+         * Verify caller, prior evidence and current lease before committing an outcome and audit event together.
+         *
+         * Live policy may take time; an expired fence cannot record new evidence.
+         */ function* () {
             const { sql } = market;
             const request = yield* decode(SettleExchange, input);
             const value = yield* processing(sql, request.claim.command);
@@ -973,7 +1035,6 @@ const settleDelivery = (market: Market, input: SettleExchange) =>
                 yield* block(market, value, 'blocked', `settle:${request.claim.lease}`);
                 return authorization;
             }
-            // Live policy may take time; an expired fence cannot record new evidence.
             if (Number(row.lease_until) <= (yield* market.now)) return yield* failure('conflict');
             const state = settledState(request.outcome, row);
             const availableAt = request.outcome.state === 'retry' ? request.outcome.availableAt : 0;
@@ -1015,8 +1076,13 @@ export const marketplace = (
 ): Layer.Layer<MarketplaceStore | MarketplaceAdministration | MarketplaceOutbox, never, SqlClient.SqlClient> =>
     Layer.unwrapEffect(
         Effect.gen(
-            /** Capture the trusted marketplace client and compose administration, staging and local delivery capabilities. */ function* () {
-                // Every local capability closes over this trusted database; requests cannot substitute a tenant-selected client.
+            /**
+             * Capture the trusted marketplace client and compose administration, staging and local delivery
+             * capabilities.
+             *
+             * Every local capability closes over this trusted database; requests cannot substitute a tenant-selected
+             * client.
+             */ function* () {
                 const sql = yield* SqlClient.SqlClient;
                 const market: Market = { sql, now: databaseNow(sql, dialect) };
                 const administration = MarketplaceAdministration.of({

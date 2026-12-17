@@ -78,7 +78,11 @@ const specs = [read, write, external];
  */
 const verifySurfaceParity = () =>
     Effect.gen(
-        /** Verify required surfaces expose exactly the inventory action names, versions and permissions. */ function* () {
+        /**
+         * Verify required surfaces expose exactly the inventory action names, versions and permissions.
+         *
+         * Each mutation isolates a parity failure so missing authority metadata cannot pass as surface compatibility.
+         */ function* () {
             const inventory = yield* validateInventory(specs);
             const actions = inventory.map(
                 /**
@@ -92,7 +96,6 @@ const verifySurfaceParity = () =>
             yield* validateParity(inventory, { ui: actions, agent: actions }, ['ui', 'agent']);
             yield* validateParity([], {}, []);
             const first = actions[0] as SurfaceAction;
-            // Each mutation isolates a parity failure so missing authority metadata cannot pass as surface compatibility.
             const cases = [
                 { inventory, surfaces: { ui: actions }, required: ['ui', 'agent'], reason: 'Missing surface' },
                 { inventory, surfaces: { ui: actions.slice(1) }, required: ['ui'], reason: 'Missing action' },
@@ -143,7 +146,11 @@ const verifySurfaceParity = () =>
 
 describe(
     'portable action inventory',
-    /** Cover schema-free published metadata, provider conversion and exact consumer surface parity. */ () => {
+    /**
+     * Cover schema-free published metadata, provider conversion and exact consumer surface parity.
+     *
+     * Enumerating the contract keeps newly supported providers in snapshot coverage without a second provider list.
+     */ () => {
         it.effect(
             'keeps compatible defaults and explicit policy metadata without handlers or Effect schemas',
             /**
@@ -153,8 +160,12 @@ describe(
              */
             () =>
                 Effect.gen(
-                    /** Verify policy defaults, JSON transport and the empty inventory service shape without runtime handlers. */ function* () {
-                        // The projection checks publication metadata separately from source Effect schemas and handlers.
+                    /**
+                     * Verify policy defaults, JSON transport and the empty inventory service shape without runtime
+                     * handlers.
+                     *
+                     * The projection checks publication metadata separately from source Effect schemas and handlers.
+                     */ function* () {
                         expect(read).toMatchObject({ approval: 'none', risk: 'routine', sensitive: false });
                         const inventory = yield* validateInventory(specs);
                         expect(
@@ -200,7 +211,6 @@ describe(
                 )
         );
 
-        // Enumerating the contract keeps newly supported providers in snapshot coverage without a second provider list.
         for (const provider of Provider.literals) {
             it.effect(
                 `snapshots read, write and external schemas for ${provider}`,
@@ -211,8 +221,12 @@ describe(
                  */
                 () =>
                     Effect.gen(
-                        /** Pin provider input/output schemas with stable action identifiers for comparison. */ function* () {
-                            // Project the same validated inventory per provider so snapshots expose wire-schema differences only.
+                        /**
+                         * Pin provider input/output schemas with stable action identifiers for comparison.
+                         *
+                         * Project the same validated inventory per provider so snapshots expose wire-schema differences
+                         * only.
+                         */ function* () {
                             const inventory = yield* validateInventory(specs);
                             expect(
                                 inventory.map(
@@ -239,8 +253,11 @@ describe(
              */
             () =>
                 Effect.gen(
-                    /** Verify a repeated canonical action name produces a typed error naming that action. */ function* () {
-                        // Changing only version proves a new version does not create a second dispatch name.
+                    /**
+                     * Verify a repeated canonical action name produces a typed error naming that action.
+                     *
+                     * Changing only version proves a new version does not create a second dispatch name.
+                     */ function* () {
                         const error = yield* Effect.flip(validateDefinitions([read, { ...read, version: 2 }]));
                         expect(error).toBeInstanceOf(DuplicateAction);
                         expect(error).toMatchObject({ action: 'events.get' });
@@ -277,8 +294,12 @@ describe(
                  */
                 () =>
                     Effect.gen(
-                        /** Require typed definition rejection to identify the deliberately corrupted field. */ function* () {
-                            // The assertion bypass deliberately simulates untyped input; validation must not trust static ActionSpec types.
+                        /**
+                         * Require typed definition rejection to identify the deliberately corrupted field.
+                         *
+                         * The assertion bypass deliberately simulates untyped input; validation must not trust static
+                         * ActionSpec types.
+                         */ function* () {
                             const spec = { ...read, [field]: value } as ActionSpec;
                             const error = yield* Effect.flip(validateInventory([spec]));
                             expect(error).toBeInstanceOf(InvalidActionDefinition);
@@ -297,8 +318,12 @@ describe(
              */
             () =>
                 Effect.gen(
-                    /** Reject unsupported roots rather than publishing partial schemas while retaining supported scalar outputs. */ function* () {
-                        // Object-shaped tool inputs are mandatory even though outputs may be scalar.
+                    /**
+                     * Reject unsupported roots rather than publishing partial schemas while retaining supported scalar
+                     * outputs.
+                     *
+                     * Object-shaped tool inputs are mandatory even though outputs may be scalar.
+                     */ function* () {
                         for (const spec of [
                             { ...read, input: Schema.Unknown },
                             { ...read, output: Schema.Unknown },
@@ -324,8 +349,12 @@ describe(
  */
 const verifyConstraintConversion = () =>
     Effect.gen(
-        /** Verify supported bounds survive conversion and unsupported annotations fail explicitly rather than weakening validation. */ function* () {
-            // Positive controls establish supported constraints before checking profile limits and malformed annotations.
+        /**
+         * Verify supported bounds survive conversion and unsupported annotations fail explicitly rather than weakening
+         * validation.
+         *
+         * Positive controls establish supported constraints before checking profile limits and malformed annotations.
+         */ function* () {
             const bounded = Schema.String.pipe(Schema.minLength(2), Schema.maxLength(9), Schema.pattern(/abc/));
             expect(yield* make(bounded, 'openai')).toMatchObject({
                 minLength: 2,
@@ -449,7 +478,11 @@ const verifyConstraintConversion = () =>
 
 describe(
     'conservative provider JSON Schema',
-    /** Cover the intentionally bounded cross-provider schema vocabulary and typed refusals. */ () => {
+    /**
+     * Cover the intentionally bounded cross-provider schema vocabulary and typed refusals.
+     *
+     * Construct real Effect schema nodes: conversion must reject runtime-only shapes before publishing wire JSON.
+     */ () => {
         it.effect(
             'flattens object composition and preserves optional keys, nested enums and annotations',
             /**
@@ -459,8 +492,11 @@ describe(
              */
             () =>
                 Effect.gen(
-                    /** Verify composition flattens required fields while retaining optional properties and descriptions. */ function* () {
-                        // Flattening must preserve requiredness; optional notes must not become a required tool argument.
+                    /**
+                     * Verify composition flattens required fields while retaining optional properties and descriptions.
+                     *
+                     * Flattening must preserve requiredness; optional notes must not become a required tool argument.
+                     */ function* () {
                         const output = yield* make(write.input, 'openai');
                         expect(output.required).toEqual(['title', 'category', 'capacity']);
                         expect(output).not.toHaveProperty('allOf');
@@ -475,7 +511,6 @@ describe(
                 )
         );
 
-        // Construct real Effect schema nodes: conversion must reject runtime-only shapes before publishing wire JSON.
         for (const [label, schema] of [
             [
                 'root object union',
@@ -532,8 +567,13 @@ describe(
                  */
                 () =>
                     Effect.gen(
-                        /** Require typed unsupported-schema failures to identify both the provider and a rooted schema path. */ function* () {
-                            // A provider-specific failure must remain diagnosable instead of silently dropping an unsupported node.
+                        /**
+                         * Require typed unsupported-schema failures to identify both the provider and a rooted schema
+                         * path.
+                         *
+                         * A provider-specific failure must remain diagnosable instead of silently dropping an
+                         * unsupported node.
+                         */ function* () {
                             for (const provider of Provider.literals) {
                                 const result = yield* Effect.either(make(schema, provider));
                                 expect(Either.isLeft(result)).toBe(true);

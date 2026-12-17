@@ -87,10 +87,14 @@ interface Invocation {
 /** Both Cluster sender and receiver refresh identity on its explicitly resolved tenant client, never compute SQL. */
 const routedIdentity = (routing: TenantSqlRouter['Type'], security: SecurityLayer) =>
     Layer.succeed(IdentityResolver, {
-        /** Both Cluster sender and receiver refresh identity on its explicitly resolved tenant client, never compute SQL. */
+        /**
+         * Both Cluster sender and receiver refresh identity on its explicitly resolved tenant client, never compute
+         * SQL.
+         *
+         * Persisted RPC identity is only a claim; route and refresh it before exposing any cached result. Without a
+         * tenant no durable audit route exists; preserve the public backend denial even at this earlier gate.
+         */
         resolve: (caller) => {
-            // Persisted RPC identity is only a claim; route and refresh it before exposing any cached result.
-            // Without a tenant no durable audit route exists; preserve the public backend denial even at this earlier gate.
             if (caller.tenant === undefined)
                 return Effect.fail(new InvocationDenied({ action: '<cluster>', reason: 'audit-unavailable' }));
             return routing
@@ -130,7 +134,6 @@ const routedIdentity = (routing: TenantSqlRouter['Type'], security: SecurityLaye
 const routedHost = <E>(route: RouteContext<E>) =>
     Effect.gen(
         /** Constructing inside the route keeps writes and host integrity on the same tenant service. */ function* () {
-            // Constructing inside the route keeps writes and host integrity on the same tenant service.
             const basePolicies = (yield* Layer.build(route.security)).pipe(
                 Context.pick(Authorizer, IdentityResolver, ExecutionPolicy)
             );
@@ -199,8 +202,11 @@ const routedExecutor =
      */
     (action, input, intent) =>
         Effect.gen(
-            /** Isolate each invocation's storage scope from the caller's ambient storage services. */ function* () {
-                // The tenant comes from resolved identity, never a compute entity key or inherited connection.
+            /**
+             * Isolate each invocation's storage scope from the caller's ambient storage services.
+             *
+             * The tenant comes from resolved identity, never a compute entity key or inherited connection.
+             */ function* () {
                 const caller = yield* Caller;
                 if (caller.tenant === undefined) return yield* new AuditUnavailable({ action });
                 return yield* route.routing
@@ -261,8 +267,11 @@ export const backend = <E, WE = never, WR = never>(
         identitySessionPolicy(Effect.fail(new SessionPolicyFailure({ reason: 'unavailable' })));
     return Layer.scopedContext(
         Effect.gen(
-            /** Capture shared policy services and install the routed executor in the Cluster runner layer. */ function* () {
-                // Never retain a tenant, caller or transaction from the layer's acquisition context across requests.
+            /**
+             * Capture shared policy services and install the routed executor in the Cluster runner layer.
+             *
+             * Never retain a tenant, caller or transaction from the layer's acquisition context across requests.
+             */ function* () {
                 const dependencies = (yield* Effect.context<Flags | InputDigest>()).pipe(
                     Context.omit(
                         Caller,

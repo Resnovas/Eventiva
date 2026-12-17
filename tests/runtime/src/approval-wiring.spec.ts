@@ -44,9 +44,12 @@ const action = define('fixture.review', {
 
 /** Isolate registered preparation mechanics; these volatile services are not SQL/production consent evidence. */
 const fixture = Effect.gen(
-    /** Own the module scope separately so removal/replacement can be observed through the public host. */
+    /**
+     * Own the module scope separately so removal/replacement can be observed through the public host.
+     *
+     * Keep policy suspension and module lifetime independent so replacement races do not rely on timing.
+     */
     function* () {
-        // Keep policy suspension and module lifetime independent so replacement races do not rely on timing.
         const harness = yield* makeTestOnlyHarness(human);
         const enabled = yield* Ref.make(true);
         const executions = yield* Ref.make(0);
@@ -152,9 +155,13 @@ const acceptingHost = (sideEffect: 'write' | 'read') =>
                 /** Deny a changed canonical target or key even when the opaque approval id remains unchanged. */
                 get: (id, target) =>
                     Effect.gen(
-                        /** The context must come from the registered executor, never a fixture-captured binding. */
+                        /**
+                         * The context must come from the registered executor, never a fixture-captured binding.
+                         *
+                         * Unequal wire/decoded input detects forwarding a mutated or decoded target instead of
+                         * canonical wire bytes.
+                         */
                         function* () {
-                            // Unequal wire/decoded input detects forwarding a mutated or decoded target instead of canonical wire bytes.
                             const caller = yield* Caller;
                             if (
                                 id !== 'proof' ||
@@ -174,9 +181,13 @@ const acceptingHost = (sideEffect: 'write' | 'read') =>
                 /** Refusal before publication leaves no staged accepting mutation in the volatile ledger. */
                 use: () =>
                     Effect.gen(
-                        /** Require the correct accepting transaction instead of treating a successful lookup as consumption. */
+                        /**
+                         * Require the correct accepting transaction instead of treating a successful lookup as
+                         * consumption.
+                         *
+                         * A read must use its lifecycle transaction; mutations must already be inside Integrity.
+                         */
                         function* () {
-                            // A read must use its lifecycle transaction; mutations must already be inside Integrity.
                             if (yield* Ref.get(failUse))
                                 return yield* new InvocationDenied({
                                     action: spec.name,
@@ -233,14 +244,22 @@ const acceptingHost = (sideEffect: 'write' | 'read') =>
         }
     );
 
-/** Register the exact-binding and registration-drift preparation cases. */
+/**
+ * Register the exact-binding and registration-drift preparation cases.
+ *
+ * Distinguishing identities and transformed wire input prevent a cached caller or decoded-object hash from passing.
+ */
 const registerPreparationCases = (): void => {
-    // Distinguishing identities and transformed wire input prevent a cached caller or decoded-object hash from passing.
     it.scoped(
         'binds transformed input, live principal, version, limits and the exact target write key without running',
         /** A presented identity and a different refreshed identity distinguish canonical authority from caller claims. */ () =>
             Effect.gen(
-                /** Compare exact bounded review data while proving neither handler execution nor consent creation occurs. */
+                /**
+                 * Compare exact bounded review data while proving neither handler execution nor consent creation
+                 * occurs.
+                 *
+                 * Mutating a trusted policy's retained map cannot change review data already returned to a human.
+                 */
                 function* () {
                     const f = yield* fixture;
                     const presented = Schema.decodeUnknownSync(CallerIdentity)({ ...human, subject: human.session });
@@ -260,7 +279,6 @@ const registerPreparationCases = (): void => {
                     });
                     expect(yield* Ref.get(f.executions)).toBe(0);
                     expect((yield* Ref.get(f.harness.approvals)).size).toBe(0);
-                    // Mutating a trusted policy's retained map cannot change review data already returned to a human.
                     Object.assign((yield* Ref.get(f.harness.policy)).bounds, { amount: 99 });
                     expect(review.limits).toEqual({ amount: 17, items: 4 });
                     expect(
@@ -277,9 +295,12 @@ const registerPreparationCases = (): void => {
         'rejects wrong registered version, flags, missing registration and replacement drift without handler entry',
         /** Same-name actions and inventory metadata cannot substitute for the host's captured live registration. */ () =>
             Effect.gen(
-                /** Keep every denial independent of codec/policy failures and confirm re-registration is newly resolved. */
+                /**
+                 * Keep every denial independent of codec/policy failures and confirm re-registration is newly resolved.
+                 *
+                 * Restore each live gate before the next control so an earlier denial cannot mask a missing check.
+                 */
                 function* () {
-                    // Restore each live gate before the next control so an earlier denial cannot mask a missing check.
                     const f = yield* fixture;
                     expect(
                         yield* Effect.flip(f.host.prepareApproval(action.name, { amount: '17' }, 'key', 2))
@@ -317,9 +338,12 @@ const registerLifetimeCases = (): void => {
         'refuses a captured registration removed or gated off while live target policy is waiting',
         /** Both controls fail when preparation checks availability only before entering the codec/policy path. */ () =>
             Effect.gen(
-                /** Replace or disable a real registered action between deterministic public preparation checkpoints. */
+                /**
+                 * Replace or disable a real registered action between deterministic public preparation checkpoints.
+                 *
+                 * Wait for policy entry before changing availability; a preflight-only implementation would succeed.
+                 */
                 function* () {
-                    // Wait for policy entry before changing availability; a preflight-only implementation would succeed.
                     for (const change of ['replace', 'flag'] as const) {
                         const f = yield* fixture;
                         const entered = yield* Deferred.make<void>();
@@ -351,9 +375,12 @@ const registerLifetimeCases = (): void => {
         'refreshes identity, decoded target authorization and policy, refusing unsupported step-up and invalid keys',
         /** Preparation cannot mint review evidence using stale permission, malformed input or caller-selected bounds. */ () =>
             Effect.gen(
-                /** Alter one authority at a time so each denial would fail if its live gate were omitted. */
+                /**
+                 * Alter one authority at a time so each denial would fail if its live gate were omitted.
+                 *
+                 * Restore target permission before malformed-input controls to keep their denial source distinct.
+                 */
                 function* () {
-                    // Restore target permission before malformed-input controls to keep their denial source distinct.
                     const f = yield* fixture;
                     yield* Ref.set(f.harness.authorization, { invoke: true, input: false });
                     expect(
@@ -402,9 +429,13 @@ const registerAcceptingLifecycleCases = (): void => {
             `binds ${sideEffect} proof lookup and successful use to live invocation input/key without consuming on replay or refusal`,
             /** Distinguish accepting lifecycle from admission, approved reads from replay and transactional writes from failures. */ () =>
                 Effect.gen(
-                    /** Exercise only volatile adapter mechanics; the SQL suites own durable rollback and same-client evidence. */
+                    /**
+                     * Exercise only volatile adapter mechanics; the SQL suites own durable rollback and same-client
+                     * evidence.
+                     *
+                     * Approval use stages a ledger write for mutations, so calling it outside Integrity cannot pass.
+                     */
                     function* () {
-                        // Approval use stages a ledger write for mutations, so calling it outside Integrity cannot pass.
                         const { h, spec, uses, failUse, host } = yield* acceptingHost(sideEffect);
                         const options = { approvalId: 'proof', idempotencyKey: 'target-19' };
                         const first = yield* host.execute(spec.name, { amount: '17' }, options);

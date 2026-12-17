@@ -44,7 +44,15 @@ it.effect(
      */
     () =>
         Effect.gen(
-            /** Verify online sensitive identity policy, exact subject preservation and bounded strictly scoped request shapes. */ function* () {
+            /**
+             * Verify online sensitive identity policy, exact subject preservation and bounded strictly scoped request
+             * shapes.
+             *
+             * Policy metadata must survive definition validation before individual wire constraints are exercised.
+             * Federated subjects retain issuer and subject spelling; this contract does not normalize external
+             * identities.
+             * Extra tenant scope must not be silently stripped from a profile request.
+             */ function* () {
                 const specs = [
                     auditList,
                     membershipGet,
@@ -58,14 +66,12 @@ it.effect(
                     teamGet,
                     teamSet,
                 ];
-                // Policy metadata must survive definition validation before individual wire constraints are exercised.
                 yield* validateDefinitions(specs);
                 for (const spec of specs) {
                     expect(spec.offline).toBe('online-only');
                     expect(spec.sensitive).toBe(true);
                     if (spec.risk === 'permission') expect(spec.approval).toBe('always');
                 }
-                // Federated subjects retain issuer and subject spelling; this contract does not normalize external identities.
                 expect(
                     Schema.decodeUnknownSync(FederatedSubject)({
                         issuer: 'https://EXAMPLE.test/realm',
@@ -94,7 +100,6 @@ it.effect(
                 ).toBe(true);
                 expect(
                     Either.isLeft(
-                        // Extra tenant scope must not be silently stripped from a profile request.
                         Schema.decodeUnknownEither(profileGet.input)(
                             { subject: '019b0000-0000-7000-8000-000000000001', tenant: 'forged' },
                             { onExcessProperty: 'error' }

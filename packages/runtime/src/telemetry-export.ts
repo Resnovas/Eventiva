@@ -86,9 +86,13 @@ interface ExportPipeline {
  */
 const authorizeExport = (pipeline: ExportPipeline, operation: TelemetryExportOperation) =>
     Effect.gen(
-        /** Enforce static classification before consulting the current flag and grant. */ function* () {
+        /**
+         * Enforce static classification before consulting the current flag and grant.
+         *
+         * A permissive injected authority cannot waive the host's protected-operation floor.
+         * Adapters may retain or rewrite their view, never the private admitted scalar binding.
+         */ function* () {
             const { trusted, scope } = pipeline;
-            // A permissive injected authority cannot waive the host's protected-operation floor.
             if (
                 scope.closed ||
                 trusted.operation !== 'ordinary' ||
@@ -98,7 +102,6 @@ const authorizeExport = (pipeline: ExportPipeline, operation: TelemetryExportOpe
                 return yield* new TelemetrySinkFailure({ reason: 'unavailable' });
             const flag = yield* pipeline.flags.evaluate(telemetryExportFlag);
             if (!flag.value) return yield* new TelemetrySinkFailure({ reason: 'unavailable' });
-            // Adapters may retain or rewrite their view, never the private admitted scalar binding.
             yield* pipeline.authority.authorize({ ...trusted }, operation);
             if (scope.closed) return yield* new TelemetrySinkFailure({ reason: 'unavailable' });
         }
@@ -113,9 +116,12 @@ const authorizeExport = (pipeline: ExportPipeline, operation: TelemetryExportOpe
  */
 const writeExport = (pipeline: ExportPipeline, input: TelemetryRecord) =>
     Effect.gen(
-        /** Detach and minimize input before granting one current provider release. */ function* () {
+        /**
+         * Detach and minimize input before granting one current provider release.
+         *
+         * Decode produces a detached value; caller mutation cannot change an in-flight projection.
+         */ function* () {
             const { trusted, catalog } = pipeline;
-            // Decode produces a detached value; caller mutation cannot change an in-flight projection.
             const record = yield* Schema.decode(TelemetryRecord)(input, {
                 onExcessProperty: 'error',
             }).pipe(
@@ -149,8 +155,11 @@ export const governedTelemetrySinkLayer = (
     Layer.scoped(
         TelemetrySink,
         Effect.gen(
-            /** Capture one immutable security scope and its reviewed projection policy for this pipeline. */ function* () {
-                // Decode once at acquisition; records and later callers cannot choose another release scope.
+            /**
+             * Capture one immutable security scope and its reviewed projection policy for this pipeline.
+             *
+             * Decode once at acquisition; records and later callers cannot choose another release scope.
+             */ function* () {
                 const trusted = yield* Schema.decode(TelemetryExportBinding)(binding).pipe(
                     Effect.mapError(
                         /** Do not retain invalid binding values or decoder diagnostics. */ () =>
@@ -180,8 +189,12 @@ export const governedTelemetrySinkLayer = (
                     /** Project a catalog-approved record only after matching its static host classification. */
                     write: (input) => writeExport(pipeline, input),
                     flush: Effect.gen(
-                        /** Reauthorize the payload-free provider barrier instead of replaying queued metadata. */ function* () {
-                            // Flush still reaches the retained provider, so a revoked export grant must stop even this payload-free call.
+                        /**
+                         * Reauthorize the payload-free provider barrier instead of replaying queued metadata.
+                         *
+                         * Flush still reaches the retained provider, so a revoked export grant must stop even this
+                         * payload-free call.
+                         */ function* () {
                             yield* authorizeExport(pipeline, 'flush');
                             yield* provider.flush({ ...trusted });
                         }

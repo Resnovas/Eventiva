@@ -87,7 +87,12 @@ interface HarnessRefs {
  */
 const makeRefs = (initialIdentity: CallerIdentity) =>
     Effect.gen(
-        /** Allocate every fixture switch fresh so harnesses never share volatile state. */ function* () {
+        /**
+         * Allocate every fixture switch fresh so harnesses never share volatile state.
+         *
+         * A deterministic pause at the adapter boundary, after host preflight and before lock-protected lookup/run.
+         * Global serialization is stricter than per-key serialization, but models identical-key races correctly.
+         */ function* () {
             const identity = yield* Ref.make<CallerIdentity>(initialIdentity);
             const identityActive = yield* Ref.make(true);
             const authorization = yield* Ref.make({ invoke: true, input: true });
@@ -105,7 +110,6 @@ const makeRefs = (initialIdentity: CallerIdentity) =>
             });
             const auditOnline = yield* Ref.make(true);
             const spoolCapacity = yield* Ref.make(2);
-            // A deterministic pause at the adapter boundary, after host preflight and before lock-protected lookup/run.
             const beforeIntegrity = yield* Ref.make<Effect.Effect<void>>(Effect.void);
             const state = yield* Ref.make<TestOnlyLedgerState>({
                 domain: [],
@@ -116,7 +120,6 @@ const makeRefs = (initialIdentity: CallerIdentity) =>
                 spool: [],
             });
             const transaction = yield* FiberRef.make<Ref.Ref<Staged> | undefined>(undefined);
-            // Global serialization is stricter than per-key serialization, but models identical-key races correctly.
             const lock = yield* Effect.makeSemaphore(1);
             const refs: HarnessRefs = {
                 identity,
@@ -168,13 +171,14 @@ const placeReceipt =
      * Compute one atomic ledger transition: a receipt id already recorded or spooled keeps its original storage class,
      * an online sink records it durably, an allowed spool with room holds it, and anything else fails unchanged.
      *
+     * Identical retries retain their original storage class; they do not consume spool capacity twice.
+     *
      * @param current - The ledger snapshot at the atomic update.
      * @returns The storage-class outcome paired with the next snapshot, which is `current` on a duplicate or failure.
      */
     (
         current: TestOnlyLedgerState
     ): readonly [Effect.Effect<'durable' | 'spooled', AuditUnavailable>, TestOnlyLedgerState] => {
-        // Identical retries retain their original storage class; they do not consume spool capacity twice.
         if (
             current.receipts.some(
                 /** Recognize an already recorded invocation id without appending duplicate evidence. */ (entry) =>
@@ -206,8 +210,11 @@ const placeReceipt =
  */
 const recordReceipt = (refs: HarnessRefs, receipt: Receipt, allowSpool: boolean) =>
     Effect.gen(
-        /** Snapshot simulated readiness/capacity and atomically choose receipt storage, spool or rejection. */ function* () {
-            // This is a deterministic conformance model, not process-crash durability or a production audit fallback.
+        /**
+         * Snapshot simulated readiness/capacity and atomically choose receipt storage, spool or rejection.
+         *
+         * This is a deterministic conformance model, not process-crash durability or a production audit fallback.
+         */ function* () {
             const online = yield* Ref.get(refs.auditOnline);
             const capacity = yield* Ref.get(refs.spoolCapacity);
             return yield* Ref.modify(refs.state, placeReceipt(receipt, { allowSpool, online, capacity })).pipe(
@@ -226,8 +233,13 @@ const testLedger = (refs: HarnessRefs) =>
         /** Stage a canonical JSON value in the current test transaction without publishing it to shared ledger state. */
         stage: (part, value) =>
             Effect.gen(
-                /** Reject writes outside Integrity execution and isolate successful writes until the atomic test commit point. */ function* () {
-                    // Fiber-local staging disappears on failed execution, so failed mutations cannot leak domain/history/outbox writes.
+                /**
+                 * Reject writes outside Integrity execution and isolate successful writes until the atomic test commit
+                 * point.
+                 *
+                 * Fiber-local staging disappears on failed execution, so failed mutations cannot leak
+                 * domain/history/outbox writes.
+                 */ function* () {
                     const staged = yield* FiberRef.get(refs.transaction);
                     if (staged === undefined)
                         return yield* Effect.dieMessage('TestOnlyLedger write outside Integrity transaction');
@@ -259,7 +271,11 @@ const commitTest = <E, Value>(
     execute: Effect.Effect<{ readonly output: Value; readonly receipt: Receipt }, E>
 ) =>
     Effect.gen(
-        /** Resolve retries under the test lock or run a new mutation in private fiber-local staging. */ function* () {
+        /**
+         * Resolve retries under the test lock or run a new mutation in private fiber-local staging.
+         *
+         * One Ref update is the test commit point: nothing staged becomes visible before it.
+         */ function* () {
             yield* Ref.get(refs.beforeIntegrity).pipe(Effect.flatten);
             const existing = (yield* Ref.get(refs.state)).dedup.get(request.key);
             if (existing !== undefined) {
@@ -282,7 +298,6 @@ const commitTest = <E, Value>(
             yield* auditReady(refs, request.action);
             const writes = yield* Ref.get(staged);
             const saved = { ...completed, output, inputHash: request.inputHash, replayed: false };
-            // One Ref update is the test commit point: nothing staged becomes visible before it.
             yield* Ref.update(
                 refs.state,
                 /** Publish all staged partitions and success evidence together, preserving concurrent unrelated ledger entries. */ (
@@ -307,8 +322,12 @@ const commitTest = <E, Value>(
  */
 const resolveIdentity = (refs: HarnessRefs) =>
     Effect.gen(
-        /** Simulate identity revocation before returning or recording the refreshed caller. */ function* () {
-            // Presented claims do not override the fixture's live identity state, matching the host's trusted-resolver contract.
+        /**
+         * Simulate identity revocation before returning or recording the refreshed caller.
+         *
+         * Presented claims do not override the fixture's live identity state, matching the host's trusted-resolver
+         * contract.
+         */ function* () {
             if (!(yield* Ref.get(refs.identityActive)))
                 return yield* new InvocationDenied({
                     action: '<identity>',
@@ -364,9 +383,12 @@ const testApprovals = (refs: HarnessRefs) => {
     const testApproval: Approvals['Type']['get'] = (id) =>
         Ref.get(refs.approvals).pipe(
             Effect.flatMap(
-                /** Removing evidence models revocation rather than preserving an earlier successful observation. */
+                /**
+                 * Removing evidence models revocation rather than preserving an earlier successful observation.
+                 *
+                 * No absent id can inherit another fixture approval, including during accepting use.
+                 */
                 (all) => {
-                    // No absent id can inherit another fixture approval, including during accepting use.
                     const approval = all.get(id);
                     return approval === undefined
                         ? Effect.fail(new InvocationDenied({ action: '<approval>', reason: 'approval-revoked' }))
@@ -386,11 +408,12 @@ const testApprovals = (refs: HarnessRefs) => {
 /**
  * Merge recorded and spooled evidence by invocation id before clearing the test spool.
  *
+ * Deduplicate by receipt id rather than appending, matching retry-safe durable draining semantics.
+ *
  * @param current - The ledger state.
  * @returns The ledger with one receipt per invocation and an empty spool.
  */
 const drainSpool = (current: TestOnlyLedgerState): TestOnlyLedgerState => {
-    // Deduplicate by receipt id rather than appending, matching retry-safe durable draining semantics.
     const receipts = new Map(
         current.receipts.map(
             /** Index existing evidence so recovery preserves one receipt per invocation. */ (receipt) => [
@@ -445,8 +468,13 @@ export const makeTestOnlyHarness = (initialIdentity: CallerIdentity) =>
             );
             const recover = refs.lock.withPermits(1)(
                 Effect.gen(
-                    /** Drain the volatile test spool only when simulated audit readiness has recovered, under the mutation lock. */ function* () {
-                        // Recovery shares serialization with mutation commits so receipt deduplication cannot overwrite a newly committed receipt.
+                    /**
+                     * Drain the volatile test spool only when simulated audit readiness has recovered, under the
+                     * mutation lock.
+                     *
+                     * Recovery shares serialization with mutation commits so receipt deduplication cannot overwrite a
+                     * newly committed receipt.
+                     */ function* () {
                         yield* auditReady(refs, '<recovery>');
                         yield* Ref.update(refs.state, drainSpool);
                     }

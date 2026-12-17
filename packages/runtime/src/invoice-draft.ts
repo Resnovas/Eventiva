@@ -55,9 +55,12 @@ const stored = Schema.Struct({ format: Schema.Literal(1), snapshot: InvoiceRevis
 const codec = Schema.parseJson(stored);
 const maxBytes = 1024 * 1024;
 
-/** Count actual UTF-8 bytes without DOM/Node dependencies; JSON encoding has already escaped lone surrogates. */
+/**
+ * Count actual UTF-8 bytes without DOM/Node dependencies; JSON encoding has already escaped lone surrogates.
+ *
+ * Iteration visits Unicode code points, so supplementary characters count once at four bytes.
+ */
 const utf8Bytes = (text: string) => {
-    // Iteration visits Unicode code points, so supplementary characters count once at four bytes.
     let bytes = 0;
     for (const character of text) {
         const code = character.codePointAt(0) ?? 0;
@@ -98,8 +101,11 @@ interface InvoiceRequest<S extends ActionSpec> {
  */
 const decode = (text: string) =>
     Effect.gen(
-        /** Refuse oversized or corrupt history instead of truncating financial data. */ function* () {
-            // Text length is not a byte bound for multibyte descriptions.
+        /**
+         * Refuse oversized or corrupt history instead of truncating financial data.
+         *
+         * Text length is not a byte bound for multibyte descriptions.
+         */ function* () {
             if (utf8Bytes(text) > maxBytes) return yield* new InvoiceDraftFailure({ reason: 'limit' });
             return (yield* Schema.decode(codec)(text)).snapshot;
         }
@@ -113,8 +119,11 @@ const decode = (text: string) =>
  */
 const project = (row: ResourceRecord<Fields>) =>
     Effect.gen(
-        /** Keep the persisted projection schema-checked before returning any private financial content. */ function* () {
-            // Canonical revision and resource revision represent the same immutable complete replacement.
+        /**
+         * Keep the persisted projection schema-checked before returning any private financial content.
+         *
+         * Canonical revision and resource revision represent the same immutable complete replacement.
+         */ function* () {
             if (typeof row.value['snapshot'] !== 'string')
                 return yield* new InvoiceDraftFailure({ reason: 'unavailable' });
             const snapshot = yield* decode(row.value['snapshot']);
@@ -140,8 +149,11 @@ const project = (row: ResourceRecord<Fields>) =>
  */
 const reference = (context: InvoiceContext, id: string) =>
     Effect.gen(
-        /** Reuse the canonical CRM declaration without writing or inventing Party data. */ function* () {
-            // Both halves must exist at one revision; a Person or torn pair cannot become an invoice party.
+        /**
+         * Reuse the canonical CRM declaration without writing or inventing Party data.
+         *
+         * Both halves must exist at one revision; a Person or torn pair cannot become an invoice party.
+         */ function* () {
             const p = yield* context.api.get(context.party, id);
             const o = yield* context.api.get(context.organisation, id);
             if (!p || !o || p.revision !== o.revision) return yield* new InvoiceDraftFailure({ reason: 'reference' });
@@ -187,8 +199,11 @@ const refreshInvoiceAuthority = <S extends ActionSpec>(
     encoded: string
 ) =>
     Effect.gen(
-        /** Fresh disposable views prevent retained observer mutations from rewriting enforced identity or input. */ function* () {
-            // Revocation is checked again after reads/lock waits, not cached as registration authority.
+        /**
+         * Fresh disposable views prevent retained observer mutations from rewriting enforced identity or input.
+         *
+         * Revocation is checked again after reads/lock waits, not cached as registration authority.
+         */ function* () {
             const caller = Object.freeze({ ...(yield* context.identity.resolve({ ...presented })) });
             if (identityChanged(caller, presented, context.route.id))
                 return yield* new InvoiceDraftFailure({ reason: 'denied' });
@@ -244,8 +259,11 @@ const runInvoice = <S extends ActionSpec, A, E>(
     work: (value: Input<S>, recheck: Recheck) => Effect.Effect<A, E, Caller | CurrentTenant>
 ) =>
     Effect.gen(
-        /** A shared binding or policy observer must never retain reusable authority or the eventual mutation input. */ function* () {
-            // The protected host seam does not propagate a replacement canonical Caller: refuse mismatch locally.
+        /**
+         * A shared binding or policy observer must never retain reusable authority or the eventual mutation input.
+         *
+         * The protected host seam does not propagate a replacement canonical Caller: refuse mismatch locally.
+         */ function* () {
             const ambient = yield* Effect.serviceOption(Caller);
             if (Option.isNone(ambient)) return yield* new InvoiceDraftFailure({ reason: 'denied' });
             const presented = Object.freeze({ ...ambient.value });
@@ -256,8 +274,13 @@ const runInvoice = <S extends ActionSpec, A, E>(
             return yield* context.api
                 .transaction(
                     Effect.gen(
-                        /** Reauthorize at transaction admission and let every Resource access apply its own current policy. */ function* () {
-                            // The same Storage owner encloses domain writes, history and the host's durable successful receipt.
+                        /**
+                         * Reauthorize at transaction admission and let every Resource access apply its own current
+                         * policy.
+                         *
+                         * The same Storage owner encloses domain writes, history and the host's durable successful
+                         * receipt.
+                         */ function* () {
                             yield* authorize;
                             return yield* work(detached, authorize);
                         }
@@ -276,8 +299,11 @@ const runInvoice = <S extends ActionSpec, A, E>(
  */
 const encodeSnapshot = (snapshot: InvoiceRevision, expected: number) =>
     Effect.gen(
-        /** Reject a non-UUIDv7 id or a skipped revision before encoding within the byte bound. */ function* () {
-            // The storage pilot uses UUIDv7 without narrowing the existing provider-neutral InvoiceRevision schema.
+        /**
+         * Reject a non-UUIDv7 id or a skipped revision before encoding within the byte bound.
+         *
+         * The storage pilot uses UUIDv7 without narrowing the existing provider-neutral InvoiceRevision schema.
+         */ function* () {
             if (!Schema.is(UuidV7)(snapshot.invoice) || snapshot.revision !== expected + 1)
                 return yield* new InvoiceDraftFailure({ reason: 'invalid' });
             const text = yield* Schema.encode(codec)({ format: 1, snapshot });
@@ -323,7 +349,11 @@ const checkParties = (
  */
 const save = (context: InvoiceContext, snapshot: InvoiceRevision, expected: number, recheck: Recheck) =>
     Effect.gen(
-        /** Validate before mutation, then use one CAS write to align canonical state, history and resource revision. */ function* () {
+        /**
+         * Validate before mutation, then use one CAS write to align canonical state, history and resource revision.
+         *
+         * Recheck after CAS/SQL lock contention too; revocation rolls back the tentative write and history.
+         */ function* () {
             const { api, drafts } = context;
             const text = yield* encodeSnapshot(snapshot, expected);
             const previous = yield* api.get(drafts, snapshot.invoice);
@@ -338,7 +368,6 @@ const save = (context: InvoiceContext, snapshot: InvoiceRevision, expected: numb
                       createdBy: caller.subject,
                       owner: caller.onBehalfOf ?? caller.subject,
                   });
-            // Recheck after CAS/SQL lock contention too; revocation rolls back the tentative write and history.
             yield* recheck;
             return yield* project(row);
         }
@@ -354,8 +383,11 @@ const save = (context: InvoiceContext, snapshot: InvoiceRevision, expected: numb
  */
 const getDraft = (context: InvoiceContext, value: Input<typeof invoiceGet>, check: Recheck) =>
     Effect.gen(
-        /** Recheck after the read before returning content, without changing historical references. */ function* () {
-            // A missing row and inaccessible content must not disclose stored financial fields.
+        /**
+         * Recheck after the read before returning content, without changing historical references.
+         *
+         * A missing row and inaccessible content must not disclose stored financial fields.
+         */ function* () {
             const row = yield* context.api.get(context.drafts, value.id);
             if (!row) return yield* new InvoiceDraftFailure({ reason: 'not-found' });
             yield* check;
@@ -373,8 +405,11 @@ const getDraft = (context: InvoiceContext, value: Input<typeof invoiceGet>, chec
  */
 const listDrafts = (context: InvoiceContext, value: Input<typeof invoiceList>, check: Recheck) =>
     Effect.gen(
-        /** All rows are read and validated on the same tenant transaction owner. */ function* () {
-            // Do not filter after paging or silently truncate invalid stored documents.
+        /**
+         * All rows are read and validated on the same tenant transaction owner.
+         *
+         * Do not filter after paging or silently truncate invalid stored documents.
+         */ function* () {
             const rows = yield* context.api.query(context.drafts, {
                 limit: value.limit ?? 50,
                 ...(value.after ? { after: value.after } : {}),
@@ -437,8 +472,11 @@ const invoiceBindings = (context: InvoiceContext) => [
 
 /** Assemble on the exact tenant Resources/Storage/Integrity owner; importing this module never registers or activates actions. */
 export const invoiceDraftModule = Effect.gen(
-    /** Retain infrastructure only, never the user who assembles the module or mutable policy snapshots. */ function* () {
-        // The provider route cannot be redirected by ambient identity replacement during an invocation.
+    /**
+     * Retain infrastructure only, never the user who assembles the module or mutable policy snapshots.
+     *
+     * The provider route cannot be redirected by ambient identity replacement during an invocation.
+     */ function* () {
         const api = yield* Resources;
         const route = Object.freeze({ ...(yield* CurrentTenant) });
         const identity = yield* IdentityResolver;

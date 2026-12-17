@@ -79,8 +79,11 @@ const sign = (key: webcrypto.CryptoKey, header: object, payload: object) =>
 /** Serve discovery and JWKS for one issuer; `jwks: undefined` simulates a key endpoint outage. */
 const fakeIssuer =
     (served: { issuer: string; keys?: ReadonlyArray<object> }): OidcFetch =>
-    /** Answer only the two endpoints the verifier may call. */ (url) => {
-        // Missing JWKS remains an endpoint outage, not a successful empty key set or a permissive network fallback.
+    /**
+     * Answer only the two endpoints the verifier may call.
+     *
+     * Missing JWKS remains an endpoint outage, not a successful empty key set or a permissive network fallback.
+     */ (url) => {
         if (url.endsWith('/.well-known/openid-configuration'))
             return Promise.resolve(
                 Response.json({ issuer: served.issuer, jwks_uri: `${issuer}/protocol/openid-connect/certs` })
@@ -92,8 +95,11 @@ const fakeIssuer =
 
 /** Build a verifier and a token minter around a fresh issuer key. */
 const fixture = Effect.gen(
-    /** Share one key and verifier across the cases of a test. */ function* () {
-        // Fresh signing material prevents key-cache state from another test from deciding a signature-negative case.
+    /**
+     * Share one key and verifier across the cases of a test.
+     *
+     * Fresh signing material prevents key-cache state from another test from deciding a signature-negative case.
+     */ function* () {
         const good = yield* keyPair('k1');
         const now = Math.floor(Date.now() / 1000);
         const claims = {
@@ -119,8 +125,12 @@ const fixture = Effect.gen(
 /** Each case changes exactly one property of an otherwise valid token. */
 const refuseInvalidTokens = () =>
     Effect.gen(
-        /** Collect each refusal reason so a wrong classification is visible. */ function* () {
-            // Correctly signed bad claims isolate validation, while the same-kid foreign key independently probes cryptographic trust.
+        /**
+         * Collect each refusal reason so a wrong classification is visible.
+         *
+         * Correctly signed bad claims isolate validation, while the same-kid foreign key independently probes
+         * cryptographic trust.
+         */ function* () {
             const { verifier, mint, now } = yield* fixture;
             const other = yield* keyPair('k1');
             /** Verify a token and return the refusal reason it fails with. */
@@ -175,8 +185,12 @@ describe(
             'normalizes a valid at+jwt token and derives the Eventiva session from the issuer and sid',
             /** Accept one well-formed token. */ () =>
                 Effect.gen(
-                    /** Compare every normalized field against values derived independently from the fixture. */ function* () {
-                        // Exact objects catch retained provider metadata; the second token isolates multi-audience and absent-scope normalization.
+                    /**
+                     * Compare every normalized field against values derived independently from the fixture.
+                     *
+                     * Exact objects catch retained provider metadata; the second token isolates multi-audience and
+                     * absent-scope normalization.
+                     */ function* () {
                         const { verifier, mint, now } = yield* fixture;
                         const result = yield* verifier.verify(Redacted.make(yield* mint()));
                         expect(result).toEqual({
@@ -211,8 +225,11 @@ describe(
             'reports a key endpoint outage as unavailable rather than invalid',
             /** Discovery succeeds but JWKS cannot be fetched. */ () =>
                 Effect.gen(
-                    /** A verifier whose key fetch fails must refuse with the outage reason. */ function* () {
-                        // Use a valid minted token so an invalid-token error cannot conceal a key-service outage.
+                    /**
+                     * A verifier whose key fetch fails must refuse with the outage reason.
+                     *
+                     * Use a valid minted token so an invalid-token error cannot conceal a key-service outage.
+                     */ function* () {
                         const { mint } = yield* fixture;
                         const verifier = yield* makeOidcVerifier(settings, { fetch: fakeIssuer({ issuer }) });
                         const error = yield* Effect.flip(verifier.verify(Redacted.make(yield* mint())));
@@ -225,8 +242,12 @@ describe(
             'fails construction closed for bad settings, insecure issuers and mismatched discovery',
             /** No verifier is returned unless the issuer is safe and exactly confirmed. */ () =>
                 Effect.gen(
-                    /** Collect each configuration refusal reason. */ function* () {
-                        // Explicit loopback permission is a narrow exception: it must not authorize arbitrary insecure issuers.
+                    /**
+                     * Collect each configuration refusal reason.
+                     *
+                     * Explicit loopback permission is a narrow exception: it must not authorize arbitrary insecure
+                     * issuers.
+                     */ function* () {
                         const ok = fakeIssuer({ issuer, keys: [] });
                         /** Build a verifier and return the configuration refusal reason. */
                         const reason = (input: OidcVerifierInput, fetch = ok) =>
@@ -272,12 +293,15 @@ describe(
 
         it(
             'derives distinct, deterministic UUIDv8 session IDs per issuer and sid',
-            /** Pure derivation checks. */ () => {
+            /**
+             * Pure derivation checks.
+             *
+             * The separator prevents issuer/sid boundary shifting from producing the same input.
+             */ () => {
                 const a = oidcSessionId(issuer, 'sid-1');
                 expect(oidcSessionId(issuer, 'sid-1')).toBe(a);
                 expect(oidcSessionId(issuer, 'sid-2')).not.toBe(a);
                 expect(oidcSessionId(`${issuer}2`, 'sid-1')).not.toBe(a);
-                // The separator prevents issuer/sid boundary shifting from producing the same input.
                 expect(oidcSessionId('ab', 'c')).not.toBe(oidcSessionId('a', 'bc'));
                 expect(a).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-8[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
             }
@@ -287,8 +311,12 @@ describe(
             'reads settings from configuration with safe defaults',
             /** Defaults are ES256 only and no plain HTTP. */ () =>
                 Effect.gen(
-                    /** Parse a minimal configuration and check the defaults. */ function* () {
-                        // Compare the full configuration so defaults cannot silently widen algorithms or permit plaintext transport.
+                    /**
+                     * Parse a minimal configuration and check the defaults.
+                     *
+                     * Compare the full configuration so defaults cannot silently widen algorithms or permit plaintext
+                     * transport.
+                     */ function* () {
                         const read = yield* oidcVerifierSettings;
                         expect(read).toEqual({
                             issuer,

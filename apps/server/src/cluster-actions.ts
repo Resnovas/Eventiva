@@ -76,8 +76,11 @@ const ActionEntity = actionEntity('EventivaAction', [
 /** Re-resolve identity on the receiving runner before entering the SAME authorized ActionHost. */
 export const receive = (address: string, request: ClusterInvocation) =>
     Effect.gen(
-        /** Reauthenticate the payload and expose a result only after routed host execution succeeds. */ function* () {
-            // Persisted transport identity is a claim, not authority; validate it again on the receiving runner.
+        /**
+         * Reauthenticate the payload and expose a result only after routed host execution succeeds.
+         *
+         * Persisted transport identity is a claim, not authority; validate it again on the receiving runner.
+         */ function* () {
             const resolver = yield* IdentityResolver;
             const caller = yield* resolver
                 .resolve(request.caller)
@@ -139,8 +142,11 @@ const makeClusterActions = Effect.gen(
             /** Resolve the caller before selecting its compute mailbox; the receiver independently authenticates again. */
             execute: (request: ClusterInvocation) =>
                 Effect.gen(
-                    /** Send only a tenant-consistent canonical identity to the persisted entity RPC. */ function* () {
-                        // Refuse tenant changes during resolution before deriving the compute-ordering key.
+                    /**
+                     * Send only a tenant-consistent canonical identity to the persisted entity RPC.
+                     *
+                     * Refuse tenant changes during resolution before deriving the compute-ordering key.
+                     */ function* () {
                         const caller = yield* resolver.resolve(request.caller);
                         if (caller.tenant !== request.caller.tenant)
                             return yield* new ClusterActionDenied({ reason: 'tenant-route-mismatch' });
@@ -149,8 +155,13 @@ const makeClusterActions = Effect.gen(
                             fence === undefined
                                 ? Effect.void
                                 : Effect.gen(
-                                      /** Persisted transport replies may bypass the receiver, but never the authoritative tenant epoch. */ function* () {
-                                          // Routing reauthorizes the tenant; the serialized token alone grants neither routing nor action authority.
+                                      /**
+                                       * Persisted transport replies may bypass the receiver, but never the
+                                       * authoritative tenant epoch.
+                                       *
+                                       * Routing reauthorizes the tenant; the serialized token alone grants neither
+                                       * routing nor action authority.
+                                       */ function* () {
                                           if (Option.isNone(routing) || caller.tenant !== fence.tenant)
                                               return yield* new ClusterActionDenied({
                                                   reason: 'tenant-route-mismatch',

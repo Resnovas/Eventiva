@@ -14,11 +14,12 @@
  * DELETING THIS NOTICE AUTOMATICALLY VOIDS YOUR LICENSE.
  */
 
-// Metro for the Eventiva client. Workspace packages resolve to their
-// TypeScript sources through the same `@eventiva/source` export condition
-// TypeScript and Vitest use, so no build step runs before bundling.
 const { getDefaultConfig } = require('expo/metro-config');
 
+/**
+ * Metro for the Eventiva client. Workspace packages resolve to their TypeScript sources through the same
+ * `@eventiva/source` export condition TypeScript and Vitest use, so no build step runs before bundling.
+ */
 const config = getDefaultConfig(__dirname);
 config.resolver.unstable_conditionNames = ['@eventiva/source', ...config.resolver.unstable_conditionNames];
 

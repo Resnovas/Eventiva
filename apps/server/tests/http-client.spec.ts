@@ -101,8 +101,11 @@ const pg = (url: string) =>
 
 /** Create, finalize and migrate one owned disposable database on the loopback test endpoint. */
 const clientDatabase = Effect.gen(
-    /** Own the database lifecycle so teardown runs after every client built from it closes. */ function* () {
-        // Refuse nonlocal targets before CREATE DATABASE; cleanup is scoped to the fixture role and generated name.
+    /**
+     * Own the database lifecycle so teardown runs after every client built from it closes.
+     *
+     * Refuse nonlocal targets before CREATE DATABASE; cleanup is scoped to the fixture role and generated name.
+     */ function* () {
         const target = new URL(
             process.env['STORAGE_TEST_POSTGRES_URL'] ?? 'postgres://postgres@127.0.0.1:5432/eventiva_test'
         );
@@ -263,8 +266,13 @@ const orderedRecord =
      */
     (marker: number) =>
         Effect.gen(
-            /** Unique markers and retained order detect prefix reexecution and parallel dispatch independently of wire receipts. */ function* () {
-                // A single CAS-protected record is enough for this sequential fixture, not a new batch transaction primitive.
+            /**
+             * Unique markers and retained order detect prefix reexecution and parallel dispatch independently of wire
+             * receipts.
+             *
+             * A single CAS-protected record is enough for this sequential fixture, not a new batch transaction
+             * primitive.
+             */ function* () {
                 const previous = yield* routed.get(id(800));
                 const order = Schema.is(Schema.Array(Schema.Number))(previous?.payload) ? previous.payload : [];
                 if (previous)
@@ -335,8 +343,11 @@ const registeredHandler =
 /** Register identical definitions in discovery and the independently tenant-routed durable backend. */
 const initializeClient = (host: ActionHost['Type']) =>
     Effect.gen(
-        /** Capture the backend-selected store, not a transport-provided SQL handle. */ function* () {
-            // Repeated handler execution collides on one fixed record, exposing a broken durable replay path.
+        /**
+         * Capture the backend-selected store, not a transport-provided SQL handle.
+         *
+         * Repeated handler execution collides on one fixed record, exposing a broken durable replay path.
+         */ function* () {
             const routed = yield* Storage;
             const record = orderedRecord(routed);
             yield* host.register({
@@ -461,11 +472,12 @@ const minter =
      * Sign one RS256 access token for the fixture issuer, audience, client and provider subject; overrides replace
      * default claims before signing, so negative controls still carry a valid signature.
      *
+     * Claim overrides stay inside the signature so negative controls exercise validation, not broken cryptography.
+     *
      * @param overrides - Claims that replace the defaults, such as an expired `exp`.
      * @returns The compact signed JWT.
      */
     (overrides: object = {}) => {
-        // Claim overrides stay inside the signature so negative controls exercise validation, not broken cryptography.
         const header = Buffer.from(JSON.stringify({ alg: 'RS256', typ: 'at+jwt', kid: 'client-test' })).toString(
             'base64url'
         );
@@ -797,11 +809,16 @@ const expectBatchOnly = (noRoles: Discovered) => {
 /** Removing roles and deactivating membership withdraw routes and execution; restoring them restores discovery. */
 const refreshesOnMembership = (f: ClientFixture, expected: Array<string>, first: Discovered) =>
     Effect.gen(
-        /** Strip the membership's roles and then deactivate it, checking discovery, batch and invocation refusals with no commit or operational record, and restore the original membership at the end. */ function* () {
+        /**
+         * Strip the membership's roles and then deactivate it, checking discovery, batch and invocation refusals with
+         * no commit or operational record, and restore the original membership at the end.
+         *
+         * Route advertisement describes transport, not authority: with both gates on, zero roles still exposes batch
+         * only.
+         */ function* () {
             const membership = yield* f.identity.get('membership', subject);
             if (!membership) return yield* Effect.dieMessage('missing discovery membership');
             yield* f.identity.put('membership', { ...membership.value, roles: [] }, membership.version);
-            // Route advertisement describes transport, not authority: with both gates on, zero roles still exposes batch only.
             expectBatchOnly(yield* f.discover());
             expect(
                 (yield* f.batch([write], [{ input, idempotencyKey: 'no-roles-batch' }]).pipe(Effect.flip)).reason
@@ -823,8 +840,12 @@ const refreshesOnMembership = (f: ClientFixture, expected: Array<string>, first:
 /** An unrepresentable registered schema must still make actual discovery fail closed. */
 const unsupportedDiscovery = (f: ClientFixture) =>
     Effect.gen(
-        /** Register an action with a transforming input codec and require discovery to fail as unavailable; the caller's scope unregisters it. */ function* () {
-            // Scope removal restores inventory; this is a negative contract test, not transformed-server support.
+        /**
+         * Register an action with a transforming input codec and require discovery to fail as unavailable; the caller's
+         * scope unregisters it.
+         *
+         * Scope removal restores inventory; this is a negative contract test, not transformed-server support.
+         */ function* () {
             const unsupported = define('unsupported.discovery', {
                 ...common,
                 input: Schema.Struct({ units: Schema.NumberFromString, adjustment: Schema.Int }),
@@ -868,8 +889,11 @@ const revokedSessionDiscovery = (f: ClientFixture) =>
 /** A previously disclosed route remains only historical data; every later GET and invocation rechecks authority. */
 const discoveryRefresh = () =>
     Effect.gen(
-        /** Compare complete provider schemas, then revoke independent gates on the same real host and signed session. */ function* () {
-            // Neither possession of a document nor the client fixture's canonical specs may bypass live SQL authority.
+        /**
+         * Compare complete provider schemas, then revoke independent gates on the same real host and signed session.
+         *
+         * Neither possession of a document nor the client fixture's canonical specs may bypass live SQL authority.
+         */ function* () {
             const f = yield* fixture;
             yield* refusesDiscovery(f);
             const projection = yield* disclosedProjection(f);
@@ -948,7 +972,13 @@ const orderedBatchReplay = (f: ClientFixture) =>
 /** A refused second item leaves the committed first item, and the same keys recover the remainder exactly once. */
 const refusedSecondRecovery = (f: ClientFixture) =>
     Effect.gen(
-        /** Refuse the second item through the resource policy switch and check only the first item committed and the refusal exposes only its tag and reason, then retry the same keys and require the remainder to run once with earlier commits unchanged. */ function* () {
+        /**
+         * Refuse the second item through the resource policy switch and check only the first item committed and the
+         * refusal exposes only its tag and reason, then retry the same keys and require the remainder to run once with
+         * earlier commits unchanged.
+         *
+         * Refusal of item two leaves no partial-success result, but the first item is already committed.
+         */ function* () {
             f.control.denySecond = true;
             const refusal = yield* f.batch(batchSpecs, recoveryCalls).pipe(Effect.flip);
             expect(refusal.reason).toBe('unavailable');
@@ -956,7 +986,6 @@ const refusedSecondRecovery = (f: ClientFixture) =>
             expect((yield* f.store.get(id(800)))?.payload).toEqual([7, 2, 9, 11]);
             const committedPrefix = yield* committedRows(f);
             expect(committedPrefix).toHaveLength(4);
-            // Refusal of item two leaves no partial-success result, but the first item is already committed.
             f.control.denySecond = false;
             const recovered = yield* f.batch(batchSpecs, recoveryCalls);
             expect(outputsOf(recovered)).toEqual([{ total: 54 }, { label: 'recover:4' }, { total: 72 }]);
@@ -988,8 +1017,11 @@ const revokedBatch = (f: ClientFixture) =>
 /** Public client calls cross actual JWT, SQL authority and Cluster before independent durable-state assertions. */
 const batchOrderAndRecovery = () =>
     Effect.gen(
-        /** A transient resource refusal is server-side, not a client codec defect or invented rollback. */ function* () {
-            // Asymmetric markers and outputs expose reordering, duplicates and an incorrectly dispatched third item.
+        /**
+         * A transient resource refusal is server-side, not a client codec defect or invented rollback.
+         *
+         * Asymmetric markers and outputs expose reordering, duplicates and an incorrectly dispatched third item.
+         */ function* () {
             const f = yield* fixture;
             yield* refusesBatch(f);
             yield* orderedBatchReplay(f);
@@ -1031,7 +1063,13 @@ const CommittedResult = Schema.parseJson(
 /** Commit once with canonical output, replay without replacing the commit, and refuse a conflicting replay. */
 const canonicalReplay = (f: ClientFixture) =>
     Effect.gen(
-        /** Invoke once and check the stored commit matches the output and receipt, replay the same key for the same output, a fresh receipt and an unchanged commit, then require a changed input under that key to fail as unavailable. */ function* () {
+        /**
+         * Invoke once and check the stored commit matches the output and receipt, replay the same key for the same
+         * output, a fresh receipt and an unchanged commit, then require a changed input under that key to fail as
+         * unavailable.
+         *
+         * A fresh wire invocation records reauthorization; it does not replace the original commit receipt.
+         */ function* () {
             const first = yield* f.invoke(write, input);
             expect(first.output).toEqual({ total: 33 });
             expect(first.receiptId.length).toBeGreaterThan(0);
@@ -1046,7 +1084,6 @@ const canonicalReplay = (f: ClientFixture) =>
             });
             const replay = yield* f.invoke(write, input);
             expect(replay.output).toEqual({ total: 33 });
-            // A fresh wire invocation records reauthorization; it does not replace the original commit receipt.
             expect(replay.receiptId).not.toBe(first.receiptId);
             expect(yield* f.sql<{ result: string }>`SELECT result FROM action_commit WHERE result IS NOT NULL`).toEqual(
                 committed
@@ -1081,8 +1118,12 @@ const invocationEvidence = (f: ClientFixture) =>
 /** A portable codec can be valid while this server's current discovery compiler explicitly cannot advertise it. */
 const unsupportedTransform = (f: ClientFixture) =>
     Effect.gen(
-        /** Register an action with a transforming input codec in the caller's scope; listing inventory must then fail and invoking the valid write action must fail as unavailable. */ function* () {
-            // Unregister on scope close; otherwise the negative discovery control would mask later revocation checks.
+        /**
+         * Register an action with a transforming input codec in the caller's scope; listing inventory must then fail
+         * and invoking the valid write action must fail as unavailable.
+         *
+         * Unregister on scope close; otherwise the negative discovery control would mask later revocation checks.
+         */ function* () {
             const unsupported = define('unsupported.transform', {
                 ...common,
                 input: Schema.Struct({ units: Schema.NumberFromString, adjustment: Schema.Int }),

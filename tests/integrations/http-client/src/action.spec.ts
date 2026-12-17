@@ -95,13 +95,19 @@ const discovery = {
 /** Asymmetric schemas and extensions distinguish faithful JSON from an erased/generated SDK description. */
 const discoverCurrentProof = () =>
     Effect.gen(
-        /** Independently inspect routing, headers, bytes and per-call snapshots through the public API. */ function* () {
-            // Deliberately advertise hostile destinations: document data must never control credential routing or IO.
+        /**
+         * Independently inspect routing, headers, bytes and per-call snapshots through the public API.
+         *
+         * Deliberately advertise hostile destinations: document data must never control credential routing or IO.
+         */ function* () {
             let attempts = 0;
             let proofs = 0;
             const http = HttpClient.make(
-                /** Only the explicitly trusted origin and canonical tenant may receive current proof. */ (request) => {
-                    // Count sends independently from proof reads so hidden reference fetches and retries cannot pass.
+                /**
+                 * Only the explicitly trusted origin and canonical tenant may receive current proof.
+                 *
+                 * Count sends independently from proof reads so hidden reference fetches and retries cannot pass.
+                 */ (request) => {
                     attempts++;
                     expect(request.method).toBe('GET');
                     expect(request.url).toBe(`${target.baseUrl}/tenants/${tenant}/openapi.json`);
@@ -139,8 +145,11 @@ const discoverCurrentProof = () =>
 /** Exact multibyte and chunk-boundary controls catch character counts and header-only admission. */
 const boundDiscoveryBytes = () =>
     Effect.gen(
-        /** Observe each received body rather than trusting declared sizes or materializing an unlimited response. */ function* () {
-            // Include valid multibyte text and split its bytes across chunks; the wire limit counts octets, not characters.
+        /**
+         * Observe each received body rather than trusting declared sizes or materializing an unlimited response.
+         *
+         * Include valid multibyte text and split its bytes across chunks; the wire limit counts octets, not characters.
+         */ function* () {
             const base = JSON.stringify({ ...discovery, 'x-pad': '' });
             const overhead = Buffer.byteLength(base);
             for (const excess of [-1, 0, 1]) {
@@ -158,9 +167,13 @@ const boundDiscoveryBytes = () =>
                                     request,
                                     new Response(
                                         new ReadableStream({
-                                            /** Fixed slices can cut through an encoded Unicode character. */
+                                            /**
+                                             * Fixed slices can cut through an encoded Unicode character.
+                                             *
+                                             * Uneven byte slices reject a decoder that corrupts multibyte characters at
+                                             * chunk boundaries.
+                                             */
                                             start: (controller) => {
-                                                // Uneven byte slices reject a decoder that corrupts multibyte characters at chunk boundaries.
                                                 for (let offset = 0; offset < bytes.length; offset += 7919)
                                                     controller.enqueue(bytes.subarray(offset, offset + 7919));
                                                 controller.close();
@@ -192,9 +205,13 @@ const boundDiscoveryBytes = () =>
                             request,
                             new Response(
                                 new ReadableStream({
-                                    /** More data is always available, making early termination observable. */
+                                    /**
+                                     * More data is always available, making early termination observable.
+                                     *
+                                     * An unbounded producer distinguishes early reader cancellation from an eventual
+                                     * parser failure.
+                                     */
                                     pull: (controller) => {
-                                        // An unbounded producer distinguishes early reader cancellation from an eventual parser failure.
                                         pulls++;
                                         controller.enqueue(new Uint8Array(65536));
                                     },
@@ -221,8 +238,11 @@ const boundDiscoveryBytes = () =>
 /** No status or valid outer JSON alone can make malformed inventory useful or safe to parse recursively. */
 const refuseMalformedDiscovery = () =>
     Effect.gen(
-        /** Positive structural boundaries keep the safety limits reversible and distinguish limits from codecs. */ function* () {
-            // Construct expected outcomes independently of the decoder, including exact container/token boundaries.
+        /**
+         * Positive structural boundaries keep the safety limits reversible and distinguish limits from codecs.
+         *
+         * Construct expected outcomes independently of the decoder, including exact container/token boundaries.
+         */ function* () {
             const empty = {
                 openapi: '3.1.0',
                 info: { title: '', version: '' },
@@ -265,10 +285,12 @@ const refuseMalformedDiscovery = () =>
             for (const [status, body, reason] of cases) {
                 let attempts = 0;
                 const http = HttpClient.make(
-                    /** A remote error can contain credential-shaped details; only closed diagnostics survive. */ (
-                        request
-                    ) => {
-                        // Distinguish request errors from body-reader errors while checking neither path triggers a second send.
+                    /**
+                     * A remote error can contain credential-shaped details; only closed diagnostics survive.
+                     *
+                     * Distinguish request errors from body-reader errors while checking neither path triggers a second
+                     * send.
+                     */ (request) => {
                         attempts++;
                         if (status === 0)
                             return Effect.fail(
@@ -314,8 +336,11 @@ const refuseMalformedDiscovery = () =>
 /** A proof-bearing URL must never become a discovery destination or public diagnostic. */
 const rejectDiscoveryRouting = () =>
     Effect.gen(
-        /** Exercise admission and both proof failure channels without ever sending. */ function* () {
-            // The transport is deliberately unusable: every case must fail locally before handing it a credential.
+        /**
+         * Exercise admission and both proof failure channels without ever sending.
+         *
+         * The transport is deliberately unusable: every case must fail locally before handing it a credential.
+         */ function* () {
             let attempts = 0;
             let proofs = 0;
             const http = HttpClient.make(
@@ -368,13 +393,20 @@ const rejectDiscoveryRouting = () =>
 /** Distinct schemas prevent reordered outputs or identity encoding from passing by accident. */
 const sendLiteralBatch = () =>
     Effect.gen(
-        /** Observe actual serialized bytes and credential reads for two explicit caller attempts. */ function* () {
-            // This transport recorder is synthetic only; production transport must never retain proof or payloads.
+        /**
+         * Observe actual serialized bytes and credential reads for two explicit caller attempts.
+         *
+         * This transport recorder is synthetic only; production transport must never retain proof or payloads.
+         */ function* () {
             let attempts = 0;
             let proofs = 0;
             const http = HttpClient.make(
-                /** Inspect the single request that contains both typed actions. */ (request) => {
-                    // One send must carry both original keys; accepting one request per action would break ambiguous-prefix recovery.
+                /**
+                 * Inspect the single request that contains both typed actions.
+                 *
+                 * One send must carry both original keys; accepting one request per action would break ambiguous-prefix
+                 * recovery.
+                 */ (request) => {
                     attempts++;
                     expect(request.url).toBe(`${target.baseUrl}/tenants/${tenant}/actions:batch`);
                     expect(request.method).toBe('POST');
@@ -423,13 +455,20 @@ const sendLiteralBatch = () =>
 /** Exact multibyte boundaries distinguish byte bounds from UTF-16 length and all-item preflight from prefix sends. */
 const admitBatchCounts = () =>
     Effect.gen(
-        /** Generate independently sized literal JSON, then observe no IO or proof reads on rejected inputs. */ function* () {
-            // The fixed literal JSON overhead is measured independently of the adapter's encoder.
+        /**
+         * Generate independently sized literal JSON, then observe no IO or proof reads on rejected inputs.
+         *
+         * The fixed literal JSON overhead is measured independently of the adapter's encoder.
+         * JSON silently omits undefined; canonical encoding must not turn it into a missing input field.
+         */ function* () {
             let attempts = 0;
             let proofs = 0;
             const http = HttpClient.make(
-                /** Return one output for each sent call, keeping count controls valid. */ (request) => {
-                    // Derive response cardinality from bytes received so 1/10-call positive controls test real envelopes.
+                /**
+                 * Return one output for each sent call, keeping count controls valid.
+                 *
+                 * Derive response cardinality from bytes received so 1/10-call positive controls test real envelopes.
+                 */ (request) => {
                     attempts++;
                     if (request.body._tag !== 'Uint8Array') return Effect.dieMessage('expected JSON');
                     const body: { calls: unknown[] } = JSON.parse(Buffer.from(request.body.body).toString());
@@ -528,7 +567,6 @@ const admitBatchCounts = () =>
                     )
                 )
             ).toBe(true);
-            // JSON silently omits undefined; canonical encoding must not turn it into a missing input field.
             expect(
                 yield* run(
                     invokeHttpActionBatch(
@@ -563,16 +601,23 @@ const admitBatchCounts = () =>
 /** A caller retaining mutable arrays or nested objects must not rewrite accepted identity or content. */
 const detachValidatedRequest = () =>
     Effect.gen(
-        /** Suspend exactly at the credential boundary, mutate caller references, then inspect sent bytes. */ function* () {
-            // No immutable type assertion is relied on for runtime ownership; callers can retain mutable aliases.
+        /**
+         * Suspend exactly at the credential boundary, mutate caller references, then inspect sent bytes.
+         *
+         * No immutable type assertion is relied on for runtime ownership; callers can retain mutable aliases.
+         */ function* () {
             const entered = yield* Deferred.make<void>();
             const release = yield* Deferred.make<void>();
             const specs = [label];
             const retained = { input: { label: 'original' }, idempotencyKey: 'original-key' };
             const calls = [retained];
             const http = HttpClient.make(
-                /** Check the detached snapshot rather than merely checking the return value. */ (request) => {
-                    // Read after the credential barrier: observing original bytes distinguishes detachment from readonly typing.
+                /**
+                 * Check the detached snapshot rather than merely checking the return value.
+                 *
+                 * Read after the credential barrier: observing original bytes distinguishes detachment from readonly
+                 * typing.
+                 */ (request) => {
                     expect(request.body._tag).toBe('Uint8Array');
                     if (request.body._tag === 'Uint8Array')
                         expect(JSON.parse(Buffer.from(request.body.body).toString())).toEqual({
@@ -612,8 +657,11 @@ const detachValidatedRequest = () =>
 /** Every response failure may follow committed server work; only fixed safe diagnostics are returned. */
 const rejectMalformedBatchResponses = () =>
     Effect.gen(
-        /** Distinct output codecs detect reordered values; envelope controls cover both count boundaries. */ function* () {
-            // These canaries must not survive as causes, bodies or logs on the closed public error.
+        /**
+         * Distinct output codecs detect reordered values; envelope controls cover both count boundaries.
+         *
+         * These canaries must not survive as causes, bodies or logs on the closed public error.
+         */ function* () {
             for (const [status, body] of [
                 [200, JSON.stringify({ results: [] })],
                 [200, JSON.stringify({ results: [batchWire[0]] })],
@@ -640,8 +688,11 @@ const rejectMalformedBatchResponses = () =>
             ] as const) {
                 let attempts = 0;
                 const http = HttpClient.make(
-                    /** Record actual sends even when the network result is ambiguous. */ (request) => {
-                        // A connection failure is not a rejection-before-commit and must never trigger an internal retry.
+                    /**
+                     * Record actual sends even when the network result is ambiguous.
+                     *
+                     * A connection failure is not a rejection-before-commit and must never trigger an internal retry.
+                     */ (request) => {
                         attempts++;
                         return status === 0
                             ? Effect.fail(
@@ -689,15 +740,20 @@ const rejectMalformedBatchResponses = () =>
 /** Independent literal wire assertions catch an identity-codec implementation. */
 const encodeAndDecodeAsymmetric = () =>
     Effect.gen(
-        /** A recording transport isolates codec correctness from the separately exercised real HTTP/SQL host. */ function* () {
-            // Literal wire expectations distinguish encoding from merely passing domain values through unchanged.
+        /**
+         * A recording transport isolates codec correctness from the separately exercised real HTTP/SQL host.
+         *
+         * Literal wire expectations distinguish encoding from merely passing domain values through unchanged.
+         */ function* () {
             const calls: unknown[] = [];
             const proofs = yield* Ref.make(0);
             const http = HttpClient.make(
-                /** Observe only synthetic request bytes inside this test; never install such a recorder in the adapter. */ (
-                    request
-                ) => {
-                    // Inspect the serialized body before constructing a response, so a wrong encoder cannot hide behind decoding.
+                /**
+                 * Observe only synthetic request bytes inside this test; never install such a recorder in the adapter.
+                 *
+                 * Inspect the serialized body before constructing a response, so a wrong encoder cannot hide behind
+                 * decoding.
+                 */ (request) => {
                     expect(request.body._tag).toBe('Uint8Array');
                     if (request.body._tag === 'Uint8Array')
                         calls.push(JSON.parse(Buffer.from(request.body.body).toString()));
@@ -742,8 +798,11 @@ const encodeAndDecodeAsymmetric = () =>
 /** Malformed successes, error envelopes and transport faults must not masquerade as domain output. */
 const failClosedWithoutRetry = () =>
     Effect.gen(
-        /** Exercise both sides of each codec boundary, including a successful status carrying an invalid body. */ function* () {
-            // Adversarial bodies carry a canary to detect accidental retention in structured failures or logs.
+        /**
+         * Exercise both sides of each codec boundary, including a successful status carrying an invalid body.
+         *
+         * Adversarial bodies carry a canary to detect accidental retention in structured failures or logs.
+         */ function* () {
             const logs: string[] = [];
             const logger = Logger.make(
                 /** Capture only this test's logs to reject secret/raw-body diagnostics. */ (options) =>
@@ -767,8 +826,11 @@ const failClosedWithoutRetry = () =>
             ] as const) {
                 let attempts = 0;
                 const http = HttpClient.make(
-                    /** Even a network error may occur after a committed mutation; count actual sends. */ (request) => {
-                        // The zero-status branch represents an ambiguous network loss, not a safe-to-retry rejection.
+                    /**
+                     * Even a network error may occur after a committed mutation; count actual sends.
+                     *
+                     * The zero-status branch represents an ambiguous network loss, not a safe-to-retry rejection.
+                     */ (request) => {
                         attempts++;
                         return status === 0
                             ? Effect.fail(
@@ -815,8 +877,11 @@ const failClosedWithoutRetry = () =>
 /** Invalid configuration must not send proof or retain its diagnostic URL. */
 const refuseBadRouting = () =>
     Effect.gen(
-        /** Invalid targets exercise URL parse failure, insecure destinations and all excluded URL components. */ function* () {
-            // A proof-bearing URL is invalid even on HTTPS; validation must happen before the first send.
+        /**
+         * Invalid targets exercise URL parse failure, insecure destinations and all excluded URL components.
+         *
+         * A proof-bearing URL is invalid even on HTTPS; validation must happen before the first send.
+         */ function* () {
             let attempts = 0;
             const http = HttpClient.make(
                 /** No invalid request is permitted to reach the transport. */ () => {
@@ -883,23 +948,31 @@ const interruptRealFetch =
      */
     () =>
         Effect.gen(
-            /** Wait for the complete request before interrupting a withheld mutation response or partial discovery body. */ function* () {
-                // Separate arrival and disconnect barriers prevent an early cancellation from producing a false positive.
+            /**
+             * Wait for the complete request before interrupting a withheld mutation response or partial discovery body.
+             *
+             * Separate arrival and disconnect barriers prevent an early cancellation from producing a false positive.
+             */ function* () {
                 const received = yield* Deferred.make<void>();
                 const disconnected = yield* Deferred.make<void>();
                 let attempts = 0;
                 const server = createServer(
-                    /** A complete accepted request can outlive its client; cancellation is not rollback. */ (
-                        request,
-                        response
-                    ) => {
-                        // Mutations receive no headers; discovery receives an incomplete JSON body to hold its reader open.
+                    /**
+                     * A complete accepted request can outlive its client; cancellation is not rollback.
+                     *
+                     * Mutations receive no headers; discovery receives an incomplete JSON body to hold its reader open.
+                     */ (request, response) => {
                         attempts++;
                         request.resume();
                         request.once(
                             'end',
-                            /** Discovery must also cancel a partially received body, not merely a request waiting for headers. */ () => {
-                                // Incomplete JSON keeps discovery blocked in body intake while mutation controls remain blocked before headers.
+                            /**
+                             * Discovery must also cancel a partially received body, not merely a request waiting for
+                             * headers.
+                             *
+                             * Incomplete JSON keeps discovery blocked in body intake while mutation controls remain
+                             * blocked before headers.
+                             */ () => {
                                 if (mode === 'discovery') {
                                     response.writeHead(200, { 'content-type': 'application/json' });
                                     response.write('{"openapi":');
@@ -924,8 +997,11 @@ const interruptRealFetch =
                     ),
                     /** Close even a failed test's held response and listener. */ () =>
                         Effect.sync(
-                            /** No public listener or persistent service survives this fixture. */ () => {
-                                // close() alone would retain the intentionally held connection after an assertion failure.
+                            /**
+                             * No public listener or persistent service survives this fixture.
+                             *
+                             * close() alone would retain the intentionally held connection after an assertion failure.
+                             */ () => {
                                 server.closeAllConnections();
                                 server.close();
                             }
@@ -955,7 +1031,11 @@ const interruptRealFetch =
 
 describe(
     'portable canonical HTTP action client',
-    /** Codec tests deliberately do not claim transformed server inventory support. */ () => {
+    /**
+     * Codec tests deliberately do not claim transformed server inventory support.
+     *
+     * Existing single/batch controls also guard the shared proof boundary used by discovery.
+     */ () => {
         it.effect(
             'discovers exactly one current-proof GET and preserves detached private JSON without following references or servers',
             discoverCurrentProof
@@ -978,7 +1058,6 @@ describe(
             rejectDiscoveryRouting
         );
 
-        // Existing single/batch controls also guard the shared proof boundary used by discovery.
         it.effect(
             'sends one literal batch POST with original keys and heterogeneous positional codecs plus fresh proof',
             sendLiteralBatch

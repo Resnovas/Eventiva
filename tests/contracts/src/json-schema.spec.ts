@@ -30,8 +30,12 @@ it.effect(
      */
     () =>
         Effect.gen(
-            /** Generic flagged regexes, fake UUID annotations and unsupported Google patterns must continue to refuse. */ function* () {
-                // Uppercase and invalid version/variant controls distinguish exact normalization from weaker UUID validation.
+            /**
+             * Generic flagged regexes, fake UUID annotations and unsupported Google patterns must continue to refuse.
+             *
+             * Uppercase and invalid version/variant controls distinguish exact normalization from weaker UUID
+             * validation.
+             */ function* () {
                 const inputs = [
                     '019b0000-0000-7000-8000-0000000000af',
                     '019B0000-0000-7000-8000-0000000000AF',
@@ -78,8 +82,11 @@ it.effect(
      */
     () =>
         Effect.gen(
-            /** Verify exact optional/required/object shape and fail closed for unrepresentable nullable or mixed unions. */ function* () {
-                // Array output is a positive control: the same root shape must remain invalid for tool input.
+            /**
+             * Verify exact optional/required/object shape and fail closed for unrepresentable nullable or mixed unions.
+             *
+             * Array output is a positive control: the same root shape must remain invalid for tool input.
+             */ function* () {
                 const input = Schema.Struct({
                     value: Schema.Literal('read', 'write'),
                     notes: Schema.optional(Schema.String),

@@ -81,7 +81,9 @@ const defined = <A>(value: A | null | undefined, label: string): A => {
     return value;
 };
 const local = process.env['STORAGE_TEST_POSTGRES_URL'] ?? 'postgres://postgres@127.0.0.1:5432/eventiva_test';
-// This destructive fixture harness must never run against Neon or real data.
+/**
+ * This destructive fixture harness must never run against Neon or real data.
+ */
 const target = new URL(local);
 if (!['127.0.0.1', 'localhost', '[::1]'].includes(target.hostname) || target.pathname !== '/eventiva_test')
     throw new Error('Conformance requires a disposable loopback eventiva_test database');
@@ -92,8 +94,12 @@ const pg = (url: string) =>
 const withStore = <A, E, R>(dialect: Dialect, effect: Effect.Effect<A, E, R | Storage | SqlClient.SqlClient>) =>
     Effect.scoped(
         Effect.gen(
-            /** Allocate an isolated backend on the fixed test-clock start that every scenario derives its deadlines from. */ function* () {
-                // PostgreSQL databases are unique per invocation; SQLite uses a scoped in-memory database.
+            /**
+             * Allocate an isolated backend on the fixed test-clock start that every scenario derives its deadlines
+             * from.
+             *
+             * PostgreSQL databases are unique per invocation; SQLite uses a scoped in-memory database.
+             */ function* () {
                 yield* TestClock.setTime(clockStart);
                 let connection;
                 if (dialect === 'postgres') {
@@ -137,8 +143,11 @@ const failureRollsBack =
         withStore(
             dialect,
             Effect.gen(
-                /** Exercise the selected failure channel and prove the same key remains admissible. */ function* () {
-                    // Inspect every participant table so a partial rollback cannot masquerade as handler failure.
+                /**
+                 * Exercise the selected failure channel and prove the same key remains admissible.
+                 *
+                 * Inspect every participant table so a partial rollback cannot masquerade as handler failure.
+                 */ function* () {
                     const s = yield* Storage;
                     const sql = yield* SqlClient.SqlClient;
                     const now = yield* Clock.currentTimeMillis;
@@ -152,8 +161,11 @@ const failureRollsBack =
                         s.commit(
                             { key: 'rollback', inputHash: 'h' },
                             Effect.gen(
-                                /** Populate domain, history, outbox and audit before the selected unsuccessful exit. */ function* () {
-                                    // The injected stop comes after all writes, maximizing observable rollback coverage.
+                                /**
+                                 * Populate domain, history, outbox and audit before the selected unsuccessful exit.
+                                 *
+                                 * The injected stop comes after all writes, maximizing observable rollback coverage.
+                                 */ function* () {
                                     yield* s.create(record(50));
                                     yield* s.compareAndSet(command(50, now), {
                                         next: 'confirmed',
@@ -201,8 +213,11 @@ const runtimeIntegrityAndAudit =
         withStore(
             dialect,
             Effect.gen(
-                /** Exercise duplicate admission and audit loss through the runtime's public ports. */ function* () {
-                    // Retained SQL evidence, not just returned receipts, establishes the transaction boundary.
+                /**
+                 * Exercise duplicate admission and audit loss through the runtime's public ports.
+                 *
+                 * Retained SQL evidence, not just returned receipts, establishes the transaction boundary.
+                 */ function* () {
                     const s = yield* Storage;
                     const sql = yield* SqlClient.SqlClient;
                     const now = yield* Clock.currentTimeMillis;
@@ -223,8 +238,11 @@ const runtimeIntegrityAndAudit =
                         durationMs: 1,
                     };
                     yield* Effect.gen(
-                        /** Use durable runtime services under the authenticated tenant scope. */ function* () {
-                            // An identical concurrent retry must reuse the first commit rather than rerun its handler.
+                        /**
+                         * Use durable runtime services under the authenticated tenant scope.
+                         *
+                         * An identical concurrent retry must reuse the first commit rather than rerun its handler.
+                         */ function* () {
                             const integrity = yield* Integrity;
                             const audit = yield* Audit;
                             yield* audit.ready('test.write');
@@ -236,8 +254,12 @@ const runtimeIntegrityAndAudit =
                                 version: 1,
                             };
                             const execute = Effect.gen(
-                                /** Stage a domain transition and external-work intent with the handler receipt. */ function* () {
-                                    // These writes must share the integrity commit so audit failure cannot leave business effects.
+                                /**
+                                 * Stage a domain transition and external-work intent with the handler receipt.
+                                 *
+                                 * These writes must share the integrity commit so audit failure cannot leave business
+                                 * effects.
+                                 */ function* () {
                                     yield* s.create(record(800));
                                     yield* s.compareAndSet(command(800, now), {
                                         next: 'confirmed',
@@ -288,8 +310,12 @@ const runtimeIntegrityAndAudit =
                                     integrity.commit(
                                         { ...request, key: 'no-audit' },
                                         Effect.gen(
-                                            /** Attempt a business write whose required receipt table is unavailable. */ function* () {
-                                                // A successful domain write before receipt failure makes rollback observable, not vacuous.
+                                            /**
+                                             * Attempt a business write whose required receipt table is unavailable.
+                                             *
+                                             * A successful domain write before receipt failure makes rollback
+                                             * observable, not vacuous.
+                                             */ function* () {
                                                 yield* s.create(record(803));
                                                 return { output: null, receipt };
                                             }
@@ -336,8 +362,11 @@ const roundTripCodecs =
         withStore(
             dialect,
             Effect.gen(
-                /** Compare persisted values at timestamp and integer boundaries across dialects. */ function* () {
-                    // Money remains decimal text and epochs remain exact milliseconds rather than lossy driver values.
+                /**
+                 * Compare persisted values at timestamp and integer boundaries across dialects.
+                 *
+                 * Money remains decimal text and epochs remain exact milliseconds rather than lossy driver values.
+                 */ function* () {
                     const s = yield* Storage;
                     expect(s.capabilities.device).toBe(false);
                     const value = { ...record(1), leaseUntil: instant };
@@ -378,8 +407,11 @@ const casRejectsStaleGuards =
         withStore(
             dialect,
             Effect.gen(
-                /** Vary each CAS guard before racing equivalent version-zero transitions. */ function* () {
-                    // Only one contender may advance a record; invalid requests must not consume its version.
+                /**
+                 * Vary each CAS guard before racing equivalent version-zero transitions.
+                 *
+                 * Only one contender may advance a record; invalid requests must not consume its version.
+                 */ function* () {
                     const s = yield* Storage;
                     const now = yield* Clock.currentTimeMillis;
                     yield* s.create(record(10));
@@ -447,8 +479,11 @@ const reservationsNeverOversell =
         withStore(
             dialect,
             Effect.gen(
-                /** Race unequal demand, then distinguish confirmed consumption from released or expired holds. */ function* () {
-                    // Count accepted quantities, not just winners: asymmetric requests expose stock overbooking.
+                /**
+                 * Race unequal demand, then distinguish confirmed consumption from released or expired holds.
+                 *
+                 * Count accepted quantities, not just winners: asymmetric requests expose stock overbooking.
+                 */ function* () {
                     const s = yield* Storage;
                     const now = yield* Clock.currentTimeMillis;
                     yield* s.stock(id(20), 7);
@@ -510,8 +545,11 @@ const deadlineAfterContendedLock =
         withStore(
             dialect,
             Effect.gen(
-                /** Hold the record lock while test time passes beyond the waiting command's deadline. */ function* () {
-                    // The barrier ensures expiry happens during contention rather than before the command starts.
+                /**
+                 * Hold the record lock while test time passes beyond the waiting command's deadline.
+                 *
+                 * The barrier ensures expiry happens during contention rather than before the command starts.
+                 */ function* () {
                     const s = yield* Storage;
                     const sql = yield* SqlClient.SqlClient;
                     yield* s.create(record(400));
@@ -520,8 +558,11 @@ const deadlineAfterContendedLock =
                     const holder = yield* Effect.fork(
                         s.transaction(
                             Effect.gen(
-                                /** Own the write lock until the test explicitly releases the blocked contender. */ function* () {
-                                    // A no-op update acquires the real database lock without advancing domain state.
+                                /**
+                                 * Own the write lock until the test explicitly releases the blocked contender.
+                                 *
+                                 * A no-op update acquires the real database lock without advancing domain state.
+                                 */ function* () {
                                     yield* sql`UPDATE operational_record SET state = state WHERE id = ${id(400)}`;
                                     yield* Deferred.succeed(locked, undefined);
                                     yield* Deferred.await(release);
@@ -564,16 +605,22 @@ const interruptionRollsBack =
         withStore(
             dialect,
             Effect.gen(
-                /** Interrupt after a tentative write and retry the exact same integrity key. */ function* () {
-                    // Waiting for the handler barrier prevents cancellation before the rollback path is entered.
+                /**
+                 * Interrupt after a tentative write and retry the exact same integrity key.
+                 *
+                 * Waiting for the handler barrier prevents cancellation before the rollback path is entered.
+                 */ function* () {
                     const s = yield* Storage;
                     const ready = yield* Deferred.make<void>();
                     const fiber = yield* Effect.fork(
                         s.commit(
                             { key: 'cancel', inputHash: 'h' },
                             Effect.gen(
-                                /** Leave a tentative record behind a barrier until interrupted by the test. */ function* () {
-                                    // The never-ending handler keeps the enclosing commit open for cancellation.
+                                /**
+                                 * Leave a tentative record behind a barrier until interrupted by the test.
+                                 *
+                                 * The never-ending handler keeps the enclosing commit open for cancellation.
+                                 */ function* () {
                                     yield* s.create(record(44));
                                     yield* Deferred.succeed(ready, undefined);
                                     return yield* Effect.never;
@@ -608,12 +655,19 @@ const sameKeyCommitsSerialize =
         withStore(
             dialect,
             Effect.gen(
-                /** Race the same key and compare receipts before attempting a changed-input retry. */ function* () {
-                    // Duplicate execution would collide on both the record and outbox identities.
+                /**
+                 * Race the same key and compare receipts before attempting a changed-input retry.
+                 *
+                 * Duplicate execution would collide on both the record and outbox identities.
+                 */ function* () {
                     const s = yield* Storage;
                     const execute = Effect.gen(
-                        /** Couple the created record, queued command and receipt in one commit. */ function* () {
-                            // Fixed record/outbox keys make duplicate handler execution fail instead of hiding behind equivalent outputs.
+                        /**
+                         * Couple the created record, queued command and receipt in one commit.
+                         *
+                         * Fixed record/outbox keys make duplicate handler execution fail instead of hiding behind
+                         * equivalent outputs.
+                         */ function* () {
                             yield* s.create(record(40));
                             yield* s.enqueue('send-40', { type: 'external-payment', amount: '1000' });
                             return {
@@ -660,8 +714,11 @@ const reconciliationKeepsEvidence =
         withStore(
             dialect,
             Effect.gen(
-                /** Race an oversized exact payment amount and attempt direct evidence mutation. */ function* () {
-                    // Values above numeric precision must survive as text, with changed-amount retries rejected.
+                /**
+                 * Race an oversized exact payment amount and attempt direct evidence mutation.
+                 *
+                 * Values above numeric precision must survive as text, with changed-amount retries rejected.
+                 */ function* () {
                     const s = yield* Storage;
                     const sql = yield* SqlClient.SqlClient;
                     const results = yield* Effect.all(
@@ -756,7 +813,11 @@ const migrationsReplaySafely =
         withStore(
             dialect,
             Effect.gen(
-                /** Replay the migration set, reject history tampering and recover from failed expansion. */ function* () {
+                /**
+                 * Replay the migration set, reject history tampering and recover from failed expansion.
+                 *
+                 * An old client can still omit the new nullable column.
+                 */ function* () {
                     const entries = yield* load(
                         fileURLToPath(new URL(`../../../storage/migrations/${dialect}`, import.meta.url))
                     );
@@ -818,7 +879,6 @@ const migrationsReplaySafely =
                             checksum: createHash('sha256').update(expansion).digest('hex'),
                         },
                     ]);
-                    // An old client can still omit the new nullable column.
                     yield* sql`INSERT INTO expansion (id) VALUES ('old-client')`;
                     expect(yield* sql`SELECT * FROM expansion`).toEqual([{ id: 'old-client', optional_value: null }]);
                     expect(
@@ -847,8 +907,11 @@ const diagnosticsRedactInput =
         withStore(
             dialect,
             Effect.gen(
-                /** Send the same private sentinel through codec, SQL and filesystem failures. */ function* () {
-                    // Multiple renderings catch both enumerable error fields and textual diagnostic leakage.
+                /**
+                 * Send the same private sentinel through codec, SQL and filesystem failures.
+                 *
+                 * Multiple renderings catch both enumerable error fields and textual diagnostic leakage.
+                 */ function* () {
                     const s = yield* Storage;
                     const secret = 'synthetic-private-storage-sentinel';
                     const invalid = yield* Effect.flip(s.create({ ...record(66), id: secret }));
@@ -881,8 +944,11 @@ const failClosedWhenUnavailable =
         withStore(
             dialect,
             Effect.gen(
-                /** Remove disposable backing tables and verify bounded failures plus domain rollback. */ function* () {
-                    // Removing audit after startup tests transactional fail-closed behavior, not only readiness.
+                /**
+                 * Remove disposable backing tables and verify bounded failures plus domain rollback.
+                 *
+                 * Removing audit after startup tests transactional fail-closed behavior, not only readiness.
+                 */ function* () {
                     const s = yield* Storage;
                     const sql = yield* SqlClient.SqlClient;
                     yield* s.enqueue('one', null);
@@ -898,8 +964,12 @@ const failClosedWhenUnavailable =
                             s.commit(
                                 { key: 'no-audit', inputHash: 'h' },
                                 Effect.gen(
-                                    /** Attempt a domain insert that must roll back when receipt persistence fails. */ function* () {
-                                        // Insert before the unavailable evidence boundary so the later absence proves transaction rollback.
+                                    /**
+                                     * Attempt a domain insert that must roll back when receipt persistence fails.
+                                     *
+                                     * Insert before the unavailable evidence boundary so the later absence proves
+                                     * transaction rollback.
+                                     */ function* () {
                                         yield* s.create(record(65));
                                         return { output: null, receipt: null };
                                     }
@@ -936,15 +1006,23 @@ const routeAuthenticatedTenants =
         withStore(
             dialect,
             Effect.gen(
-                /** Seed the first database before constructing a second isolated routing target. */ function* () {
-                    // Retain the first capability: the nested store reuses its ID with different data to expose ambient-store reads.
+                /**
+                 * Seed the first database before constructing a second isolated routing target.
+                 *
+                 * Retain the first capability: the nested store reuses its ID with different data to expose
+                 * ambient-store reads.
+                 */ function* () {
                     const a = yield* Storage;
                     yield* a.create(record(70));
                     return yield* withStore(
                         dialect,
                         Effect.gen(
-                            /** Reuse a record ID across databases while testing live route revocation and nested scope denial. */ function* () {
-                                // Resolver counts distinguish denial before database selection from denial after exposure.
+                            /**
+                             * Reuse a record ID across databases while testing live route revocation and nested scope
+                             * denial.
+                             *
+                             * Resolver counts distinguish denial before database selection from denial after exposure.
+                             */ function* () {
                                 const b = yield* Storage;
                                 expect(yield* b.get(id(70))).toBeUndefined();
                                 yield* b.create({ ...record(70), payload: 'tenant-b' });
@@ -972,8 +1050,13 @@ const routeAuthenticatedTenants =
                                     session: Schema.decodeUnknownSync(SessionId)(id(704)),
                                 };
                                 const operation = Effect.gen(
-                                    /** Resolve the authenticated first tenant and read only through its supplied storage. */ function* () {
-                                        // Acquiring Storage inside the routed effect prevents the test from bypassing tenant selection.
+                                    /**
+                                     * Resolve the authenticated first tenant and read only through its supplied
+                                     * storage.
+                                     *
+                                     * Acquiring Storage inside the routed effect prevents the test from bypassing
+                                     * tenant selection.
+                                     */ function* () {
                                         const r = yield* TenantRouter;
                                         return yield* r.run(
                                             ta,
@@ -1019,8 +1102,12 @@ const routeAuthenticatedTenants =
 for (const dialect of ['postgres', 'sqlite'] as const)
     describe(
         `${dialect} portable storage conformance`,
-        /** Register the same transaction, codec and routing contracts for both SQL dialects. */ () => {
-            // Identical public scenarios run per dialect; backend-specific lock mechanics cannot substitute for portable outcomes.
+        /**
+         * Register the same transaction, codec and routing contracts for both SQL dialects.
+         *
+         * Identical public scenarios run per dialect; backend-specific lock mechanics cannot substitute for portable
+         * outcomes.
+         */ () => {
             it.effect(
                 'runtime Integrity and Audit use the handler transaction and fail closed without durable evidence',
                 runtimeIntegrityAndAudit(dialect)
@@ -1079,8 +1166,12 @@ for (const dialect of ['postgres', 'sqlite'] as const)
 
 it(
     'keeps storage error constructor fields exact and preserves tagged error behavior',
-    /** Verify exact constructor contracts and tagged errors without raw cause exposure. */ () => {
-        // Compile-time exactness and runtime serialization are separate protections against accidental raw-driver disclosure.
+    /**
+     * Verify exact constructor contracts and tagged errors without raw cause exposure.
+     *
+     * Compile-time exactness and runtime serialization are separate protections against accidental raw-driver
+     * disclosure.
+     */ () => {
         expectTypeOf<ConstructorParameters<typeof StorageFailure>[0]>().toEqualTypeOf<
             Pick<StorageFailure, 'operation' | 'reason'>
         >();
@@ -1109,8 +1200,11 @@ it.effect(
     'UUIDv7 generation is unique and ordered across milliseconds without database extensions',
     /** Verify local UUID generation remains unique within a millisecond and ordered across time. */ () =>
         Effect.gen(
-            /** Compare a same-time UUID batch with a later UUID under the deterministic test clock. */ function* () {
-                // Same-millisecond uniqueness is distinct from cross-millisecond ordering; both are required here.
+            /**
+             * Compare a same-time UUID batch with a later UUID under the deterministic test clock.
+             *
+             * Same-millisecond uniqueness is distinct from cross-millisecond ordering; both are required here.
+             */ function* () {
                 yield* TestClock.setTime(1000000);
                 const first = yield* Effect.all(
                     Array.from(

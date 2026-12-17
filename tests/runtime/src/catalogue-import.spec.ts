@@ -108,8 +108,12 @@ it.effect(
     'prepares literal quoted CSV and repeats without mutating source or disclosing the raw file',
     /** Commas, quotes, BOM, CRLF and embedded newlines must preserve exact technical identity. */ () =>
         Effect.gen(
-            /** Check independently specified output, including a zero quantity and an explicit variant. */ function* () {
-                // Embedded delimiters/newlines are model identity, not opportunities to normalize or silently split private rows.
+            /**
+             * Check independently specified output, including a zero quantity and an explicit variant.
+             *
+             * Embedded delimiters/newlines are model identity, not opportunities to normalize or silently split private
+             * rows.
+             */ function* () {
                 const loaded = {
                     ...source,
                     csv: `\uFEFF${header}\r\n"S,1","Fixture ""Audio""","A\n10",mk2,0\r\n`,
@@ -148,8 +152,12 @@ it.effect(
     'keeps correction positions and refuses numeric coercion and duplicate stock winners',
     /** A preparation is not reviewable unless every row has exactly one model match and a valid unique SKU. */ () =>
         Effect.gen(
-            /** Bad quantities must not shift following records or be silently rounded into an accepted stock quantity. */ function* () {
-                // Preserve row positions and an accepted control to distinguish correction reporting from whole-batch rejection.
+            /**
+             * Bad quantities must not shift following records or be silently rounded into an accepted stock quantity.
+             *
+             * Preserve row positions and an accepted control to distinguish correction reporting from whole-batch
+             * rejection.
+             */ function* () {
                 const result = yield* prepare({
                     ...source,
                     csv: `${header}\nS-1,Fixture Audio,A-10,,3\nS-2,Fixture Audio,A10,,1\nS-3,Fixture Audio,A-10,,01\nS-4,Fixture Audio,A-10,,1e3\nS-5,Fixture Audio,A-10,,9007199254740992\nS-6,Fixture Audio,A-10,,1.0\nS-7,Fixture Audio,A-10,,-1\nS-8,Fixture Audio,A-10,,`,
@@ -185,8 +193,12 @@ it.effect(
     'denies swapped tenant/source, revoked evidence and future reviews before exposing private row outcomes',
     /** A malicious or stale authority result must not grant cross-tenant access or turn a caller flag into permission. */ () =>
         Effect.gen(
-            /** Retain a valid control and exercise each independent binding and time invariant. */ function* () {
-                // Reuse then revoke the same source object to catch cached authority while checking that failures omit private rows.
+            /**
+             * Retain a valid control and exercise each independent binding and time invariant.
+             *
+             * Reuse then revoke the same source object to catch cached authority while checking that failures omit
+             * private rows.
+             */ function* () {
                 expect((yield* prepare()).state).toBe('reviewable');
                 for (const value of [
                     { ...source, id: id(99) },
@@ -225,8 +237,11 @@ it.effect(
     'rechecks exact expiry and maximum review age on every preparation with the Effect clock',
     /** An earlier review projection is not a reusable consent or import token. */ () =>
         Effect.gen(
-            /** Both exclusive boundaries must refuse even when the source's nominal expiry is still later. */ function* () {
-                // Adjacent milliseconds distinguish exact expiry and review-age gates from an always-stale implementation.
+            /**
+             * Both exclusive boundaries must refuse even when the source's nominal expiry is still later.
+             *
+             * Adjacent milliseconds distinguish exact expiry and review-age gates from an always-stale implementation.
+             */ function* () {
                 const expiring = { ...source, evidence: { ...source.evidence, validUntil: 10 } };
                 yield* TestClock.setTime(9);
                 expect((yield* prepare(expiring)).state).toBe('reviewable');
@@ -244,8 +259,12 @@ it.effect(
     'refuses malformed or oversized CSV without guessing headers, repairing quoting or echoing private contents',
     /** Whole-file structural errors cannot silently skip rows or change field alignment. */ () =>
         Effect.gen(
-            /** Cover both terminal-record forms and both sides of the 1000-row bound, not just input rejection. */ function* () {
-                // Accepted size controls isolate parser/budget failures from row-level corrections and prevent reject-all false passes.
+            /**
+             * Cover both terminal-record forms and both sides of the 1000-row bound, not just input rejection.
+             *
+             * Accepted size controls isolate parser/budget failures from row-level corrections and prevent reject-all
+             * false passes.
+             */ function* () {
                 const row = 'S-1,Fixture Audio,A-10,,3';
                 expect(
                     (yield* prepare({ ...source, csv: `${header}\n${Array(1000).fill(row).join('\n')}` })).rows.length
@@ -286,7 +305,11 @@ it.effect(
 /** Acquire only disposable local databases; each open uses an independent SQL client, never a production test target. */
 const importDatabase = (dialect: Dialect) =>
     Effect.gen(
-        /** Keep database allocation outside writer scopes so closing a host cannot erase durable acceptance evidence. */ function* () {
+        /**
+         * Keep database allocation outside writer scopes so closing a host cannot erase durable acceptance evidence.
+         *
+         * Initial migration connection is scoped separately from all subsequent writers/readers.
+         */ function* () {
             /** Build the approved PostgreSQL integration with explicit fixture configuration. */
             const pg = (url: string) =>
                 client.pipe(
@@ -316,11 +339,14 @@ const importDatabase = (dialect: Dialect) =>
                 open = /** A file survives closure of every host connection. */ () =>
                     localFile(Redacted.make(filename));
             }
-            // Initial migration connection is scoped separately from all subsequent writers/readers.
             yield* Effect.scoped(
                 Effect.gen(
-                    /** Apply the ordinary storage history before declaring feature Resources. */ function* () {
-                        // Close the migration client as well as writers before testing recovery from the retained file/database.
+                    /**
+                     * Apply the ordinary storage history before declaring feature Resources.
+                     *
+                     * Close the migration client as well as writers before testing recovery from the retained
+                     * file/database.
+                     */ function* () {
                         const sql = Context.get(yield* Layer.build(open()), SqlClient.SqlClient);
                         yield* migrate(
                             dialect,
@@ -459,8 +485,12 @@ const importProvider = (base: ResourceProvider, env: ImportEnv): ResourceProvide
             /** Delay one real SQL-locked callback and observe a competing key acquisition without replacing persistence. */
             commit: (request, execute) =>
                 Effect.gen(
-                    /** The second PostgreSQL transaction reaches its real key lock before rights are revoked. */ function* () {
-                        // Only the selected unapplied row is held; nested product commits retain the original transaction owner.
+                    /**
+                     * The second PostgreSQL transaction reaches its real key lock before rights are revoked.
+                     *
+                     * Only the selected unapplied row is held; nested product commits retain the original transaction
+                     * owner.
+                     */ function* () {
                         const selected =
                             (yield* Ref.get(c.holdRow)) &&
                             request.key.includes(ApplyImportRow.name) &&
@@ -470,8 +500,12 @@ const importProvider = (base: ResourceProvider, env: ImportEnv): ResourceProvide
                         return yield* base.storage.commit(
                             request,
                             Effect.gen(
-                                /** The callback starts only after actual action-key acquisition in the SQL adapter. */ function* () {
-                                    // Revalidation must follow the lock wait, not reuse the earlier successful source check.
+                                /**
+                                 * The callback starts only after actual action-key acquisition in the SQL adapter.
+                                 *
+                                 * Revalidation must follow the lock wait, not reuse the earlier successful source
+                                 * check.
+                                 */ function* () {
                                     if (n === 1) {
                                         yield* Deferred.succeed(c.locked, undefined);
                                         yield* Deferred.await(c.releaseLock);
@@ -488,8 +522,12 @@ const importProvider = (base: ResourceProvider, env: ImportEnv): ResourceProvide
             /** Faults follow real nested product writes and target the later row confirmation, not a fake product store. */
             write: (resource, key, revision, value) =>
                 Effect.gen(
-                    /** External fault state is intentionally not rolled back with SQL. */ function* () {
-                        // Write real history first so the rollback assertion cannot pass merely because no product was attempted.
+                    /**
+                     * External fault state is intentionally not rolled back with SQL.
+                     *
+                     * Write real history first so the rollback assertion cannot pass merely because no product was
+                     * attempted.
+                     */ function* () {
                         const written = yield* base.driver.write(resource, key, revision, value);
                         const mode = yield* Ref.get(c.fault);
                         if (resource.id === env.products) yield* productWriteFault(c, mode);
@@ -565,8 +603,11 @@ const importServices = (
             /** Host and feature observers get isolated targets; mutation must not reach accepted mappings. */
             check: (_caller, _action, target) =>
                 Effect.sync(
-                    /** Rewrite a detached policy view as a hostile adapter control. */ () => {
-                        // Accepted names must come from the review snapshot, not this mutable observer view.
+                    /**
+                     * Rewrite a detached policy view as a hostile adapter control.
+                     *
+                     * Accepted names must come from the review snapshot, not this mutable observer view.
+                     */ () => {
                         if (Schema.is(StageImport.input)(target))
                             Reflect.set(target.reviews[0] ?? {}, 'name', 'MUTATED');
                     }
@@ -597,8 +638,13 @@ const importHost = (
     sharedSql?: typeof SqlClient.SqlClient.Service
 ) =>
     Effect.gen(
-        /** Migrations and resource acquisition precede host registration, never inherit an arbitrary ambient transaction. */ function* () {
-            // Every host owns one coherent Storage/Resources composition, not an independently constructed Integrity engine.
+        /**
+         * Migrations and resource acquisition precede host registration, never inherit an arbitrary ambient
+         * transaction.
+         *
+         * Every host owns one coherent Storage/Resources composition, not an independently constructed Integrity
+         * engine.
+         */ function* () {
             const { dialect, definitions, c } = env;
             const sql = sharedSql ?? Context.get(yield* Layer.build(database.open()), SqlClient.SqlClient);
             yield* migrateResources(dialect, identity.tenant, definitions, {
@@ -736,8 +782,11 @@ type ImportFixture = Effect.Effect.Success<ReturnType<typeof importSetup>>;
 const faultedApplies = (f: ImportFixture) =>
     Effect.scoped(
         Effect.gen(
-            /** Close every initial writer before the recovery phase; persisted SQL is the only surviving business state. */ function* () {
-                // Inject after product success, not before it, to exercise the nested savepoint's real rollback window.
+            /**
+             * Close every initial writer before the recovery phase; persisted SQL is the only surviving business state.
+             *
+             * Inject after product success, not before it, to exercise the nested savepoint's real rollback window.
+             */ function* () {
                 const { c, current, stage, apply, hostFor, invoke, get } = f;
                 const first = yield* hostFor();
                 const staged = yield* invoke(first.host, StageImport.name, stage).pipe(
@@ -813,11 +862,16 @@ const faultedApplies = (f: ImportFixture) =>
  */
 const raceAndReplay = (f: ImportFixture) =>
     Effect.gen(
-        /** Both replies reconcile to one retained business mutation. */ function* () {
+        /**
+         * Both replies reconcile to one retained business mutation.
+         *
+         * Same-row confirms share one stable outer host key; both replies reconcile to one retained business mutation.
+         * Simulate a lost acknowledgement by discarding the first reply and reopening an independent host before
+         * retrying its exact key/input.
+         */ function* () {
             const { dialect, db, who, apply, hostFor, invoke } = f;
             const recovered = yield* hostFor();
             const competing = yield* hostFor(db, who, dialect === 'sqlite' ? recovered.sql : undefined);
-            // Same-row confirms share one stable outer host key; both replies reconcile to one retained business mutation.
             const race = yield* Effect.all(
                 [
                     invoke(recovered.host, ApplyImportRow.name, apply),
@@ -843,7 +897,6 @@ const raceAndReplay = (f: ImportFixture) =>
                 archived: false,
             });
             const original = yield* recovered.sql`SELECT key, result FROM action_commit ORDER BY key`;
-            // Simulate a lost acknowledgement by discarding the first reply and reopening an independent host before retrying its exact key/input.
             const retry = yield* hostFor();
             expect(yield* invoke(retry.host, ApplyImportRow.name, apply)).toEqual(applied);
             expect(yield* retry.sql`SELECT key, result FROM action_commit ORDER BY key`).toEqual(original);
@@ -871,9 +924,13 @@ type ImportHosts = Effect.Effect.Success<ReturnType<typeof raceAndReplay>>;
  */
 const liveAuthorityReplays = (f: ImportFixture, { retry }: ImportHosts) =>
     Effect.gen(
-        /** Identical replay is refused whenever any live authority control changes. */ function* () {
+        /**
+         * Identical replay is refused whenever any live authority control changes.
+         *
+         * Identical replay is deliberately exercised for every independent live authority control.
+         * Revoke a gate/permission inside a suspended source authority call after initial admission.
+         */ function* () {
             const { who, now, current, c, apply, invoke } = f;
-            // Identical replay is deliberately exercised for every independent live authority control.
             for (const changed of [
                 { ...current, evidence: { ...current.evidence, revoked: true } },
                 { ...current, csv: current.csv.replace(',,7', ',,8') },
@@ -906,7 +963,6 @@ const liveAuthorityReplays = (f: ImportFixture, { retry }: ImportHosts) =>
             yield* Ref.set(retry.fixture.identity, { ...who, subject: SubjectId.make(id(777)) });
             expect((yield* Effect.flip(invoke(retry.host, ApplyImportRow.name, apply)))._tag).toBe('Forbidden');
             yield* Ref.set(retry.fixture.identity, who);
-            // Revoke a gate/permission inside a suspended source authority call after initial admission.
             for (const change of [Ref.set(c.disabled, stockImportFlag.key), Ref.set(c.permitted, false)]) {
                 const entered = yield* Deferred.make<void>();
                 const release = yield* Deferred.make<void>();
@@ -935,9 +991,12 @@ const liveAuthorityReplays = (f: ImportFixture, { retry }: ImportHosts) =>
  */
 const lockedRevocationAndCancel = (f: ImportFixture, { recovered, competing, retry, applied }: ImportHosts) =>
     Effect.gen(
-        /** Revalidation follows the lock wait, and cancellation is revision-checked. */ function* () {
+        /**
+         * Revalidation follows the lock wait, and cancellation is revision-checked.
+         *
+         * Hold the actual action-key transaction before its revalidation callback, then revoke source rights.
+         */ function* () {
             const { dialect, current, c, stage, apply, hostFor, invoke, get } = f;
-            // Hold the actual action-key transaction before its revalidation callback, then revoke source rights.
             yield* Ref.set(c.holdRow, true);
             const lockedInput = { ...apply, row: id(102), revision: 2 };
             const waiting = yield* Effect.fork(Effect.flip(invoke(recovered.host, ApplyImportRow.name, lockedInput)));
@@ -985,9 +1044,15 @@ const lockedRevocationAndCancel = (f: ImportFixture, { recovered, competing, ret
  */
 const conflictsAndForeignTenant = (f: ImportFixture, { retry }: ImportHosts) =>
     Effect.gen(
-        /** Nested product authority stays the sole writer and Resources binds one database to one tenant. */ function* () {
+        /**
+         * Nested product authority stays the sole writer and Resources binds one database to one tenant.
+         *
+         * A new reviewed plan may not upsert an existing or archived SKU/ID; nested product authority stays the sole
+         * writer.
+         * Resources intentionally binds one database to one tenant; refuse misrouting before opening its separate
+         * database.
+         */ function* () {
             const { dialect, db, who, stage, apply, hostFor, invoke } = f;
-            // A new reviewed plan may not upsert an existing or archived SKU/ID; nested product authority stays the sole writer.
             const conflictPlan = {
                 ...stage,
                 id: id(300),
@@ -1029,7 +1094,6 @@ const conflictsAndForeignTenant = (f: ImportFixture, { retry }: ImportHosts) =>
                 archived: true,
             });
 
-            // Resources intentionally binds one database to one tenant; refuse misrouting before opening its separate database.
             const otherWho = { ...who, tenant: TenantId.make(id(800)) };
             expect(yield* Effect.flip(hostFor(db, otherWho))).toMatchObject({
                 _tag: 'ResourceFailure',

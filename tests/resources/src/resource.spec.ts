@@ -180,9 +180,10 @@ const bind = (provider: ResourceProvider) =>
             (context) => Context.get(context, Resources)
         )
     );
-// Remove live services inside the effect, retaining its requirements for type-safe outer provision.
 /**
  * Deliberately erase execution context to prove early-return and missing-scope behavior without a type escape.
+ *
+ * Remove live services inside the effect, retaining its requirements for type-safe outer provision.
  *
  * @template A - The program's success type.
  * @template E - The program's error type.
@@ -215,8 +216,11 @@ const pg = (url: string) =>
 const withDatabase = <A, E, R>(dialect: Dialect, effect: Effect.Effect<A, E, R | SqlClient.SqlClient>) =>
     Effect.scoped(
         Effect.gen(
-            /** Refuse non-disposable PostgreSQL targets before allocating or later dropping a fixture database. */ function* () {
-                // All deliberate corruption and DDL below is confined to a new database or scoped in-memory SQLite client.
+            /**
+             * Refuse non-disposable PostgreSQL targets before allocating or later dropping a fixture database.
+             *
+             * All deliberate corruption and DDL below is confined to a new database or scoped in-memory SQLite client.
+             */ function* () {
                 let connection: Context.Context<SqlClient.SqlClient>;
                 if (dialect === 'postgres') {
                     const target = new URL(local);
@@ -252,8 +256,11 @@ const withDatabase = <A, E, R>(dialect: Dialect, effect: Effect.Effect<A, E, R |
 
 describe(
     'resource runtime catalogue isolation',
-    /** Register public adapter-isolation regressions without changing the driver contract. */ () => {
-        // Each adapter gets its own database so the untouched control cannot conceal catalogue corruption.
+    /**
+     * Register public adapter-isolation regressions without changing the driver contract.
+     *
+     * Each adapter gets its own database so the untouched control cannot conceal catalogue corruption.
+     */ () => {
         for (const mutation of ['control', 'query', 'write'] as const) {
             it.effect(
                 `preserves admitted declarations after ${mutation} driver access`,
@@ -267,7 +274,12 @@ describe(
                         'sqlite',
                         auth(
                             Effect.gen(
-                                /** Let an adapter alter its declaration argument, then inspect public outcomes and actual persistence. */ function* () {
+                                /**
+                                 * Let an adapter alter its declaration argument, then inspect public outcomes and
+                                 * actual persistence.
+                                 *
+                                 * Prime query and write independently before attempting either declaration again.
+                                 */ function* () {
                                     const resource = yield* declareResource({
                                         id: 'probe.record',
                                         owner: 'app.probe',
@@ -290,10 +302,12 @@ describe(
                                     /**
                                      * Simulate an in-process adapter rewriting nested fields and ownership without a type escape.
                                      *
+                                     * A matching owner keeps this a valid but unadmitted declaration, not malformed
+                                     * input.
+                                     *
                                      * @param definition - The declaration object handed to the adapter, mutated in place.
                                      */
                                     const widen = (definition: ResourceDefinition) => {
-                                        // A matching owner keeps this a valid but unadmitted declaration, not malformed input.
                                         Object.defineProperty(definition.fields['title'], 'optional', { value: true });
                                         Object.defineProperty(definition.fields, 'secret', {
                                             value: { type: 'text', optional: true },
@@ -319,8 +333,13 @@ describe(
                                              */
                                             query: (definition, query) =>
                                                 Effect.sync(
-                                                    /** Model a query adapter retaining and modifying the supplied schema. */ () => {
-                                                        // Restrict corruption to this port so the unchanged write path remains a control.
+                                                    /**
+                                                     * Model a query adapter retaining and modifying the supplied
+                                                     * schema.
+                                                     *
+                                                     * Restrict corruption to this port so the unchanged write path
+                                                     * remains a control.
+                                                     */ () => {
                                                         if (mutation === 'query') widen(definition);
                                                     }
                                                 ).pipe(Effect.andThen(provider.driver.query(resource, query))),
@@ -335,8 +354,13 @@ describe(
                                              */
                                             write: (definition, recordId, revision, value) =>
                                                 Effect.sync(
-                                                    /** Model a write adapter rewriting the supplied definition before returning. */ () => {
-                                                        // The real driver below still uses the original physical declaration, isolating runtime admission.
+                                                    /**
+                                                     * Model a write adapter rewriting the supplied definition before
+                                                     * returning.
+                                                     *
+                                                     * The real driver below still uses the original physical
+                                                     * declaration, isolating runtime admission.
+                                                     */ () => {
                                                         if (mutation === 'write') widen(definition);
                                                     }
                                                 ).pipe(
@@ -346,7 +370,6 @@ describe(
                                                 ),
                                         },
                                     });
-                                    // Prime query and write independently before attempting either declaration again.
                                     if (mutation === 'write') yield* api.create(resource, id(1), { title: 'seed' });
                                     else yield* api.query(resource, { limit: 10 });
                                     const legitimate = yield* Effect.either(
@@ -389,7 +412,13 @@ describe(
                     'sqlite',
                     auth(
                         Effect.gen(
-                            /** Return a historical-only shape from current operations and verify rejection without rewriting history. */ function* () {
+                            /**
+                             * Return a historical-only shape from current operations and verify rejection without
+                             * rewriting history.
+                             *
+                             * Current-value validation must fail the transaction, not silently retain the tentative
+                             * write.
+                             */ function* () {
                                 const resource = yield* base();
                                 yield* migrateResources('sqlite', tenant, [resource], policy);
                                 const provider = yield* resourceProvider('sqlite', tenant, identity, [resource]);
@@ -436,7 +465,6 @@ describe(
                                         history: () => Effect.succeed([historical]),
                                     },
                                 });
-                                // Current-value validation must fail the transaction, not silently retain the tentative write.
                                 expect(yield* Effect.either(api.get(resource, id(1)))).toMatchObject({
                                     left: { reason: 'invalid-value' },
                                 });
@@ -464,8 +492,11 @@ describe(
  */
 const rejectsUnsafeSchemas = () =>
     Effect.gen(
-        /** Probe malformed declarations and values, then inspect all supported error renderings. */ function* () {
-            // Exact decimal text and safe integer epochs must not be normalized through lossy numeric coercion.
+        /**
+         * Probe malformed declarations and values, then inspect all supported error renderings.
+         *
+         * Exact decimal text and safe integer epochs must not be normalized through lossy numeric coercion.
+         */ function* () {
             const resource = yield* base();
             for (const bad of [
                 { ...resource, moduleVersion: '^1.0.0' },
@@ -529,8 +560,11 @@ const rejectsUnsafeSchemas = () =>
  */
 const composesModuleContributions = () =>
     Effect.gen(
-        /** Compose successive owners while rejecting collisions and non-additive required fields. */ function* () {
-            // A contributed field must preserve compatibility for records written before that owner was installed.
+        /**
+         * Compose successive owners while rejecting collisions and non-additive required fields.
+         *
+         * A contributed field must preserve compatibility for records written before that owner was installed.
+         */ function* () {
             const resource = yield* base();
             const extended = yield* contributeFields(resource, extra);
             const extendedAgain = yield* contributeFields(extended, {
@@ -570,8 +604,11 @@ const composesModuleContributions = () =>
  */
 const detachesTypedCodecs = () =>
     Effect.gen(
-        /** Mutate original field descriptors after declaration before testing exact codec behavior. */ function* () {
-            // Caller mutation must not retroactively change the schema or contribution optionality.
+        /**
+         * Mutate original field descriptors after declaration before testing exact codec behavior.
+         *
+         * Caller mutation must not retroactively change the schema or contribution optionality.
+         */ function* () {
             const field: { type: Field['type']; optional: boolean } = { type: 'text', optional: false };
             const resource = yield* declareResource({
                 id: 'test.codec',
@@ -610,7 +647,11 @@ const detachesTypedCodecs = () =>
  */
 const plansBeforeSql = () =>
     Effect.gen(
-        /** Compare contiguous additive plans with staged, retained-generation and unsafe changes. */ function* () {
+        /**
+         * Compare contiguous additive plans with staged, retained-generation and unsafe changes.
+         *
+         * Providing an empty Context proves no client is read, not only that no statement is written.
+         */ function* () {
             const resource = yield* base();
             const extended = yield* contributeFields(resource, extra);
             const plan = yield* planResourceMigrations([resource, extended], policy);
@@ -636,7 +677,6 @@ const plansBeforeSql = () =>
                 [{ ...policy, restartRequired: true }, 'declared'],
                 [{ ...policy, retainedGenerations: 1 }, 'active-generations'],
             ] as const) {
-                // Providing an empty Context proves no client is read, not only that no statement is written.
                 const result = yield* absent(migrateResources('sqlite', tenant, [resource], request)).pipe(
                     Effect.provide(memory())
                 );
@@ -696,7 +736,11 @@ const sharesTrustedOwner = (dialect: Dialect) =>
         dialect,
         auth(
             Effect.gen(
-                /** Compare rollback, exact replay and foreign-root rejection on the resource/hook composition. */ function* () {
+                /**
+                 * Compare rollback, exact replay and foreign-root rejection on the resource/hook composition.
+                 *
+                 * A separately constructed root is foreign even on the exact same SqlClient.
+                 */ function* () {
                     const resource = yield* base();
                     yield* migrateResources(dialect, tenant, [resource], policy);
                     const provider = yield* resourceHookProvider(dialect, tenant, identity, [resource]);
@@ -739,8 +783,11 @@ const sharesTrustedOwner = (dialect: Dialect) =>
                         capacity: 2,
                     });
                     const write = Effect.gen(
-                        /** Couple a contact revision and its observed hook fact under one storage commit. */ function* () {
-                            // Neither the resource record nor the feed may survive if any participant fails before commit.
+                        /**
+                         * Couple a contact revision and its observed hook fact under one storage commit.
+                         *
+                         * Neither the resource record nor the feed may survive if any participant fails before commit.
+                         */ function* () {
                             const record = yield* api.create(resource, observation.resourceId, data);
                             yield* provider.outbox.stage(observation, [observer]);
                             return { output: record.value, receipt: { committed: true } };
@@ -774,7 +821,6 @@ const sharesTrustedOwner = (dialect: Dialect) =>
                     yield* provider.outbox.settle(claim, { state: 'delivered' });
                     expect(yield* provider.outbox.claim(observer, 0)).toBeUndefined();
 
-                    // A separately constructed root is foreign even on the exact same SqlClient.
                     const other = yield* resourceHookProvider(dialect, tenant, identity, [resource]);
                     const otherApi = yield* bind(other);
                     expect(
@@ -813,8 +859,12 @@ const composesKernelResources = (dialect: Dialect) =>
         dialect,
         auth(
             Effect.gen(
-                /** Bind a provider capability into a dependent module and run its real ready-time read. */ function* () {
-                    // A schema-checked capability carries behavior, not authorization to substitute a foreign tenant caller.
+                /**
+                 * Bind a provider capability into a dependent module and run its real ready-time read.
+                 *
+                 * A schema-checked capability carries behavior, not authorization to substitute a foreign tenant
+                 * caller.
+                 */ function* () {
                     const resource = yield* base();
                     yield* migrateResources(dialect, tenant, [resource], policy);
                     const provider = yield* resourceProvider(dialect, tenant, identity, [resource]);
@@ -884,8 +934,13 @@ const composesKernelResources = (dialect: Dialect) =>
                                 layer: Layer.effect(
                                     KernelModule,
                                     Effect.gen(
-                                        /** Resolve the consumer's declared resource requirement from its kernel environment. */ function* () {
-                                            // Resolve the capability during acquisition, but defer the authorized read to module readiness.
+                                        /**
+                                         * Resolve the consumer's declared resource requirement from its kernel
+                                         * environment.
+                                         *
+                                         * Resolve the capability during acquisition, but defer the authorized read to
+                                         * module readiness.
+                                         */ function* () {
                                             const environment = yield* KernelEnvironment;
                                             const capability = yield* environment.resolve(
                                                 'records',
@@ -989,8 +1044,11 @@ const runsTypedCrud = (dialect: Dialect) =>
         dialect,
         auth(
             Effect.gen(
-                /** Compare scalar queries and ordered pages before racing same-revision updates. */ function* () {
-                    // Metacharacters are values, not SQL; exact decimal text must survive both filtering and patch merge.
+                /**
+                 * Compare scalar queries and ordered pages before racing same-revision updates.
+                 *
+                 * Metacharacters are values, not SQL; exact decimal text must survive both filtering and patch merge.
+                 */ function* () {
                     const resource = yield* base();
                     yield* migrateResources(dialect, tenant, [resource], policy);
                     const provider = yield* resourceProvider(dialect, tenant, identity, [resource]);
@@ -1096,7 +1154,12 @@ const migratesAdditively = (dialect: Dialect) =>
         dialect,
         auth(
             Effect.gen(
-                /** Migrate a populated schema, reopen under the active definition and test immutable evidence. */ function* () {
+                /**
+                 * Migrate a populated schema, reopen under the active definition and test immutable evidence.
+                 *
+                 * Removing the active registration closes its layer only; reopening must see retained schema and
+                 * records.
+                 */ function* () {
                     const resource = yield* base();
                     const extended = yield* contributeFields(resource, extra);
                     yield* migrateResources(dialect, tenant, [resource], policy);
@@ -1135,7 +1198,6 @@ const migratesAdditively = (dialect: Dialect) =>
                     expect(updated.value.name).toBe(data.name);
                     const historical = yield* api.history(extended, id(1));
                     expect(historical).toEqual([{ id: id(1), revision: 1, schemaVersion: 1, value: data }, updated]);
-                    // Removing the active registration closes its layer only; reopening must see retained schema and records.
                     const inactive = yield* resourceProvider(dialect, tenant, identity, []);
                     const empty = yield* bind(inactive);
                     expect(yield* Effect.either(empty.get(extended, id(1)))).toMatchObject({
@@ -1177,7 +1239,12 @@ const rollsBackFailedMigration = (dialect: Dialect) =>
         dialect,
         auth(
             Effect.gen(
-                /** Fail version three after version two is staged, then retry the exact pending history. */ function* () {
+                /**
+                 * Fail version three after version two is staged, then retry the exact pending history.
+                 *
+                 * Fail only when v3 observes v2 already written in this migration attempt. The database is disposable;
+                 * no production failpoint or immutability bypass is needed.
+                 */ function* () {
                     const resource = yield* base();
                     const extended = yield* contributeFields(resource, extra);
                     const latest = yield* contributeFields(extended, {
@@ -1200,8 +1267,6 @@ const rollsBackFailedMigration = (dialect: Dialect) =>
                     const before = yield* schemaRows;
                     expect(before).toHaveLength(1);
 
-                    // Fail only when v3 observes v2 already written in this migration attempt.
-                    // The database is disposable; no production failpoint or immutability bypass is needed.
                     if (dialect === 'postgres') {
                         yield* sql.unsafe(
                             `CREATE FUNCTION fixture_reject_resource_v3() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN IF NEW.resource = 'crm.contact' AND NEW.version = 3 AND EXISTS (SELECT 1 FROM resource_schema WHERE resource = NEW.resource AND version = 2) THEN RAISE EXCEPTION 'fixture rejects v3 after v2'; END IF; RETURN NEW; END $$`
@@ -1382,11 +1447,12 @@ const expectResourceSpans = (spans: ReadonlyArray<TelemetryRecord>, resource: Co
                 /**
                  * Include only resource operations descended from the successful transaction, even through intermediate spans.
                  *
+                 * Walk parent links instead of assuming operation spans are direct transaction children.
+                 *
                  * @param entry - One captured span.
                  * @returns Whether the span is a resource operation under the committed transaction.
                  */
                 (entry) => {
-                    // Walk parent links instead of assuming operation spans are direct transaction children.
                     if (!entry.code.startsWith('resource.') || entry.code === 'resource.transaction') return false;
                     let parent = spans.find(
                         /**
@@ -1499,12 +1565,18 @@ const exerciseResourceOutcomes = (
     resource: ContactResource
 ) =>
     Effect.gen(
-        /** Place all exercised resource outcomes under a single parent trace. */ function* () {
-            // Failed and interrupted transactions must emit failure outcomes without retaining their tentative writes.
+        /**
+         * Place all exercised resource outcomes under a single parent trace.
+         *
+         * Failed and interrupted transactions must emit failure outcomes without retaining their tentative writes.
+         */ function* () {
             yield* api.transaction(
                 Effect.gen(
-                    /** Exercise every resource operation inside the committed transaction span. */ function* () {
-                        // Reads inside the transaction must observe its own create/update and matching revision history.
+                    /**
+                     * Exercise every resource operation inside the committed transaction span.
+                     *
+                     * Reads inside the transaction must observe its own create/update and matching revision history.
+                     */ function* () {
                         yield* api.create(resource, id(1), {
                             ...data,
                             name: 'VALUE_CANARY',
@@ -1531,8 +1603,12 @@ const exerciseResourceOutcomes = (
                 yield* Effect.either(
                     api.transaction(
                         Effect.gen(
-                            /** Stage a record and private outbox intent before deliberately failing the transaction. */ function* () {
-                                // Domain state, history and outbox must roll back together despite spans already being recorded.
+                            /**
+                             * Stage a record and private outbox intent before deliberately failing the transaction.
+                             *
+                             * Domain state, history and outbox must roll back together despite spans already being
+                             * recorded.
+                             */ function* () {
                                 yield* api.create(resource, id(2), data);
                                 yield* provider.storage.enqueue('ROLLBACK_CANARY', {
                                     secret: 'OUTBOX_CANARY',
@@ -1547,8 +1623,11 @@ const exerciseResourceOutcomes = (
             const pending = yield* Effect.fork(
                 api.transaction(
                     Effect.gen(
-                        /** Hold a tentative record until the parent interrupts this transaction. */ function* () {
-                            // Publish the barrier only after insertion so cancellation proves rollback of real work.
+                        /**
+                         * Hold a tentative record until the parent interrupts this transaction.
+                         *
+                         * Publish the barrier only after insertion so cancellation proves rollback of real work.
+                         */ function* () {
                             yield* api.create(resource, id(3), data);
                             yield* Deferred.succeed(started, undefined);
                             return yield* Effect.never;
@@ -1572,7 +1651,11 @@ const preservesResourceSpans = (dialect: Dialect) =>
         dialect,
         auth(
             Effect.gen(
-                /** Observe success, denial, rollback, cancellation and exporter loss through the real resource API. */ function* () {
+                /**
+                 * Observe success, denial, rollback, cancellation and exporter loss through the real resource API.
+                 *
+                 * The existing exporter boundary must not turn a committed write into failure.
+                 */ function* () {
                     const resource = yield* base();
                     yield* migrateResources(dialect, tenant, [resource], policy);
                     const provider = yield* resourceProvider(dialect, tenant, identity, [resource]);
@@ -1647,7 +1730,6 @@ const preservesResourceSpans = (dialect: Dialect) =>
                     const sql = yield* SqlClient.SqlClient;
                     expect(yield* sql`SELECT id FROM command_outbox`).toEqual([]);
 
-                    // The existing exporter boundary must not turn a committed write into failure.
                     const unavailable = telemetryLayer({ messages, attributes: {} }).pipe(
                         Layer.provide(
                             Layer.succeed(TelemetrySink, {
@@ -1662,8 +1744,11 @@ const preservesResourceSpans = (dialect: Dialect) =>
                         )
                     );
                     yield* Effect.gen(
-                        /** Verify exporter health reports failure while the resource create still commits. */ function* () {
-                            // Flush exposes the queued sink failure; it cannot retroactively undo the successful create.
+                        /**
+                         * Verify exporter health reports failure while the resource create still commits.
+                         *
+                         * Flush exposes the queued sink failure; it cannot retroactively undo the successful create.
+                         */ function* () {
                             expect((yield* api.create(resource, id(4), data)).revision).toBe(1);
                             expect(Exit.isFailure(yield* Effect.exit((yield* TelemetryControl).flush))).toBe(true);
                             expect((yield* (yield* TelemetryControl).health).failed).toBeGreaterThan(0);
@@ -1717,8 +1802,11 @@ const sharesDurableTransactions = (dialect: Dialect) =>
         dialect,
         auth(
             Effect.gen(
-                /** Compare explicit resource rollback with exact replay through the durable runtime. */ function* () {
-                    // A resource API transaction and an Integrity commit must use the same provider-owned storage boundary.
+                /**
+                 * Compare explicit resource rollback with exact replay through the durable runtime.
+                 *
+                 * A resource API transaction and an Integrity commit must use the same provider-owned storage boundary.
+                 */ function* () {
                     const resource = yield* base();
                     yield* migrateResources(dialect, tenant, [resource], policy);
                     const provider = yield* resourceProvider(dialect, tenant, identity, [resource]);
@@ -1726,8 +1814,13 @@ const sharesDurableTransactions = (dialect: Dialect) =>
                     const failed = yield* Effect.either(
                         api.transaction(
                             Effect.gen(
-                                /** Fail after staging both a record revision and queued work in one resource transaction. */ function* () {
-                                    // A missing current record alone is insufficient: history and outbox must also be empty.
+                                /**
+                                 * Fail after staging both a record revision and queued work in one resource
+                                 * transaction.
+                                 *
+                                 * A missing current record alone is insufficient: history and outbox must also be
+                                 * empty.
+                                 */ function* () {
                                     yield* api.create(resource, id(1), data);
                                     yield* provider.storage.enqueue('rolled-back', { value: 'hidden' });
                                     return yield* Effect.fail('rollback');
@@ -1741,8 +1834,11 @@ const sharesDurableTransactions = (dialect: Dialect) =>
                     const sql = yield* SqlClient.SqlClient;
                     expect(yield* sql`SELECT id FROM command_outbox`).toEqual([]);
                     const execute = Effect.gen(
-                        /** Run identical admitted resource work twice and require committed replay on the second call. */ function* () {
-                            // A replay must return the retained receipt without creating a second revision.
+                        /**
+                         * Run identical admitted resource work twice and require committed replay on the second call.
+                         *
+                         * A replay must return the retained receipt without creating a second revision.
+                         */ function* () {
                             const integrity = yield* Integrity;
                             const receipt = {
                                 id: 'resource-commit',
@@ -1763,8 +1859,12 @@ const sharesDurableTransactions = (dialect: Dialect) =>
                             };
                             const work = auth(
                                 Effect.gen(
-                                    /** Return the resource create output and its matching durable action receipt. */ function* () {
-                                        // Returning after the mutation lets the enclosing integrity commit own both business data and evidence.
+                                    /**
+                                     * Return the resource create output and its matching durable action receipt.
+                                     *
+                                     * Returning after the mutation lets the enclosing integrity commit own both
+                                     * business data and evidence.
+                                     */ function* () {
                                         yield* api.create(resource, id(1), data);
                                         return { output: { id: id(1) }, receipt };
                                     }
@@ -1792,8 +1892,11 @@ const enforcesLiveAuthorization = (dialect: Dialect) =>
     withDatabase(
         dialect,
         Effect.gen(
-            /** Toggle live policy and scope identities before routing through the same fixed provider. */ function* () {
-                // Caller, CurrentTenant and the persisted database binding must agree independently of policy permission.
+            /**
+             * Toggle live policy and scope identities before routing through the same fixed provider.
+             *
+             * Caller, CurrentTenant and the persisted database binding must agree independently of policy permission.
+             */ function* () {
                 const resource = yield* base();
                 yield* migrateResources(dialect, tenant, [resource], policy);
                 const provider = yield* resourceProvider(dialect, tenant, identity, [resource]);
@@ -1850,8 +1953,12 @@ const enforcesLiveAuthorization = (dialect: Dialect) =>
                     yield* Effect.either(resourceProvider(dialect, otherTenant, identity, [resource]))
                 ).toMatchObject({ left: { reason: 'denied' } });
                 const routed = Effect.gen(
-                    /** Run an authorized resource read under the router-provided tenant scope. */ function* () {
-                        // A permissive routing policy still needs the caller's tenant to match this bound resource provider.
+                    /**
+                     * Run an authorized resource read under the router-provided tenant scope.
+                     *
+                     * A permissive routing policy still needs the caller's tenant to match this bound resource
+                     * provider.
+                     */ function* () {
                         const routing = yield* TenantRouter;
                         return yield* routing.run(tenant, api.get(resource, id(1)));
                     }
@@ -1890,8 +1997,12 @@ const rejectsInvalidRequests = (dialect: Dialect) =>
         dialect,
         auth(
             Effect.gen(
-                /** Probe invalid queries, provider definitions and retained revisions before removing participant tables. */ function* () {
-                    // Failure to append history must roll back creation; unavailable reads must not be coerced to absence.
+                /**
+                 * Probe invalid queries, provider definitions and retained revisions before removing participant
+                 * tables.
+                 *
+                 * Failure to append history must roll back creation; unavailable reads must not be coerced to absence.
+                 */ function* () {
                     const resource = yield* base();
                     yield* migrateResources(dialect, tenant, [resource], policy);
                     const provider = yield* resourceProvider(dialect, tenant, identity, [resource]);
@@ -2029,8 +2140,12 @@ const swapsNamedProviders = (dialect: Dialect) =>
         dialect,
         auth(
             Effect.gen(
-                /** Seed a first provider before running identical feature work under a second physical database. */ function* () {
-                    // Retain the first provider so same-id rows in the second database expose accidental ambient-client reuse.
+                /**
+                 * Seed a first provider before running identical feature work under a second physical database.
+                 *
+                 * Retain the first provider so same-id rows in the second database expose accidental ambient-client
+                 * reuse.
+                 */ function* () {
                     const resource = yield* base();
                     yield* migrateResources(dialect, tenant, [resource], policy);
                     const first = yield* resourceProvider(dialect, tenant, identity, [resource]);
@@ -2039,7 +2154,12 @@ const swapsNamedProviders = (dialect: Dialect) =>
                     yield* withDatabase(
                         dialect,
                         Effect.gen(
-                            /** Compare fixed-provider reads with every foreign ambient-transaction entry point. */ function* () {
+                            /**
+                             * Compare fixed-provider reads with every foreign ambient-transaction entry point.
+                             *
+                             * Exactly the same feature program runs under both provider Layers, despite the ambient
+                             * second client.
+                             */ function* () {
                                 yield* migrateResources(dialect, otherTenant, [resource], policy);
                                 const second = yield* resourceProvider(
                                     dialect,
@@ -2063,10 +2183,14 @@ const swapsNamedProviders = (dialect: Dialect) =>
                                         Effect.provideService(CurrentTenant, { id: otherTenant })
                                     );
                                 yield* asOther(secondApi.create(resource, id(1), { ...data, name: 'Second tenant' }));
-                                // Exactly the same feature program runs under both provider Layers, despite the ambient second client.
                                 const feature = Effect.gen(
-                                    /** Read a name solely through the supplied resource port, without importing SQL capabilities. */ function* () {
-                                        // Acquiring the port per execution exposes accidental reuse of the other provider's tenant binding.
+                                    /**
+                                     * Read a name solely through the supplied resource port, without importing SQL
+                                     * capabilities.
+                                     *
+                                     * Acquiring the port per execution exposes accidental reuse of the other provider's
+                                     * tenant binding.
+                                     */ function* () {
                                         const api = yield* Resources;
                                         return (yield* api.get(resource, id(1)))?.value.name;
                                     }

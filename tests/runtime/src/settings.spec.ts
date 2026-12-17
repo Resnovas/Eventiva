@@ -66,8 +66,11 @@ const database = <A, E, R>(
 ) =>
     Effect.acquireUseRelease(
         Effect.sync(
-            /** Keep synthetic database files outside tracked source and user review artifacts. */ () => {
-                // Only this newly allocated directory belongs to the fixture; cleanup must not remove shared backup state.
+            /**
+             * Keep synthetic database files outside tracked source and user review artifacts.
+             *
+             * Only this newly allocated directory belongs to the fixture; cleanup must not remove shared backup state.
+             */ () => {
                 const root = fileURLToPath(new URL('../../../.amp/in/orb-backup/', import.meta.url));
                 mkdirSync(root, { recursive: true });
                 return mkdtempSync(`${root}settings-`);
@@ -100,8 +103,12 @@ const session = <A, E, R>(
 ) =>
     Effect.scoped(
         Effect.gen(
-            /** Compose a fresh client/host without carrying any preference cache across reconnects. */ function* () {
-                // Resources and the durable ledger share one SQL owner; reconnect passes only a filename, never retained services.
+            /**
+             * Compose a fresh client/host without carrying any preference cache across reconnects.
+             *
+             * Resources and the durable ledger share one SQL owner; reconnect passes only a filename, never retained
+             * services.
+             */ function* () {
                 const resource = yield* settingsResource;
                 const migrations = yield* load(
                     fileURLToPath(new URL('../../../storage/migrations/sqlite', import.meta.url))
@@ -173,8 +180,12 @@ const session = <A, E, R>(
                     })
                 );
                 return yield* Effect.gen(
-                    /** Register real settings actions, never handler-only or metadata-only stand-ins. */ function* () {
-                        // Check duplicate rejection before installing the valid control so partial registration cannot explain later results.
+                    /**
+                     * Register real settings actions, never handler-only or metadata-only stand-ins.
+                     *
+                     * Check duplicate rejection before installing the valid control so partial registration cannot
+                     * explain later results.
+                     */ function* () {
                         const host = yield* ActionHost;
                         expect((yield* settingsModule([...definitions, ...definitions]).pipe(Effect.flip)).reason).toBe(
                             'invalid-definition'
@@ -194,8 +205,12 @@ const session = <A, E, R>(
 /** Write as canonical Alice even when presented claims name Bob. */
 const aliceWrites = ({ host, fixture }: SettingsSession) =>
     Effect.gen(
-        /** Exercise whitelist, defaults, revisions and canonical user binding through public actions. */ function* () {
-            // Keep presented claims different from resolved identity; the already-authorized canonical subject must own the row.
+        /**
+         * Exercise whitelist, defaults, revisions and canonical user binding through public actions.
+         *
+         * Keep presented claims different from resolved identity; the already-authorized canonical subject must own the
+         * row.
+         */ function* () {
             expect(yield* host.invoke(settingsRead.name, target)).toEqual({
                 value: '25',
                 source: 'default',
@@ -305,8 +320,11 @@ const aliceWrites = ({ host, fixture }: SettingsSession) =>
 /** Reconnect must preserve both explicit stored-default and changed values. */
 const reconnectedReads = ({ host }: SettingsSession) =>
     Effect.gen(
-        /** Verify persistence without reusing the old SQL pool or module. */ function* () {
-            // Independently specified user and tenant results catch both lost persistence and accidental scope conflation.
+        /**
+         * Verify persistence without reusing the old SQL pool or module.
+         *
+         * Independently specified user and tenant results catch both lost persistence and accidental scope conflation.
+         */ function* () {
             expect(yield* host.invoke(settingsRead.name, target)).toEqual({
                 value: '37',
                 source: 'stored',
@@ -339,8 +357,12 @@ const foreignTenantRead = ({ host }: SettingsSession) =>
 /** Establish successful discovery, schema refusals and conflict before any gate is revoked. */
 const schemaAndConflictCases = ({ host }: SettingsSession) =>
     Effect.gen(
-        /** Deliberately choose both sides of every admission boundary. */ function* () {
-            // Establish successful discovery and writes before revoking independent gates, avoiding reject-all false passes.
+        /**
+         * Deliberately choose both sides of every admission boundary.
+         *
+         * Establish successful discovery and writes before revoking independent gates, avoiding reject-all false
+         * passes.
+         */ function* () {
             const inventory = yield* ActionInventory;
             const listed = yield* inventory.list(alice);
             expect(listed.map(/** Compare canonical advertised action names. */ (action) => action.id)).toEqual([
@@ -491,7 +513,11 @@ const admissionBoundaries = (scenario: SettingsSession) =>
 /** Prepare two callers against one registered binding and reverse their run order. */
 const preparedAuthority = ({ host, fixture, allowed, module }: SettingsSession) =>
     Effect.gen(
-        /** Capture and corrupt caller references while preserving independently authorized identities. */ function* () {
+        /**
+         * Capture and corrupt caller references while preserving independently authorized identities.
+         *
+         * A suspended older success must not republish authority after a newer revocation on the same preparation.
+         */ function* () {
             const bob = { ...alice, subject: SubjectId.make(id('dd')) };
             yield* host.invoke(
                 settingsWrite.name,
@@ -546,7 +572,6 @@ const preparedAuthority = ({ host, fixture, allowed, module }: SettingsSession) 
             expect((yield* failed.authorize(deny, alice).pipe(Effect.flip))._tag).toBe('Forbidden');
             expect(Exit.isFailure(yield* failed.run.pipe(Effect.exit))).toBe(true);
 
-            // A suspended older success must not republish authority after a newer revocation on the same preparation.
             const waiting = yield* Deferred.make<void>();
             const resume = yield* Deferred.make<void>();
             const slow = Authorizer.of({
@@ -583,8 +608,12 @@ it.scoped(
         database(
             /** Retain no first-session services between writer and reader. */ (filename) =>
                 Effect.gen(
-                    /** Assert independently specified values for every identity boundary. */ function* () {
-                        // Distinct stored values, defaults and fresh connections distinguish scope isolation from a shared preference cache.
+                    /**
+                     * Assert independently specified values for every identity boundary.
+                     *
+                     * Distinct stored values, defaults and fresh connections distinguish scope isolation from a shared
+                     * preference cache.
+                     */ function* () {
                         yield* session(filename, tenant, aliceWrites);
                         yield* session(filename, tenant, reconnectedReads);
                         yield* database(

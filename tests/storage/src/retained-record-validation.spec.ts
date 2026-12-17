@@ -59,8 +59,11 @@ const pg = (url: string) =>
 const withStore = <A, E, R>(dialect: Dialect, effect: Effect.Effect<A, E, R | Storage | SqlClient.SqlClient>) =>
     Effect.scoped(
         Effect.gen(
-            /** Isolate each case in memory or a unique PostgreSQL database, closing clients before plain DROP. */ function* () {
-                // Only this test's synthetic database is created/deleted; production constraints stay installed.
+            /**
+             * Isolate each case in memory or a unique PostgreSQL database, closing clients before plain DROP.
+             *
+             * Only this test's synthetic database is created/deleted; production constraints stay installed.
+             */ function* () {
                 yield* TestClock.setTime(now);
                 let connection;
                 if (dialect === 'postgres') {
@@ -88,13 +91,16 @@ const withStore = <A, E, R>(dialect: Dialect, effect: Effect.Effect<A, E, R | St
         )
     );
 
-/** Assert the public failure shape and both common diagnostic serializations without leaking stored canaries. */
+/**
+ * Assert the public failure shape and both common diagnostic serializations without leaking stored canaries.
+ *
+ * Check the rendered Cause as well as JSON: stack/diagnostic formatting is a separate disclosure surface.
+ */
 const invalid = <A, E>(exit: Exit.Exit<A, E>) => {
     expect(exit).toMatchObject({
         _tag: 'Failure',
         cause: { error: { _tag: 'StorageFailure', reason: 'invalid-data' } },
     });
-    // Check the rendered Cause as well as JSON: stack/diagnostic formatting is a separate disclosure surface.
     if (Exit.isFailure(exit)) {
         for (const text of [JSON.stringify(exit), Cause.pretty(exit.cause)]) {
             expect(text).not.toContain('retained-lease-canary');
@@ -113,11 +119,16 @@ for (const dialect of ['sqlite', 'postgres'] as const)
                     withStore(
                         dialect,
                         Effect.gen(
-                            /** The replacement is valid JSON, so only decoding the original row can catch the corruption. */ function* () {
+                            /**
+                             * The replacement is valid JSON, so only decoding the original row can catch the
+                             * corruption.
+                             *
+                             * Corrupt after public creation so input validation cannot stand in for retained-row
+                             * validation.
+                             */ function* () {
                                 const s = yield* Storage;
                                 const sql = yield* SqlClient.SqlClient;
                                 yield* s.create(initial(1));
-                                // Corrupt after public creation so input validation cannot stand in for retained-row validation.
                                 yield* sql`UPDATE operational_record SET payload = ${'{retained-payload-canary'} WHERE id = ${id(1)}`;
                                 const before = yield* sql`SELECT * FROM operational_record`;
                                 invalid(yield* Effect.exit(s.get(id(1))));
@@ -142,7 +153,13 @@ for (const dialect of ['sqlite', 'postgres'] as const)
                     withStore(
                         dialect,
                         Effect.gen(
-                            /** Missing and stale requests retain bounded conflicts rather than exposing decoder or existence details. */ function* () {
+                            /**
+                             * Missing and stale requests retain bounded conflicts rather than exposing decoder or
+                             * existence details.
+                             *
+                             * One millisecond in the future must succeed while equality below must expire, without
+                             * advancing time.
+                             */ function* () {
                                 const s = yield* Storage;
                                 const sql = yield* SqlClient.SqlClient;
                                 for (const [n, lease] of [
@@ -160,7 +177,6 @@ for (const dialect of ['sqlite', 'postgres'] as const)
                                 expect(raw[0]?.lease_until).toEqual(
                                     dialect === 'postgres' ? new Date(now + 1) : now + 1
                                 );
-                                // One millisecond in the future must succeed while equality below must expire, without advancing time.
                                 for (const n of [10, 11]) {
                                     const result = yield* s.compareAndSet(command(n), {
                                         next: 'done',
@@ -205,11 +221,15 @@ it.effect(
         withStore(
             'sqlite',
             Effect.gen(
-                /** Raw fixture corruption is readable by SQL but must never become a successful public transition. */ function* () {
+                /**
+                 * Raw fixture corruption is readable by SQL but must never become a successful public transition.
+                 *
+                 * SQLite's real affinity permits this fixture corruption; no driver/schema mock can prove the same
+                 * failure.
+                 */ function* () {
                     const s = yield* Storage;
                     const sql = yield* SqlClient.SqlClient;
                     yield* s.create(initial(20));
-                    // SQLite's real affinity permits this fixture corruption; no driver/schema mock can prove the same failure.
                     yield* sql`UPDATE operational_record SET lease_until = ${'retained-lease-canary'} WHERE id = ${id(20)}`;
                     const before = yield* sql`SELECT * FROM operational_record`;
                     invalid(yield* Effect.exit(s.get(id(20))));
@@ -236,12 +256,16 @@ it.effect(
         withStore(
             'postgres',
             Effect.gen(
-                /** PostgreSQL rejects each isolated SQL statement and leaves a valid public transition available. */ function* () {
+                /**
+                 * PostgreSQL rejects each isolated SQL statement and leaves a valid public transition available.
+                 *
+                 * Exact SQLSTATEs distinguish installed type/CHECK enforcement from an unrelated connection or syntax
+                 * failure.
+                 */ function* () {
                     const s = yield* Storage;
                     const sql = yield* SqlClient.SqlClient;
                     yield* s.create(initial(30));
                     const before = yield* sql`SELECT * FROM operational_record`;
-                    // Exact SQLSTATEs distinguish installed type/CHECK enforcement from an unrelated connection or syntax failure.
                     expect(
                         yield* Effect.either(
                             sql`UPDATE operational_record SET lease_until = ${'retained-lease-canary'} WHERE id = ${id(30)}`

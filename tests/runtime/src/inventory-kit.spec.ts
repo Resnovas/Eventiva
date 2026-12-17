@@ -57,8 +57,12 @@ const scoped = <A, E, R>(effect: Effect.Effect<A, E, R>, who = caller) =>
 /** Create only disposable loopback databases, or retained SQLite files beneath private scratch. */
 const database = (dialect: Dialect) =>
     Effect.gen(
-        /** Retain a factory so a newly acquired client cannot pass persistence checks using an old in-memory connection. */ function* () {
-            // Fail before CREATE DATABASE if fixture configuration points at a non-loopback or unexpected administrative database.
+        /**
+         * Retain a factory so a newly acquired client cannot pass persistence checks using an old in-memory connection.
+         *
+         * Fail before CREATE DATABASE if fixture configuration points at a non-loopback or unexpected administrative
+         * database.
+         */ function* () {
             /** Use the existing approved SQL configuration boundary. */
             const pg = (url: string) =>
                 client.pipe(
@@ -158,8 +162,11 @@ const kitAuthority = ({ permitted, retained, mutate }: KitControls) =>
         /** Deliberately corrupt only observer copies, never the request's original composition. */
         check: (_who, _action, target) =>
             Effect.gen(
-                /** Nested mutation distinguishes real detachment from a shallow top-level clone. */ function* () {
-                    // Schema-free introspection keeps this hostile observer independent of the handler's component type.
+                /**
+                 * Nested mutation distinguishes real detachment from a shallow top-level clone.
+                 *
+                 * Schema-free introspection keeps this hostile observer independent of the handler's component type.
+                 */ function* () {
                     retained.push(target);
                     if (
                         (yield* Ref.get(mutate)) &&
@@ -277,8 +284,11 @@ const faultingProvider = (
                 Effect.tap(
                     /** SQLite single-owner transactions serialize before this point and cannot use a two-reader barrier. */ () =>
                         Effect.gen(
-                            /** Coordinate only racing PostgreSQL guard reads. */ function* () {
-                                // Both would accept the cycle if validation were just unguarded in-memory preflight.
+                            /**
+                             * Coordinate only racing PostgreSQL guard reads.
+                             *
+                             * Both would accept the cycle if validation were just unguarded in-memory preflight.
+                             */ function* () {
                                 if (dialect !== 'postgres' || resource !== kits.guard.id || !(yield* Ref.get(c.racing)))
                                     return;
                                 yield* raceGuardRead(c);
@@ -289,8 +299,11 @@ const faultingProvider = (
         /** Inject after actual writes so failure assertions exercise real transaction rollback and history. */
         write: (resource, key, revision, value) =>
             Effect.gen(
-                /** Keep the real write between the guard hooks so its atomic rollback is what fails. */ function* () {
-                    // A synthetic outage must not replace the real write whose atomic rollback is being tested.
+                /**
+                 * Keep the real write between the guard hooks so its atomic rollback is what fails.
+                 *
+                 * A synthetic outage must not replace the real write whose atomic rollback is being tested.
+                 */ function* () {
                     const mode = yield* Ref.get(c.fault);
                     if (resource.id === kits.guard.id) yield* beforeGuardWrite(c, mode);
                     const row = yield* base.driver.write(resource, key, revision, value);
@@ -368,8 +381,12 @@ const privateDigest = Layer.succeed(InputDigest, {
 /** Build real provider/host fixtures with explicit fault controls, while all storage and rollback stay in SQL. */
 const setup = (dialect: Dialect) =>
     Effect.gen(
-        /** The kit and product modules share one durable owner; controls remain outside SQL so rollback cannot undo revocation. */ function* () {
-            // A fresh tenant fixture isolates the 1000-node boundary from ordinary behavior and race tests.
+        /**
+         * The kit and product modules share one durable owner; controls remain outside SQL so rollback cannot undo
+         * revocation.
+         *
+         * A fresh tenant fixture isolates the 1000-node boundary from ordinary behavior and race tests.
+         */ function* () {
             const db = yield* database(dialect);
             const kits = yield* kitResources;
             const products = yield* productResources;
@@ -382,8 +399,11 @@ const setup = (dialect: Dialect) =>
             /** Independent hosts may share a SQL connection or use a different pool to force a real lock race. */
             const hostFor = (sql: typeof SqlClient.SqlClient.Service, who = caller) =>
                 Effect.gen(
-                    /** Migrate declared Resources only; there is no kit-specific physical SQL schema or runtime writer. */ function* () {
-                        // SQL's tenant binding remains in force, including when test grants are permissive.
+                    /**
+                     * Migrate declared Resources only; there is no kit-specific physical SQL schema or runtime writer.
+                     *
+                     * SQL's tenant binding remains in force, including when test grants are permissive.
+                     */ function* () {
                         yield* migrateResources(dialect, who.tenant, declarations, {
                             kind: 'additive',
                             restartRequired: false,
@@ -578,8 +598,13 @@ for (const dialect of ['sqlite', 'postgres'] as const) {
         `kit composition, revisions, replay, isolation and rollback: ${dialect}`,
         /** Exercise real host admission, Integrity/Audit and Resource transactions on both retained dialects. */ () =>
             Effect.gen(
-                /** Exact asymmetric lists reject flattening, defaulting and accidental product revision coupling. */ function* () {
-                    // Setup is intentionally shared within this scenario so live revocation cannot hide behind a host rebuild.
+                /**
+                 * Exact asymmetric lists reject flattening, defaulting and accidental product revision coupling.
+                 *
+                 * Setup is intentionally shared within this scenario so live revocation cannot hide behind a host
+                 * rebuild.
+                 * Corrupt targets retained by earlier authorization after the handler has captured its own request.
+                 */ function* () {
                     const f = yield* setup(dialect);
                     expect(yield* f.host.actions).toEqual(
                         [
@@ -687,7 +712,6 @@ for (const dialect of ['sqlite', 'postgres'] as const) {
                     yield* Ref.set(f.hold, true);
                     const suspended = yield* Effect.fork(f.define(14, 0, [edge(12, 17, true)]));
                     yield* Deferred.await(f.acquired);
-                    // Corrupt targets retained by earlier authorization after the handler has captured its own request.
                     for (const target of f.retained)
                         if (
                             typeof target === 'object' &&
@@ -713,8 +737,12 @@ for (const dialect of ['sqlite', 'postgres'] as const) {
         `opposite kit edges cannot both commit: ${dialect}`,
         /** Real PostgreSQL uses two pools and a forced initialization race; synchronous SQLite shares its serialized connection. */ () =>
             Effect.gen(
-                /** A fresh observer must see a DAG even when two hosts both preflight against an empty composition graph. */ function* () {
-                    // First guard initialization is the hardest race: no preexisting row can act as an accidental lock.
+                /**
+                 * A fresh observer must see a DAG even when two hosts both preflight against an empty composition
+                 * graph.
+                 *
+                 * First guard initialization is the hardest race: no preexisting row can act as an accidental lock.
+                 */ function* () {
                     const f = yield* setup(dialect);
                     yield* f.product(20);
                     yield* f.product(21);
@@ -749,14 +777,22 @@ for (const dialect of ['sqlite', 'postgres'] as const) {
         `bounded complete kit graph validation: ${dialect}`,
         /** Seed existing valid metadata through Resources only, then enforce both boundary sides through the public host. */ () =>
             Effect.gen(
-                /** A long graph and a wide leaf set distinguish complete checking from first-page/depth truncation. */ function* () {
-                    // Bulk setup is not a business writer: no kit implementation receives direct product mutation capability.
+                /**
+                 * A long graph and a wide leaf set distinguish complete checking from first-page/depth truncation.
+                 *
+                 * Bulk setup is not a business writer: no kit implementation receives direct product mutation
+                 * capability.
+                 */ function* () {
                     const f = yield* setup(dialect);
                     yield* scoped(
                         f.resources.transaction(
                             Effect.gen(
-                                /** Avoid quadratic public graph validation while arranging a large retained fixture. */ function* () {
-                                    // 1000 products, 999 chain definitions; the final leaf is a valid counted product with no composition yet.
+                                /**
+                                 * Avoid quadratic public graph validation while arranging a large retained fixture.
+                                 *
+                                 * 1000 products, 999 chain definitions; the final leaf is a valid counted product with
+                                 * no composition yet.
+                                 */ function* () {
                                     for (let n = 0; n < 1000; n++) {
                                         const key = id(10000 + n);
                                         yield* f.resources.create(f.products.products, key, {
@@ -826,8 +862,13 @@ it.scopedLive(
     'revocation while a PostgreSQL graph writer waits on an independent connection',
     /** Hold an actual SQL guard lock, revoke after the second attempt starts, then release it. */ () =>
         Effect.gen(
-            /** Both the holder and waiter must refuse rather than reuse their earlier granted admission. */ function* () {
-                // A busy simulation alone would not prove that permission is rechecked after a real PostgreSQL lock wait.
+            /**
+             * Both the holder and waiter must refuse rather than reuse their earlier granted admission.
+             *
+             * A busy simulation alone would not prove that permission is rechecked after a real PostgreSQL lock wait.
+             * The holder's signal is already filled; a fresh probe below observes the waiter reaching its own SQL
+             * write.
+             */ function* () {
                 const f = yield* setup('postgres');
                 yield* f.product(30);
                 yield* f.product(31);
@@ -836,7 +877,6 @@ it.scopedLive(
                 yield* Ref.set(f.hold, true);
                 const holder = yield* Effect.fork(Effect.either(f.define(30, 1, [edge(31)])));
                 yield* Deferred.await(f.acquired);
-                // The holder's signal is already filled; a fresh probe below observes the waiter reaching its own SQL write.
                 const writer = yield* Effect.fork(Effect.either(f.define(31, 0, [edge(30)], other.host)));
                 yield* Deferred.await(f.attempted);
                 let waiting = false;

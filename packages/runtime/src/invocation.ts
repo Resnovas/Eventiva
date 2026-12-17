@@ -362,6 +362,9 @@ const visitJsonChild = <Child>(
 /**
  * Advance the traversal by one step: close a finished frame, or read and visit its next own data property.
  *
+ * Private reflection ingress: validate lib.es5's descriptor value immediately. Do not read item[key]: that would
+ * execute getters or Proxy get traps.
+ *
  * @param walk - The traversal stack and active path.
  * @returns The finished root encoding, a rejection, or undefined while traversal continues.
  */
@@ -374,16 +377,17 @@ const stepJson = (walk: JsonWalk): Either.Either<string, string> | undefined => 
     frame.next += 1;
     const descriptor = Object.getOwnPropertyDescriptor(frame.item, key);
     if (descriptor === undefined || !('value' in descriptor)) return Either.left('non-json-input');
-    // Private reflection ingress: validate lib.es5's descriptor value immediately.
-    // Do not read item[key]: that would execute getters or Proxy get traps.
     const child: unknown = descriptor.value;
     return visitJsonChild(walk, frame, key, child);
 };
 
-/** JSON canonicalization rejects non-JSON values rather than hashing ambiguous coercions. */
+/**
+ * JSON canonicalization rejects non-JSON values rather than hashing ambiguous coercions.
+ *
+ * Track only the active traversal path: shared acyclic children are valid, while an ancestor reference is a cycle.
+ */
 export const canonicalJson = <Value>(value: Value): Either.Either<string, string> => {
     if (!isJsonContainer(value)) return scalarJson(value);
-    // Track only the active traversal path: shared acyclic children are valid, while an ancestor reference is a cycle.
     const ancestors = new Set<object>();
     const root = openJsonFrame(value, ancestors, undefined);
     if (Either.isLeft(root)) return Either.left(root.left);

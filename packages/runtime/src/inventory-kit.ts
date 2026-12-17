@@ -28,8 +28,11 @@ import { IdentityResolver } from './invocation.ts';
 
 /** Kit composition and its tenant-local serialization guard have no product or stock write capability. */
 export const kitResources = Effect.gen(
-    /** Store the whole ordered list in one scalar text field so replacement and history have one atomic revision. */ function* () {
-        // JSON is a private codec for a fixed bounded array, never an arbitrary JSON action field or a new SQL field kind.
+    /**
+     * Store the whole ordered list in one scalar text field so replacement and history have one atomic revision.
+     *
+     * JSON is a private codec for a fixed bounded array, never an arbitrary JSON action field or a new SQL field kind.
+     */ function* () {
         const definitions = yield* declareResource({
             id: 'inventory.kit',
             owner: 'inventory.kits',
@@ -107,15 +110,18 @@ const refreshKitAuthority = <S extends ActionSpec>(
     encoded: string
 ) =>
     Effect.gen(
-        /** A retained observer reference is not reusable authority and cannot rewrite the eventual stored list. */ function* () {
-            // Refresh every security dimension after waiting; a grant or flag may have been revoked in the meantime.
+        /**
+         * A retained observer reference is not reusable authority and cannot rewrite the eventual stored list.
+         *
+         * Refresh every security dimension after waiting; a grant or flag may have been revoked in the meantime.
+         * Decode through the exact action schema; no observer receives the detached handler object.
+         */ function* () {
             const caller = Object.freeze({ ...(yield* context.identity.resolve({ ...presented })) });
             if (identityChanged(caller, presented, context.route.id))
                 return yield* Effect.fail({ _tag: 'KitUnavailable' } as const);
             if (!(yield* context.flags.evaluate(inventoryFlag)).value)
                 return yield* Effect.fail({ _tag: 'KitUnavailable' } as const);
             yield* context.authorizer.canInvoke({ ...caller }, spec);
-            // Decode through the exact action schema; no observer receives the detached handler object.
             yield* context.authorizer.check(
                 { ...caller },
                 spec,
@@ -163,8 +169,12 @@ const runKit = <S extends ActionSpec, A, E>(
     work: Effect.Effect<A, E, Caller | CurrentTenant>
 ) =>
     Effect.gen(
-        /** Require the presented identity to remain canonical and bound to the composed tenant, rather than switching providers. */ function* () {
-            // The shared execution seam is protected; like products, fail closed on any ambient/resolved identity mismatch.
+        /**
+         * Require the presented identity to remain canonical and bound to the composed tenant, rather than switching
+         * providers.
+         *
+         * The shared execution seam is protected; like products, fail closed on any ambient/resolved identity mismatch.
+         */ function* () {
             const ambient = yield* Effect.serviceOption(Caller);
             if (Option.isNone(ambient)) return yield* Effect.fail({ _tag: 'KitUnavailable' } as const);
             const presented = Object.freeze({ ...ambient.value });
@@ -174,8 +184,13 @@ const runKit = <S extends ActionSpec, A, E>(
             return yield* context.resources
                 .transaction(
                     Effect.gen(
-                        /** The guard and replacement must share the durable invocation transaction, not two in-memory preflight reads. */ function* () {
-                            // Guard-first ordering serializes graph snapshots across distinct hosts and database connections.
+                        /**
+                         * The guard and replacement must share the durable invocation transaction, not two in-memory
+                         * preflight reads.
+                         *
+                         * Guard-first ordering serializes graph snapshots across distinct hosts and database
+                         * connections.
+                         */ function* () {
                             if (request.write) yield* lockKitGraph(context);
                             yield* authorize;
                             return yield* work;
@@ -205,8 +220,11 @@ const runKit = <S extends ActionSpec, A, E>(
  */
 const kitGraph = (context: KitContext) =>
     Effect.gen(
-        /** Resources queries are capped at 100; an extra page distinguishes an exact ceiling from an incomplete scan. */ function* () {
-            // All graph writers hold the same guard, so pages are one serialized graph snapshot.
+        /**
+         * Resources queries are capped at 100; an extra page distinguishes an exact ceiling from an incomplete scan.
+         *
+         * All graph writers hold the same guard, so pages are one serialized graph snapshot.
+         */ function* () {
             const result = new Map<string, ReadonlyArray<KitComponent>>();
             let after: string | undefined;
             for (let page = 0; page < maxGraphPages; page++) {
@@ -233,8 +251,11 @@ const kitGraph = (context: KitContext) =>
  */
 const acyclic = (nodes: ReadonlyMap<string, ReadonlyArray<KitComponent>>) =>
     Effect.gen(
-        /** A gray revisit is a cycle; black revisits preserve DAG sharing without multiplying work. */ function* () {
-            // Complete traversal matters: silently stopping at a visited/depth budget could admit an unchecked back edge.
+        /**
+         * A gray revisit is a cycle; black revisits preserve DAG sharing without multiplying work.
+         *
+         * Complete traversal matters: silently stopping at a visited/depth budget could admit an unchecked back edge.
+         */ function* () {
             const gray = new Set<string>();
             const black = new Set<string>();
             for (const root of nodes.keys()) {
@@ -295,8 +316,11 @@ const eligibleProduct = (context: KitContext, key: string) =>
  */
 const eligible = (context: KitContext, id: string, nodes: ReadonlyMap<string, ReadonlyArray<KitComponent>>) =>
     Effect.gen(
-        /** Nested products must still exist and be unarchived now; historical get deliberately does not make that claim. */ function* () {
-            // Count leaf products too: a wide graph must not turn bounded definition traversal into unbounded IO.
+        /**
+         * Nested products must still exist and be unarchived now; historical get deliberately does not make that claim.
+         *
+         * Count leaf products too: a wide graph must not turn bounded definition traversal into unbounded IO.
+         */ function* () {
             const seen = new Set<string>();
             const pending = [id];
             while (pending.length) {
@@ -319,8 +343,11 @@ const eligible = (context: KitContext, id: string, nodes: ReadonlyMap<string, Re
  */
 const defineKit = (context: KitContext, input: Input<typeof DefineKit>) =>
     Effect.gen(
-        /** Validate the prospective whole graph before its one-row composition replacement. */ function* () {
-            // Keep prior definitions intact on every domain failure, including late traversal exhaustion.
+        /**
+         * Validate the prospective whole graph before its one-row composition replacement.
+         *
+         * Keep prior definitions intact on every domain failure, including late traversal exhaustion.
+         */ function* () {
             const { resources, definitions } = context;
             const previous = yield* resources.get(definitions, input.id);
             if ((previous?.revision ?? 0) !== input.revision)
@@ -352,8 +379,11 @@ const defineKit = (context: KitContext, input: Input<typeof DefineKit>) =>
  */
 const getKit = (context: KitContext, input: Input<typeof GetKit>) =>
     Effect.gen(
-        /** Return only a strictly decoded bounded snapshot, not raw stored JSON or current product details. */ function* () {
-            // Historical metadata must not disappear or be rewritten merely because a product was archived later.
+        /**
+         * Return only a strictly decoded bounded snapshot, not raw stored JSON or current product details.
+         *
+         * Historical metadata must not disappear or be rewritten merely because a product was archived later.
+         */ function* () {
             const row = yield* context.resources.get(context.definitions, input.id);
             if (!row) return yield* Effect.fail({ _tag: 'KitNotFound' } as const);
             return {
@@ -366,8 +396,11 @@ const getKit = (context: KitContext, input: Input<typeof GetKit>) =>
 
 /** Compose with productModule on the same tenant Resources/Integrity owner; this module never mutates Product. */
 export const kitModule = Effect.gen(
-    /** Retain infrastructure only; resolve and recheck caller authority separately for every invocation and lock wait. */ function* () {
-        // A second module ID lets kit actions coexist with the existing inventory module without replacing registration.
+    /**
+     * Retain infrastructure only; resolve and recheck caller authority separately for every invocation and lock wait.
+     *
+     * A second module ID lets kit actions coexist with the existing inventory module without replacing registration.
+     */ function* () {
         const resources = yield* Resources;
         const route = Object.freeze({ ...(yield* CurrentTenant) });
         const identity = yield* IdentityResolver;

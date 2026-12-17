@@ -37,8 +37,13 @@ describe(
             'conceals invalid values and provider failures in typed errors, rendered Cause and serialized Exit',
             /** Invalid discriminants expose raw decoder details that a canary in an unrelated valid field would miss. */ () =>
                 Effect.gen(
-                    /** Exercise JSON syntax, schema semantics and the Config provider failure channel with independent canaries. */ function* () {
-                        // Edition first preserves the original leak as the red control instead of stopping on a newly introduced error tag.
+                    /**
+                     * Exercise JSON syntax, schema semantics and the Config provider failure channel with independent
+                     * canaries.
+                     *
+                     * Edition first preserves the original leak as the red control instead of stopping on a newly
+                     * introduced error tag.
+                     */ function* () {
                         const candidates = [
                             ['CORE_EDITION_SECRET_1101', '{"edition":"CORE_EDITION_SECRET_1101"}'],
                             ['CORE_JSON_SECRET_1102', '{CORE_JSON_SECRET_1102'],
@@ -110,8 +115,12 @@ describe(
             'preserves absent configuration defaults and valid asymmetric community and cloud profiles',
             /** Success controls prevent sanitization from becoming blanket rejection or a fallback over invalid input. */ () =>
                 Effect.gen(
-                    /** Compare actual decoded values without bypassing the public Config-backed loader. */ function* () {
-                        // Keep omitted configuration separate from explicit profiles so default and caller-supplied settings both remain observable.
+                    /**
+                     * Compare actual decoded values without bypassing the public Config-backed loader.
+                     *
+                     * Keep omitted configuration separate from explicit profiles so default and caller-supplied
+                     * settings both remain observable.
+                     */ function* () {
                         const defaults = yield* deploymentProfile.pipe(
                             Effect.withConfigProvider(ConfigProvider.fromMap(new Map()))
                         );
@@ -154,8 +163,12 @@ describe(
             'keeps concurrent provider credentials and endpoints in their own configuration scopes',
             /** Distinct asymmetric settings detect shared or ambient configuration across simultaneous reads. */ () =>
                 Effect.gen(
-                    /** Inspect authorized values explicitly while ordinary serialization keeps credentials private. */ function* () {
-                        // The same public options descriptor must resolve separately in each fiber, not cache its first caller.
+                    /**
+                     * Inspect authorized values explicitly while ordinary serialization keeps credentials private.
+                     *
+                     * The same public options descriptor must resolve separately in each fiber, not cache its first
+                     * caller.
+                     */ function* () {
                         const configurations = [
                             new Map([
                                 ['POSTHOG_API_KEY', 'CORE_KEY_ALPHA_771'],
@@ -192,8 +205,12 @@ describe(
             'closing one named provider leaves the other live and permits independent reacquisition',
             /** Observe real Flags services from two production provider layers through separate owning scopes. */ () =>
                 Effect.gen(
-                    /** Keep both domains live before closing one so accidental global unbinding is observable. */ function* () {
-                        // Opposite values and defaults distinguish a real binding from fallback and cross-domain contamination.
+                    /**
+                     * Keep both domains live before closing one so accidental global unbinding is observable.
+                     *
+                     * Opposite values and defaults distinguish a real binding from fallback and cross-domain
+                     * contamination.
+                     */ function* () {
                         const aScope = yield* Scope.make();
                         yield* Effect.addFinalizer(
                             /** Close the first owner even when an assertion fails before explicit disposal. */ () =>

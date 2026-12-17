@@ -44,7 +44,6 @@ import { IdentityResolver } from '@eventiva/runtime/invocation';
 import { stageExchange } from '@eventiva/runtime/marketplace';
 import { Cause, ConfigProvider, Context, Deferred, Effect, Exit, FiberSet, Layer, Schema, Scope } from 'effect';
 
-// Synthetic live policy only. This fixture neither releases payloads nor invokes a remote sink.
 const namespace = Number(process.argv[5] ?? 0);
 const id = (n) => `019b0000-0000-7000-8000-${(namespace + n).toString(16).padStart(12, '0')}`;
 const caller = Schema.decodeUnknownSync(CallerIdentity)({
@@ -194,7 +193,6 @@ if (role === 'worker') {
         } else if (message.command === 'provision') {
             operation = admin.provision(provision).pipe(Effect.provide(context), Effect.as('provisioned'));
         } else if (message.command === 'inspect') {
-            // Raw reads are fixture evidence only, never a participant-facing access path.
             operation = inspectTables();
         } else operation = Effect.die('Unknown marketplace proof command');
         runFork(
@@ -287,7 +285,6 @@ if (role === 'worker') {
             const admin = Context.get(await run(Layer.build(pg(adminUrl.href))), SqlClient.SqlClient);
             const name = `marketplace_process_${randomUUID().replaceAll('-', '')}`;
             await run(admin`CREATE DATABASE ${admin(name)} TEMPLATE template0`);
-            // FORCE also checks roleless autovacuum workers; signal only sessions owned by this fixture role.
             await run(
                 Effect.addFinalizer(() =>
                     admin`SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = ${name} AND usename = current_user AND pid <> pg_backend_pid()`.pipe(
@@ -339,7 +336,9 @@ if (role === 'worker') {
         const first = (await waitFor(c, (value) => value.barrier === 'claimed')).value;
         assert.equal(first.attempt, 1);
         assert.equal(await request(d, { command: 'claim' }), undefined);
-        // Only database time expires the explicitly bounded lease; no test rewrites its deadline.
+        /**
+         * Only database time expires the explicitly bounded lease; no test rewrites its deadline.
+         */
         const expire = async (key = command.command) => {
             const deadline = Date.now() + 10000;
             while (Date.now() < deadline) {
@@ -413,7 +412,6 @@ if (role === 'worker') {
                 );
             assert.deepEqual(await request(worker, { command: 'inspect' }), expected);
         };
-        // Separate grants/commands retain the original six-worker report and expose collateral denial.
         for (const [base, phase] of [
             [100, 'pending'],
             [200, 'expired-running'],
@@ -441,7 +439,9 @@ if (role === 'worker') {
                 assert.match(await pausedClaim, /SIGKILL/);
             } else await stop(staged);
 
-            // Revocation is committed by a different process/connection from the killed owner.
+            /**
+             * Revocation is committed by a different process/connection from the killed owner.
+             */
             const revoker = await launch(database, base);
             const prior = await request(revoker, { command: 'inspect' });
             assert.equal(
@@ -476,7 +476,6 @@ if (role === 'worker') {
             assert.deepEqual(await request(restarted, { command: 'inspect' }), revoked);
             if (phase === 'expired-running') {
                 await expire(key);
-                // Fence validation precedes live authorization once the actual database lease expires.
                 assert.equal(
                     await request(restarted, {
                         command: 'settle',
@@ -487,7 +486,6 @@ if (role === 'worker') {
                 assert.deepEqual(await request(restarted, { command: 'inspect' }), revoked);
             }
             if (phase === 'live-running') {
-                // A still-live fence reaches authorization and is denied, rather than timing out.
                 assert.equal(
                     await request(restarted, {
                         command: 'settle',
@@ -543,7 +541,6 @@ if (role === 'worker') {
             'settled'
         );
         const accepted = await request(control, { command: 'inspect' });
-        // Successful unrelated work cannot rewrite any revoked or previously accepted evidence.
         for (const [table, rows] of Object.entries(beforeControl)) {
             const key =
                 table === 'marketplace_delivery' ? 'command' : table === 'marketplace_settlement' ? 'lease' : 'id';

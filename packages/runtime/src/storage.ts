@@ -50,8 +50,12 @@ const receiptJson = (receipt: Receipt) =>
  */
 const recordReceipt = (storage: StorageService, tenant: string, receipt: Receipt) =>
     Effect.gen(
-        /** Validate tenant ownership and receipt serialization before acknowledging durable audit insertion. */ function* () {
-            // A routed adapter cannot write audit evidence for a caller from another tenant.
+        /**
+         * Validate tenant ownership and receipt serialization before acknowledging durable audit insertion.
+         *
+         * A routed adapter cannot write audit evidence for a caller from another tenant.
+         * Replay has a new invocation receipt; fence that successful evidence in its own accepting transaction too.
+         */ function* () {
             if (receipt.caller.tenant !== tenant) return yield* new AuditUnavailable({ action: receipt.action });
             const body = yield* receiptJson(receipt).pipe(
                 Effect.mapError(
@@ -61,7 +65,6 @@ const recordReceipt = (storage: StorageService, tenant: string, receipt: Receipt
             );
             const attempt = yield* Effect.serviceOption(CurrentRunFence);
             const write = storage.audit(receipt.id, body);
-            // Replay has a new invocation receipt; fence that successful evidence in its own accepting transaction too.
             yield* (
                 receipt.outcome === 'succeeded' && Option.isSome(attempt) ? storage.fence(attempt.value, write) : write
             ).pipe(
@@ -107,7 +110,11 @@ const bindMutation = <E, Value>(
     execute: Effect.Effect<{ readonly output: Value; readonly receipt: Receipt }, E>
 ) =>
     Effect.gen(
-        /** Run inside the storage transaction and reject success evidence that does not bind this exact mutation. */ function* () {
+        /**
+         * Run inside the storage transaction and reject success evidence that does not bind this exact mutation.
+         *
+         * Receipt fields must agree with the request, not merely pass the portable receipt schema.
+         */ function* () {
             const result = yield* execute;
             const receipt = yield* Schema.decodeUnknown(Receipt)(result.receipt).pipe(
                 Effect.mapError(
@@ -115,7 +122,6 @@ const bindMutation = <E, Value>(
                         new AuditUnavailable({ action: request.action })
                 )
             );
-            // Receipt fields must agree with the request, not merely pass the portable receipt schema.
             if (receiptMismatch(receipt, request, tenant)) {
                 return yield* new AuditUnavailable({ action: request.action });
             }
@@ -154,8 +160,11 @@ const commitMutation = <E, Value>(
     execute: Effect.Effect<{ readonly output: Value; readonly receipt: Receipt }, E>
 ) =>
     Effect.gen(
-        /** Delegate mutation atomicity to Storage and recover the typed receipt from its durable JSON representation. */ function* () {
-            // The composite key includes delegation as well as principal/action/version, preventing cross-authority replay.
+        /**
+         * Delegate mutation atomicity to Storage and recover the typed receipt from its durable JSON representation.
+         *
+         * The composite key includes delegation as well as principal/action/version, preventing cross-authority replay.
+         */ function* () {
             if (request.caller.tenant !== tenant || (request.fence !== undefined && request.fence.tenant !== tenant))
                 return yield* new InvocationDenied({
                     action: request.action,
@@ -206,8 +215,12 @@ const commitMutation = <E, Value>(
 /** Build inside a tenant route. No drivers, global client, external effects or in-memory audit fallback. */
 export const durable = Layer.unwrapEffect(
     Effect.gen(
-        /** Bind audit and mutation-integrity services to this route's storage owner and tenant, with no spool fallback. */ function* () {
-            // Capture tenant and storage together at route composition; invocation must not select a different tenant's durable owner.
+        /**
+         * Bind audit and mutation-integrity services to this route's storage owner and tenant, with no spool fallback.
+         *
+         * Capture tenant and storage together at route composition; invocation must not select a different tenant's
+         * durable owner.
+         */ function* () {
             const storage = yield* Storage;
             const tenant = yield* CurrentTenant;
             return Layer.mergeAll(

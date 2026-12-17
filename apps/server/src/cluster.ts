@@ -162,7 +162,6 @@ const probeMembers = (profile: DeploymentProfile, services: StatusServices, base
     Effect.gen(
         /** Membership alone is not liveness; storage health and a live transport probe must both succeed. */ function* () {
             const { storage, health, registrations } = services;
-            // Membership alone is not liveness; storage health and a live transport probe must both succeed.
             const registered = (yield* storage.getRunners).filter(
                 /** Other shard groups do not contribute to action capacity. */ ([runner]) =>
                     runner.groups.includes('eventiva-actions')
@@ -206,9 +205,12 @@ const probeMembers = (profile: DeploymentProfile, services: StatusServices, base
 /** Sample local state, then bound peer health checks; convert storage failures to unavailable status. */
 const statusSnapshot = (profile: DeploymentProfile, services: StatusServices) =>
     Effect.gen(
-        /** Sample local state, then bound peer health checks; convert storage failures to unavailable status. */ function* () {
+        /**
+         * Sample local state, then bound peer health checks; convert storage failures to unavailable status.
+         *
+         * Preserve local ownership data even if shared membership storage cannot be queried.
+         */ function* () {
             const { sharding } = services;
-            // Preserve local ownership data even if shared membership storage cannot be queried.
             const draining = yield* sharding.isShutdown;
             const ownedShards = Array.from(
                 { length: profile.shards },
@@ -245,8 +247,12 @@ export const clusterStatus = (profile: DeploymentProfile) =>
     Layer.effect(
         ClusterStatus,
         Effect.gen(
-            /** Capture storage, transport health, registration and local shard ownership services for repeated snapshots. */ function* () {
-                // Retain service handles, not membership results: each snapshot must observe current cluster health.
+            /**
+             * Capture storage, transport health, registration and local shard ownership services for repeated
+             * snapshots.
+             *
+             * Retain service handles, not membership results: each snapshot must observe current cluster health.
+             */ function* () {
                 const storage = yield* RunnerStorage;
                 const health = yield* RunnerHealth.RunnerHealth;
                 const sharding = yield* Sharding;
@@ -428,7 +434,12 @@ const claimRegistration = (sql: SqlClient.SqlClient, options: ClaimOptions) =>
 /** The sharding configuration layer every transport piece shares by reference. */
 type ShardingConfigLayer = ReturnType<typeof ShardingConfig.layer>;
 
-/** Build the socket transport over one SQL membership store, gating its membership operations on readiness. */
+/**
+ * Build the socket transport over one SQL membership store, gating its membership operations on readiness.
+ *
+ * Sharding starts its background loops during acquisition. Do not advertise or acquire work until registrations exist
+ * and the registration guard has passed.
+ */
 const gatedTransport = (
     config: ShardingConfigLayer,
     preboundSocket: SocketServer['Type'] | undefined,
@@ -443,8 +454,6 @@ const gatedTransport = (
         ),
         Layer.provideMerge(health),
         Layer.provide(protocol),
-        // Sharding starts its background loops during acquisition. Do not advertise or
-        // acquire work until registrations exist and the registration guard has passed.
         Layer.provideMerge(
             Layer.mergeAll(
                 Layer.succeed(RunnerStorage, {
@@ -506,7 +515,11 @@ const startRunner = <E, R>(
     wiring: RunnerWiring
 ) =>
     Effect.gen(
-        /** Build membership, transport and registrations, then open readiness only after the guard passes. */ function* () {
+        /**
+         * Build membership, transport and registrations, then open readiness only after the guard passes.
+         *
+         * A registration or guard failure must leave readiness closed, so background sharding cannot acquire work.
+         */ function* () {
             const storage = yield* Layer.build(SqlRunnerStorage.layer.pipe(Layer.provide(wiring.config)));
             const membership = yield* serializeShardLocks(Context.get(storage, RunnerStorage));
             const built = yield* Layer.build(
@@ -534,7 +547,6 @@ const startRunner = <E, R>(
                     )
                 )
             );
-            // A registration or guard failure must leave readiness closed, so background sharding cannot acquire work.
             yield* registerWorkflows.pipe(Effect.provide(context));
             yield* claimRegistration(sql, {
                 membership,

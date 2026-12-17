@@ -24,7 +24,9 @@ import { vi } from 'vitest';
 /** Build a portable flag fixture with an explicit caller-selected fallback. */
 const flag = (key: string, safeDefault: boolean) => ({ key, description: 'Test.', owner: 'test', safeDefault });
 
-// A provider that rejects every evaluation, as a broken remote would.
+/**
+ * A provider that rejects every evaluation, as a broken remote would.
+ */
 const broken: Provider = {
     metadata: { name: 'broken' },
     runsOn: 'server',
@@ -38,9 +40,12 @@ const broken: Provider = {
     resolveObjectEvaluation: () => Promise.reject(new Error('down')),
 };
 
-/** Inject a canary-bearing initialization rejection and inspect sanitized diagnostics. */
+/**
+ * Inject a canary-bearing initialization rejection and inspect sanitized diagnostics.
+ *
+ * Capture acquisition logging as well as evaluation so startup failures cannot leak vendor secrets.
+ */
 const sanitizeStartupDiagnostics = () => {
-    // Capture acquisition logging as well as evaluation so startup failures cannot leak vendor secrets.
     const secret = 'flag-server-secret-canary';
     const messages: string[] = [];
     const bind = vi
@@ -70,8 +75,11 @@ const sanitizeStartupDiagnostics = () => {
         Effect.tap(
             /** Inspect acquisition diagnostics after the fallback assertion succeeds. */ () =>
                 Effect.sync(
-                    /** Require bounded error metadata without vendor exception contents. */ () => {
-                        // A public error tag alone cannot prove redaction of the serialized private message or raw cause.
+                    /**
+                     * Require bounded error metadata without vendor exception contents.
+                     *
+                     * A public error tag alone cannot prove redaction of the serialized private message or raw cause.
+                     */ () => {
                         const diagnostics = messages.join('\n');
                         expect(diagnostics).toContain('FlagProviderError');
                         expect(diagnostics).toContain('initialize');
@@ -89,8 +97,11 @@ const sanitizeStartupDiagnostics = () => {
 /** Bind a context-sensitive provider that requires both identity and tier. */
 const passTargetingContext = () =>
     Effect.gen(
-        /** Verify identity and attribute controls each affect the provider's targeting result. */ function* () {
-            // Vary each required field independently so forwarding only identity or only attributes cannot pass.
+        /**
+         * Verify identity and attribute controls each affect the provider's targeting result.
+         *
+         * Vary each required field independently so forwarding only identity or only attributes cannot pass.
+         */ function* () {
             const flags = yield* Flags;
             const gold = flag('a.gold', false);
             expect((yield* flags.evaluate(gold, { targetingKey: 'u1', attributes: { tier: 'gold' } })).value).toBe(
@@ -129,8 +140,11 @@ const passTargetingContext = () =>
 /** Bind a reasonless successful resolution for normalization coverage. */
 const reportUnknownReason = () =>
     Effect.gen(
-        /** Verify a missing reason becomes UNKNOWN while preserving the resolved boolean. */ function* () {
-            // True opposes the declared false default, separating missing metadata from failed evaluation.
+        /**
+         * Verify a missing reason becomes UNKNOWN while preserving the resolved boolean.
+         *
+         * True opposes the declared false default, separating missing metadata from failed evaluation.
+         */ function* () {
             const flags = yield* Flags;
             expect(yield* flags.evaluate(flag('a.flag', false))).toMatchObject({
                 value: true,
@@ -169,8 +183,11 @@ describe(
             'lets a higher source win whatever order providers are given in',
             /** Supply lower-priority remote values before the emergency policy. */ () =>
                 Effect.gen(
-                    /** Verify priority overrides array order without discarding remote-only keys. */ function* () {
-                        // Opposing values detect order-based selection; the remote-only key checks fall-through separately.
+                    /**
+                     * Verify priority overrides array order without discarding remote-only keys.
+                     *
+                     * Opposing values detect order-based selection; the remote-only key checks fall-through separately.
+                     */ function* () {
                         const flags = yield* Flags;
                         const result = yield* flags.evaluate(flag('a.flag', true));
                         expect(result).toMatchObject({ value: false, fallback: false });
@@ -194,8 +211,11 @@ describe(
             'returns the safe default for a flag no provider knows',
             /** Bind an empty static provider to force unknown-key fallback. */ () =>
                 Effect.gen(
-                    /** Verify fallback retains the requested key and is not mislabeled as a static match. */ function* () {
-                        // A default answer is not a provider match, even when the returned boolean is usable.
+                    /**
+                     * Verify fallback retains the requested key and is not mislabeled as a static match.
+                     *
+                     * A default answer is not a provider match, even when the returned boolean is usable.
+                     */ function* () {
                         const flags = yield* Flags;
                         const result = yield* flags.evaluate(flag('a.unknown', true));
                         expect(result).toMatchObject({ flag: 'a.unknown', value: true, fallback: true });
@@ -216,8 +236,11 @@ describe(
             'falls back to the safe default when a provider fails',
             /** Bind the rejecting remote fixture to exercise evaluation failure. */ () =>
                 Effect.gen(
-                    /** Verify a rejected evaluation is represented as safe-default fallback. */ function* () {
-                        // Evaluation rejection is an answerable default condition, not an escaping vendor exception.
+                    /**
+                     * Verify a rejected evaluation is represented as safe-default fallback.
+                     *
+                     * Evaluation rejection is an answerable default condition, not an escaping vendor exception.
+                     */ function* () {
                         const flags = yield* Flags;
                         const result = yield* flags.evaluate(flag('a.flag', false));
                         expect(result).toMatchObject({ value: false, fallback: true });
@@ -229,8 +252,11 @@ describe(
             'answers with safe defaults when a provider fails to start',
             /** Bind a provider with rejected initialization and evaluation. */ () =>
                 Effect.gen(
-                    /** Verify failed startup cannot prevent a safe-default answer. */ function* () {
-                        // A true default also catches an adapter that hard-codes false on initialization failure.
+                    /**
+                     * Verify failed startup cannot prevent a safe-default answer.
+                     *
+                     * A true default also catches an adapter that hard-codes false on initialization failure.
+                     */ function* () {
                         const flags = yield* Flags;
                         expect(yield* flags.evaluate(flag('a.flag', true))).toMatchObject({
                             value: true,
@@ -262,12 +288,20 @@ describe(
             'unbinds its providers when the layer closes',
             /** Exercise a server domain before and after provider scope disposal. */ () =>
                 Effect.gen(
-                    /** Verify SDK access after disposal no longer sees the formerly bound static value. */ function* () {
-                        // Direct SDK evaluation after scope exit distinguishes unbinding from Effect-service unavailability.
+                    /**
+                     * Verify SDK access after disposal no longer sees the formerly bound static value.
+                     *
+                     * Direct SDK evaluation after scope exit distinguishes unbinding from Effect-service
+                     * unavailability.
+                     */ function* () {
                         yield* Effect.scoped(
                             Effect.gen(
-                                /** Establish that the live domain serves its static true value before cleanup. */ function* () {
-                                    // This positive control proves later fallback comes from disposal, not a never-bound provider.
+                                /**
+                                 * Establish that the live domain serves its static true value before cleanup.
+                                 *
+                                 * This positive control proves later fallback comes from disposal, not a never-bound
+                                 * provider.
+                                 */ function* () {
                                     const flags = yield* Flags;
                                     expect((yield* flags.evaluate(flag('a.flag', false))).value).toBe(true);
                                 }

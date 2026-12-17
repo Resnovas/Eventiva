@@ -135,8 +135,14 @@ const cellDatabase = (admin: SqlClient.SqlClient, endpoint: URL, engine: Dialect
  */
 const fixtureDatabases = (dialect: Dialect) =>
     Effect.gen(
-        /** Assert the endpoint is the loopback eventiva_test database, then open compute on PostgreSQL and both tenant cells on the requested dialect. */ function* () {
-            // Equal target/principal IDs in different physical databases make a wrong-client selection observable instead of harmless.
+        /**
+         * Assert the endpoint is the loopback eventiva_test database, then open compute on PostgreSQL and both tenant
+         * cells on the requested dialect.
+         *
+         * Equal target/principal IDs in different physical databases make a wrong-client selection observable instead
+         * of harmless.
+         * Compute remains PostgreSQL even when each tenant owns a distinct SQLite engine and connection.
+         */ function* () {
             const endpoint = new URL(
                 process.env['STORAGE_TEST_POSTGRES_URL'] ?? 'postgres://postgres@127.0.0.1:5432/eventiva_test'
             );
@@ -145,7 +151,6 @@ const fixtureDatabases = (dialect: Dialect) =>
             const admin = Context.get(yield* Layer.build(pg(endpoint.toString())), SqlClient.SqlClient);
             const clients: Array<SqlClient.SqlClient> = [];
             for (const cell of ['c', 'a', 'b']) {
-                // Compute remains PostgreSQL even when each tenant owns a distinct SQLite engine and connection.
                 const engine = cell === 'c' ? 'postgres' : dialect;
                 clients.push(yield* cellDatabase(admin, endpoint, engine, cell));
             }
@@ -226,9 +231,12 @@ const seedTenant = (sql: SqlClient.SqlClient, caller: CallerIdentity, now: numbe
 const routedPolicy = (policies: Ref.Ref<Record<string, JsonValue | undefined>>) =>
     Layer.unwrapEffect(
         Effect.gen(
-            /** A trusted route selects policy; request input cannot supply tenant/window settings. */
+            /**
+             * A trusted route selects policy; request input cannot supply tenant/window settings.
+             *
+             * Capture the route identity once but reread its policy on each operation so live tightening is effective.
+             */
             function* () {
-                // Capture the route identity once but reread its policy on each operation so live tightening is effective.
                 const route = yield* CurrentTenant;
                 return identitySessionPolicy(
                     Ref.get(policies).pipe(
@@ -281,9 +289,12 @@ const fixtureSecurity = Layer.effect(
 /** Capture the router-provided storage for the actual handler, not an ambient compute store. */
 const initializeTarget = (host: ActionHost['Type']) =>
     Effect.gen(
-        /** The target mutates operational state and outbox only when the registered executor accepts it. */
+        /**
+         * The target mutates operational state and outbox only when the registered executor accepts it.
+         *
+         * Capturing only this routed Storage pairs actual handler writes with the host's Integrity transaction.
+         */
         function* () {
-            // Capturing only this routed Storage pairs actual handler writes with the host's Integrity transaction.
             const storage = yield* Storage;
             yield* host.register({
                 manifest: {
@@ -459,16 +470,23 @@ const openLinkedSession = (
         .run(
             humanTenant,
             Effect.gen(
-                /** Keep actual session issuance and its required receipt on the selected tenant connection. */
+                /**
+                 * Keep actual session issuance and its required receipt on the selected tenant connection.
+                 *
+                 * Obtain SQL inside routing so the audit and session cannot accidentally commit to different clients.
+                 */
                 function* () {
-                    // Obtain SQL inside routing so the audit and session cannot accidentally commit to different clients.
                     const sql = yield* SqlClient.SqlClient;
                     const storage = yield* Storage;
                     return yield* sql.withTransaction(
                         Effect.gen(
-                            /** This synthetic login completion has already verified its claims; it activates no real issuer or login route. */
+                            /**
+                             * This synthetic login completion has already verified its claims; it activates no real
+                             * issuer or login route.
+                             *
+                             * A failure after opening the session would unwind issuance and receipt together.
+                             */
                             function* () {
-                                // A failure after opening the session would unwind issuance and receipt together.
                                 const session = yield* openOidcSessionWithPolicy({
                                     issuer: 'https://fixture.invalid',
                                     subject: 'linked-human',
@@ -513,9 +531,13 @@ const exactIntentConsent =
      */
     () =>
         Effect.gen(
-            /** Exercise the public registered operations before inspecting independently persisted SQL outcomes. */
+            /**
+             * Exercise the public registered operations before inspecting independently persisted SQL outcomes.
+             *
+             * A shorter actual session and different second-tenant window distinguish every competing expiry/client
+             * interpretation.
+             */
             function* () {
-                // A shorter actual session and different second-tenant window distinguish every competing expiry/client interpretation.
                 const f = yield* fixture(dialect);
                 const input = { id: id(20), amount: '17' };
                 const request = {
@@ -627,9 +649,12 @@ const livePolicyConsent =
      */
     () =>
         Effect.gen(
-            /** Independently inspect decision lifecycle after refusal rather than relying on error text alone. */
+            /**
+             * Independently inspect decision lifecycle after refusal rather than relying on error text alone.
+             *
+             * Loss of configuration must never turn into accepting defaults or prevent revoking existing own consent.
+             */
             function* () {
-                // Loss of configuration must never turn into accepting defaults or prevent revoking existing own consent.
                 const f = yield* fixture(dialect);
                 const routed = Context.get(yield* Layer.build(f.routing), TenantSqlRouter);
                 const owner = defined(f.stores[0], 'human tenant store');

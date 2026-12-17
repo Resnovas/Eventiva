@@ -44,7 +44,9 @@ import { ClusterActions } from '../dist/cluster-actions.js';
 import { caller, id, prepare as prepareBase } from './sql-fixture.mjs';
 
 export { caller, id };
-// Reuse only the published fixture's database allocator, never the EVE-291 checkpoint or its harness.
+/**
+ * Reuse only the published fixture's database allocator, never the EVE-291 checkpoint or its harness.
+ */
 export const prepare = prepareBase.pipe(
     Effect.tap(
         (fixture) =>
@@ -74,10 +76,12 @@ const pg = (url) => {
     );
 };
 const ProcessFixture = Context.GenericTag('@eventiva/test/ModuleRunProcess');
+/**
+ * Explicit SQL authority transfer is exercised independently of Cluster membership changes.
+ */
 export const commands = {
     start: (input) => Effect.flatMap(agentRuns, (runs) => runs.start(input)),
     poll: (input) => Effect.flatMap(agentRuns, (runs) => runs.status(input)),
-    // Explicit SQL authority transfer is exercised independently of Cluster membership changes.
     claim: (input) =>
         Effect.flatMap(ProcessFixture, (fixture) =>
             fixture.store.claimRun(caller().tenant, input.runId, input.epoch, input.owner)
@@ -163,9 +167,10 @@ const pinnedExecute = (fixture, executable, routed, input) =>
         return { id: id(Number.parseInt(input.id.slice(-12), 16) + 1), value };
     }).pipe(Effect.orDie);
 
-// The actual captured configuration changes the executable result. A catalog label alone cannot pass this proof.
 /**
  * Build one retained artifact: its recorded snapshot and the module whose result depends on that configuration.
+ *
+ * The actual captured configuration changes the executable result. A catalog label alone cannot pass this proof.
  *
  * @param fixture - The compute client, migration schema and pinned spec.
  * @param executable - The artifact's version and arithmetic configuration.

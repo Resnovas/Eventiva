@@ -93,6 +93,8 @@ const sessionDenied = (session: StoredSessionRecord, subject: RenewalSubject, no
 /**
  * Tell whether recorded activity forbids renewal under the current idle policy.
  *
+ * A newly tightened idle policy takes effect before, not after, activity admission.
+ *
  * @param activity - The session's recorded real-activity anchor.
  * @param issuer - The verified token issuer.
  * @param now - The database-serialized current time.
@@ -103,16 +105,18 @@ const activityDenied = (activity: typeof SessionActivity.Type, issuer: string, n
     activity.lastRealActivityAt > now ||
     activity.absoluteExpiresAt <= now ||
     activity.issuer !== issuer ||
-    // A newly tightened idle policy takes effect before, not after, activity admission.
     activity.lastRealActivityAt + idleMs <= now;
 
 /** Take the shared guard, then admit only a currently valid token under the enabled flag and this tenant's policy. */
 const renewalWindow = (services: RenewalServices, claims: OidcAccessClaims) =>
     Effect.gen(
-        /** Serialize identity, policy observation, renewal and durable evidence with logout/revocation. */
+        /**
+         * Serialize identity, policy observation, renewal and durable evidence with logout/revocation.
+         *
+         * First transactional statement is the shared guard; time spent waiting cannot resurrect expiry.
+         */
         function* () {
             const { store, policy, flags, tenant } = services;
-            // First transactional statement is the shared guard; time spent waiting cannot resurrect expiry.
             yield* store.lock;
             const now = yield* Schema.decode(EpochMillis)(yield* Clock.currentTimeMillis);
             if (
@@ -171,7 +175,11 @@ interface AdmittedRenewal {
 /** Renew the session and write hashed, bearer-free lifecycle evidence in the same transaction. */
 const recordRenewal = (services: RenewalServices, claims: OidcAccessClaims, renewal: AdmittedRenewal) =>
     Effect.gen(
-        /** The renewed expiry never passes the absolute anchor, and the receipt carries no bearer or external subject. */
+        /**
+         * The renewed expiry never passes the absolute anchor, and the receipt carries no bearer or external subject.
+         *
+         * Hash actual server classification and lifecycle evidence; never persist a bearer or external subject.
+         */
         function* () {
             const { store, storage, digest, tenant } = services;
             const { route, now, settings, subject, session, activity } = renewal;
@@ -191,7 +199,6 @@ const recordRenewal = (services: RenewalServices, claims: OidcAccessClaims, rene
                 },
                 renewal.version
             );
-            // Hash actual server classification and lifecycle evidence; never persist a bearer or external subject.
             const canonical = canonicalJson({ route, session: claims.session, now, expiresAt });
             if (Either.isLeft(canonical)) return yield* new SessionRenewalFailure({ reason: 'invalid' });
             const inputHash = yield* digest.digest(canonical.right);
@@ -217,10 +224,13 @@ const recordRenewal = (services: RenewalServices, claims: OidcAccessClaims, rene
 /** Reverify tokens before taking the transaction guard so provider verification never holds the identity lock. */
 const renewSession = (services: RenewalServices, route: string, token: Redacted.Redacted<string>) =>
     Effect.gen(
-        /** Classification is an exact registration/client pair, not an HTTP method, scope or caller assertion. */
+        /**
+         * Classification is an exact registration/client pair, not an HTTP method, scope or caller assertion.
+         *
+         * A matching server route is insufficient without a freshly verified token from its registered app.
+         */
         function* () {
             const { verifier, routes, storage } = services;
-            // A matching server route is insufficient without a freshly verified token from its registered app.
             const claims = yield* verifier.verify(token).pipe(
                 Effect.mapError(
                     /** Authentication refusal does not expose provider details. */
@@ -267,9 +277,14 @@ export const sessionRenewal = (verifier: OidcVerifier, registrations: ReadonlyAr
     Layer.effect(
         SessionRenewal,
         Effect.gen(
-            /** Detach the closed allowlist and capture only tenant-bound services, not a request Caller or mutable configuration. */
+            /**
+             * Detach the closed allowlist and capture only tenant-bound services, not a request Caller or mutable
+             * configuration.
+             *
+             * Decode before capturing services: an invalid registration must never publish a partially accepting
+             * capability.
+             */
             function* () {
-                // Decode before capturing services: an invalid registration must never publish a partially accepting capability.
                 const allowed = yield* Schema.decode(Schema.Array(InteractiveIngress))(registrations, {
                     onExcessProperty: 'error',
                 }).pipe(

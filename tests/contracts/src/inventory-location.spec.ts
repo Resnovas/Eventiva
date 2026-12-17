@@ -37,8 +37,12 @@ describe('physical location contracts', /** Preserve strict local codecs indepen
          */
         () =>
             Effect.gen(
-                /** Verify canonical permissions and discovery refusal rather than weakening schemas to obtain provider parity. */ function* () {
-                    // Definitions are registrable even while optional discovery rejects unsupported composed bounds.
+                /**
+                 * Verify canonical permissions and discovery refusal rather than weakening schemas to obtain provider
+                 * parity.
+                 *
+                 * Definitions are registrable even while optional discovery rejects unsupported composed bounds.
+                 */ function* () {
                     yield* validateDefinitions(locationActions);
                     expect(
                         locationActions.map(
@@ -77,8 +81,7 @@ describe('physical location contracts', /** Preserve strict local codecs indepen
                 }
             )
     );
-    it('distinguishes omission/null and rejects authority, taxonomy and stock injection', /** Boundary inputs expose silent stripping, trimming, kind mutation and nullable sentinel mistakes. */ () => {
-        // Public null is legal but an internal empty-string root or explicit undefined must never pass the boundary.
+    it('distinguishes omission/null and rejects authority, taxonomy and stock injection', /** Boundary inputs expose silent stripping, trimming, kind mutation and nullable sentinel mistakes. Public null is legal but an internal empty-string root or explicit undefined must never pass the boundary. */ () => {
         const input = { id, name: 'Synthetic', kind: 'warehouse' };
         for (const parent of [{}, { parent: null }, { parent: id }])
             expect(Either.isRight(Schema.decodeUnknownEither(locationCreate.input)({ ...input, ...parent }))).toBe(

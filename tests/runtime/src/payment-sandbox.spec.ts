@@ -49,8 +49,12 @@ it.effect(
     'simulates card and bank issue/payment/refund/read-back with cumulative exact commission',
     /** Exercise both simulated methods through the same neutral port; no real payment rail is contacted. */ () =>
         Effect.gen(
-            /** Independent expected totals expose per-refund rounding and duplicate-confirmation mistakes. */ function* () {
-                // Split refunds make cumulative commission differ from rounding each refund independently; replay must not count twice.
+            /**
+             * Independent expected totals expose per-refund rounding and duplicate-confirmation mistakes.
+             *
+             * Split refunds make cumulative commission differ from rounding each refund independently; replay must not
+             * count twice.
+             */ function* () {
                 const provider = yield* InvoiceProvider;
                 const sandbox = yield* PaymentSandbox;
                 for (const [index, method] of (['card', 'bank-transfer'] as const).entries()) {
@@ -101,8 +105,12 @@ it.effect(
     'binds idempotency to exact revision and merchant and rejects over-refund or unpaid refund',
     /** Neither cross-connection lookup nor an issue-key collision may select a different invoice snapshot. */ () =>
         Effect.gen(
-            /** Exercise both valid controls and refusal paths through the public provider interface. */ function* () {
-                // Establish a real mapping before tampering, then settle before testing refund limits so failures isolate their own gate.
+            /**
+             * Exercise both valid controls and refusal paths through the public provider interface.
+             *
+             * Establish a real mapping before tampering, then settle before testing refund limits so failures isolate
+             * their own gate.
+             */ function* () {
                 const provider = yield* InvoiceProvider;
                 const sandbox = yield* PaymentSandbox;
                 const opened = yield* provider.execute(issue);
@@ -158,8 +166,12 @@ it.effect(
     'keeps outage failures explicit and retained provider state detached from callers',
     /** A lost response or mutated read projection must never manufacture payment or change a retained amount. */ () =>
         Effect.gen(
-            /** Recover by authoritative read-back rather than inferring success from the original command. */ function* () {
-                // Mutate both returned and submitted objects to expose shared references before checking outage/recovery behavior.
+            /**
+             * Recover by authoritative read-back rather than inferring success from the original command.
+             *
+             * Mutate both returned and submitted objects to expose shared references before checking outage/recovery
+             * behavior.
+             */ function* () {
                 const provider = yield* InvoiceProvider;
                 const sandbox = yield* PaymentSandbox;
                 const command = {

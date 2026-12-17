@@ -104,8 +104,11 @@ const load = (context: LocationContext, id: string) =>
  */
 const parentChain = (context: LocationContext, own: string, parent: string | null) =>
     Effect.gen(
-        /** Follow every edge up to a bounded 1024 ancestors, refusing repetition, self-reference or genuine absence. */ function* () {
-            // Per-target CAS cannot stop two disjoint writes forming a cycle; run only after acquiring the graph guard.
+        /**
+         * Follow every edge up to a bounded 1024 ancestors, refusing repetition, self-reference or genuine absence.
+         *
+         * Per-target CAS cannot stop two disjoint writes forming a cycle; run only after acquiring the graph guard.
+         */ function* () {
             const seen = new Set([own]);
             let next = parent;
             while (next !== null) {
@@ -151,8 +154,11 @@ const refreshLocationAuthority = <S extends ActionSpec>(
     encoded: string
 ) =>
     Effect.gen(
-        /** Guard waits can outlive grants, so admission-time identity is not a lasting capability. */ function* () {
-            // Reject any identity/routing change instead of following it into another tenant's storage.
+        /**
+         * Guard waits can outlive grants, so admission-time identity is not a lasting capability.
+         *
+         * Reject any identity/routing change instead of following it into another tenant's storage.
+         */ function* () {
             const caller = yield* context.identity.resolve(presented);
             if (identityChanged(caller, presented, context.tenant.id))
                 return yield* new LocationFailure({ reason: 'unavailable' });
@@ -202,19 +208,28 @@ const runLocation = <S extends ActionSpec, A, E>(
     work: Effect.Effect<A, E, Caller | CurrentTenant>
 ) =>
     Effect.gen(
-        /** Bind canonical current authority to the captured tenant instead of accepting a caller-selected database route. */ function* () {
+        /**
+         * Bind canonical current authority to the captured tenant instead of accepting a caller-selected database
+         * route.
+         *
+         * Authorizer targets are disposable decoded copies, never the input later persisted by a handler.
+         */ function* () {
             const ambient = yield* Effect.serviceOption(Caller);
             if (Option.isNone(ambient)) return yield* new LocationFailure({ reason: 'unavailable' });
             const presented = ambient.value;
-            // Authorizer targets are disposable decoded copies, never the input later persisted by a handler.
             const encoded = yield* Schema.encode(Schema.parseJson(request.spec.input))(request.input);
             const authorize = refreshLocationAuthority(context, request.spec, presented, encoded);
             const caller = yield* authorize;
             return yield* context.api
                 .transaction(
                     Effect.gen(
-                        /** Lock before all graph reads/writes, including first initialization, using the provider's SQL transaction. */ function* () {
-                            // Guard revision CAS both serializes initialized graphs and fences simultaneous initial creation.
+                        /**
+                         * Lock before all graph reads/writes, including first initialization, using the provider's SQL
+                         * transaction.
+                         *
+                         * Guard revision CAS both serializes initialized graphs and fences simultaneous initial
+                         * creation.
+                         */ function* () {
                             if (request.write === true) yield* lockLocationGraph(context);
                             yield* authorize;
                             return yield* work;
@@ -244,8 +259,11 @@ const runLocation = <S extends ActionSpec, A, E>(
  */
 const createLocation = (context: LocationContext, input: Input<typeof locationCreate>) =>
     Effect.gen(
-        /** Existing identities conflict even if the submitted metadata happens to match. */ function* () {
-            // No upsert or name deduplication: only the original action key may replay a creation.
+        /**
+         * Existing identities conflict even if the submitted metadata happens to match.
+         *
+         * No upsert or name deduplication: only the original action key may replay a creation.
+         */ function* () {
             if (yield* context.api.get(context.locations, input.id))
                 return yield* new LocationFailure({ reason: 'conflict' });
             yield* parentChain(context, input.id, input.parent ?? null);
@@ -268,8 +286,11 @@ const createLocation = (context: LocationContext, input: Input<typeof locationCr
  */
 const updateLocation = (context: LocationContext, input: Input<typeof locationUpdate>) =>
     Effect.gen(
-        /** Complete ancestry checks and mutation share the guard transaction, including rename-only updates. */ function* () {
-            // Revalidate retained ancestry as well as explicit reparenting; corruption cannot be legitimized by a rename.
+        /**
+         * Complete ancestry checks and mutation share the guard transaction, including rename-only updates.
+         *
+         * Revalidate retained ancestry as well as explicit reparenting; corruption cannot be legitimized by a rename.
+         */ function* () {
             const current = yield* load(context, input.id);
             if (current.revision !== input.expectedRevision) return yield* new LocationFailure({ reason: 'conflict' });
             const parent = input.parent === undefined ? current.parent : input.parent;
@@ -292,8 +313,11 @@ const updateLocation = (context: LocationContext, input: Input<typeof locationUp
  */
 const listLocations = (context: LocationContext, input: Input<typeof locationList>) =>
     Effect.gen(
-        /** Keep cursor ordering independent of insertion order and apply parent filtering before the page bound. */ function* () {
-            // Omitted parent means all rows; truthiness would incorrectly conflate null roots with no filter.
+        /**
+         * Keep cursor ordering independent of insertion order and apply parent filtering before the page bound.
+         *
+         * Omitted parent means all rows; truthiness would incorrectly conflate null roots with no filter.
+         */ function* () {
             const limit = input.limit ?? 50;
             const rows = yield* context.api.query(context.locations, {
                 limit,
@@ -315,8 +339,12 @@ const listLocations = (context: LocationContext, input: Input<typeof locationLis
  * No import registers actions, enables the flag or grants permission; no stock authority is inferred.
  */
 export const inventoryLocationModule = Effect.gen(
-    /** Capture routing/infrastructure only; identity, permissions and flag are refreshed for each invocation and guard wait. */ function* () {
-        // Holding a registration-time caller would incorrectly preserve authority after session/membership revocation.
+    /**
+     * Capture routing/infrastructure only; identity, permissions and flag are refreshed for each invocation and guard
+     * wait.
+     *
+     * Holding a registration-time caller would incorrectly preserve authority after session/membership revocation.
+     */ function* () {
         const api = yield* Resources;
         const tenant = yield* CurrentTenant;
         const identity = yield* IdentityResolver;

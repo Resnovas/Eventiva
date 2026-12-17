@@ -131,9 +131,17 @@ const registerApprovalLifecycle = (): void => {
         'enforces lifecycle and live policy against real profile target authority and SQLite evidence',
         /** Exercise runtime policy branches without substituting a proof map or permissive target authorizer. */ () =>
             Effect.gen(
-                /** Keep canonical preparation and policy freshness visible through the public runtime operations. */
+                /**
+                 * Keep canonical preparation and policy freshness visible through the public runtime operations.
+                 *
+                 * Use the existing profile action grammar so target authorization itself is real, not an invented
+                 * provider contract.
+                 * Increasing current limits must deny unchanged input; matching its hash alone cannot authorize a
+                 * larger effect.
+                 * Consent ownership and the executing agent are different audit facts; neither may impersonate the
+                 * other.
+                 */
                 function* () {
-                    // Use the existing profile action grammar so target authorization itself is real, not an invented provider contract.
                     yield* TestClock.setTime(1_000_000);
                     const { human, routed, stores, identities, role, bound, stepUp, services } = yield* approvalFixture;
                     /** Provide the live routed services while preserving transaction-local SQL fiber state. */
@@ -152,7 +160,6 @@ const registerApprovalLifecycle = (): void => {
                     expect((yield* run(lookupApproval(first.id, action, input, 'first-key'))).limits).toEqual({
                         records: 1,
                     });
-                    // Increasing current limits must deny unchanged input; matching its hash alone cannot authorize a larger effect.
                     yield* Ref.set(bound, 2);
                     expect(
                         yield* run(Effect.either(lookupApproval(first.id, action, input, 'first-key')))
@@ -175,7 +182,6 @@ const registerApprovalLifecycle = (): void => {
                         _tag: 'Left',
                         left: { reason: 'conflict' },
                     });
-                    // Consent ownership and the executing agent are different audit facts; neither may impersonate the other.
                     const agent = Schema.decodeUnknownSync(CallerIdentity)({
                         ...human,
                         subject: '019b0000-0000-7000-8000-000000000005',
@@ -236,9 +242,12 @@ describe(
     /** Check public policy and calendar behavior independently of SQL persistence. */ () => {
         it(
             'requires explicit session policy and enforces both lifetime boundaries',
-            /** Five minutes is a minimum window, not an invented session cap. */ () => {
+            /**
+             * Five minutes is a minimum window, not an invented session cap.
+             *
+             * Asymmetric session/lifetime values distinguish real policy validation from a fixed one-hour assumption.
+             */ () => {
                 const decode = Schema.decodeUnknownEither(ApprovalSettings);
-                // Asymmetric session/lifetime values distinguish real policy validation from a fixed one-hour assumption.
                 expect(decode({ sessionLifetimeMs: 7_200_000, lifetimeMs: 300_000 })).toMatchObject({
                     _tag: 'Right',
                     right: { retention: 'six-months' },
@@ -259,8 +268,12 @@ describe(
 
         it(
             'retains six calendar months with clamped leap-day boundaries',
-            /** Expected dates are calendar facts, not derived from the implementation. */ () => {
-                // Month-end and leap-day inputs distinguish calendar retention from a superficially similar fixed-day duration.
+            /**
+             * Expected dates are calendar facts, not derived from the implementation.
+             *
+             * Month-end and leap-day inputs distinguish calendar retention from a superficially similar fixed-day
+             * duration.
+             */ () => {
                 expect(approvalRetentionEnd(Date.parse('2027-08-31T12:34:56Z'), 'six-months')).toBe(
                     Date.parse('2028-02-29T12:34:56Z')
                 );
@@ -278,7 +291,11 @@ describe(
 
         it(
             'requires a nonblank bounded write identity as well as canonical input digest',
-            /** Opaque proof references do not make the key optional. */ () => {
+            /**
+             * Opaque proof references do not make the key optional.
+             *
+             * Invalid wire types must fail rather than be coerced into new approval identities.
+             */ () => {
                 const binding = {
                     tenant: '019b0000-0000-7000-8000-000000000001',
                     principal: '019b0000-0000-7000-8000-000000000002',
@@ -288,7 +305,6 @@ describe(
                     writeKey: 'job-17',
                 };
                 const decode = Schema.decodeUnknownEither(ApprovalBinding);
-                // Invalid wire types must fail rather than be coerced into new approval identities.
                 expect(decode(binding)._tag).toBe('Right');
                 expect(decode({ ...binding, writeKey: ' ' })._tag).toBe('Left');
                 expect(decode({ ...binding, writeKey: 'x'.repeat(513) })._tag).toBe('Left');

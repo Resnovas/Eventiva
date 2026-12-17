@@ -23,11 +23,11 @@ import { ESLint } from 'eslint';
 import tseslint from 'typescript-eslint';
 import { escalateWarnings } from '../../../eslint.config.mjs';
 
-// The boundary rules in eslint.config.mjs, checked against fixtures that break
-// them on purpose. Each fixture project carries the tags of the role it plays.
-// A deleted or weakened rule turns its case red.
-
 const root = join(dirname(fileURLToPath(import.meta.url)), '../../..');
+/**
+ * Fixtures that break the boundary rules in eslint.config.mjs on purpose. Each fixture project carries the tags of the
+ * role it plays, so a deleted or weakened rule turns its case red.
+ */
 const fixtures = 'tests/boundaries/fixtures';
 const eslint = new ESLint({ cwd: root, ignore: false });
 const untypedEslint = new ESLint({ cwd: root, ignore: false, overrideConfig: tseslint.configs.disableTypeChecked });
@@ -52,11 +52,12 @@ const isArchitectureDiagnostic = (message: { readonly ruleId: string | null }) =
 /**
  * Lint a deliberately violating tagged fixture and expose rule ids without depending on diagnostic wording.
  *
+ * Exercise real on-disk project tags rather than a duplicate rule configuration in the test.
+ *
  * @param file - The fixture path under `tests/boundaries/fixtures`.
  * @returns The rule id of every diagnostic, in order.
  */
 const rulesIn = async (file: string) => {
-    // Exercise real on-disk project tags rather than a duplicate rule configuration in the test.
     const [result] = await eslint.lintFiles([join(root, fixtures, file)]);
     return (result?.messages ?? []).filter(isArchitectureDiagnostic).map(
         /**
@@ -72,12 +73,13 @@ const rulesIn = async (file: string) => {
 /**
  * Lint synthetic source as a real project path so Nx uses the repository's actual dependency graph.
  *
+ * The supplied workspace path determines Nx ownership even though the violating import stays in memory.
+ *
  * @param file - The workspace path the source is linted as.
  * @param code - The source text.
  * @returns Each non-JSDoc diagnostic's rule id and message.
  */
 const rulesInText = async (file: string, code: string) => {
-    // The supplied workspace path determines Nx ownership even though the violating import stays in memory.
     const [result] = await untypedEslint.lintText(code, { filePath: join(root, file) });
     return (result?.messages ?? []).filter(isArchitectureDiagnostic).map(
         /**
@@ -93,7 +95,9 @@ const rulesInText = async (file: string, code: string) => {
 describe(
     'module boundaries',
     { timeout: 60_000 },
-    /** Exercise permitted edges as controls alongside forbidden imports so rules cannot simply reject everything. */ () => {
+    /**
+     * Exercise permitted edges as controls alongside forbidden imports so rules cannot simply reject everything.
+     */ () => {
         it(
             'F1 lets frontend code import portable contracts and schema',
             /** Positive control for frontend consumption of portable modules. */ async () => {
@@ -108,10 +112,13 @@ describe(
             }
         );
 
-        // Nx never sees Node built-ins as external packages, so the core rules carry this case.
         it(
             'F3 stops portable code using Node built-ins and globals',
-            /** Verify both import and global restrictions where Nx does not classify built-ins as packages. */ async () => {
+            /**
+             * Verify both import and global restrictions where Nx does not classify built-ins as packages.
+             *
+             * Nx never sees Node built-ins as external packages, so the core rules carry the F3 case.
+             */ async () => {
                 expect((await rulesIn('shared-library/src/node.ts')).sort()).toEqual([
                     'no-restricted-globals',
                     'no-restricted-imports',
@@ -158,12 +165,18 @@ describe(
 describe(
     'module boundaries: package graph and runtime imports',
     { timeout: 60_000 },
-    /** Check graph direction, runtime built-ins and vendor telemetry against the real project graph. */ () => {
-        // Real packages, so the check follows the actual graph: runtime -> schema -> contracts.
+    /**
+     * Check graph direction, runtime built-ins and vendor telemetry against the real project graph.
+     *
+     * Real packages, so the check follows the actual graph: runtime -> schema -> contracts.
+     */ () => {
         it(
             'F7 refuses any import that points back down the package graph',
-            /** Prove direct, transitive and type-only reverse edges produce explicit cycle diagnostics. */ async () => {
-                // Real tagged paths make these checks sensitive to the active graph rather than fixture-only rules.
+            /**
+             * Prove direct, transitive and type-only reverse edges produce explicit cycle diagnostics.
+             *
+             * Real tagged paths make these checks sensitive to the active graph rather than fixture-only rules.
+             */ async () => {
                 for (const [file, code] of [
                     [
                         'packages/schema/src/cycle.ts',
@@ -192,8 +205,11 @@ describe(
 
         it(
             'F11 keeps Node built-ins, drivers and platform layers out of the action runtime',
-            /** Require portable runtime restrictions for both built-ins and Node platform integration. */ async () => {
-                // Assert rule identities independently of reporting order so both enforcement layers remain necessary.
+            /**
+             * Require portable runtime restrictions for both built-ins and Node platform integration.
+             *
+             * Assert rule identities independently of reporting order so both enforcement layers remain necessary.
+             */ async () => {
                 const messages = await rulesInText(
                     'packages/runtime/src/platform.ts',
                     "import { readFileSync } from 'node:fs';\nimport { NodeRuntime } from '@effect/platform-node';\nexport const x = [readFileSync, NodeRuntime];\n"
@@ -333,8 +349,11 @@ describe(
 
         it(
             'F10 refuses hard-coded strings in client JSX',
-            /** Keep visible client copy on the localization path. */ async () => {
-                // A client path activates the same JSX policy as production source.
+            /**
+             * Keep visible client copy on the localization path.
+             *
+             * A client path activates the same JSX policy as production source.
+             */ async () => {
                 const [result] = await untypedEslint.lintText(
                     "import { Text } from 'react-native';\n\nexport const Bad = () => <Text>Hello</Text>;\n",
                     { filePath: join(root, 'apps/client/src/Bad.tsx') }
@@ -355,8 +374,11 @@ describe(
 
         it(
             'F8 refuses export * barrels in package sources',
-            /** Keep package APIs explicit rather than allowing wildcard export growth. */ async () => {
-                // Package source paths activate the wildcard-export restriction.
+            /**
+             * Keep package APIs explicit rather than allowing wildcard export growth.
+             *
+             * Package source paths activate the wildcard-export restriction.
+             */ async () => {
                 const [result] = await untypedEslint.lintText("export * from './action.ts';\n", {
                     filePath: join(root, 'packages/contracts/src/barrel.ts'),
                 });
@@ -411,8 +433,11 @@ describe(
     /** Route lifecycle work and timers to their owners while keeping real delays. */ () => {
         it(
             'routes React lifecycle work to bootstrap or event owners in every active scope',
-            /** Exercise import policy through ESLint, including aliases and alternate loading forms. */ async () => {
-                // An unrelated architecture diagnostic must not substitute for the corrective lifecycle restriction.
+            /**
+             * Exercise import policy through ESLint, including aliases and alternate loading forms.
+             *
+             * An unrelated architecture diagnostic must not substitute for the corrective lifecycle restriction.
+             */ async () => {
                 const correction =
                     'Initialize app-owned services in bootstrap before rendering product content. Derive render state or update its owner from events; use named React imports, never useEffect.';
                 for (const file of [
@@ -471,8 +496,11 @@ describe(
 
         it(
             'rejects zero-delay UI timers with a correction while preserving real delays and local methods',
-            /** Exercise actual frontend policies, lexical shadows and existing package restrictions together. */ async () => {
-                // Each input isolates the timer rule; an unrelated parse or empty-body error is not proof.
+            /**
+             * Exercise actual frontend policies, lexical shadows and existing package restrictions together.
+             *
+             * Each input isolates the timer rule; an unrelated parse or empty-body error is not proof.
+             */ async () => {
                 for (const file of ['apps/client/src/timer-probe.ts', 'packages/ui-modules/src/timer-probe.ts']) {
                     for (const call of [
                         'setTimeout(done, 0)',
@@ -1040,6 +1068,8 @@ const maxWalkDepth = 32;
  * Enumerate source and manifests while excluding generated bundles, compiler output and installed dependencies. The
  * walk keeps an explicit stack and refuses a tree deeper than `maxWalkDepth`, so its work is bounded (Power of Ten R1).
  *
+ * Outputs can contain manifests and imports that are not owned package source.
+ *
  * @param dir - The directory to walk.
  * @returns Every owned file path below it.
  */
@@ -1049,7 +1079,6 @@ const filesUnder = (dir: string): ReadonlyArray<string> => {
     for (let next = pending.pop(); next !== undefined; next = pending.pop()) {
         if (next.depth > maxWalkDepth) throw new Error(`${next.path} is deeper than ${maxWalkDepth} directories`);
         for (const entry of readdirSync(next.path, { withFileTypes: true })) {
-            // Outputs can contain manifests and imports that are not owned package source.
             if (['node_modules', 'dist', 'test-output', '.expo', 'out-tsc'].includes(entry.name)) continue;
             const path = join(next.path, entry.name);
             if (entry.isDirectory()) pending.push({ path, depth: next.depth + 1 });
@@ -1061,8 +1090,11 @@ const filesUnder = (dir: string): ReadonlyArray<string> => {
 
 describe(
     'package hygiene',
-    /** Verify portable package exports and historical-source isolation without importing the archive. */ () => {
-        // Per-manifest checks are vacuous if discovery misses a package, so pin the discovered package set too.
+    /**
+     * Verify portable package exports and historical-source isolation without importing the archive.
+     *
+     * Per-manifest checks are vacuous if discovery misses a package, so pin the discovered package set too.
+     */ () => {
         const manifests = filesUnder(join(root, 'packages')).filter(
             /**
              * Select owned package manifests, not arbitrary source JSON.
@@ -1122,6 +1154,8 @@ describe(
             /**
              * Require ESM explicit source subpaths and peer-only Effect ownership for every discovered package.
              *
+             * One shared copy of effect: a peer wherever the sources use it, never a direct dependency.
+             *
              * @param _name - The case name; unused.
              * @param file - The manifest path.
              */
@@ -1135,7 +1169,6 @@ describe(
                     if (subpath === './package.json') continue;
                     expect(target).toMatchObject({ '@eventiva/source': expect.stringMatching(/^\.\/src\/.+\.tsx?$/) });
                 }
-                // One shared copy of effect: a peer wherever the sources use it, never a direct dependency.
                 const usesEffect = filesUnder(join(dirname(file), 'src')).some(
                     /**
                      * Infer whether this package needs the shared Effect peer from its authored imports.
@@ -1152,8 +1185,11 @@ describe(
 
         it(
             'uses exactly the lowercase top-level archive path on case-sensitive and case-insensitive filesystems',
-            /** Check stored directory spelling rather than filesystem-dependent lookup behavior. */ () => {
-                // Directory entries expose the stored spelling even when path lookup ignores case.
+            /**
+             * Check stored directory spelling rather than filesystem-dependent lookup behavior.
+             *
+             * Directory entries expose the stored spelling even when path lookup ignores case.
+             */ () => {
                 expect(
                     readdirSync(root).filter(
                         /**
@@ -1170,8 +1206,11 @@ describe(
 
         it(
             'keeps the historical snapshots out of every production import',
-            /** Reject archive references throughout active application and package source. */ () => {
-                // Archived source may legitimately retain historical imports; only active roots define this boundary.
+            /**
+             * Reject archive references throughout active application and package source.
+             *
+             * Archived source may legitimately retain historical imports; only active roots define this boundary.
+             */ () => {
                 const sources = ['apps', 'packages'].flatMap(
                     /**
                      * Enumerate active source roots only; historical fixtures are not production.

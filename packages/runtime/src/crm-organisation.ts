@@ -90,8 +90,11 @@ const runCrm = <A>(
     operation: Effect.Effect<A, ResourceFailure | OrganisationFailure, ResourceScope>
 ) =>
     Effect.gen(
-        /** Refuse direct handler execution without canonical host context, then sanitize storage failures. */ function* () {
-            // Ambient tenant replacement must not select another route's captured resource provider.
+        /**
+         * Refuse direct handler execution without canonical host context, then sanitize storage failures.
+         *
+         * Ambient tenant replacement must not select another route's captured resource provider.
+         */ function* () {
             const caller = yield* Effect.serviceOption(Caller);
             if (Option.isNone(caller) || caller.value.tenant !== ctx.tenant.id)
                 return yield* new OrganisationFailure({ reason: 'denied' });
@@ -112,8 +115,11 @@ const runCrm = <A>(
  */
 const loadOrganisation = (ctx: CrmContext, id: string) =>
     Effect.gen(
-        /** Validate persistence projections before they can become action output or input to another mutation. */ function* () {
-            // Returning either half alone could publish a torn Party identity after corrupt persistence.
+        /**
+         * Validate persistence projections before they can become action output or input to another mutation.
+         *
+         * Returning either half alone could publish a torn Party identity after corrupt persistence.
+         */ function* () {
             const p = yield* ctx.api.get(ctx.party, id);
             const o = yield* ctx.api.get(ctx.organisation, id);
             if (!p && !o) return yield* new OrganisationFailure({ reason: 'not-found' });
@@ -172,8 +178,12 @@ const activeParent = (ctx: CrmContext, organisationId: string) =>
  */
 const loadContact = (ctx: CrmContext, id: string, organisationId: string) =>
     Effect.gen(
-        /** Compare the stored parent, never trusting a submitted organisation to authorize a foreign contact. */ function* () {
-            // Foreign-parent and removed identities use the absent-row refusal rather than exposing another organisation's values.
+        /**
+         * Compare the stored parent, never trusting a submitted organisation to authorize a foreign contact.
+         *
+         * Foreign-parent and removed identities use the absent-row refusal rather than exposing another organisation's
+         * values.
+         */ function* () {
             const row = yield* ctx.api.get(ctx.contactPoint, id);
             if (!row) return yield* new OrganisationFailure({ reason: 'not-found' });
             const contact = yield* contactOutput(row);
@@ -193,8 +203,12 @@ const loadContact = (ctx: CrmContext, id: string, organisationId: string) =>
  */
 const lockContacts = (ctx: CrmContext, organisationId: string, kind: ContactPoint['kind']) =>
     Effect.gen(
-        /** Use separate declarations, not derived UUID hashes, to keep groups independent without touching parent revisions. */ function* () {
-            // The revision-checked write is the serialization point even when two first-use calls observe no guard row.
+        /**
+         * Use separate declarations, not derived UUID hashes, to keep groups independent without touching parent
+         * revisions.
+         *
+         * The revision-checked write is the serialization point even when two first-use calls observe no guard row.
+         */ function* () {
             const guard = kind === 'email' ? ctx.emailPrimary : ctx.phonePrimary;
             const previous = yield* ctx.api.get(guard, organisationId);
             yield* previous
@@ -219,8 +233,11 @@ const listContactPoints = (
     maximum = Number.POSITIVE_INFINITY
 ) =>
     Effect.gen(
-        /** Apply live/tombstone filtering before the public limit, advancing through even fully filtered storage pages. */ function* () {
-            // A fully filtered page is not end-of-data; only exhaustion of the resource cursor terminates the scan.
+        /**
+         * Apply live/tombstone filtering before the public limit, advancing through even fully filtered storage pages.
+         *
+         * A fully filtered page is not end-of-data; only exhaustion of the resource cursor terminates the scan.
+         */ function* () {
             const items: Array<ContactPoint> = [];
             let cursor = after;
             while (items.length < maximum) {
@@ -272,8 +289,11 @@ const refreshContactAuthority = <S extends ActionSpec>(
     encoded: string
 ) =>
     Effect.gen(
-        /** A lock wait can outlive permission/session/flag authority; admission alone is insufficient. */ function* () {
-            // Refreshed identity may revoke the original authority but cannot reroute the captured provider or delegation.
+        /**
+         * A lock wait can outlive permission/session/flag authority; admission alone is insufficient.
+         *
+         * Refreshed identity may revoke the original authority but cannot reroute the captured provider or delegation.
+         */ function* () {
             const live = yield* ctx.identity.resolve(presented);
             if (!sameAuthority(live, presented, ctx.tenant.id) || !(yield* ctx.flags.evaluate(crmFlag)).value)
                 return yield* new OrganisationFailure({ reason: 'denied' });
@@ -308,8 +328,11 @@ const contactRun = <S extends ActionSpec, A>(
     runCrm(
         ctx,
         Effect.gen(
-            /** Detach target input before policy observers receive it, preserving exact canonical mutation intent. */ function* () {
-                // Canonical bytes prevent a policy observer from retaining and mutating the handler's live target.
+            /**
+             * Detach target input before policy observers receive it, preserving exact canonical mutation intent.
+             *
+             * Canonical bytes prevent a policy observer from retaining and mutating the handler's live target.
+             */ function* () {
                 const presented = yield* Caller;
                 const encoded = yield* Schema.encode(Schema.parseJson(spec.input))(input).pipe(
                     Effect.mapError(
@@ -405,8 +428,11 @@ const changeOrganisation = (
         ctx,
         ctx.api.transaction(
             Effect.gen(
-                /** Compare state before paired writes; a second-half conflict rolls the first half and its history back. */ function* () {
-                    // Validate the shared revision and state transition before creating either tentative history entry.
+                /**
+                 * Compare state before paired writes; a second-half conflict rolls the first half and its history back.
+                 *
+                 * Validate the shared revision and state transition before creating either tentative history entry.
+                 */ function* () {
                     const current = yield* loadOrganisation(ctx, input.id);
                     if (
                         current.revision !== input.expectedRevision ||
@@ -440,8 +466,11 @@ const createOrganisation = (ctx: CrmContext, input: Input<typeof organisationCre
         ctx,
         ctx.api.transaction(
             Effect.gen(
-                /** Persist creator and owner from this invocation's resolved identity, never submitted fields. */ function* () {
-                    // Delegation belongs to the live host identity, not to the session that composed this module.
+                /**
+                 * Persist creator and owner from this invocation's resolved identity, never submitted fields.
+                 *
+                 * Delegation belongs to the live host identity, not to the session that composed this module.
+                 */ function* () {
                     const caller = yield* Caller;
                     yield* ctx.api.create(ctx.party, input.id, {
                         kind: 'organisation',
@@ -473,8 +502,11 @@ const getOrganisation = (ctx: CrmContext, input: Input<typeof organisationGet>) 
         ctx,
         ctx.api.transaction(
             Effect.gen(
-                /** Archived existence is disclosed only through the explicit already-authorized option. */ function* () {
-                    // Use the same refusal as an absent row so ordinary reads do not reveal archived existence.
+                /**
+                 * Archived existence is disclosed only through the explicit already-authorized option.
+                 *
+                 * Use the same refusal as an absent row so ordinary reads do not reveal archived existence.
+                 */ function* () {
                     const record = yield* loadOrganisation(ctx, input.id);
                     if (record.archived && !input.includeArchived)
                         return yield* new OrganisationFailure({ reason: 'not-found' });
@@ -496,8 +528,11 @@ const listOrganisations = (ctx: CrmContext, input: Input<typeof organisationList
         ctx,
         ctx.api.transaction(
             Effect.gen(
-                /** Filter archive state in the resource query before limiting, avoiding empty/missing page boundaries. */ function* () {
-                    // Filtering after the limit would lose page slots around archived IDs and truncate active results.
+                /**
+                 * Filter archive state in the resource query before limiting, avoiding empty/missing page boundaries.
+                 *
+                 * Filtering after the limit would lose page slots around archived IDs and truncate active results.
+                 */ function* () {
                     const rows = yield* ctx.api.query(ctx.party, {
                         limit: input.limit ?? 50,
                         ...(input.after === undefined ? {} : { after: input.after }),
@@ -530,8 +565,11 @@ const addContact = (
     refresh: Effect.Effect<void, OrganisationFailure>
 ) =>
     Effect.gen(
-        /** Keep parent validation and contact persistence in one provider transaction without rewriting the parent. */ function* () {
-            // All mutations use guard-first ordering so add/remove and primary selection share one concurrency boundary.
+        /**
+         * Keep parent validation and contact persistence in one provider transaction without rewriting the parent.
+         *
+         * All mutations use guard-first ordering so add/remove and primary selection share one concurrency boundary.
+         */ function* () {
             yield* lockContacts(ctx, input.organisationId, input.kind);
             yield* refresh;
             yield* activeParent(ctx, input.organisationId);
@@ -557,8 +595,11 @@ const addContact = (
  */
 const getContact = (ctx: CrmContext, input: Input<typeof contactPointGet>) =>
     Effect.gen(
-        /** Require the parent route before looking up a possibly foreign contact identity. */ function* () {
-            // A contact ID alone never authorizes bypassing current organisation visibility or archive state.
+        /**
+         * Require the parent route before looking up a possibly foreign contact identity.
+         *
+         * A contact ID alone never authorizes bypassing current organisation visibility or archive state.
+         */ function* () {
             yield* activeParent(ctx, input.organisationId);
             return yield* loadContact(ctx, input.id, input.organisationId);
         }
@@ -573,8 +614,11 @@ const getContact = (ctx: CrmContext, input: Input<typeof contactPointGet>) =>
  */
 const listContacts = (ctx: CrmContext, input: Input<typeof contactPointList>) =>
     Effect.gen(
-        /** Fresh parent authority is required even for empty pages, preventing a contact-existence oracle. */ function* () {
-            // Check the parent before scanning, including after an exclusive cursor beyond the last contact.
+        /**
+         * Fresh parent authority is required even for empty pages, preventing a contact-existence oracle.
+         *
+         * Check the parent before scanning, including after an exclusive cursor beyond the last contact.
+         */ function* () {
             yield* activeParent(ctx, input.organisationId);
             const items = yield* listContactPoints(ctx, input.organisationId, input.after, input.limit ?? 50);
             const last = items.at(-1);
@@ -713,8 +757,11 @@ const contactReadBindings = (ctx: CrmContext) => [
  * Caller is read at execution, not captured at registration. No import registers or activates the capability.
  */
 export const crmOrganisationModule = Effect.gen(
-    /** Capture tenant persistence and live security services, never a registration-time Caller snapshot. */ function* () {
-        // Capturing Caller here would pin the registration user's authority across later invocations and revocations.
+    /**
+     * Capture tenant persistence and live security services, never a registration-time Caller snapshot.
+     *
+     * Capturing Caller here would pin the registration user's authority across later invocations and revocations.
+     */ function* () {
         const api = yield* Resources;
         const tenant = yield* CurrentTenant;
         const identity = yield* IdentityResolver;

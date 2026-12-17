@@ -103,12 +103,14 @@ const snapshot = (n = 10, revision = 1): InvoiceRevision => ({
 /**
  * Construct a valid canonical document at an independently measured UTF-8 byte boundary, including multibyte and escaped text.
  *
+ * Null characters expand to six JSON bytes, while the visible non-ASCII prefix prevents a UTF-16 length check passing
+ * accidentally.
+ *
  * @param bytes - Exact UTF-8 size the encoded canonical document must have.
  * @param n - Ordinal of the invoice identifier.
  * @returns An invoice revision whose canonical encoding is exactly the requested number of bytes.
  */
 const sizedSnapshot = (bytes: number, n: number): InvoiceRevision => {
-    // Null characters expand to six JSON bytes, while the visible non-ASCII prefix prevents a UTF-16 length check passing accidentally.
     const lines = Array.from(
         { length: 1000 },
         /**
@@ -162,8 +164,11 @@ const pg = (url: string) =>
  */
 const database = (dialect: Dialect) =>
     Effect.gen(
-        /** Cleanup outlives every nested client; no production database or caller-supplied arbitrary path is accepted. */ function* () {
-            // The PostgreSQL test role is a non-superuser with CREATEDB for isolated local fixtures only.
+        /**
+         * Cleanup outlives every nested client; no production database or caller-supplied arbitrary path is accepted.
+         *
+         * The PostgreSQL test role is a non-superuser with CREATEDB for isolated local fixtures only.
+         */ function* () {
             if (dialect === 'postgres') {
                 const url = new URL(
                     process.env['STORAGE_TEST_POSTGRES_URL'] ?? 'postgres://postgres@127.0.0.1:5432/eventiva_test'
@@ -254,8 +259,11 @@ const faultyWrite = (provider: Provider, drafts: Drafts, controls: WriteControls
      */
     const write: Provider['driver']['write'] = (resource, key, revision, value) =>
         Effect.gen(
-            /** Preserve the real transaction owner while injecting bounded, externally controlled failures. */ function* () {
-                // Control state intentionally lives outside SQL rollback so revocation remains visible.
+            /**
+             * Preserve the real transaction owner while injecting bounded, externally controlled failures.
+             *
+             * Control state intentionally lives outside SQL rollback so revocation remains visible.
+             */ function* () {
                 if (resource.id === drafts.id) yield* yield* Ref.get(beforeWrite);
                 const result = yield* provider.driver.write(resource, key, revision, value);
                 if (resource.id === drafts.id) {
@@ -295,8 +303,11 @@ const fixtureAuthorize = (policy: Policy, resourceAllowed: Ref.Ref<'all' | 'no-p
      */
     const authorize: ResourceAuthorize = (c, resource, operation) =>
         Effect.gen(
-            /** CRM reference denial must not become fabricated absence or permissive invoice access. */ function* () {
-                // The same fixture policy applies to history and transactions, not just current rows.
+            /**
+             * CRM reference denial must not become fabricated absence or permissive invoice access.
+             *
+             * The same fixture policy applies to history and transactions, not just current rows.
+             */ function* () {
                 const access = yield* Ref.get(resourceAllowed);
                 if (access === 'none' || (access === 'no-party' && resource.startsWith('crm.')))
                     return yield* new ResourceFailure({ reason: 'denied', detail: canary });
@@ -439,8 +450,11 @@ const fixturePlatform = (
              */
             check: (c, spec, target) =>
                 Effect.gen(
-                    /** Mutate nested observer references to detect shallow cloning. */ function* () {
-                        // Grant first; corruption then tries to redirect the accepted handler without authority to do so.
+                    /**
+                     * Mutate nested observer references to detect shallow cloning.
+                     *
+                     * Grant first; corruption then tries to redirect the accepted handler without authority to do so.
+                     */ function* () {
                         yield* policy.canInvoke(c, spec);
                         if (yield* Ref.get(mutate)) {
                             if (
@@ -472,8 +486,11 @@ const fixturePlatform = (
  */
 const fixture = <E>(dialect: Dialect, connection: Layer.Layer<SqlClient.SqlClient, E>, who = caller, seed = true) =>
     Effect.gen(
-        /** Every fixture override is test-local; no provider, money or production service is installed. */ function* () {
-            // Reconstruct the complete service tree on every reopen instead of retaining domain caches.
+        /**
+         * Every fixture override is test-local; no provider, money or production service is installed.
+         *
+         * Reconstruct the complete service tree on every reopen instead of retaining domain caches.
+         */ function* () {
             const sql = Context.get(yield* Layer.build(connection), SqlClient.SqlClient);
             yield* migrate(
                 dialect,
@@ -594,8 +611,11 @@ const fixture = <E>(dialect: Dialect, connection: Layer.Layer<SqlClient.SqlClien
                 scoped(host.invoke(`accounting.invoice.${operation}`, input, { idempotencyKey: key }), who);
             /** Create synthetic paired organisations through their public actions, never feature-local fabrication. */
             const parents = Effect.gen(
-                /** Distinct asymmetric parties prove supplier/customer references are not swapped or defaulted. */ function* () {
-                    // No real source data, seller rights, legal snapshot or connected merchant is asserted.
+                /**
+                 * Distinct asymmetric parties prove supplier/customer references are not swapped or defaulted.
+                 *
+                 * No real source data, seller rights, legal snapshot or connected merchant is asserted.
+                 */ function* () {
                     for (const n of [1, 2, 3])
                         yield* scoped(
                             host.invoke(
@@ -636,8 +656,12 @@ const fixture = <E>(dialect: Dialect, connection: Layer.Layer<SqlClient.SqlClien
  */
 const enforcesSnapshotLimits = (dialect: Dialect) =>
     Effect.gen(
-        /** A rejected replacement leaves its original financial content, revision and history intact. */ function* () {
-            // UTF-16 counts would accept the over-limit multibyte/escaped document; Buffer measures actual wire bytes independently.
+        /**
+         * A rejected replacement leaves its original financial content, revision and history intact.
+         *
+         * UTF-16 counts would accept the over-limit multibyte/escaped document; Buffer measures actual wire bytes
+         * independently.
+         */ function* () {
             const f = yield* fixture(dialect, yield* database(dialect));
             yield* f.parents;
             const exact = sizedSnapshot(1048576, 10);
@@ -693,8 +717,12 @@ const enforcesSnapshotLimits = (dialect: Dialect) =>
  */
 const excludesPrivateCanaries = (dialect: Dialect) =>
     Effect.gen(
-        /** Keep amounts/party contents confined to authorized output and persisted snapshots. */ function* () {
-            // The external observer receives only minimized records; input and storage errors deliberately contain canaries.
+        /**
+         * Keep amounts/party contents confined to authorized output and persisted snapshots.
+         *
+         * The external observer receives only minimized records; input and storage errors deliberately contain
+         * canaries.
+         */ function* () {
             const f = yield* fixture(dialect, yield* database(dialect));
             yield* f.parents;
             const records = yield* Ref.make<ReadonlyArray<TelemetryRecord>>([]);
@@ -730,10 +758,11 @@ const excludesPrivateCanaries = (dialect: Dialect) =>
                 /**
                  * Retain diagnostics locally to check raw error and input leakage.
                  *
+                 * Structured causes matter: string-message-only checks can miss private parser diagnostics.
+                 *
                  * @param event - Log event emitted by the test logger.
                  */
                 (event) => {
-                    // Structured causes matter: string-message-only checks can miss private parser diagnostics.
                     logs.push(
                         inspect({
                             message: event.message,
@@ -744,8 +773,11 @@ const excludesPrivateCanaries = (dialect: Dialect) =>
                 }
             );
             yield* Effect.gen(
-                /** Include success, decode refusal and actual post-write failure in one observed scope. */ function* () {
-                    // A real success guarantees emitted action/resource spans even if failures exit early.
+                /**
+                 * Include success, decode refusal and actual post-write failure in one observed scope.
+                 *
+                 * A real success guarantees emitted action/resource spans even if failures exit early.
+                 */ function* () {
                     yield* f.invoke('draft', { snapshot: snapshot() });
                     for (const value of [
                         { ...snapshot(11), totalMinor: canary },
@@ -790,16 +822,22 @@ const excludesPrivateCanaries = (dialect: Dialect) =>
  */
 const persistsExactSnapshots = (dialect: Dialect) =>
     Effect.gen(
-        /** Independent expected strings detect financial rounding and silent snapshot replacement. */ function* () {
-            // The connection Layer is built in separate scopes, so process-local feature state cannot satisfy reads.
+        /**
+         * Independent expected strings detect financial rounding and silent snapshot replacement.
+         *
+         * The connection Layer is built in separate scopes, so process-local feature state cannot satisfy reads.
+         */ function* () {
             const db = yield* database(dialect);
             const key = randomUUID();
             let original: JsonValue = null;
             let storedReceipt: ReadonlyArray<{ readonly result: string }> = [];
             yield* Effect.scoped(
                 Effect.gen(
-                    /** Deliberately insert unsorted IDs and revise only one draft. */ function* () {
-                        // Paging cannot accidentally pass by using insertion order or mutable request arrays.
+                    /**
+                     * Deliberately insert unsorted IDs and revise only one draft.
+                     *
+                     * Paging cannot accidentally pass by using insertion order or mutable request arrays.
+                     */ function* () {
                         const f = yield* fixture(dialect, db);
                         yield* f.parents;
                         original = yield* f.invoke('draft', { snapshot: snapshot() }, key);
@@ -866,8 +904,11 @@ const persistsExactSnapshots = (dialect: Dialect) =>
             );
             yield* Effect.scoped(
                 Effect.gen(
-                    /** Recreate identity policy, host and Resource driver after every original client closes. */ function* () {
-                        // Replay returns the original revision even when current state has advanced.
+                    /**
+                     * Recreate identity policy, host and Resource driver after every original client closes.
+                     *
+                     * Replay returns the original revision even when current state has advanced.
+                     */ function* () {
                         const f = yield* fixture(dialect, db, caller, false);
                         expect(yield* f.invoke('get', { id: id(10) })).toMatchObject({
                             revision: 2,
@@ -894,8 +935,11 @@ const persistsExactSnapshots = (dialect: Dialect) =>
  */
 const rollsBackRacesAndFaults = (dialect: Dialect) =>
     Effect.gen(
-        /** No retry hides infrastructure errors, and only one same-revision replacement may win. */ function* () {
-            // Shared-owner concurrency is meaningful on both adapters; independent SQLite pools may busy-refuse.
+        /**
+         * No retry hides infrastructure errors, and only one same-revision replacement may win.
+         *
+         * Shared-owner concurrency is meaningful on both adapters; independent SQLite pools may busy-refuse.
+         */ function* () {
             const f = yield* fixture(dialect, yield* database(dialect));
             yield* f.parents;
             const before = (yield* f.sql`SELECT * FROM action_commit`).length;
@@ -953,8 +997,13 @@ const rollsBackRacesAndFaults = (dialect: Dialect) =>
  */
 const refusesBadReferences = (dialect: Dialect) =>
     Effect.gen(
-        /** Keep all failed snapshots absent, including valid canonical documents with invalid durable identities. */ function* () {
-            // A successful original establishes the exact prior value that failures must preserve.
+        /**
+         * Keep all failed snapshots absent, including valid canonical documents with invalid durable identities.
+         *
+         * A successful original establishes the exact prior value that failures must preserve.
+         * The storage contract binds each database to one tenant; use its separately routed database for the allowed
+         * control.
+         */ function* () {
             const db = yield* database(dialect);
             const f = yield* fixture(dialect, db);
             yield* f.parents;
@@ -1002,7 +1051,6 @@ const refusesBadReferences = (dialect: Dialect) =>
             expect((yield* Effect.either(scoped(f.host.invoke(invoiceGet.name, { id: id(10) }), other)))._tag).toBe(
                 'Left'
             );
-            // The storage contract binds each database to one tenant; use its separately routed database for the allowed control.
             const foreign = yield* fixture(dialect, yield* database(dialect), other);
             expect((yield* Effect.either(foreign.invoke('get', { id: id(10) })))._tag).toBe('Left');
             expect((yield* Effect.either(foreign.invoke('draft', { snapshot: snapshot() })))._tag).toBe('Left');
@@ -1020,8 +1068,12 @@ const refusesBadReferences = (dialect: Dialect) =>
  */
 const resistsRetainedMutation = (dialect: Dialect) =>
     Effect.gen(
-        /** Accepted financial content must match the detached original, never hostile observer edits. */ function* () {
-            // Real SQL identity resolves the canonical caller independently of the mutable policy observations.
+        /**
+         * Accepted financial content must match the detached original, never hostile observer edits.
+         *
+         * Real SQL identity resolves the canonical caller independently of the mutable policy observations.
+         * Mutate the retained request before actual persistence, not merely after success has returned.
+         */ function* () {
             const f = yield* fixture(dialect, yield* database(dialect));
             yield* f.parents;
             yield* Ref.set(f.mutate, true);
@@ -1034,7 +1086,6 @@ const resistsRetainedMutation = (dialect: Dialect) =>
             );
             const pending = yield* f.invoke('draft', request).pipe(Effect.fork);
             yield* Deferred.await(captured);
-            // Mutate the retained request before actual persistence, not merely after success has returned.
             Reflect.set(request.snapshot, 'lines', []);
             Reflect.set(request.snapshot, 'supplier', id(999));
             Reflect.set(request.snapshot, 'commissionMinor', '0');
@@ -1058,8 +1109,12 @@ const resistsRetainedMutation = (dialect: Dialect) =>
  */
 const enforcesLiveAdmission = (dialect: Dialect) =>
     Effect.gen(
-        /** Revoke each independent security dimension on an already-used host, without reconstructing its services. */ function* () {
-            // Restore between controls so each negative has its own allowed positive baseline.
+        /**
+         * Revoke each independent security dimension on an already-used host, without reconstructing its services.
+         *
+         * Restore between controls so each negative has its own allowed positive baseline.
+         * Party-only revocation proves replay repeats every Resource check the handler passed, not just its own.
+         */ function* () {
             const f = yield* fixture(dialect, yield* database(dialect));
             yield* f.parents;
             const key = randomUUID();
@@ -1087,7 +1142,6 @@ const enforcesLiveAdmission = (dialect: Dialect) =>
             yield* Ref.set(f.resourceAllowed, 'none');
             expect((yield* Effect.either(f.invoke('get', { id: id(10) })))._tag).toBe('Left');
             expect((yield* Effect.either(f.invoke('list', {})))._tag).toBe('Left');
-            // Party-only revocation proves replay repeats every Resource check the handler passed, not just its own.
             for (const access of ['none', 'no-party'] as const) {
                 yield* Ref.set(f.resourceAllowed, access);
                 expect(yield* Effect.flip(f.invoke('draft', input, key))).toMatchObject({
@@ -1227,8 +1281,12 @@ it.scoped(
      */
     () =>
         Effect.gen(
-            /** A fresh third host observes only the winner and two immutable history entries. */ function* () {
-                // Live identity checks serialize on identity_guard inside the owned SQL transaction; a post-preflight barrier would deadlock.
+            /**
+             * A fresh third host observes only the winner and two immutable history entries.
+             *
+             * Live identity checks serialize on identity_guard inside the owned SQL transaction; a post-preflight
+             * barrier would deadlock.
+             */ function* () {
                 const db = yield* database('postgres');
                 const first = yield* fixture('postgres', db);
                 yield* first.parents;

@@ -43,9 +43,12 @@ const build = (source: Effect.Effect<JsonValue | undefined, SessionPolicyFailure
 /** Test rejected trusted-source values without choosing any production policy default. */
 const absentPolicyDenial = () =>
     Effect.gen(
-        /** Invalid values must not be coerced, rounded, capped into validity or replaced by one hour. */
+        /**
+         * Invalid values must not be coerced, rounded, capped into validity or replaced by one hour.
+         *
+         * Each numeric case is invalid independently for either duration, even when the other is valid.
+         */
         function* () {
-            // Each numeric case is invalid independently for either duration, even when the other is valid.
             const invalidDurations = [299_999, 300_000.5, Number.NaN, Infinity, Number.MAX_SAFE_INTEGER + 1];
             const invalid = [
                 undefined,
@@ -82,9 +85,12 @@ const absentPolicyDenial = () =>
 /** Config keys are an unactivated adapter contract, not the selection of production configuration authority. */
 const explicitConfigFields = () =>
     Effect.gen(
-        /** Load independently controlled providers rather than reading the orb environment. */
+        /**
+         * Load independently controlled providers rather than reading the orb environment.
+         *
+         * Replace the entire provider so the orb environment cannot fill a deliberately missing field.
+         */
         function* () {
-            // Replace the entire provider so the orb environment cannot fill a deliberately missing field.
             const values = new Map([
                 ['IDENTITY_SESSION_POLICY_TENANT', tenant],
                 ['IDENTITY_SESSION_MAXIMUM_MS', '7200000'],
@@ -122,9 +128,12 @@ describe(
             'uses asymmetric explicit limits and caps consent by the actual earlier session expiry',
             /** A one-hour fallback, reversed minimum or ignored actual expiry produces different exact values. */ () =>
                 Effect.gen(
-                    /** Exercise the same service at two clock instants so cached absolute deadlines cannot pass. */
+                    /**
+                     * Exercise the same service at two clock instants so cached absolute deadlines cannot pass.
+                     *
+                     * Different session/window magnitudes expose a reversed cap or an invented one-hour value.
+                     */
                     function* () {
-                        // Different session/window magnitudes expose a reversed cap or an invented one-hour value.
                         yield* TestClock.setTime(1_000_000);
                         const policy = yield* build(Effect.succeed(explicit));
                         expect(yield* policy.current).toEqual(explicit);
@@ -141,9 +150,13 @@ describe(
             'accepts exactly five minutes and a shorter remaining live session, but denies the exact expired boundary',
             /** Five minutes constrains the configured window, not the remaining life of an already authenticated session. */ () =>
                 Effect.gen(
-                    /** Do not silently reject usable near-expiry sessions or accept one at its expiry instant. */
+                    /**
+                     * Do not silently reject usable near-expiry sessions or accept one at its expiry instant.
+                     *
+                     * A five-millisecond remaining session distinguishes the configured minimum from actual-session
+                     * capping.
+                     */
                     function* () {
-                        // A five-millisecond remaining session distinguishes the configured minimum from actual-session capping.
                         yield* TestClock.setTime(1_000);
                         const policy = yield* build(
                             Effect.succeed({ tenant, sessionLifetimeMs: 300_000, approvalWindowMs: 300_000 })
@@ -170,9 +183,14 @@ describe(
             'binds both policy and supplied live deadline to the routed tenant',
             /** Neither a valid foreign policy nor an earlier foreign session expiry confers authority. */ () =>
                 Effect.gen(
-                    /** Two separately built routes make tenant identity observable without importing any unpublished provider. */
+                    /**
+                     * Two separately built routes make tenant identity observable without importing any unpublished
+                     * provider.
+                     *
+                     * The foreign expiry is earlier, so applying Math.min before checking tenant ownership would appear
+                     * usable.
+                     */
                     function* () {
-                        // The foreign expiry is earlier, so applying Math.min before checking tenant ownership would appear usable.
                         yield* TestClock.setTime(1_000_000);
                         const policy = yield* build(Effect.succeed(explicit));
                         const wrongRoute = yield* build(Effect.succeed(explicit), otherTenant);
@@ -192,9 +210,13 @@ describe(
             'rereads changed trusted policy on the same service and refuses later foreign or absent policy',
             /** A policy snapshot captured during layer construction or initial approval must fail this scenario. */ () =>
                 Effect.gen(
-                    /** Change the source without rebuilding its layer and prove every public operation observes it. */
+                    /**
+                     * Change the source without rebuilding its layer and prove every public operation observes it.
+                     *
+                     * Reusing the built capability is essential: rebuilding would conceal stale layer-time policy
+                     * capture.
+                     */
                     function* () {
-                        // Reusing the built capability is essential: rebuilding would conceal stale layer-time policy capture.
                         yield* TestClock.setTime(1_000_000);
                         const source = yield* Ref.make<JsonValue | undefined>(explicit);
                         const policy = yield* build(Ref.get(source));
@@ -217,9 +239,13 @@ describe(
             'rejects unsafe absolute deadlines and overflow rather than relying on an earlier cap to conceal them',
             /** Independent extreme values distinguish safe-integer checks from merely finite or positive checks. */ () =>
                 Effect.gen(
-                    /** The source is valid first, so failures specifically exercise deadline and arithmetic validation. */
+                    /**
+                     * The source is valid first, so failures specifically exercise deadline and arithmetic validation.
+                     *
+                     * A finite integer can still be unsafe, and an earlier cap must not legitimize overflowing
+                     * arithmetic.
+                     */
                     function* () {
-                        // A finite integer can still be unsafe, and an earlier cap must not legitimize overflowing arithmetic.
                         yield* TestClock.setTime(1_000_000);
                         const policy = yield* build(Effect.succeed(explicit));
                         for (const expiresAt of [Number.NaN, Infinity, -1, 1_000_001.5, Number.MAX_SAFE_INTEGER + 1])

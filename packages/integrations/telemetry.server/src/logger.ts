@@ -283,7 +283,12 @@ const decodeRecord = (input: TelemetryRecord) =>
  */
 const prepareDirectory = (fs: FileSystem.FileSystem, configuration: Config.Config<ServerLoggerOptions>) =>
     Effect.gen(
-        /** Validate every setting before any filesystem work, then confirm the created directory is private and canonical. */ function* () {
+        /**
+         * Validate every setting before any filesystem work, then confirm the created directory is private and
+         * canonical.
+         *
+         * Validate injected settings too; aliases and permissive directories would undermine exclusive ownership.
+         */ function* () {
             const config = yield* configuration.pipe(
                 Effect.mapError(
                     /**
@@ -295,7 +300,6 @@ const prepareDirectory = (fs: FileSystem.FileSystem, configuration: Config.Confi
                 )
             );
             const settings: LoggerSettings = { ...config, directory: Redacted.value(config.directory) };
-            // Validate injected settings too; aliases and permissive directories would undermine exclusive ownership.
             if (hasInvalidSettings(settings)) return yield* new TelemetrySinkFailure({ reason: 'configuration' });
             yield* fs.makeDirectory(settings.directory, { recursive: true, mode: 0o700 });
             const info = yield* fs.stat(settings.directory);
@@ -369,8 +373,11 @@ const checkSegment = (fs: FileSystem.FileSystem, settings: LoggerSettings, file:
  */
 const checkSurvivingSegments = (fs: FileSystem.FileSystem, settings: LoggerSettings) =>
     Effect.gen(
-        /** Remove by age and count first; only segments that remain are inspected. */ function* () {
-            // Validate surviving segments before promising a byte bound. Never truncate an oversized file.
+        /**
+         * Remove by age and count first; only segments that remain are inspected.
+         *
+         * Validate surviving segments before promising a byte bound. Never truncate an oversized file.
+         */ function* () {
             const initial = managedSegments(yield* fs.readDirectory(settings.directory));
             const initialDay = retentionCutoff(yield* Clock.currentTimeMillis, settings.retentionDays);
             for (const file of initial) {
@@ -423,7 +430,11 @@ const pruneExpired = (sink: FileSink, files: Array<string>, cutoff: string) =>
  */
 const rotate = (sink: FileSink, files: Array<string>, day: string) =>
     Effect.gen(
-        /** Advance the per-day sequence and enforce the segment count before the new file exists. */ function* () {
+        /**
+         * Advance the per-day sequence and enforce the segment count before the new file exists.
+         *
+         * Remove before create, keeping managed bytes <= maxFiles * maxFileBytes.
+         */ function* () {
             const today = files.filter(
                 /**
                  * Sequence numbers advance within the current UTC day, not across day boundaries.
@@ -438,7 +449,6 @@ const rotate = (sink: FileSink, files: Array<string>, day: string) =>
             if (next > 999999) return yield* new TelemetrySinkFailure({ reason: 'unavailable' });
             sink.cursor.current = `${day}.${String(next).padStart(6, '0')}.jsonl`;
             sink.cursor.size = 0;
-            // Remove before create, keeping managed bytes <= maxFiles * maxFileBytes.
             while (files.length >= sink.settings.maxFiles) {
                 const oldest = files.shift();
                 if (oldest !== undefined) yield* sink.fs.remove(`${sink.settings.directory}/${oldest}`);
@@ -459,13 +469,16 @@ const appendRecord = (sink: FileSink, bytes: Uint8Array, fresh: boolean) => {
     const path = `${sink.settings.directory}/${sink.cursor.current}`;
     return Effect.scoped(
         Effect.gen(
-            /** Own the open descriptor only through validation, append and sync for this record. */ function* () {
+            /**
+             * Own the open descriptor only through validation, append and sync for this record.
+             *
+             * Recheck the opened file, not just its name, before trusting permissions and byte accounting.
+             */ function* () {
                 const file = yield* sink.fs.open(path, {
                     flag: fresh ? 'wx' : 'a',
                     mode: 0o600,
                 });
                 const stat = yield* file.stat;
-                // Recheck the opened file, not just its name, before trusting permissions and byte accounting.
                 if (
                     isForeignFile(stat) ||
                     Number(stat.size) !== sink.cursor.size ||
@@ -488,8 +501,12 @@ const appendRecord = (sink: FileSink, bytes: Uint8Array, fresh: boolean) => {
  */
 const persist = (sink: FileSink, input: TelemetryRecord) =>
     Effect.gen(
-        /** Apply retention and rotation under the disk permit before appending one bounded encoded record. */ function* () {
-            // Exporter boundary: validate even typed input (JS, IPC and malformed callers exist).
+        /**
+         * Apply retention and rotation under the disk permit before appending one bounded encoded record.
+         *
+         * Exporter boundary: validate even typed input (JS, IPC and malformed callers exist).
+         * File and console failures are independent; console still gets a chance below.
+         */ function* () {
             const record = yield* decodeRecord(input);
             const bytes = new TextEncoder().encode(`${JSON.stringify(record)}\n`);
             if (bytes.length > sink.settings.maxFileBytes)
@@ -508,7 +525,6 @@ const persist = (sink: FileSink, input: TelemetryRecord) =>
             if (fresh) yield* rotate(sink, files, day);
             yield* appendRecord(sink, bytes, fresh);
             sink.cursor.size += bytes.length;
-            // File and console failures are independent; console still gets a chance below.
         }
     );
 
@@ -528,10 +544,12 @@ const writeRecord = (sink: FileSink, input: TelemetryRecord): Effect.Effect<void
                     /**
                      * Sanitize all disk failures and force a fresh segment after an uncertain append.
                      *
+                     * Never append after a partial/uncertain write.
+                     *
                      * @returns A failure with the bounded `write` reason.
                      */
                     () => {
-                        sink.cursor.current = ''; // Never append after a partial/uncertain write.
+                        sink.cursor.current = '';
                         return Effect.fail(new TelemetrySinkFailure({ reason: 'write' }));
                     }
                 )
@@ -584,10 +602,13 @@ export const serverLoggerLayer = (
     Layer.scoped(
         TelemetrySink,
         Effect.gen(
-            /** Own directory locking and rotation state for one scope; publish no sink until acquisition succeeds. */ function* () {
+            /**
+             * Own directory locking and rotation state for one scope; publish no sink until acquisition succeeds.
+             *
+             * Acquire the exclusive lock before looking at or changing managed files.
+             */ function* () {
                 const fs = yield* FileSystem.FileSystem;
                 const settings = yield* prepareDirectory(fs, configuration);
-                // Acquire the exclusive lock before looking at or changing managed files.
                 yield* acquireLock(fs, settings.directory);
                 const lock = yield* Effect.makeSemaphore(1);
                 yield* checkSurvivingSegments(fs, settings);

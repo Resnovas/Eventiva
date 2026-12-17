@@ -175,13 +175,16 @@ const isInconsistentDecision = (
  */
 const verifyDecisions = (scope: RetentionScope, proof: ApprovalRecord, until: number) =>
     Effect.gen(
-        /** Read at most three rows so corruption cannot make a page unbounded. */
+        /**
+         * Read at most three rows so corruption cannot make a page unbounded.
+         *
+         * The producer admits issuance plus one terminal revision only; corruption cannot make a page unbounded.
+         */
         function* () {
             const decisions = yield* scope.sql<{
                 revision: string | number;
                 body: string;
             }>`SELECT revision, body FROM approval_decision WHERE proof_id = ${proof.id} ORDER BY revision LIMIT 3`;
-            // The producer admits issuance plus one terminal revision only; corruption cannot make a page unbounded.
             if (hasImpossibleDecisionCount(decisions.length, proof, until))
                 return yield* new ApprovalRetentionFailure({ reason: 'invalid' });
             for (const [index, row] of decisions.entries()) {
@@ -209,13 +212,16 @@ const retireProof = (
     now: number
 ) =>
     Effect.gen(
-        /** Hold the permit only for the deletes it authorizes. */
+        /**
+         * Hold the permit only for the deletes it authorizes.
+         *
+         * This exact body/revision permit cannot authorize another proof or a later CAS state.
+         * Used/cancelled proofs can have an expiry later than their terminal retention deadline.
+         */
         function* () {
-            // This exact body/revision permit cannot authorize another proof or a later CAS state.
             yield* sql`INSERT INTO approval_retention_permit (proof_id, revision, body, cutoff) VALUES (${proof.id}, ${row.version}, ${row.body}, ${now})`;
             const decisions = yield* sql`DELETE FROM approval_decision WHERE proof_id = ${proof.id} RETURNING revision`;
             let proofs = 0;
-            // Used/cancelled proofs can have an expiry later than their terminal retention deadline.
             if (proof.expiresAt <= now) {
                 const removed = yield* sql`DELETE FROM approval_proof WHERE id = ${proof.id} RETURNING id`;
                 proofs = removed.length;
@@ -237,13 +243,16 @@ const retireProof = (
  */
 const inspectProof = (scope: RetentionScope, row: ProofRow, now: number) =>
     Effect.gen(
-        /** Corruption is never disposable history; only a validated, elapsed proof is retired. */
+        /**
+         * Corruption is never disposable history; only a validated, elapsed proof is retired.
+         *
+         * Recompute the producer contract; an elapsed provisional issue deadline is not terminal authority.
+         */
         function* () {
             const proof = yield* decode(Schema.parseJson(ApprovalRecord), row.body);
             const revision = yield* decode(Revision, row.revision);
             if (isInconsistentProof(proof, revision, row, scope.tenant))
                 return yield* new ApprovalRetentionFailure({ reason: 'invalid' });
-            // Recompute the producer contract; an elapsed provisional issue deadline is not terminal authority.
             const until = approvalRetentionEnd(proof.usedAt ?? proof.revokedAt ?? proof.expiresAt, proof.retention);
             const retained: Deleted = { decisions: 0, proofs: 0 };
             if (until > now) return retained;
@@ -262,10 +271,13 @@ const inspectProof = (scope: RetentionScope, row: ProofRow, now: number) =>
  */
 const inspectPage = (scope: RetentionScope, value: ApprovalRetentionRequest) =>
     Effect.gen(
-        /** Use the same first lock as issuance/use/cancel; no business handler runs in this suffix. */
+        /**
+         * Use the same first lock as issuance/use/cancel; no business handler runs in this suffix.
+         *
+         * A write lock also avoids SQLite's deferred-read upgrade race.
+         */
         function* () {
             const { sql } = scope;
-            // A write lock also avoids SQLite's deferred-read upgrade race.
             const guard = yield* sql`UPDATE identity_guard SET version = version WHERE id = 1 RETURNING id`;
             if (guard.length !== 1) return yield* new ApprovalRetentionFailure({ reason: 'unavailable' });
             const now = yield* decode(EpochMillis, yield* Clock.currentTimeMillis);
@@ -340,9 +352,13 @@ const retentionRunner = (scope: RetentionScope): ApprovalRetentionMaintenance['T
      */
     const run: ApprovalRetentionMaintenance['Type']['run'] = (request) =>
         Effect.gen(
-            /** Validate routing before touching SQL and sample the trusted clock after acquiring the serialization guard. */
+            /**
+             * Validate routing before touching SQL and sample the trusted clock after acquiring the serialization
+             * guard.
+             *
+             * A tenant supplied in a maintenance request cannot select or override physical routing.
+             */
             function* () {
-                // A tenant supplied in a maintenance request cannot select or override physical routing.
                 const value = yield* decode(ApprovalRetentionRequest, request);
                 if (value.tenant !== scope.tenant) return yield* new ApprovalRetentionFailure({ reason: 'denied' });
                 return yield* scope.sql.withTransaction(inspectPage(scope, value));

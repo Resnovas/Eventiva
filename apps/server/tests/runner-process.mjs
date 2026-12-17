@@ -24,8 +24,10 @@ import { ClusterStatus } from '../dist/cluster.js';
 import { ClusterActions, ClusterInvocation } from '../dist/cluster-actions.js';
 import { deploymentProfile } from '../dist/cluster-profile.js';
 
-// Test-only process entry. Phase B supplies the real SQL + registered ActionHost
-// dependencies. This file never creates a memory storage or integrity substitute.
+/**
+ * Test-only process entry. Phase B supplies the real SQL + registered ActionHost dependencies. This file never creates
+ * a memory storage or integrity substitute.
+ */
 const bootstrap = process.argv[2];
 if (!bootstrap) throw new Error('Phase B SQL/action bootstrap module is required.');
 if (resolve(bootstrap) !== fileURLToPath(new URL('./sql-fixture.mjs', import.meta.url)))

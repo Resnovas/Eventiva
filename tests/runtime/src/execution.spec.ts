@@ -51,8 +51,11 @@ import {
 
 it(
     'canonicalizes JSON without executing object or array getters or Proxy get traps',
-    /** Probe hostile accessors and malformed JSON without permitting user-code execution. */ () => {
-        // Accessor canaries distinguish descriptor inspection from executing untrusted property access.
+    /**
+     * Probe hostile accessors and malformed JSON without permitting user-code execution.
+     *
+     * Accessor canaries distinguish descriptor inspection from executing untrusted property access.
+     */ () => {
         let reads = 0;
         /** Count forbidden getter/trap execution and expose a recognizable canary if called. */
         const getter = () => {
@@ -126,8 +129,11 @@ const setup = (
     inspectIntent?: (intent: InvokeOptions) => Effect.Effect<void>
 ) =>
     Effect.gen(
-        /** Allocate isolated ledger state and expose caller-bound execute/invoke entry points. */ function* () {
-            // All observable writes use one harness ledger so rollback and visibility share a transaction boundary.
+        /**
+         * Allocate isolated ledger state and expose caller-bound execute/invoke entry points.
+         *
+         * All observable writes use one harness ledger so rollback and visibility share a transaction boundary.
+         */ function* () {
             const h = yield* makeTestOnlyHarness(human);
             const calls = yield* Ref.make(0);
             const entered = yield* Deferred.make<void>();
@@ -163,8 +169,11 @@ const setup = (
                             action,
                             /** Accept decoded input and defer mutation/failure injection to execution. */ (decoded) =>
                                 Effect.gen(
-                                    /** Stage representative writes before injecting a requested failure or wait. */ function* () {
-                                        // Stage before failing so rollback proves more than rejection before work began.
+                                    /**
+                                     * Stage representative writes before injecting a requested failure or wait.
+                                     *
+                                     * Stage before failing so rollback proves more than rejection before work began.
+                                     */ function* () {
                                         yield* Ref.update(calls, increment);
                                         if (action.sideEffect !== 'read') {
                                             yield* h.ledger.stage('domain', decoded);
@@ -210,8 +219,11 @@ const setup = (
 /** Seed a human confirmation for current resolved authority and input, with negative-case overrides. */
 const approve = (h: Harness, action = 'fixture.write', value: unknown = input, patch: Partial<Approval> = {}) =>
     Effect.gen(
-        /** Derive exact approval binding and lifetime from the current identity and test clock. */ function* () {
-            // Overrides apply last so invalid cases can isolate a single approval constraint.
+        /**
+         * Derive exact approval binding and lifetime from the current identity and test clock.
+         *
+         * Overrides apply last so invalid cases can isolate a single approval constraint.
+         */ function* () {
             const now = yield* Clock.currentTimeMillis;
             const caller = yield* Ref.get(h.identity);
             const canonical = canonicalJson(value);
@@ -241,24 +253,33 @@ const approve = (h: Harness, action = 'fixture.write', value: unknown = input, p
 /** Extract typed failure only; successful and defect-only exits have no typed error here. */
 const failure = (result: InvocationResult) =>
     Exit.isFailure(result.result) ? Option.getOrUndefined(Cause.failureOption(result.result.cause)) : undefined;
-/** Require both denial accounting and a typed reason, not merely an unsuccessful handler exit. */
+/**
+ * Require both denial accounting and a typed reason, not merely an unsuccessful handler exit.
+ *
+ * A failed handler is not a preflight denial; require accounting and the bounded reason to agree.
+ */
 const denied = (result: InvocationResult, reason: string) => {
-    // A failed handler is not a preflight denial; require accounting and the bounded reason to agree.
     expect(result.receipt.outcome).toBe('denied');
     expect(failure(result)).toMatchObject({ reason });
 };
 
 describe(
     'A1: transaction integrity through ActionHost',
-    /** Register host transaction, replay and rollback cases. */ () => {
-        // Apply the same failure matrix to writes and external intents so outbox staging cannot escape rollback coverage.
+    /**
+     * Register host transaction, replay and rollback cases.
+     *
+     * Apply the same failure matrix to writes and external intents so outbox staging cannot escape rollback coverage.
+     */ () => {
         for (const sideEffect of ['write', 'external'] as const) {
             it.scoped(
                 `commits ${sideEffect} state/history/outbox/receipt/dedup once under concurrent replay`,
                 /** Submit concurrent identical mutations against one scoped host. */ () =>
                     Effect.gen(
-                        /** Require one committed execution but a distinct receipt for every request. */ function* () {
-                            // Only domain work is deduplicated; every concurrent caller still receives a receipt.
+                        /**
+                         * Require one committed execution but a distinct receipt for every request.
+                         *
+                         * Only domain work is deduplicated; every concurrent caller still receives a receipt.
+                         */ function* () {
                             const t = yield* setup();
                             const results = yield* Effect.all(
                                 Array.from(
@@ -306,7 +327,11 @@ describe(
                     `rolls back ${sideEffect} staged writes and dedup on handler ${behavior}`,
                     /** Exercise rollback for the selected handler failure channel. */ () =>
                         Effect.gen(
-                            /** Require failure to discard staged work without consuming the mutation key. */ function* () {
+                            /**
+                             * Require failure to discard staged work without consuming the mutation key.
+                             *
+                             * A failed key was not consumed, so a corrected attempt may succeed.
+                             */ function* () {
                                 const t = yield* setup();
                                 const result = yield* t.execute(`fixture.${sideEffect}`, { ...input, behavior });
                                 expect(result.receipt.outcome).toBe(
@@ -318,7 +343,6 @@ describe(
                                 expect(state.outbox).toEqual([]);
                                 expect(state.dedup.size).toBe(0);
                                 expect(state.receipts).toEqual([result.receipt]);
-                                // A failed key was not consumed, so a corrected attempt may succeed.
                                 expect(Exit.isSuccess((yield* t.execute(`fixture.${sideEffect}`)).result)).toBe(true);
                             }
                         )
@@ -330,8 +354,11 @@ describe(
             'keeps staged writes invisible until commit, including an external outbox command',
             /** Pause a mutation between staging and commit. */ () =>
                 Effect.gen(
-                    /** Inspect committed state during the wait, then require publication after release. */ function* () {
-                        // The entry barrier proves staging occurred before inspecting visibility.
+                    /**
+                     * Inspect committed state during the wait, then require publication after release.
+                     *
+                     * The entry barrier proves staging occurred before inspecting visibility.
+                     */ function* () {
                         const t = yield* setup();
                         const pending = yield* t
                             .execute('fixture.external', { ...input, behavior: 'wait' })
@@ -354,8 +381,11 @@ describe(
             'rolls back an interrupted in-flight transaction and releases the key lock',
             /** Interrupt only after the handler has staged work. */ () =>
                 Effect.gen(
-                    /** Require rollback and key-lock cleanup to allow a corrected same-key attempt. */ function* () {
-                        // Await entry so cancellation exercises transaction cleanup, not merely preflight interruption.
+                    /**
+                     * Require rollback and key-lock cleanup to allow a corrected same-key attempt.
+                     *
+                     * Await entry so cancellation exercises transaction cleanup, not merely preflight interruption.
+                     */ function* () {
                         const t = yield* setup();
                         const pending = yield* t
                             .execute('fixture.external', { ...input, behavior: 'wait' })
@@ -383,8 +413,12 @@ describe(
             'rejects changed input under a committed key without rerunning the handler',
             /** Reuse a committed key with changed batch content. */ () =>
                 Effect.gen(
-                    /** Require conflict rather than executing substituted intent or overwriting committed state. */ function* () {
-                        // Change batch membership after a real commit; a missing-key refusal would not exercise deduplication.
+                    /**
+                     * Require conflict rather than executing substituted intent or overwriting committed state.
+                     *
+                     * Change batch membership after a real commit; a missing-key refusal would not exercise
+                     * deduplication.
+                     */ function* () {
                         const t = yield* setup();
                         yield* t.execute('fixture.write');
                         denied(
@@ -401,12 +435,15 @@ describe(
             'requires a mutation key but not a read key, and invoke projects execute results',
             /** Compare read and mutation requirements through both host entry points. */ () =>
                 Effect.gen(
-                    /** Require mutation keys while allowing unkeyed reads and output-only invocation. */ function* () {
+                    /**
+                     * Require mutation keys while allowing unkeyed reads and output-only invocation.
+                     *
+                     * Invocation accounting includes the refused mutation, not just the two successful results.
+                     */ function* () {
                         const t = yield* setup();
                         denied(yield* t.execute('fixture.write', input, {}), 'idempotency-key-required');
                         expect(yield* t.invoke('fixture.read', input, {})).toEqual({ count: 2 });
                         expect(yield* t.invoke('fixture.write')).toEqual({ count: 2 });
-                        // Invocation accounting includes the refused mutation, not just the two successful results.
                         expect((yield* Ref.get(t.h.state)).receipts).toHaveLength(3);
                     }
                 )
@@ -446,9 +483,12 @@ const isolationAction = (Target: ReturnType<typeof isolationTargetSchema>) =>
 /** Retain or corrupt a typed decoded target seen by one adapter. */
 type Observe = <Value>(value: Value, selected: boolean) => Effect.Effect<void>;
 
-/** Corrupt both nested objects and array membership without a compile-time mutable cast. */
+/**
+ * Corrupt both nested objects and array membership without a compile-time mutable cast.
+ *
+ * Deliberately model a broken trusted adapter, not a real authorization implementation.
+ */
 const corruptTarget = (value: IsolationTarget) => {
-    // Deliberately model a broken trusted adapter, not a real authorization implementation.
     for (const target of value.targets) {
         Object.defineProperty(target, 'amount', { value: 999, configurable: true });
         for (const item of target.items)
@@ -523,8 +563,12 @@ const isolationHost = (
                             value
                         ) =>
                             Effect.gen(
-                                /** Count real work separately from receipts and replay release. */ function* () {
-                                    // Stage the actual handler argument so substitution cannot hide behind an unrelated success value.
+                                /**
+                                 * Count real work separately from receipts and replay release.
+                                 *
+                                 * Stage the actual handler argument so substitution cannot hide behind an unrelated
+                                 * success value.
+                                 */ function* () {
                                     yield* Ref.update(
                                         calls,
                                         /** Count only handler entry, never replay. */ (count) => count + 1
@@ -549,8 +593,11 @@ const isolationHost = (
  */
 const isolationSetup = (adapter: IsolationAdapter, late: boolean) =>
     Effect.gen(
-        /** Exercise the public host with independently fixed approval bytes and a deterministic transaction barrier. */ function* () {
-            // The wire amount is a string; each observer must still receive the schema's decoded number.
+        /**
+         * Exercise the public host with independently fixed approval bytes and a deterministic transaction barrier.
+         *
+         * The wire amount is a string; each observer must still receive the schema's decoded number.
+         */ function* () {
             const Target = isolationTargetSchema();
             const wire = {
                 targets: [{ amount: '20', items: [{ id: 'ticket-a' }, { id: 'ticket-b' }] }],
@@ -576,8 +623,11 @@ const isolationSetup = (adapter: IsolationAdapter, late: boolean) =>
             /** Retain only this action's typed decoded target and optionally corrupt it before returning. */
             const observe: Observe = (value, selected) =>
                 Effect.gen(
-                    /** Record an independent value copy so later retained-reference writes cannot rewrite evidence. */ function* () {
-                        // Preserve entry-state evidence before retaining or corrupting the adapter's view.
+                    /**
+                     * Record an independent value copy so later retained-reference writes cannot rewrite evidence.
+                     *
+                     * Preserve entry-state evidence before retaining or corrupting the adapter's view.
+                     */ function* () {
                         if (Schema.is(Target)(value)) {
                             yield* Ref.update(
                                 observations,
@@ -617,7 +667,11 @@ const isolationSetup = (adapter: IsolationAdapter, late: boolean) =>
  */
 const isolationRuns = (f: Effect.Effect.Success<ReturnType<typeof isolationSetup>>, late: boolean) =>
     Effect.gen(
-        /** Approval, hash, handler and domain state stay tied to the original asymmetric target. */ function* () {
+        /**
+         * Approval, hash, handler and domain state stay tied to the original asymmetric target.
+         *
+         * Also mutate caller-owned arrays while preparation is suspended in transaction admission.
+         */ function* () {
             const { h, wire, admitted, expectedHash, retained, observations, calls, execute } = f;
             for (const replay of [false, true]) {
                 const entered = yield* Deferred.make<void>();
@@ -632,7 +686,6 @@ const isolationRuns = (f: Effect.Effect.Success<ReturnType<typeof isolationSetup
                     yield* Deferred.await(entered);
                     const reference = yield* Ref.get(retained);
                     if (Option.isSome(reference)) corruptTarget(reference.value);
-                    // Also mutate caller-owned arrays while preparation is suspended in transaction admission.
                     wire.targets[0]?.items.push({ id: 'caller-extra' });
                     yield* Deferred.succeed(release, undefined);
                 }
@@ -664,8 +717,11 @@ const isolationRuns = (f: Effect.Effect.Success<ReturnType<typeof isolationSetup
 
 describe(
     'A1/A2: admitted input isolation',
-    /** Register corrupting trusted-adapter controls, not external exploit scenarios. */ () => {
-        // Cross immediate and retained-reference corruption with independent adapters; either may expose a shared snapshot.
+    /**
+     * Register corrupting trusted-adapter controls, not external exploit scenarios.
+     *
+     * Cross immediate and retained-reference corruption with independent adapters; either may expose a shared snapshot.
+     */ () => {
         for (const adapter of ['control', 'authorizer', 'policy'] as const) {
             for (const late of [false, true]) {
                 it.scoped(
@@ -682,9 +738,12 @@ describe(
     }
 );
 
-/** Register invalid approval, bounded batch and exact-approval cases. */
+/**
+ * Register invalid approval, bounded batch and exact-approval cases.
+ *
+ * Vary one authority constraint at a time; equal batch totals must not substitute for exact approved intent.
+ */
 const registerApprovalBindingCases = (): void => {
-    // Vary one authority constraint at a time; equal batch totals must not substitute for exact approved intent.
     const invalidApprovals: ReadonlyArray<readonly [string, Partial<Approval>, string]> = [
         ['agent self approval', { approver: agent }, 'human-approval-required'],
         ['human sharing the agent subject', { approver: { ...agent, kind: 'human' } }, 'human-approval-required'],
@@ -709,8 +768,11 @@ const registerApprovalBindingCases = (): void => {
             `denies ${name} before handler execution`,
             /** Isolate one invalid confirmation constraint. */ () =>
                 Effect.gen(
-                    /** Require a denial receipt without handler entry for invalid human approval. */ function* () {
-                        // A genuine agent invocation forces confirmation validation rather than routine-human bypass.
+                    /**
+                     * Require a denial receipt without handler entry for invalid human approval.
+                     *
+                     * A genuine agent invocation forces confirmation validation rather than routine-human bypass.
+                     */ function* () {
                         const t = yield* setup();
                         yield* Ref.set(t.h.identity, agent);
                         yield* approve(t.h, 'fixture.write', input, patch);
@@ -729,8 +791,11 @@ const registerApprovalBindingCases = (): void => {
         'binds the exact batch, not just equal count and aggregate amount',
         /** Present approval for a different batch with equal aggregate limits. */ () =>
             Effect.gen(
-                /** Require canonical payload binding to reject substituted batch members. */ function* () {
-                    // Keep count and amount unchanged so only canonical content binding can catch the substitution.
+                /**
+                 * Require canonical payload binding to reject substituted batch members.
+                 *
+                 * Keep count and amount unchanged so only canonical content binding can catch the substitution.
+                 */ function* () {
                     const t = yield* setup();
                     yield* Ref.set(t.h.identity, agent);
                     yield* approve(t.h);
@@ -759,8 +824,11 @@ const registerApprovalBindingCases = (): void => {
             `rejects invalid or exceeded live approval bounds ${JSON.stringify(bounds)}`,
             /** Apply one invalid or over-limit live bound to approved agent work. */ () =>
                 Effect.gen(
-                    /** Require valid bounded authority before the agent handler may execute. */ function* () {
-                        // Supply otherwise valid confirmation to isolate live policy bounds from missing approval.
+                    /**
+                     * Require valid bounded authority before the agent handler may execute.
+                     *
+                     * Supply otherwise valid confirmation to isolate live policy bounds from missing approval.
+                     */ function* () {
                         const t = yield* setup();
                         yield* Ref.set(t.h.identity, agent);
                         yield* Ref.update(
@@ -788,8 +856,11 @@ const registerRiskAndReplayCases = (): void => {
         'permits routine human writes and a bounded preauthorized agent but not an unapproved agent',
         /** Compare routine human, preauthorized-agent and explicitly approved mutation paths. */ () =>
             Effect.gen(
-                /** Require agent authority to come from bounded preauthorization or a bound human confirmation. */ function* () {
-                    // Keep routine intent constant while changing only the source of authority.
+                /**
+                 * Require agent authority to come from bounded preauthorization or a bound human confirmation.
+                 *
+                 * Keep routine intent constant while changing only the source of authority.
+                 */ function* () {
                     const t = yield* setup();
                     expect(Exit.isSuccess((yield* t.execute('fixture.write')).result)).toBe(true);
                     yield* Ref.set(t.h.identity, agent);
@@ -835,7 +906,11 @@ const registerRiskAndReplayCases = (): void => {
             `never lowers the ${risk} approval floor for a preauthorized agent`,
             /** Combine routine preauthorization with a higher-risk action. */ () =>
                 Effect.gen(
-                    /** Require explicit confirmation despite routine preauthorization for the selected risk. */ function* () {
+                    /**
+                     * Require explicit confirmation despite routine preauthorization for the selected risk.
+                     *
+                     * The confirmed retry keeps the same risk and preauthorization, ruling out blanket risk refusal.
+                     */ function* () {
                         const t = yield* setup([spec('write', { risk })]);
                         yield* Ref.set(t.h.identity, agent);
                         yield* Ref.update(
@@ -847,7 +922,6 @@ const registerRiskAndReplayCases = (): void => {
                         );
                         const options = { idempotencyKey: 'key', deadline: 10_000 };
                         denied(yield* t.execute('fixture.write', input, options), 'approval-required');
-                        // The confirmed retry keeps the same risk and preauthorization, ruling out blanket risk refusal.
                         yield* approve(t.h);
                         expect(
                             Exit.isSuccess(
@@ -865,8 +939,11 @@ const registerRiskAndReplayCases = (): void => {
             `honors specification approval ${approval} even for a routine human action`,
             /** Exercise explicit specification approval with a human caller. */ () =>
                 Effect.gen(
-                    /** Require confirmation even though routine human mutations otherwise need none. */ function* () {
-                        // Follow denial with a confirmed success to rule out unconditional rejection of the specification.
+                    /**
+                     * Require confirmation even though routine human mutations otherwise need none.
+                     *
+                     * Follow denial with a confirmed success to rule out unconditional rejection of the specification.
+                     */ function* () {
                         const t = yield* setup([spec('write', { approval })]);
                         denied(yield* t.execute('fixture.write'), 'approval-required');
                         yield* approve(t.h);
@@ -890,8 +967,11 @@ const registerRefreshedAuthorityCases = (): void => {
         'raises tenant policy and step-up requirements on replay',
         /** Tighten live policy after committing a mutation. */ () =>
             Effect.gen(
-                /** Require replay to satisfy new approval and step-up without repeating domain work. */ function* () {
-                    // Cached success is not cached authority; current policy still controls release of replay results.
+                /**
+                 * Require replay to satisfy new approval and step-up without repeating domain work.
+                 *
+                 * Cached success is not cached authority; current policy still controls release of replay results.
+                 */ function* () {
                     const t = yield* setup();
                     yield* t.execute('fixture.write');
                     yield* Ref.update(
@@ -922,13 +1002,16 @@ const registerRefreshedAuthorityCases = (): void => {
         'expires an approval on replay at the exact expiry boundary',
         /** Advance time to the confirmation's exclusive expiry boundary. */ () =>
             Effect.gen(
-                /** Require previously authorized replay to fail after approval expiry. */ function* () {
+                /**
+                 * Require previously authorized replay to fail after approval expiry.
+                 *
+                 * The fixture expires at now + 10,000; equality must deny even a previously committed key.
+                 */ function* () {
                     const t = yield* setup();
                     yield* Ref.set(t.h.identity, agent);
                     yield* approve(t.h);
                     const options = { idempotencyKey: 'key', approvalId: 'approval' };
                     expect(Exit.isSuccess((yield* t.execute('fixture.write', input, options)).result)).toBe(true);
-                    // The fixture expires at now + 10,000; equality must deny even a previously committed key.
                     yield* TestClock.adjust(10_000);
                     denied(yield* t.execute('fixture.write', input, options), 'approval-expired');
                     expect(yield* Ref.get(t.calls)).toBe(1);
@@ -940,8 +1023,11 @@ const registerRefreshedAuthorityCases = (): void => {
         'applies the same routine mutation approval control to a first-party agent',
         /** Resolve the presented caller to a first-party agent for mutation checks. */ () =>
             Effect.gen(
-                /** Require independent human confirmation even for platform-owned agents. */ function* () {
-                    // Change only agent kind, then prove the same operation succeeds with independent confirmation.
+                /**
+                 * Require independent human confirmation even for platform-owned agents.
+                 *
+                 * Change only agent kind, then prove the same operation succeeds with independent confirmation.
+                 */ function* () {
                     const t = yield* setup();
                     yield* Ref.set(t.h.identity, { ...agent, kind: 'first-party-agent' as const });
                     denied(yield* t.execute('fixture.external'), 'approval-required');
@@ -963,8 +1049,11 @@ const registerRefreshedAuthorityCases = (): void => {
             `denies committed replays after ${revoked} revocation`,
             /** Revoke one live authority source after an approved commit. */ () =>
                 Effect.gen(
-                    /** Require replay denial and fresh accounting without another handler entry. */ function* () {
-                        // Establish a committed result before revocation to isolate release-time reauthorization.
+                    /**
+                     * Require replay denial and fresh accounting without another handler entry.
+                     *
+                     * Establish a committed result before revocation to isolate release-time reauthorization.
+                     */ function* () {
                         const t = yield* setup();
                         yield* Ref.set(t.h.identity, agent);
                         yield* approve(t.h);
@@ -988,11 +1077,14 @@ const registerRefreshedAuthorityCases = (): void => {
         'uses refreshed identity and delegation rather than the presented session claims',
         /** Change resolved authority without changing presented caller claims. */ () =>
             Effect.gen(
-                /** Require live delegated identity to determine replay approval and receipt attribution. */ function* () {
+                /**
+                 * Require live delegated identity to determine replay approval and receipt attribution.
+                 *
+                 * Discard earlier observations so presented session claims cannot masquerade as fresh resolution.
+                 */ function* () {
                     const t = yield* setup();
                     yield* t.execute('fixture.write');
                     expect(yield* Ref.get(t.h.resolved)).toContainEqual(human);
-                    // Discard earlier observations so presented session claims cannot masquerade as fresh resolution.
                     yield* Ref.set(t.h.resolved, []);
                     yield* Ref.set(t.h.identity, agent);
                     const result = yield* t.execute('fixture.write');
@@ -1053,11 +1145,14 @@ const rewriteIntent = (intent: InvokeOptions, change: RetainedChange) => {
  */
 const expectRetainedOutcome = (t: Setup, result: InvocationResult, change: RetainedChange, replay: boolean) =>
     Effect.gen(
-        /** Count handler work, history and dedup entries against an independently derived expectation. */ function* () {
+        /**
+         * Count handler work, history and dedup entries against an independently derived expectation.
+         *
+         * A clean same-key retry must replay the original commit, not create redirected work.
+         */ function* () {
             if (change === 'references' || change === 'notBefore') {
                 expect(result.result).toEqual(Exit.succeed({ count: 2 }));
                 expect(result.replayed).toBe(replay);
-                // A clean same-key retry must replay the original commit, not create redirected work.
                 yield* Ref.set(t.h.beforeIntegrity, Effect.void);
                 const original = yield* t.execute('fixture.write', input, {
                     idempotencyKey: 'key',
@@ -1088,15 +1183,23 @@ const expectRetainedOutcome = (t: Setup, result: InvocationResult, change: Retai
         }
     );
 
-/** Register immediate scalar substitution and deadline preservation cases. */
+/**
+ * Register immediate scalar substitution and deadline preservation cases.
+ *
+ * Include unchanged and replay controls so a denial cannot merely reflect an invalid fixture or a cache miss.
+ */
 const registerScalarIntentCases = (): void => {
-    // Include unchanged and replay controls so a denial cannot merely reflect an invalid fixture or a cache miss.
     for (const field of ['idempotencyKey', 'approvalId', 'mode'] as const) {
         it.scoped(
             `rejects immediate ${field} substitution`,
             /** Keep deduplication, approval lookup and schedule completeness bound to admitted scalar values. */ () =>
                 Effect.gen(
-                    /** Distinguish substitution from normal execution with an independently constructed retry. */ function* () {
+                    /**
+                     * Distinguish substitution from normal execution with an independently constructed retry.
+                     *
+                     * Retry the independently supplied original key without corruption to expose redirected dedup
+                     * identity.
+                     */ function* () {
                         let corrupt = true;
                         const t = yield* setup(
                             undefined,
@@ -1104,8 +1207,11 @@ const registerScalarIntentCases = (): void => {
                                 intent
                             ) =>
                                 Effect.sync(
-                                    /** Change only the selected field so another gate cannot mask the regression. */ () => {
-                                        // The unchanged adapter is the control for the same admitted scalar intent.
+                                    /**
+                                     * Change only the selected field so another gate cannot mask the regression.
+                                     *
+                                     * The unchanged adapter is the control for the same admitted scalar intent.
+                                     */ () => {
                                         if (corrupt)
                                             Object.assign(intent, {
                                                 [field]:
@@ -1133,7 +1239,6 @@ const registerScalarIntentCases = (): void => {
                         const result = yield* t.execute('fixture.write', input, options);
                         if (field === 'idempotencyKey') {
                             expect(result.result).toEqual(Exit.succeed({ count: 2 }));
-                            // Retry the independently supplied original key without corruption to expose redirected dedup identity.
                             corrupt = false;
                             const retry = yield* t.execute('fixture.write', input, { idempotencyKey: 'key' });
                             expect(retry.result).toEqual(Exit.succeed({ count: 2 }));
@@ -1155,13 +1260,22 @@ const registerScalarIntentCases = (): void => {
                 `preserves deadline ${deadline} with ${corrupt ? 'deleting' : 'unchanged'} policy`,
                 /** Compare the expired refusal with a future-deadline control under identical policy requirements. */ () =>
                     Effect.gen(
-                        /** Require no handler or successful dedup entry for expired admitted intent. */ function* () {
+                        /**
+                         * Require no handler or successful dedup entry for expired admitted intent.
+                         *
+                         * A future deadline must succeed in both adapter modes; blanket denial cannot satisfy this
+                         * matrix.
+                         */ function* () {
                             const t = yield* setup(
                                 undefined,
                                 /** Deliberately corrupt only the adapter's deadline view. */ (intent) =>
                                     Effect.sync(
-                                        /** Model an in-process adapter error, not an external dispatch exploit. */ () => {
-                                            // Deletion probes whether later checks reread the mutable view instead of admitted intent.
+                                        /**
+                                         * Model an in-process adapter error, not an external dispatch exploit.
+                                         *
+                                         * Deletion probes whether later checks reread the mutable view instead of
+                                         * admitted intent.
+                                         */ () => {
                                             if (corrupt) Reflect.deleteProperty(intent, 'deadline');
                                         }
                                     )
@@ -1170,7 +1284,6 @@ const registerScalarIntentCases = (): void => {
                                 idempotencyKey: 'key',
                                 deadline,
                             });
-                            // A future deadline must succeed in both adapter modes; blanket denial cannot satisfy this matrix.
                             if (deadline === 0) denied(result, 'expired');
                             else expect(result.result).toEqual(Exit.succeed({ count: 2 }));
                             expect(yield* Ref.get(t.calls)).toBe(deadline === 0 ? 0 : 1);
@@ -1192,7 +1305,11 @@ const registerRetainedIntentCases = (): void => {
                 `preserves ${change} through retained policy references on ${replay ? 'replay' : 'new work'}`,
                 /** Mutate admitted views only after preflight reaches a deterministic integrity barrier. */ () =>
                     Effect.gen(
-                        /** Keep original timing, state and reference bindings while live requirements remain fresh. */ function* () {
+                        /**
+                         * Keep original timing, state and reference bindings while live requirements remain fresh.
+                         *
+                         * Change live gates and try to rewrite the policy-retained expectation to match them.
+                         */ function* () {
                             const retained: Array<InvokeOptions> = [];
                             const t = yield* setup(
                                 undefined,
@@ -1231,7 +1348,6 @@ const registerRetainedIntentCases = (): void => {
                             );
                             const pending = yield* t.execute('fixture.write', input, options).pipe(Effect.fork);
                             yield* Deferred.await(t.entered);
-                            // Change live gates and try to rewrite the policy-retained expectation to match them.
                             if (change === 'deadline') yield* TestClock.adjust(100);
                             if (change === 'state' || change === 'version')
                                 yield* Ref.update(
@@ -1306,9 +1422,12 @@ const applyWaitChange = (t: Setup, change: WaitChange) =>
         }
     );
 
-/** Register post-Integrity-wait revalidation cases on new work and replay. */
+/**
+ * Register post-Integrity-wait revalidation cases on new work and replay.
+ *
+ * Repeat delayed revocation against new work and committed replay; cached success must not bypass live guards.
+ */
 const registerWaitRevalidationCases = (): void => {
-    // Repeat delayed revocation against new work and committed replay; cached success must not bypass live guards.
     for (const replay of [false, true]) {
         for (const change of [
             'identity',
@@ -1323,8 +1442,12 @@ const registerWaitRevalidationCases = (): void => {
                 `revalidates ${change} after an Integrity wait on ${replay ? 'replay' : 'new work'}`,
                 /** Pause integrity admission before changing one execution prerequisite. */ () =>
                     Effect.gen(
-                        /** Require post-wait revalidation for both new work and committed replay. */ function* () {
-                            // Change authority or state only after admission blocks, exposing time-of-check/time-of-use gaps.
+                        /**
+                         * Require post-wait revalidation for both new work and committed replay.
+                         *
+                         * Change authority or state only after admission blocks, exposing time-of-check/time-of-use
+                         * gaps.
+                         */ function* () {
                             const t = yield* setup();
                             yield* Ref.update(
                                 t.h.policy,
@@ -1391,8 +1514,12 @@ const registerStaleIntentCases = (): void => {
             `rejects ${name}, including a previously committed key`,
             /** Apply stale or incomplete intent to an already committed key. */ () =>
                 Effect.gen(
-                    /** Require intent validation rather than unconditional release of cached success. */ function* () {
-                        // Commit first under the same key so each refusal exercises replay validation, not fresh admission only.
+                    /**
+                     * Require intent validation rather than unconditional release of cached success.
+                     *
+                     * Commit first under the same key so each refusal exercises replay validation, not fresh admission
+                     * only.
+                     */ function* () {
                         const t = yield* setup();
                         yield* t.execute('fixture.write');
                         denied(yield* t.execute('fixture.write', input, { idempotencyKey: 'key', ...options }), reason);
@@ -1407,8 +1534,11 @@ const registerStaleIntentCases = (): void => {
             `rechecks live ${gate} on replay and recovery`,
             /** Toggle one operational gate after external work commits. */ () =>
                 Effect.gen(
-                    /** Require replay denial until the gate reopens, without repeating external work. */ function* () {
-                        // Recovery reuses committed intent; reopening a gate must not rerun its side effect.
+                    /**
+                     * Require replay denial until the gate reopens, without repeating external work.
+                     *
+                     * Recovery reuses committed intent; reopening a gate must not rerun its side effect.
+                     */ function* () {
                         const t = yield* setup();
                         yield* t.execute('fixture.external');
                         yield* Ref.update(
@@ -1437,8 +1567,11 @@ const registerStaleIntentCases = (): void => {
         'accepts an open scheduled window with current state and version',
         /** Supply a complete currently valid scheduled intent. */ () =>
             Effect.gen(
-                /** Establish a positive control for schedule, deadline, state and version checks. */ function* () {
-                    // Use an open window at the current fixture time to distinguish valid scheduling from blanket denial.
+                /**
+                 * Establish a positive control for schedule, deadline, state and version checks.
+                 *
+                 * Use an open window at the current fixture time to distinguish valid scheduling from blanket denial.
+                 */ function* () {
                     const t = yield* setup();
                     expect(
                         Exit.isSuccess(
@@ -1460,8 +1593,11 @@ const registerStaleIntentCases = (): void => {
         'revalidates scheduled state, version and deadline after initial success',
         /** Change scheduled-intent constraints after a successful commit. */ () =>
             Effect.gen(
-                /** Require version, state and expiry validation even for cached scheduled results. */ function* () {
-                    // Restore each previous constraint before testing the next to isolate its denial reason.
+                /**
+                 * Require version, state and expiry validation even for cached scheduled results.
+                 *
+                 * Restore each previous constraint before testing the next to isolate its denial reason.
+                 */ function* () {
                     const t = yield* setup();
                     const options: InvokeOptions = {
                         idempotencyKey: 'scheduled',
@@ -1510,8 +1646,11 @@ const registerOfflineIntentCases = (): void => {
         'requires guarded offline intent for risky work and a deadline for live production',
         /** Compare incomplete risky intent with a fully guarded approved mutation. */ () =>
             Effect.gen(
-                /** Require explicit offline guards and production deadlines before risky execution. */ function* () {
-                    // Complete the stock guards after refusal to separate missing intent from an unsupported offline mode.
+                /**
+                 * Require explicit offline guards and production deadlines before risky execution.
+                 *
+                 * Complete the stock guards after refusal to separate missing intent from an unsupported offline mode.
+                 */ function* () {
                     const t = yield* setup([
                         spec('write', { risk: 'stock' }),
                         spec('external', { risk: 'live-production' }),
@@ -1542,8 +1681,11 @@ const registerOfflineIntentCases = (): void => {
         'rejects offline execution for an online-only action',
         /** Present offline intent to an explicitly online-only action. */ () =>
             Effect.gen(
-                /** Require mode rejection before external handler entry. */ function* () {
-                    // Handler count distinguishes a preflight refusal from executing work and rejecting its result.
+                /**
+                 * Require mode rejection before external handler entry.
+                 *
+                 * Handler count distinguishes a preflight refusal from executing work and rejecting its result.
+                 */ function* () {
                     const t = yield* setup([spec('external', { offline: 'online-only' })]);
                     denied(
                         yield* t.execute('fixture.external', input, { idempotencyKey: 'key', mode: 'offline-intent' }),
@@ -1559,10 +1701,13 @@ const registerOfflineIntentCases = (): void => {
             `never relaxes the ${risk} online-only floor through queued metadata`,
             /** Combine queued metadata with a mandatory online risk floor. */ () =>
                 Effect.gen(
-                    /** Require risk-level restrictions to override otherwise complete approved offline intent. */ function* () {
+                    /**
+                     * Require risk-level restrictions to override otherwise complete approved offline intent.
+                     *
+                     * Complete approval and guards isolate the mandatory risk floor from missing offline prerequisites.
+                     */ function* () {
                         const t = yield* setup([spec('write', { risk, offline: 'queued' })]);
                         yield* approve(t.h);
-                        // Complete approval and guards isolate the mandatory risk floor from missing offline prerequisites.
                         denied(
                             yield* t.execute('fixture.write', input, {
                                 idempotencyKey: 'key',
@@ -1590,16 +1735,22 @@ describe(
     }
 );
 
-/** Register fail-closed audit outage, bounded recovery and receipt classification cases. */
+/**
+ * Register fail-closed audit outage, bounded recovery and receipt classification cases.
+ *
+ * Sensitive reads share the fail-closed matrix; only the separate routine-read case may use bounded spooling.
+ */
 const registerAuditOutageCases = (): void => {
-    // Sensitive reads share the fail-closed matrix; only the separate routine-read case may use bounded spooling.
     for (const sideEffect of ['write', 'external', 'read'] as const) {
         it.scoped(
             `fails closed during audit outage for ${sideEffect === 'read' ? 'sensitive read' : sideEffect}`,
             /** Disable audit before invoking work ineligible for routine-read spooling. */ () =>
                 Effect.gen(
-                    /** Require unavailable audit to prevent handler entry and volatile fallback for protected work. */ function* () {
-                        // Sensitive reads, like writes and external work, must not enter the routine-read spool fallback.
+                    /**
+                     * Require unavailable audit to prevent handler entry and volatile fallback for protected work.
+                     *
+                     * Sensitive reads, like writes and external work, must not enter the routine-read spool fallback.
+                     */ function* () {
                         const t = yield* setup([spec(sideEffect, { sensitive: sideEffect === 'read' })]);
                         yield* Ref.set(t.h.auditOnline, false);
                         const error = yield* Effect.flip(t.execute(`fixture.${sideEffect}`));
@@ -1616,8 +1767,11 @@ const registerAuditOutageCases = (): void => {
         'rolls back staged mutation if audit fails after preflight',
         /** Lose audit from inside the handler after transactional staging. */ () =>
             Effect.gen(
-                /** Require commit-time audit failure to roll back domain, history, outbox and dedup together. */ function* () {
-                    // Lose audit after handler staging so preflight alone cannot satisfy the rollback assertions.
+                /**
+                 * Require commit-time audit failure to roll back domain, history, outbox and dedup together.
+                 *
+                 * Lose audit after handler staging so preflight alone cannot satisfy the rollback assertions.
+                 */ function* () {
                     const t = yield* setup();
                     expect(
                         (yield* Effect.flip(t.execute('fixture.external', { ...input, behavior: 'outage' })))._tag
@@ -1635,8 +1789,11 @@ const registerAuditOutageCases = (): void => {
         'spools routine reads only within capacity and recovers each receipt exactly once',
         /** Exercise bounded read fallback and concurrent receipt recovery. */ () =>
             Effect.gen(
-                /** Require spool exhaustion to fail closed and recovery to persist each receipt exactly once. */ function* () {
-                    // Racing recoveries share one spool; repeated recovery must neither duplicate nor lose receipts.
+                /**
+                 * Require spool exhaustion to fail closed and recovery to persist each receipt exactly once.
+                 *
+                 * Racing recoveries share one spool; repeated recovery must neither duplicate nor lose receipts.
+                 */ function* () {
                     const t = yield* setup();
                     yield* Ref.set(t.h.auditOnline, false);
                     yield* Ref.set(t.h.spoolCapacity, 2);
@@ -1665,8 +1822,12 @@ const registerAuditOutageCases = (): void => {
         'records unknown, invalid, forbidden, declared failure, defect and successful outcomes',
         /** Exercise accounting across preflight rejection and handler outcome channels. */ () =>
             Effect.gen(
-                /** Require one attributed receipt per attempt while preserving distinct public outcomes. */ function* () {
-                    // Include pre-handler denials as well as executed failures so accounting cannot depend on handler entry.
+                /**
+                 * Require one attributed receipt per attempt while preserving distinct public outcomes.
+                 *
+                 * Include pre-handler denials as well as executed failures so accounting cannot depend on handler
+                 * entry.
+                 */ function* () {
                     const t = yield* setup();
                     const results = [
                         yield* t.execute('fixture.missing'),

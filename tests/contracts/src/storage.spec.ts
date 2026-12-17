@@ -41,8 +41,13 @@ it.effect(
      */
     () =>
         Effect.gen(
-            /** Verify exact numeric strings, bounded timestamps, JSON values and complete guarded command metadata. */ function* () {
-                // Numeric strings beyond JavaScript integer precision must round trip lexically rather than through floating point.
+            /**
+             * Verify exact numeric strings, bounded timestamps, JSON values and complete guarded command metadata.
+             *
+             * Numeric strings beyond JavaScript integer precision must round trip lexically rather than through
+             * floating point.
+             * Recursive JSON must preserve valid nested values but refuse nonfinite numbers during encoding as well.
+             */ function* () {
                 const uuid = '019b0000-0000-7000-8000-000000000001';
                 expect(Schema.is(UuidV7)(uuid)).toBe(true);
                 expect(Schema.is(UuidV7)('019b0000-0000-4000-8000-000000000001')).toBe(false);
@@ -57,7 +62,6 @@ it.effect(
                 for (const value of [-62135596800000, 253402300799999, 1794700000123])
                     expect(yield* Schema.decodeUnknown(EpochMillis)(value)).toBe(value);
                 expect(Schema.is(EpochMillis)(253402300800000)).toBe(false);
-                // Recursive JSON must preserve valid nested values but refuse nonfinite numbers during encoding as well.
                 const value = { amount: '-9007199254740993.1200', nested: [true, null, { id: uuid }] };
                 expect(yield* Schema.decodeUnknown(Json)(yield* Schema.encode(Json)(value))).toEqual(value);
                 expect(yield* Effect.either(Schema.encode(Json)({ invalid: Infinity }))).toMatchObject({
@@ -88,8 +92,11 @@ it.effect(
      */
     () =>
         Effect.gen(
-            /** Verify declared edges succeed, undeclared edges fail and nonexistent states remain type errors. */ function* () {
-                // Runtime edge validity and compile-time state membership are independent guarantees.
+            /**
+             * Verify declared edges succeed, undeclared edges fail and nonexistent states remain type errors.
+             *
+             * Runtime edge validity and compile-time state membership are independent guarantees.
+             */ function* () {
                 const machine = define({ pending: ['confirmed', 'expired'], confirmed: [], expired: [] });
                 expect(yield* transition(machine, 'reservation', 'pending', 'confirmed')).toBe('confirmed');
                 expect(yield* Effect.either(transition(machine, 'reservation', 'expired', 'confirmed'))).toMatchObject({

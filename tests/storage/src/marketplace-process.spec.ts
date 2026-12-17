@@ -18,15 +18,17 @@ import { execFile } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from '@effect/vitest';
 
-// Real child processes reopen the database. Normal verification resolves emitted public subpaths.
 for (const dialect of ['sqlite', 'postgres'] as const)
     describe(
         `${dialect} marketplace process recovery`,
         /** Register emitted-code crash proofs for both database implementations. */ () => {
             it(
                 'survives SIGKILL before commit, after stage/settle commit and while leased; reauthorizes durable replay',
-                /** Verify committed marketplace evidence survives process loss without bypassing live authorization. */ async () => {
-                    // Distinct child processes distinguish durable recovery from coordinator memory.
+                /**
+                 * Verify committed marketplace evidence survives process loss without bypassing live authorization.
+                 *
+                 * Distinct child processes distinguish durable recovery from coordinator memory.
+                 */ async () => {
                     const stdout = await new Promise<string>(
                         /** Execute the bounded crash harness and preserve failure diagnostics. */ (
                             resolve,
@@ -40,12 +42,13 @@ for (const dialect of ['sqlite', 'postgres'] as const)
                                     dialect,
                                 ],
                                 { timeout: 60000, maxBuffer: 1024 * 1024 },
-                                /** Reject unsuccessful proof execution with both captured streams; accept only its completed report. */ (
-                                    error,
-                                    output,
-                                    stderr
-                                ) => {
-                                    // A worker can print before crashing; only a successful exit permits interpreting its report as evidence.
+                                /**
+                                 * Reject unsuccessful proof execution with both captured streams; accept only its
+                                 * completed report.
+                                 *
+                                 * A worker can print before crashing; only a successful exit permits interpreting its
+                                 * report as evidence.
+                                 */ (error, output, stderr) => {
                                     if (error) reject(new Error(`${error.message}\n${output}\n${stderr}`));
                                     else resolve(output);
                                 }

@@ -67,11 +67,13 @@ const observe = <A>(
 ) =>
     Effect.suspend(check).pipe(
         Effect.catchAllCause(
-            /** Reject adapter-controlled causes and gate labels without turning cancellation into a trust denial. */ (
-                cause
-            ) => {
+            /**
+             * Reject adapter-controlled causes and gate labels without turning cancellation into a trust denial.
+             *
+             * Only a validated reason survives the boundary; stack traces, arbitrary identifiers and claimed gate
+             * labels do not.
+             */ (cause) => {
                 if (Cause.isInterruptedOnly(cause)) return Effect.interrupt;
-                // Only a validated reason survives the boundary; stack traces, arbitrary identifiers and claimed gate labels do not.
                 const failure = Cause.failureOption(cause);
                 return Effect.fail(
                     new TrustFailure({
@@ -96,8 +98,11 @@ const verify = (
     policy: TrustPolicy
 ): Effect.Effect<TrustEvidence, TrustFailure> =>
     Effect.gen(
-        /** Check adapter output schema, request identity and time bounds before it contributes preflight evidence. */ function* () {
-            // Do not propagate adapter-controlled causes, identifiers or gate labels.
+        /**
+         * Check adapter output schema, request identity and time bounds before it contributes preflight evidence.
+         *
+         * Do not propagate adapter-controlled causes, identifiers or gate labels.
+         */ function* () {
             const observed = yield* observe(
                 gate,
                 /** Execute this verifier only inside its cause-sanitizing boundary. */ () =>
@@ -230,11 +235,18 @@ export const trustPreflight = (
     trustedPolicy: TrustPolicy
 ): Effect.Effect<TrustPreflight, TrustFailure> =>
     Effect.gen(
-        /** Collect four live gate proofs and consume replay protection, while explicitly denying any custody or data release. */ function* () {
-            // Policy is trusted input but still shape-checked; impossible freshness windows and vault server-decryption fail before adapters run.
+        /**
+         * Collect four live gate proofs and consume replay protection, while explicitly denying any custody or data
+         * release.
+         *
+         * Policy is trusted input but still shape-checked; impossible freshness windows and vault server-decryption
+         * fail before adapters run.
+         * Decoding may preserve input identity; only detached, immutable records may cross an adapter boundary.
+         * Consume the one-use replay token only after every independent proof and the strongest assurance floor
+         * succeeds.
+         */ function* () {
             const request = yield* admitRequest(input);
             const policy = yield* admitPolicy(trustedPolicy);
-            // Decoding may preserve input identity; only detached, immutable records may cross an adapter boundary.
             if (
                 Object.values(policy.freshAfter).some(
                     /** Reject gate freshness floors that lie beyond the trusted evaluation instant. */ (time) =>
@@ -255,7 +267,6 @@ export const trustPreflight = (
             if (rank(workload.assurance) < Math.max(rank(mandatory), rank(policy.minimumAssurance))) {
                 return yield* Effect.fail(new TrustFailure({ gate: 'workload', reason: 'assurance' }));
             }
-            // Consume the one-use replay token only after every independent proof and the strongest assurance floor succeeds.
             const replay = yield* observe(
                 'replay',
                 /** Consume through the replay boundary so provider failures cannot escape as arbitrary causes. */ () =>

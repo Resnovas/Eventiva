@@ -41,8 +41,11 @@ const caller = Schema.decodeSync(CallerIdentity)({
 });
 /** Resolve current SQL identity on every call; the test never supplies an always-accepting identity resolver. */
 const current = Effect.gen(
-    /** The verifier seam is isolated here; live token provenance is exercised by the OIDC integration suite. */ function* () {
-        // Re-read persistent session state rather than treating an earlier resolver result as ongoing consent authority.
+    /**
+     * The verifier seam is isolated here; live token provenance is exercised by the OIDC integration suite.
+     *
+     * Re-read persistent session state rather than treating an earlier resolver result as ongoing consent authority.
+     */ function* () {
         const resolved = yield* (yield* IdentityResolver).resolve(caller);
         const stored = yield* (yield* IdentityStore).get('session', resolved.session);
         if (!stored) return yield* new TelemetrySinkFailure({ reason: 'unavailable' });
@@ -144,11 +147,12 @@ const oidcFetch =
     /**
      * Serve fixture discovery, JWKS and vendor responses, recording vendor export attempts, and reject any other destination.
      *
+     * Only fixture discovery, public keys and vendor responses are served; unexpected destinations stay denied.
+     *
      * @param url - The requested destination.
      * @returns A JSON 200 response for a served destination, or a rejected promise otherwise.
      */
     (url: Parameters<typeof fetch>[0]) => {
-        // Only fixture discovery, public keys and vendor responses are served; unexpected destinations stay denied.
         const destination = String(url);
         const body = oidcResponseBody(destination, publicKey);
         if (!body) return Promise.reject(new Error('unexpected destination'));
@@ -205,8 +209,11 @@ const oidcRunner =
  */
 const conflictingLinkRollback = (other: string) =>
     Effect.gen(
-        /** Observe the rollback, then deactivate the existing membership. */ function* () {
-            // Preserve the rollback observation, then revoke existing membership to test that onboarding cannot revive it.
+        /**
+         * Observe the rollback, then deactivate the existing membership.
+         *
+         * Preserve the rollback observation, then revoke existing membership to test that onboarding cannot revive it.
+         */ function* () {
             const identity = yield* IdentityStore;
             const missing = yield* identity.get('principal', other);
             const membership = yield* identity.get('membership', caller.subject);
@@ -219,8 +226,13 @@ const conflictingLinkRollback = (other: string) =>
 /** Test transport serves public discovery/JWKS only; no permissive verifier is injected. */
 const verifiedOnboarding = () =>
     Effect.gen(
-        /** Run actual verification, persistent identity, consent and both vendor serializers through the executable program. */ function* () {
-            // Reopen the same private SQL state across commands to expose accidental onboarding, consent or authority caching.
+        /**
+         * Run actual verification, persistent identity, consent and both vendor serializers through the executable
+         * program.
+         *
+         * Reopen the same private SQL state across commands to expose accidental onboarding, consent or authority
+         * caching.
+         */ function* () {
             const root = yield* privateRoot('telemetry-oidc-');
             const { privateKey, publicKey } = generateKeyPairSync('rsa', { modulusLength: 2048 });
             const { unsigned, token } = signedToken(privateKey);
@@ -308,8 +320,11 @@ const localRunner =
 
 /** Link authority depends on active principal, membership and exact live session, not consent alone. */
 const provisionIdentity = Effect.gen(
-    /** Write each identity record explicitly. */ function* () {
-        // Provision all independent identity records explicitly; a consent row must never manufacture any of them.
+    /**
+     * Write each identity record explicitly.
+     *
+     * Provision all independent identity records explicitly; a consent row must never manufacture any of them.
+     */ function* () {
         const identity = yield* IdentityStore;
         yield* identity.put('principal', { id: caller.subject, active: true, kind: 'human' }, null);
         yield* identity.put('membership', { id: caller.subject, active: true, roles: [] }, null);
@@ -329,8 +344,11 @@ const provisionIdentity = Effect.gen(
 
 /** Revoke the real SQL session while retaining the consent row; the next command must authenticate again. */
 const revokeSession = Effect.gen(
-    /** Deactivate only the session row. */ function* () {
-        // Leave durable consent intact to distinguish live session revocation from ordinary consent denial.
+    /**
+     * Deactivate only the session row.
+     *
+     * Leave durable consent intact to distinguish live session revocation from ordinary consent denial.
+     */ function* () {
         const identity = yield* IdentityStore;
         const session = yield* identity.get('session', caller.session);
         if (!session) return yield* new TelemetrySinkFailure({ reason: 'unavailable' });
@@ -349,11 +367,12 @@ const vendorFetch =
     /**
      * Record every requested destination before answering, so a denied command cannot hide an outbound attempt.
      *
+     * Capture attempts independently of program output so denial cannot hide an outbound request.
+     *
      * @param url - The requested destination.
      * @returns A JSON 200 response carrying the fixture vendor flags.
      */
     (url: Parameters<typeof fetch>[0]) => {
-        // Capture attempts independently of program output so denial cannot hide an outbound request.
         destinations.push(String(url));
         return Promise.resolve(
             new Response(JSON.stringify(vendorFlags), { status: 200, headers: { 'content-type': 'application/json' } })
@@ -397,7 +416,11 @@ const expectBothExports = (destinations: ReadonlyArray<string>) => {
 /** Independent program invocations must retain policy but never retain authenticated authority. */
 const reopenedLocalState = () =>
     Effect.gen(
-        /** Every path is an isolated test-owned directory, never an operator dev database. */ function* () {
+        /**
+         * Every path is an isolated test-owned directory, never an operator dev database.
+         *
+         * Provision only explicit test-owned SQL identities. The local executable never does this automatically.
+         */ function* () {
             const root = yield* privateRoot('telemetry-local-');
             const directory = join(root, 'development');
             mkdirSync(directory, { mode: 0o700 });
@@ -407,7 +430,6 @@ const reopenedLocalState = () =>
                 Effect.scoped(effect.pipe(Effect.provide(store)));
             const run = localRunner(root);
             expect(Exit.isFailure(yield* Effect.exit(run()))).toBe(true);
-            // Provision only explicit test-owned SQL identities. The local executable never does this automatically.
             yield* manage(provisionIdentity);
             expect((yield* run()).consent).toBeNull();
             expect((yield* run('grant')).consent?.version).toBe(0);

@@ -132,14 +132,17 @@ const recordReader = (sql: SqlClient.SqlClient): IdentityStore['Type']['get'] =>
      */
     const get: IdentityStore['Type']['get'] = (kind, id) =>
         Effect.gen(
-            /** Cross-check persisted body identity and version against the requested row key. */ function* () {
+            /**
+             * Cross-check persisted body identity and version against the requested row key.
+             *
+             * The row key, embedded identity and optimistic version must describe the same stored record.
+             */ function* () {
                 const [row] = yield* sql<{
                     body: string;
                     version: number | string;
                 }>`SELECT body, version FROM ${table(sql, kind)} WHERE id = ${id}`;
                 if (!row) return undefined;
                 const value = yield* decode(Schema.parseJson(codec(kind)), row.body);
-                // The row key, embedded identity and optimistic version must describe the same stored record.
                 if (value.id !== id) return yield* failure('identity-key-mismatch');
                 return { value, version: yield* decode(Version, Number(row.version)) };
             }
@@ -167,9 +170,12 @@ const recordWriter = (sql: SqlClient.SqlClient): IdentityStore['Type']['put'] =>
         sql
             .withTransaction(
                 Effect.gen(
-                    /** Hold the shared identity guard through exact validation and the optimistic write. */ function* () {
+                    /**
+                     * Hold the shared identity guard through exact validation and the optimistic write.
+                     *
+                     * Validate before encoding; a failed precondition must never replace an existing identity.
+                     */ function* () {
                         yield* guardLock(sql);
-                        // Validate before encoding; a failed precondition must never replace an existing identity.
                         const checked = yield* decode(codec(kind), value);
                         yield* decode(Schema.NullOr(Version), expectedVersion);
                         const body = yield* Schema.encode(Schema.parseJson(codec(kind)))(checked).pipe(
@@ -204,9 +210,12 @@ const recordWriter = (sql: SqlClient.SqlClient): IdentityStore['Type']['put'] =>
  */
 const teamsOf = (sql: SqlClient.SqlClient, subject: SubjectId) =>
     Effect.gen(
-        /** Reject corrupt team records before selecting the subject's explicit memberships. */ function* () {
+        /**
+         * Reject corrupt team records before selecting the subject's explicit memberships.
+         *
+         * Validate the complete stored team set rather than silently skipping malformed membership data.
+         */ function* () {
             const rows = yield* sql<{ body: string }>`SELECT body FROM identity_team ORDER BY id`;
-            // Validate the complete stored team set rather than silently skipping malformed membership data.
             const teams = yield* Effect.forEach(
                 rows,
                 /**
@@ -242,13 +251,16 @@ const linkSubject = (sql: SqlClient.SqlClient, external: FederatedSubject, subje
     sql
         .withTransaction(
             Effect.gen(
-                /** Serialize principal admission and collision checks with every other guarded identity write. */ function* () {
+                /**
+                 * Serialize principal admission and collision checks with every other guarded identity write.
+                 *
+                 * A conflicting insert is not success until its existing binding matches the requested principal.
+                 */ function* () {
                     yield* guardLock(sql);
                     const key = yield* decode(FederatedSubject, external);
                     const canonical = yield* decode(SubjectId, subject);
                     const principal = yield* recordReader(sql)('principal', canonical);
                     if (!principal?.value.active) return yield* failure('identity-principal-required');
-                    // A conflicting insert is not success until its existing binding matches the requested principal.
                     yield* sql`INSERT INTO identity_federation (issuer, external_subject, subject) VALUES (${key.issuer}, ${key.subject}, ${canonical}) ON CONFLICT (issuer, external_subject) DO NOTHING`;
                     const [row] = yield* sql<{
                         subject: string;
@@ -269,8 +281,11 @@ const linkSubject = (sql: SqlClient.SqlClient, external: FederatedSubject, subje
  */
 const lookupSubject = (sql: SqlClient.SqlClient, external: FederatedSubject) =>
     Effect.gen(
-        /** Validate both the external key and any stored canonical subject without normalizing either. */ function* () {
-            // Preserve the issuer and external subject exactly; URL normalization would merge distinct bindings.
+        /**
+         * Validate both the external key and any stored canonical subject without normalizing either.
+         *
+         * Preserve the issuer and external subject exactly; URL normalization would merge distinct bindings.
+         */ function* () {
             const key = yield* decode(FederatedSubject, external);
             const [row] = yield* sql<{
                 subject: string;
@@ -290,7 +305,11 @@ const lookupSubject = (sql: SqlClient.SqlClient, external: FederatedSubject) =>
  */
 const auditPage = (sql: SqlClient.SqlClient, tenant: TenantId, limit: number) =>
     Effect.gen(
-        /** Bound the receipt page before decoding and checking every entry's captured tenant. */ function* () {
+        /**
+         * Bound the receipt page before decoding and checking every entry's captured tenant.
+         *
+         * Database routing alone is insufficient evidence that persisted receipts belong to this tenant.
+         */ function* () {
             const bounded = yield* decode(Schema.Int.pipe(Schema.between(1, 100)), limit);
             const rows = yield* sql<{
                 receipt: string;
@@ -305,7 +324,6 @@ const auditPage = (sql: SqlClient.SqlClient, tenant: TenantId, limit: number) =>
                  */
                 (row) => decode(Schema.parseJson(Receipt), row.receipt)
             );
-            // Database routing alone is insufficient evidence that persisted receipts belong to this tenant.
             if (
                 receipts.some(
                     /**
@@ -332,10 +350,13 @@ const auditPage = (sql: SqlClient.SqlClient, tenant: TenantId, limit: number) =>
 export const identityStore = Layer.effect(
     IdentityStore,
     Effect.gen(
-        /** Capture one authenticated tenant and its storage client; persistence does not grant caller permissions. */ function* () {
+        /**
+         * Capture one authenticated tenant and its storage client; persistence does not grant caller permissions.
+         *
+         * All tables belong to the routed database; never choose a tenant from a presented identity record.
+         */ function* () {
             const tenant = yield* CurrentTenant;
             const sql = yield* SqlClient.SqlClient;
-            // All tables belong to the routed database; never choose a tenant from a presented identity record.
             return IdentityStore.of({
                 tenant: tenant.id,
                 lock: guardLock(sql),

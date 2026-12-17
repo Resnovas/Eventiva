@@ -23,7 +23,9 @@ import { startup } from './bootstrap.ts';
 import { domain, offlineBanner } from './flags.ts';
 import { catalogues, deviceLocale } from './i18n.ts';
 
-// The value types each message takes; react-intl checks `values` against them.
+/**
+ * The value types each message takes; react-intl checks `values` against them.
+ */
 const messages = defineMessages<{
     title: Record<never, never>;
     modules: { count: number };

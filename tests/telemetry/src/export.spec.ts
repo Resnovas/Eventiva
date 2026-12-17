@@ -109,8 +109,11 @@ const provider = (records: Array<TelemetryRecord>) =>
  */
 const protectedBindingOverridesDowngrade = () =>
     Effect.gen(
-        /** Bind protected contexts while submitting a baseline record that must not escape. */ function* () {
-            // Keep the caller's record ordinary; only the immutable binding supplies the protected floor.
+        /**
+         * Bind protected contexts while submitting a baseline record that must not escape.
+         *
+         * Keep the caller's record ordinary; only the immutable binding supplies the protected floor.
+         */ function* () {
             const denied: ReadonlyArray<TelemetryExportBinding> = [
                 ...(['restricted', 'vault'] as const).map(
                     /**
@@ -140,9 +143,12 @@ const protectedBindingOverridesDowngrade = () =>
             for (const current of denied) {
                 const records: Array<TelemetryRecord> = [];
                 yield* Effect.gen(
-                    /** Confirm neither write nor flush can release this protected binding. */ function* () {
+                    /**
+                     * Confirm neither write nor flush can release this protected binding.
+                     *
+                     * A blocked record must not leave a usable flush path on the same protected handle.
+                     */ function* () {
                         const sink = yield* TelemetrySink;
-                        // A blocked record must not leave a usable flush path on the same protected handle.
                         expect((yield* Effect.flip(sink.write(record))).reason).toBe('unavailable');
                         expect((yield* Effect.flip(sink.flush)).reason).toBe('unavailable');
                     }
@@ -167,13 +173,19 @@ const protectedBindingOverridesDowngrade = () =>
  */
 const rejectsMalformedRecords = () =>
     Effect.gen(
-        /** Keep a recording provider available to detect accidental release of rejected records. */ function* () {
-            // Observe outside the sink's scope so disposal cannot hide a late or partial delivery.
+        /**
+         * Keep a recording provider available to detect accidental release of rejected records.
+         *
+         * Observe outside the sink's scope so disposal cannot hide a late or partial delivery.
+         */ function* () {
             const records: Array<TelemetryRecord> = [];
             yield* Effect.gen(
-                /** Submit an unknown code, mismatched profile and malformed correlation identifier. */ function* () {
+                /**
+                 * Submit an unknown code, mismatched profile and malformed correlation identifier.
+                 *
+                 * Valid wire shape can still be unavailable by policy; malformed identity has a distinct failure.
+                 */ function* () {
                     const sink = yield* TelemetrySink;
-                    // Valid wire shape can still be unavailable by policy; malformed identity has a distinct failure.
                     expect((yield* Effect.flip(sink.write({ ...record, code: 'unregistered' }))).reason).toBe(
                         'unavailable'
                     );
@@ -204,8 +216,11 @@ const rejectsMalformedRecords = () =>
  */
 const checksLiveScopeAndRevocation = () =>
     Effect.gen(
-        /** Revoke each live gate after one permitted delivery without rebuilding the sink. */ function* () {
-            // Mutable fixture decisions expose acquisition-time caching while the binding and handle stay fixed.
+        /**
+         * Revoke each live gate after one permitted delivery without rebuilding the sink.
+         *
+         * Mutable fixture decisions expose acquisition-time caching while the binding and handle stay fixed.
+         */ function* () {
             let authorized = true;
             let flagEnabled = true;
             const records: Array<TelemetryRecord> = [];
@@ -221,10 +236,11 @@ const checksLiveScopeAndRevocation = () =>
                         /**
                          * Read mutable permission at operation time to expose stale authorization caching.
                          *
+                         * A permissive boolean is insufficient if the sink substitutes another tenant or generation.
+                         *
                          * @returns An effect that succeeds while authorized and fails as unavailable otherwise.
                          */
                         () => {
-                            // A permissive boolean is insufficient if the sink substitutes another tenant or generation.
                             expect(current).toEqual(binding);
                             return authorized
                                 ? Effect.void
@@ -253,10 +269,13 @@ const checksLiveScopeAndRevocation = () =>
                     ),
             });
             yield* Effect.gen(
-                /** Establish permitted delivery, then test write and flush under both revocation causes. */ function* () {
+                /**
+                 * Establish permitted delivery, then test write and flush under both revocation causes.
+                 *
+                 * Reuse the same handle so acquisition-time permission cannot conceal revocation bugs.
+                 */ function* () {
                     const sink = yield* TelemetrySink;
                     yield* sink.write(record);
-                    // Reuse the same handle so acquisition-time permission cannot conceal revocation bugs.
                     authorized = false;
                     expect((yield* Effect.flip(sink.write(record))).reason).toBe('unavailable');
                     expect((yield* Effect.flip(sink.flush)).reason).toBe('unavailable');
@@ -285,8 +304,11 @@ const checksLiveScopeAndRevocation = () =>
  */
 const rejectsEscapedSinkHandles = () =>
     Effect.gen(
-        /** Acquire a sink in a completed scope before attempting either release path. */ function* () {
-            // Effect.provide closes the layer before returning; the retained reference is deliberately escaped.
+        /**
+         * Acquire a sink in a completed scope before attempting either release path.
+         *
+         * Effect.provide closes the layer before returning; the retained reference is deliberately escaped.
+         */ function* () {
             const records: Array<TelemetryRecord> = [];
             const sink = yield* TelemetrySink.pipe(
                 Effect.provide(
@@ -310,7 +332,11 @@ const rejectsEscapedSinkHandles = () =>
  */
 const authorizesQueuedRecordsAtDelivery = () =>
     Effect.gen(
-        /** Hold the first write in flight while a second queued record loses authorization. */ function* () {
+        /**
+         * Hold the first write in flight while a second queued record loses authorization.
+         *
+         * The first request was already authorized/in flight. The queued second request never reaches the provider.
+         */ function* () {
             const started = yield* Deferred.make<void>();
             const finish = yield* Deferred.make<void>();
             let authorized = true;
@@ -325,8 +351,11 @@ const authorizesQueuedRecordsAtDelivery = () =>
                  */
                 write: (_binding, value) =>
                     Effect.gen(
-                        /** Signal provider entry and wait for the test to permit completion. */ function* () {
-                            // Admission precedes suspension, separating this in-flight write from later queued work.
+                        /**
+                         * Signal provider entry and wait for the test to permit completion.
+                         *
+                         * Admission precedes suspension, separating this in-flight write from later queued work.
+                         */ function* () {
                             yield* Deferred.succeed(started, undefined);
                             yield* Deferred.await(finish);
                             records.push(value);
@@ -365,10 +394,13 @@ const authorizesQueuedRecordsAtDelivery = () =>
                 Layer.provide(enabled)
             );
             yield* Effect.gen(
-                /** Queue behind an in-flight delivery, revoke the grant, then await the worker's failure. */ function* () {
+                /**
+                 * Queue behind an in-flight delivery, revoke the grant, then await the worker's failure.
+                 *
+                 * The second record is accepted locally but must face the revoked grant at dispatch.
+                 */ function* () {
                     yield* Effect.logInfo('sample.completed');
                     yield* Deferred.await(started);
-                    // The second record is accepted locally but must face the revoked grant at dispatch.
                     yield* Effect.logInfo('sample.completed');
                     authorized = false;
                     yield* Deferred.succeed(finish, undefined);
@@ -377,7 +409,6 @@ const authorizesQueuedRecordsAtDelivery = () =>
                     expect((yield* control.health).failed).toBe(1);
                 }
             ).pipe(Effect.provide(pipeline));
-            // The first request was already authorized/in flight. The queued second request never reaches the provider.
             expect(records).toHaveLength(1);
         }
     );
@@ -389,8 +420,11 @@ const authorizesQueuedRecordsAtDelivery = () =>
  */
 const rejectsInvalidStaticBindings = () =>
     Effect.gen(
-        /** Reject malformed bindings and unsafe catalog text before a sink can be used. */ function* () {
-            // All release gates are enabled below, isolating trusted-configuration validation from policy denial.
+        /**
+         * Reject malformed bindings and unsafe catalog text before a sink can be used.
+         *
+         * All release gates are enabled below, isolating trusted-configuration validation from policy denial.
+         */ function* () {
             for (const [current, catalog] of [
                 [{ ...binding, generation: -1 }, policy],
                 [binding, { messages: { 'sample.completed': '\u001bsecret' } }],
@@ -419,7 +453,11 @@ const rejectsInvalidStaticBindings = () =>
  */
 const refusesReleaseOnPendingClose = () =>
     Effect.gen(
-        /** Close the owner while authorization is suspended, then verify late approval cannot release data. */ function* () {
+        /**
+         * Close the owner while authorization is suspended, then verify late approval cannot release data.
+         *
+         * Late authorization must not resurrect a sink whose ownership scope has already ended.
+         */ function* () {
             const entered = yield* Deferred.make<void>();
             const finish = yield* Deferred.make<void>();
             const records: Array<TelemetryRecord> = [];
@@ -442,7 +480,6 @@ const refusesReleaseOnPendingClose = () =>
             const sink = Context.get(context, TelemetrySink);
             const write = yield* sink.write(record).pipe(Effect.flip, Effect.fork);
             yield* Deferred.await(entered);
-            // Late authorization must not resurrect a sink whose ownership scope has already ended.
             yield* Scope.close(scope, Exit.void);
             yield* Deferred.succeed(finish, undefined);
             expect((yield* Fiber.join(write)).reason).toBe('unavailable');
@@ -459,20 +496,24 @@ const refusesReleaseOnPendingClose = () =>
  */
 const preserveAdmittedScope = (adapter: 'control' | 'authority' | 'provider', operation: 'write' | 'flush') =>
     Effect.gen(
-        /** Compare asymmetric profiles and all delivered bindings through the public sink. */ function* () {
-            // Collect outside the sink scope so shutdown cannot conceal a late widened release.
+        /**
+         * Compare asymmetric profiles and all delivered bindings through the public sink.
+         *
+         * Collect outside the sink scope so shutdown cannot conceal a late widened release.
+         */ function* () {
             const records: TelemetryRecord[] = [];
             const observed: TelemetryExportBinding[] = [];
             let changed = false;
             /**
              * Mutate the first selected adapter view, never the fixture's trusted input.
              *
+             * Snapshot before corruption so the expectation cannot alias the adapter's later writes.
+             *
              * @param scope - Binding view the adapter received, which may be corrupted in place.
              * @param source - Adapter boundary that produced the view: control, authority or provider.
              * @param phase - Operation the view belongs to: write or flush.
              */
             const inspect = (scope: TelemetryExportBinding, source: string, phase: string) => {
-                // Snapshot before corruption so the expectation cannot alias the adapter's later writes.
                 observed.push({ ...scope });
                 if (!changed && source === adapter && phase === operation) {
                     Object.assign(scope, { profile: 'sensitive', purpose: 'changed', generation: 99 });
@@ -480,9 +521,12 @@ const preserveAdmittedScope = (adapter: 'control' | 'authority' | 'provider', op
                 }
             };
             yield* Effect.gen(
-                /** Mutation must neither admit sensitive records nor disable baseline delivery. */ function* () {
+                /**
+                 * Mutation must neither admit sensitive records nor disable baseline delivery.
+                 *
+                 * First establish a valid release; the defect concerns reuse, not invalid acquisition.
+                 */ function* () {
                     const sink = yield* TelemetrySink;
-                    // First establish a valid release; the defect concerns reuse, not invalid acquisition.
                     if (operation === 'flush') yield* sink.flush;
                     else yield* sink.write(record);
                     expect((yield* Effect.flip(sink.write({ ...record, profile: 'sensitive' }))).reason).toBe(
@@ -526,8 +570,12 @@ const preserveAdmittedScope = (adapter: 'control' | 'authority' | 'provider', op
                                  */
                                 write: (scope, projected) =>
                                     Effect.sync(
-                                        /** The mutation happens after the first release, not during setup. */ () => {
-                                            // Record before mutating the adapter view to distinguish release from subsequent reuse.
+                                        /**
+                                         * The mutation happens after the first release, not during setup.
+                                         *
+                                         * Record before mutating the adapter view to distinguish release from
+                                         * subsequent reuse.
+                                         */ () => {
                                             records.push(projected);
                                             inspect(scope, 'provider', 'write');
                                         }
@@ -633,8 +681,11 @@ const deliveredToolCallAttributes = (forward: boolean) =>
 
 describe(
     'governed telemetry export',
-    /** Register vendor-independent export authorization and privacy regressions. */ () => {
-        // Cross both adapter boundaries with both operations; the untouched control prevents vacuous universal denial.
+    /**
+     * Register vendor-independent export authorization and privacy regressions.
+     *
+     * Cross both adapter boundaries with both operations; the untouched control prevents vacuous universal denial.
+     */ () => {
         for (const adapter of ['control', 'authority', 'provider'] as const) {
             for (const operation of ['write', 'flush'] as const) {
                 it.effect(
@@ -658,8 +709,11 @@ describe(
              */
             () =>
                 Effect.gen(
-                    /** Verify only catalog text and correlation survive delivery to an arbitrary provider. */ function* () {
-                        // Both signals carry the same private canary, exposing signal-specific projection bypasses.
+                    /**
+                     * Verify only catalog text and correlation survive delivery to an arbitrary provider.
+                     *
+                     * Both signals carry the same private canary, exposing signal-specific projection bypasses.
+                     */ function* () {
                         for (const signal of ['log', 'span'] as const) {
                             const records: Array<TelemetryRecord> = [];
                             yield* Effect.gen(
@@ -693,17 +747,23 @@ describe(
              */
             () =>
                 Effect.gen(
-                    /** Verify enabling one gate cannot bypass the other's safe default. */ function* () {
-                        // Enable the other prerequisite in each case so an unrelated denial cannot mask this gate.
+                    /**
+                     * Verify enabling one gate cannot bypass the other's safe default.
+                     *
+                     * Enable the other prerequisite in each case so an unrelated denial cannot mask this gate.
+                     */ function* () {
                         for (const dependencies of [
                             Layer.merge(FlagsSafeDefaults, allow),
                             Layer.merge(enabled, TelemetryExportDeny),
                         ]) {
                             const records: Array<TelemetryRecord> = [];
                             yield* Effect.gen(
-                                /** Attempt both release paths while one required gate remains denied. */ function* () {
+                                /**
+                                 * Attempt both release paths while one required gate remains denied.
+                                 *
+                                 * Flush is independently authorized even when no write has been admitted.
+                                 */ function* () {
                                     const sink = yield* TelemetrySink;
-                                    // Flush is independently authorized even when no write has been admitted.
                                     expect((yield* Effect.flip(sink.write(record))).reason).toBe('unavailable');
                                     expect((yield* Effect.flip(sink.flush)).reason).toBe('unavailable');
                                 }

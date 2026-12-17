@@ -57,8 +57,11 @@ export const telemetryTenants = {
 /** Validate trusted deployment routing and immutable protection floors for both consent management and export. */
 const admittedBinding = (hostBinding: TelemetryExportBinding) =>
     Effect.gen(
-        /** Neither a raw request tenant nor an unknown/production environment may select the consent database. */ function* () {
-            // Deployment-owned routing, not request metadata, selects the allowed tenant and destination pair.
+        /**
+         * Neither a raw request tenant nor an unknown/production environment may select the consent database.
+         *
+         * Deployment-owned routing, not request metadata, selects the allowed tenant and destination pair.
+         */ function* () {
             const environment = yield* Config.literal(
                 'development',
                 'staging'
@@ -87,12 +90,15 @@ const admittedBinding = (hostBinding: TelemetryExportBinding) =>
         }
     );
 
-/** Convert verified canonical identity only; this is not token verification or a client-facing credential parser. */
+/**
+ * Convert verified canonical identity only; this is not token verification or a client-facing credential parser.
+ *
+ * Delegated and nonhuman callers cannot turn another principal's session into personal telemetry consent.
+ */
 const principalFor = (
     binding: TelemetryExportBinding,
     session: TelemetrySession
 ): Effect.Effect<CorrelationIdentity, TelemetrySinkFailure> => {
-    // Delegated and nonhuman callers cannot turn another principal's session into personal telemetry consent.
     if (
         session.caller.tenant !== binding.tenantId ||
         session.caller.kind !== 'human' ||
@@ -118,8 +124,11 @@ export const updateTelemetryConsent = <E, R>(
     expectedVersion: number | null
 ) =>
     Effect.gen(
-        /** Only the authenticated session may manage its own exact binding; no caller-supplied subject is accepted. */ function* () {
-            // Consent cannot outlive the current session; versioned persistence keeps stale writers from restoring it.
+        /**
+         * Only the authenticated session may manage its own exact binding; no caller-supplied subject is accepted.
+         *
+         * Consent cannot outlive the current session; versioned persistence keeps stale writers from restoring it.
+         */ function* () {
             const { binding } = yield* admittedBinding(hostBinding);
             const session = yield* currentSession.pipe(
                 Effect.mapError(
@@ -213,13 +222,18 @@ const otlpTraceExporter = (binding: TelemetryExportBinding, settings: Effect.Eff
 /** Write every record to the event sink and spans also to the trace sink, without tracing the export itself. */
 const combinedSink = (events: TelemetrySink['Type'], traces: TelemetrySink['Type']) =>
     TelemetrySink.of({
-        /** Reuse the existing minimizers and live release gates separately for diagnostic events and OTLP spans. */
+        /**
+         * Reuse the existing minimizers and live release gates separately for diagnostic events and OTLP spans.
+         *
+         * Export authorization performs SQL IO; tracing it would recursively enqueue exporter-internal spans.
+         */
         write: (record) =>
-            events.write(record).pipe(
-                Effect.zipRight(record.signal === 'span' ? traces.write(record) : Effect.void),
-                // Export authorization performs SQL IO; tracing it would recursively enqueue exporter-internal spans.
-                Effect.withTracerEnabled(false)
-            ),
+            events
+                .write(record)
+                .pipe(
+                    Effect.zipRight(record.signal === 'span' ? traces.write(record) : Effect.void),
+                    Effect.withTracerEnabled(false)
+                ),
         /** Flush is a fresh authorization barrier, not a business span or replay backlog. */
         flush: events.flush.pipe(Effect.zipRight(traces.flush), Effect.withTracerEnabled(false)),
     });

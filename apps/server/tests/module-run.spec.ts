@@ -167,8 +167,11 @@ const retainedArtifact = (
 ): RunArtifact => ({
     snapshot,
     modules: Effect.gen(
-        /** Capture only the currently routed tenant storage, never bootstrap compute state. */ function* () {
-            // Availability can change after acceptance; refusing here must not silently use a newer default.
+        /**
+         * Capture only the currently routed tenant storage, never bootstrap compute state.
+         *
+         * Availability can change after acceptance; refusing here must not silently use a newer default.
+         */ function* () {
             if (!(yield* Ref.get(available))) return yield* new RunRecoveryRequired();
             const routed = yield* Storage;
             return [
@@ -222,7 +225,11 @@ const directExecute = Entity.make('EventivaAction', [
 /** Compose source-instrumented server paths with actual tenant SQL; forked tests separately own restart evidence. */
 const moduleFixture = (withCatalog = true) =>
     Effect.gen(
-        /** Acquire only an owned disposable database and close runner/pools before dropping it. */ function* () {
+        /**
+         * Acquire only an owned disposable database and close runner/pools before dropping it.
+         *
+         * An independent wire client bypasses sender checks so receiver denial cannot be mistaken for sender denial.
+         */ function* () {
             const { sql, migrations } = yield* ownedModuleDatabase;
             const store = Context.get(
                 yield* Layer.build(storage('postgres').pipe(Layer.provide(Layer.succeed(SqlClient.SqlClient, sql)))),
@@ -295,7 +302,6 @@ const moduleFixture = (withCatalog = true) =>
                 Effect.timeout('10 seconds')
             );
             const runs = yield* agentRuns.pipe(Effect.provide(context));
-            // An independent wire client bypasses sender checks so receiver denial cannot be mistaken for sender denial.
             const direct = yield* directExecute.client.pipe(Effect.provide(context));
             const accepted: AgentRunInput = {
                 caller,
@@ -326,8 +332,11 @@ const moduleFixture = (withCatalog = true) =>
 /** Possessing a valid tenant owner token cannot substitute for retained executable artifacts. */
 const missingCatalogRefusal = () =>
     Effect.gen(
-        /** Seed a trusted recorded run only to exercise receiver refusal independently of admission. */ function* () {
-            // Admission must fail without writing; the receiver also fails when a prior deployment supplied the snapshot.
+        /**
+         * Seed a trusted recorded run only to exercise receiver refusal independently of admission.
+         *
+         * Admission must fail without writing; the receiver also fails when a prior deployment supplied the snapshot.
+         */ function* () {
             const f = yield* moduleFixture(false);
             expect(yield* Effect.either(f.runs.start(f.accepted))).toMatchObject({
                 left: { reason: 'recovery-required' },
@@ -365,8 +374,13 @@ describe(
             'binds acceptance, orchestration, receiver artifacts and live sender fences',
             /** Exercise the public internal run/Cluster handles against actual SQL and source modules. */ () =>
                 Effect.gen(
-                    /** Distinct malformed controls must fail before returning retained business success. */ function* () {
-                        // This is one live server composition; the separate process harness proves the actual restart case.
+                    /**
+                     * Distinct malformed controls must fail before returning retained business success.
+                     *
+                     * This is one live server composition; the separate process harness proves the actual restart case.
+                     * An actual database history change must report recovery, not suggest transient availability or
+                     * repinning.
+                     */ function* () {
                         const f = yield* moduleFixture();
                         yield* f.runs.start(f.accepted);
                         f.catalog.current = { ...f.snapshot, composition: newer.composition };
@@ -481,7 +495,6 @@ describe(
                         expect(yield* f.sql`SELECT * FROM action_commit WHERE result IS NOT NULL`).toHaveLength(2);
                         expect(yield* f.sql`SELECT * FROM agent_output_event`).toHaveLength(2);
                         yield* Ref.set(f.available, true);
-                        // An actual database history change must report recovery, not suggest transient availability or repinning.
                         const [latest] = yield* f.sql<{
                             name: string;
                         }>`SELECT name FROM storage_migration ORDER BY name DESC LIMIT 1`;
@@ -505,14 +518,20 @@ describe(
 
 describe(
     'exact retained run artifacts',
-    /** Recovery selects identity, never a process default or compatible-looking substitute. */ () => {
-        // Every negative still offers a newer artifact, so falling back to the admission default would be observable.
+    /**
+     * Recovery selects identity, never a process default or compatible-looking substitute.
+     *
+     * Every negative still offers a newer artifact, so falling back to the admission default would be observable.
+     */ () => {
         it.scoped(
             'retains the recorded version/configuration after the admission default changes',
             /** Origin is audit identity, not a requirement to resurrect a dead process. */ () =>
                 Effect.gen(
-                    /** Require actual tenant-bound module materialization through the trusted catalog. */ function* () {
-                        // A changed process identity must not invalidate an otherwise exact retained executable selection.
+                    /**
+                     * Require actual tenant-bound module materialization through the trusted catalog.
+                     *
+                     * A changed process identity must not invalidate an otherwise exact retained executable selection.
+                     */ function* () {
                         const selected = yield* runArtifact(recorded);
                         expect(selected.snapshot).toEqual(recorded);
                         expect(selected.modules[0]?.manifest).toMatchObject({ id: 'fixture', version: '1.0.0' });
@@ -533,8 +552,12 @@ describe(
             'registers and executes the retained selection rather than the admission default',
             /** Exercise registration through the real host; volatile audit is not durability evidence. */ () =>
                 Effect.gen(
-                    /** A skipped registration or a newer selection must produce a different observable invocation. */ function* () {
-                        // This fixture isolates registration; real SQL and process suites own persistence and crash evidence.
+                    /**
+                     * A skipped registration or a newer selection must produce a different observable invocation.
+                     *
+                     * This fixture isolates registration; real SQL and process suites own persistence and crash
+                     * evidence.
+                     */ function* () {
                         const caller = Schema.decodeUnknownSync(CallerIdentity)({
                             kind: 'human',
                             subject: '019b0000-0000-7000-8000-000000000001',
@@ -591,8 +614,13 @@ describe(
             'refuses a matching catalog entry whose provider binding has no retained instance',
             /** Matching metadata cannot conceal an incomplete provider selection. */ () =>
                 Effect.gen(
-                    /** Both the recorded and offered metadata omit the instance, forcing validation beyond catalog equality. */ function* () {
-                        // Matching broken metadata is not evidence of a complete provider binding, even when catalog equality succeeds.
+                    /**
+                     * Both the recorded and offered metadata omit the instance, forcing validation beyond catalog
+                     * equality.
+                     *
+                     * Matching broken metadata is not evidence of a complete provider binding, even when catalog
+                     * equality succeeds.
+                     */ function* () {
                         const incomplete = { ...recorded, providers: [] };
                         const result = yield* Effect.either(
                             runArtifact(incomplete).pipe(
@@ -633,8 +661,12 @@ describe(
                 `refuses ${name} without latest fallback`,
                 /** A wrong retained artifact must fail before any business executor is admitted. */ () =>
                     Effect.gen(
-                        /** Assert the public bounded recovery error, not an incidental parser or registry failure. */ function* () {
-                            // Match the failure category so a missing service or test defect cannot impersonate safe recovery refusal.
+                        /**
+                         * Assert the public bounded recovery error, not an incidental parser or registry failure.
+                         *
+                         * Match the failure category so a missing service or test defect cannot impersonate safe
+                         * recovery refusal.
+                         */ function* () {
                             const result = yield* Effect.either(runArtifact(recorded));
                             expect(Either.isLeft(result) && result.left._tag).toBe('RunRecoveryRequired');
                         }

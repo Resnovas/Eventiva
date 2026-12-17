@@ -38,8 +38,11 @@ const fake = (flags: Record<string, boolean | string>) => {
 };
 
 describe('PostHogClientProvider', /** Register cached value mapping, fallback and subscription lifecycle regressions. */ () => {
-    it('maps PostHog values to OpenFeature resolutions', /** Verify booleans retain polarity and string variants activate boolean evaluation. */ () => {
-        // Opposing caller defaults distinguish cached answers from fallback for both boolean polarities.
+    it('maps PostHog values to OpenFeature resolutions', /**
+     * Verify booleans retain polarity and string variants activate boolean evaluation.
+     *
+     * Opposing caller defaults distinguish cached answers from fallback for both boolean polarities.
+     */ () => {
         const provider = new PostHogClientProvider(fake({ on: true, off: false, variant: 'b' }).client);
         expect(provider.resolveBooleanEvaluation('on', false)).toMatchObject({
             value: true,
@@ -50,8 +53,11 @@ describe('PostHogClientProvider', /** Register cached value mapping, fallback an
         expect(provider.resolveStringEvaluation('variant', 'a')).toMatchObject({ value: 'b', variant: 'b' });
     });
 
-    it('reports unknown flags as not found and other types as mismatches, keeping the default', /** Verify absence differs from incompatible types while caller defaults survive both. */ () => {
-        // One known boolean separates absent-key handling from a present value requested through the wrong type.
+    it('reports unknown flags as not found and other types as mismatches, keeping the default', /**
+     * Verify absence differs from incompatible types while caller defaults survive both.
+     *
+     * One known boolean separates absent-key handling from a present value requested through the wrong type.
+     */ () => {
         const provider = new PostHogClientProvider(fake({ on: true }).client);
         expect(provider.resolveBooleanEvaluation('missing', true)).toMatchObject({
             value: true,
@@ -69,7 +75,11 @@ describe('PostHogClientProvider', /** Register cached value mapping, fallback an
         expect(provider.resolveObjectEvaluation('on', { a: 1 })).toMatchObject({ value: { a: 1 } });
     });
 
-    it('announces new PostHog flags and stops listening when closed', /** Verify cache refresh forwarding and synchronous listener removal on close. */ () => {
+    it('announces new PostHog flags and stops listening when closed', /**
+     * Verify cache refresh forwarding and synchronous listener removal on close.
+     *
+     * Closing unsubscribes synchronously; the returned promise only satisfies the Provider contract.
+     */ () => {
         const source = fake({});
         const provider = new PostHogClientProvider(source.client);
         let changes = 0;
@@ -81,7 +91,6 @@ describe('PostHogClientProvider', /** Register cached value mapping, fallback an
         );
         for (const listener of source.listeners) listener();
         expect(changes).toBe(1);
-        // Closing unsubscribes synchronously; the returned promise only satisfies the Provider contract.
         void provider.onClose();
         expect(source.listeners.size).toBe(0);
     });

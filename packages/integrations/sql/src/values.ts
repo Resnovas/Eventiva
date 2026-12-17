@@ -28,7 +28,11 @@ import { Clock, Effect, Schema } from 'effect';
  * const id = yield* uuidV7;
  */
 export const uuidV7 = Effect.gen(
-    /** Encode the current millisecond timestamp with fresh random bits; no monotonic ordering is promised. */ function* () {
+    /**
+     * Encode the current millisecond timestamp with fresh random bits; no monotonic ordering is promised.
+     *
+     * Reserve the UUID version and variant bits without discarding the remaining random entropy.
+     */ function* () {
         const now = yield* Clock.currentTimeMillis;
         const bytes = yield* Effect.try({
             /**
@@ -45,7 +49,6 @@ export const uuidV7 = Effect.gen(
              */
             catch: () => new StorageFailure({ operation: 'uuid-randomness', reason: 'randomness' }),
         });
-        // Reserve the UUID version and variant bits without discarding the remaining random entropy.
         bytes.writeUIntBE(now, 0, 6);
         bytes[6] = (bytes.readUInt8(6) & 15) | 112;
         bytes[8] = (bytes.readUInt8(8) & 63) | 128;

@@ -61,8 +61,11 @@ const keyOf = (pin: HookPin): string =>
 type DispatchResult = 'unloaded' | 'disabled' | 'empty' | 'delivered' | 'retry' | 'dead-letter';
 type WorkerOutcome = DispatchResult | 'succeeded' | 'failed' | 'interrupted' | 'timeout' | 'claimed' | 'settled';
 
-// Static codes only. Central telemetry sanitizes Exit causes before forwarding to an exporter.
-/** Trace worker completion using closed outcome codes, never event payloads, keys or arbitrary failure messages. */
+/**
+ * Trace worker completion using closed outcome codes, never event payloads, keys or arbitrary failure messages.
+ *
+ * Static codes only. Central telemetry sanitizes Exit causes before forwarding to an exporter.
+ */
 const workerSpan = <A, E, R>(
     effect: Effect.Effect<A, E, R>,
     name: 'hook.dispatch' | 'hook.claim' | 'hook.release' | 'hook.deliver' | 'hook.settle',
@@ -182,8 +185,11 @@ const drainRegistration = (registration: HookRegistration) =>
 const publishRegistration = (registration: HookRegistration) =>
     registration.services.registry.withPermits(1)(
         Effect.gen(
-            /** Admit at most one live registration for the exact generation pin under the registry lock. */ function* () {
-                // The duplicate check and publication must share one permit to prevent concurrent duplicate owners.
+            /**
+             * Admit at most one live registration for the exact generation pin under the registry lock.
+             *
+             * The duplicate check and publication must share one permit to prevent concurrent duplicate owners.
+             */ function* () {
                 const { entries } = registration.services;
                 if ((yield* Ref.get(entries)).has(registration.id))
                     return yield* new HookDenied({ reason: 'duplicate' });
@@ -335,7 +341,11 @@ const settleUndelivered = (registration: HookRegistration, claim: HookClaim) =>
  */
 const processClaim = (registration: HookRegistration, restore: Restore) =>
     Effect.gen(
-        /** Validate the leased fact, authorize its release, then settle the observed delivery outcome. */ function* () {
+        /**
+         * Validate the leased fact, authorize its release, then settle the observed delivery outcome.
+         *
+         * No validated lease identity exists: fail closed, never settle an invalid envelope.
+         */ function* () {
             const { services, declaration } = registration;
             const now = yield* Clock.currentTimeMillis;
             const leased = yield* workerSpan(
@@ -346,7 +356,6 @@ const processClaim = (registration: HookRegistration, restore: Restore) =>
             );
             if (leased === undefined) return 'empty' as const;
             const decoded = yield* Schema.decodeUnknown(HookClaim)(leased).pipe(Effect.either);
-            // No validated lease identity exists: fail closed, never settle an invalid envelope.
             if (decoded._tag === 'Left') {
                 return yield* new HookOutboxFailure({ reason: 'invalid' });
             }
@@ -386,8 +395,11 @@ const processClaim = (registration: HookRegistration, restore: Restore) =>
 const dispatchOnce = (registration: HookRegistration) =>
     registration.permits.withPermits(1)(
         Effect.gen(
-            /** Recheck live admission and the safe-default flag before obtaining durable work. */ function* () {
-                // Disabled or drained registrations must not claim a row and consume its delivery attempt.
+            /**
+             * Recheck live admission and the safe-default flag before obtaining durable work.
+             *
+             * Disabled or drained registrations must not claim a row and consume its delivery attempt.
+             */ function* () {
                 if (!(yield* Ref.get(registration.active))) return 'unloaded' as const;
                 if (
                     !(yield* registration.services.flags.evaluate(hookFlag, {
@@ -414,8 +426,11 @@ const dispatchOnce = (registration: HookRegistration) =>
  */
 const registerHook = (services: HookServices, raw: HookDeclaration, callback?: Callback) =>
     Effect.gen(
-        /** Detach caller declarations before publishing the scoped dispatch capability. */ function* () {
-            // Decoding copies the declaration: callers cannot change pins/policy after registration.
+        /**
+         * Detach caller declarations before publishing the scoped dispatch capability.
+         *
+         * Decoding copies the declaration: callers cannot change pins/policy after registration.
+         */ function* () {
             const declaration = yield* Schema.decodeUnknown(HookDeclaration)(raw).pipe(
                 Effect.mapError(
                     /** Hide invalid declaration contents behind the bounded registration denial. */ () =>
@@ -462,8 +477,11 @@ const registerHook = (services: HookServices, raw: HookDeclaration, callback?: C
 export const HookDispatcherLive = Layer.effect(
     HookDispatcher,
     Effect.gen(
-        /** Capture trusted services once and share the registration lock within this layer instance. */ function* () {
-            // Registry ownership is local to this dispatcher; durable delivery ownership remains with the outbox lease.
+        /**
+         * Capture trusted services once and share the registration lock within this layer instance.
+         *
+         * Registry ownership is local to this dispatcher; durable delivery ownership remains with the outbox lease.
+         */ function* () {
             const services: HookServices = {
                 outbox: yield* HookOutbox,
                 policy: yield* HookReleasePolicy,

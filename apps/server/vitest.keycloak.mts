@@ -16,7 +16,9 @@
 
 import { testProject } from '../../vitest.shared.ts';
 
-// Live Keycloak lane: needs the pinned fixture from docs/identity-oidc.md and OIDC_TEST_ISSUER. Not part of `test`.
+/**
+ * Live Keycloak lane: needs the pinned fixture from docs/identity-oidc.md and OIDC_TEST_ISSUER. Not part of `test`.
+ */
 const config = testProject('server-keycloak', [], import.meta.url);
 const keycloakConfig: ReturnType<typeof testProject> = {
     ...config,

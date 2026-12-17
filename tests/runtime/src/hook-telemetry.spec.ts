@@ -170,8 +170,11 @@ const workerLayer = ({ scenario, calls, settlements, blocked }: WorkerProbe) => 
                     /** Observe lease settlement and optionally simulate a lost durable acknowledgement. */
                     settle: (leased, settlement) =>
                         Effect.gen(
-                            /** Validate exact lease ownership before recording only acknowledged settlements. */ function* () {
-                                // Failed acknowledgement must not appear in the successful settlement history.
+                            /**
+                             * Validate exact lease ownership before recording only acknowledged settlements.
+                             *
+                             * Failed acknowledgement must not appear in the successful settlement history.
+                             */ function* () {
                                 expect(leased).toEqual(claim(scenario === 'exhausted' ? 2 : 1));
                                 yield* recordCall('settle');
                                 if (scenario === 'settlement-failed')
@@ -247,8 +250,11 @@ const expectDispatchResult = (scenario: Scenario, result: Exit.Exit<unknown, unk
  */
 const driveDispatch = (scenario: Scenario, worker: ReturnType<typeof workerLayer>, started: Deferred.Deferred<void>) =>
     Effect.gen(
-        /** Drive dispatch to completion, interruption or virtual timeout before flushing spans. */ function* () {
-            // Await actual phase entry before advancing time or interrupting, avoiding scheduler-dependent assertions.
+        /**
+         * Drive dispatch to completion, interruption or virtual timeout before flushing spans.
+         *
+         * Await actual phase entry before advancing time or interrupting, avoiding scheduler-dependent assertions.
+         */ function* () {
             const dispatcher = Context.get(yield* Layer.build(worker), HookDispatcher);
             const handle = yield* dispatcher.register(declaration);
             if (scenario === 'unloaded') yield* handle.drain;
@@ -419,8 +425,12 @@ for (const scenario of scenarios) {
         `emits real bounded worker spans and preserves ${scenario} settlement`,
         /** Supply isolated scoped worker and telemetry state for this outcome scenario. */ () =>
             Effect.gen(
-                /** Assert telemetry reflects real worker order without changing settlement or disclosing private data. */ function* () {
-                    // Separate durable-protocol observations from emitted spans so telemetry cannot stand in for settlement proof.
+                /**
+                 * Assert telemetry reflects real worker order without changing settlement or disclosing private data.
+                 *
+                 * Separate durable-protocol observations from emitted spans so telemetry cannot stand in for settlement
+                 * proof.
+                 */ function* () {
                     const records = yield* Ref.make<ReadonlyArray<TelemetryRecord>>([]);
                     const settlements = yield* Ref.make<ReadonlyArray<HookSettlement>>([]);
                     const calls = yield* Ref.make<ReadonlyArray<string>>([]);

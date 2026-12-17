@@ -67,9 +67,12 @@ const pg = (url: string) =>
 /** Create and finalize an actual isolated migrated database in each dialect. */
 const database = (dialect: Dialect) =>
     Effect.gen(
-        /** Register cleanup before connecting, so scoped clients close before database disposal. */
+        /**
+         * Register cleanup before connecting, so scoped clients close before database disposal.
+         *
+         * Each scenario owns its physical database; no tenant predicate substitutes for isolation.
+         */
         function* () {
-            // Each scenario owns its physical database; no tenant predicate substitutes for isolation.
             let connection;
             if (dialect === 'postgres') {
                 const admin = Context.get(yield* Layer.build(pg(local)), SqlClient.SqlClient);
@@ -94,9 +97,12 @@ const database = (dialect: Dialect) =>
 /** Compose real SQL maintenance/proof/identity; only the fixed action target and digest policy are synthetic. */
 const fixture = (dialect: Dialect) =>
     Effect.gen(
-        /** Keep the actual producer, lifecycle API and maintenance on the same physically routed SQL client. */
+        /**
+         * Keep the actual producer, lifecycle API and maintenance on the same physically routed SQL client.
+         *
+         * Live SQL authority, not a permissive identity stub, must authorize lifecycle operations in the race controls.
+         */
         function* () {
-            // Live SQL authority, not a permissive identity stub, must authorize lifecycle operations in the race controls.
             yield* TestClock.setTime(start);
             const sql = yield* database(dialect);
             const root = Layer.merge(
@@ -200,8 +206,11 @@ const drainBoundedPages =
      */
     () =>
         Effect.gen(
-            /** Assert public counts and independently selected durable SQL facts. */ function* () {
-                // Put an unelapsed proof before elapsed ones to expose cursor starvation.
+            /**
+             * Assert public counts and independently selected durable SQL facts.
+             *
+             * Put an unelapsed proof before elapsed ones to expose cursor starvation.
+             */ function* () {
                 const f = yield* fixture(dialect);
                 const first = record(10, start + 1000, 'two-years');
                 const a = record(11);
@@ -259,8 +268,12 @@ const useFirstTerminalTime =
      */
     () =>
         Effect.gen(
-            /** Invoke real public use/replay/cancel with live SQL identity and producer CAS. */ function* () {
-                // Separate the terminal retention deadline from operational expiry; ordinary short sessions hide this branch.
+            /**
+             * Invoke real public use/replay/cancel with live SQL identity and producer CAS.
+             *
+             * Separate the terminal retention deadline from operational expiry; ordinary short sessions hide this
+             * branch.
+             */ function* () {
                 const f = yield* fixture(dialect);
                 const longExpiry = start + 100 * 86_400_000;
                 const a = record(30, longExpiry);
@@ -314,8 +327,12 @@ const preserveImmutableEvidence =
      */
     () =>
         Effect.gen(
-            /** A permit for one revision/body cannot delete another proof or bypass both temporal limits. */ function* () {
-                // Probe database enforcement directly, including capabilities that the public maintenance API never exposes.
+            /**
+             * A permit for one revision/body cannot delete another proof or bypass both temporal limits.
+             *
+             * Probe database enforcement directly, including capabilities that the public maintenance API never
+             * exposes.
+             */ function* () {
                 const f = yield* fixture(dialect);
                 const proof = record(40);
                 yield* f.store.save(proof, human, 'issued');
@@ -368,8 +385,12 @@ const denyForeignTenants =
      */
     () =>
         Effect.gen(
-            /** Use two real physical stores and make route/body mismatches visible as typed failures. */ function* () {
-                // Route identity is checked before SQL; copied foreign-tenant bodies remain corruption, never eligible evidence.
+            /**
+             * Use two real physical stores and make route/body mismatches visible as typed failures.
+             *
+             * Route identity is checked before SQL; copied foreign-tenant bodies remain corruption, never eligible
+             * evidence.
+             */ function* () {
                 const f = yield* fixture(dialect);
                 const other = yield* fixture(dialect);
                 const proof = record(50);
@@ -409,8 +430,11 @@ const rollBackFailedPage =
      */
     () =>
         Effect.gen(
-            /** A valid earlier row must survive corruption discovered later in the same page. */ function* () {
-                // A parser failure after an earlier deletion must roll the entire page and all permits back.
+            /**
+             * A valid earlier row must survive corruption discovered later in the same page.
+             *
+             * A parser failure after an earlier deletion must roll the entire page and all permits back.
+             */ function* () {
                 const f = yield* fixture(dialect);
                 const a = record(60);
                 const b = record(61);
@@ -450,8 +474,11 @@ const sanitizeUnavailableSql =
      */
     () =>
         Effect.gen(
-            /** Add a fixture-only rejection alongside unchanged production triggers, then remove only that rejection. */ function* () {
-                // Force failure after decision deletion, so rollback must restore history as well as remove the permit.
+            /**
+             * Add a fixture-only rejection alongside unchanged production triggers, then remove only that rejection.
+             *
+             * Force failure after decision deletion, so rollback must restore history as well as remove the permit.
+             */ function* () {
                 const f = yield* fixture(dialect);
                 const proof = record(65);
                 yield* f.store.save(proof, human, 'issued');
@@ -488,8 +515,14 @@ const serializeAgainstLifecycle =
      */
     () =>
         Effect.gen(
-            /** Exercise both lifecycle-first and maintenance-first orders under the same identity guard. */ function* () {
-                // Barriers retain the producer guard across maintenance contention; replay after cleanup must remain a no-op.
+            /**
+             * Exercise both lifecycle-first and maintenance-first orders under the same identity guard.
+             *
+             * Barriers retain the producer guard across maintenance contention; replay after cleanup must remain a
+             * no-op.
+             * Advancing while contended distinguishes a clock sampled before the guard from the required fresh
+             * operation time.
+             */ function* () {
                 const f = yield* fixture(dialect);
                 const proof = record(70, start + 100 * 86_400_000);
                 yield* f.store.save(proof, human, 'issued');
@@ -499,8 +532,11 @@ const serializeAgainstLifecycle =
                     .run(
                         f.store.transaction(
                             Effect.gen(
-                                /** Hold the guard until maintenance has been forked. */ function* () {
-                                    // Do not release the transaction before the competing maintenance fiber exists.
+                                /**
+                                 * Hold the guard until maintenance has been forked.
+                                 *
+                                 * Do not release the transaction before the competing maintenance fiber exists.
+                                 */ function* () {
                                     const result =
                                         operation === 'use'
                                             ? yield* useApproval(proof.id, binding, {}, proof.binding.writeKey)
@@ -522,7 +558,6 @@ const serializeAgainstLifecycle =
                 yield* Deferred.await(entered);
                 yield* Effect.yieldNow();
                 expect(yield* Fiber.poll(maintenance)).toMatchObject({ _tag: 'None' });
-                // Advancing while contended distinguishes a clock sampled before the guard from the required fresh operation time.
                 yield* TestClock.setTime(start + 90 * 86_400_000);
                 yield* Deferred.succeed(release, undefined);
                 const terminal = yield* Fiber.join(producer);
@@ -563,8 +598,11 @@ const orderCleanupBeforeLifecycle =
      */
     () =>
         Effect.gen(
-            /** Hold the real cleanup transaction while a public lifecycle request waits for its identity guard. */ function* () {
-                // A queued lifecycle operation must observe the committed deletion, not an earlier proof snapshot.
+            /**
+             * Hold the real cleanup transaction while a public lifecycle request waits for its identity guard.
+             *
+             * A queued lifecycle operation must observe the committed deletion, not an earlier proof snapshot.
+             */ function* () {
                 const f = yield* fixture(dialect);
                 const proof = record(71);
                 yield* f.store.save(proof, human, 'issued');
@@ -574,8 +612,12 @@ const orderCleanupBeforeLifecycle =
                 const cleanup = yield* f.store
                     .transaction(
                         Effect.gen(
-                            /** Retain the transaction after the public cleanup operation, before commit. */ function* () {
-                                // The outer transaction is the documented nested SQL lifecycle boundary, not a second proof implementation.
+                            /**
+                             * Retain the transaction after the public cleanup operation, before commit.
+                             *
+                             * The outer transaction is the documented nested SQL lifecycle boundary, not a second proof
+                             * implementation.
+                             */ function* () {
                                 const result = yield* f.maintenance.run({ tenant, limit: 1 });
                                 yield* Deferred.succeed(held, undefined);
                                 yield* Deferred.await(release);
@@ -611,8 +653,11 @@ const orderCleanupBeforeLifecycle =
 for (const dialect of ['sqlite', 'postgres'] as const) {
     describe(
         `trusted approval retention ${dialect}`,
-        /** Exercise real triggers and transactions rather than an in-memory proof map. */ () => {
-            // Run the same contract on both engines so dialect differences cannot silently weaken evidence protection.
+        /**
+         * Exercise real triggers and transactions rather than an in-memory proof map.
+         *
+         * Run the same contract on both engines so dialect differences cannot silently weaken evidence protection.
+         */ () => {
             it.scoped(
                 'drains bounded pages without starving later elapsed proofs and preserves unrelated durable evidence',
                 drainBoundedPages(dialect)
@@ -630,8 +675,12 @@ for (const dialect of ['sqlite', 'postgres'] as const) {
                     `enforces ${retention} at ${expiry}, not one millisecond before`,
                     /** Independent calendar expectations distinguish rounded durations and overflowed month arithmetic. */ () =>
                         Effect.gen(
-                            /** Execute the cleanup boundary against actual persisted proof and decision evidence. */ function* () {
-                                // Expected UTC deadlines are literal independent values, not derived from the function under test.
+                            /**
+                             * Execute the cleanup boundary against actual persisted proof and decision evidence.
+                             *
+                             * Expected UTC deadlines are literal independent values, not derived from the function
+                             * under test.
+                             */ function* () {
                                 const f = yield* fixture(dialect);
                                 const proof = record(20, Date.parse(expiry), retention);
                                 expect(proof.retainUntil).toBe(Date.parse(deadline));
@@ -691,8 +740,15 @@ for (const dialect of ['sqlite', 'postgres'] as const) {
                     `denies ${corruption} without discarding evidence`,
                     /** Corrupt persisted state is not evidence that retention was satisfied. */ () =>
                         Effect.gen(
-                            /** Exercise malformed audit, producer lifecycle bounds and metadata through the actual maintenance capability. */ function* () {
-                                // Insert malformed fixture evidence directly because the trusted producer correctly refuses these states.
+                            /**
+                             * Exercise malformed audit, producer lifecycle bounds and metadata through the actual
+                             * maintenance capability.
+                             *
+                             * Insert malformed fixture evidence directly because the trusted producer correctly refuses
+                             * these states.
+                             * SQLite admits text in a composite integer key; PostgreSQL instead enforces the integer
+                             * representation.
+                             */ function* () {
                                 const f = yield* fixture(dialect);
                                 const proof = record(66);
                                 yield* f.sql`INSERT INTO approval_proof (id, revision, body) VALUES (${proof.id}, ${corruption === 'proof-revision' ? 1 : 0}, ${JSON.stringify(proof)})`;
@@ -709,7 +765,6 @@ for (const dialect of ['sqlite', 'postgres'] as const) {
                                                   retainUntil:
                                                       proof.retainUntil + (corruption === 'decision-deadline' ? 1 : 0),
                                               });
-                                    // SQLite admits text in a composite integer key; PostgreSQL instead enforces the integer representation.
                                     const decisionRevision =
                                         corruption === 'decision-revision' ? (dialect === 'sqlite' ? ' ' : -1) : 0;
                                     yield* f.sql`INSERT INTO approval_decision (proof_id, revision, body) VALUES (${proof.id}, ${decisionRevision}, ${body})`;
@@ -745,8 +800,11 @@ for (const dialect of ['sqlite', 'postgres'] as const) {
 
 it(
     'accepts only the approved retention range without rounding calendar policies',
-    /** Boundary values are policy, not a cleanup-specific replacement. */ () => {
-        // Adjacent out-of-range and fractional values distinguish the approved integer day bounds from coercion.
+    /**
+     * Boundary values are policy, not a cleanup-specific replacement.
+     *
+     * Adjacent out-of-range and fractional values distinguish the approved integer day bounds from coercion.
+     */ () => {
         expect(
             [89, 731, 90.5, Infinity].map(
                 /** Apply the public shared schema to distinguishing invalid durations. */ (value) =>

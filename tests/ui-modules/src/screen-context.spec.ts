@@ -133,10 +133,11 @@ const metadata: ActionMetadata = {
 /**
  * Provide controllable admission, flags, connectivity and viewer-specific values around the real registry.
  *
+ * Mutations are observed lazily so tests can revoke access after mounting without rebuilding the layer.
+ *
  * @returns The mutable fixture state and the registry layer wired to it.
  */
 const fixture = () => {
-    // Mutations are observed lazily so tests can revoke access after mounting without rebuilding the layer.
     const state = {
         admitted: true,
         enabled: true,
@@ -190,8 +191,11 @@ const fixture = () => {
                      */
                     invoke: (entry) =>
                         Effect.gen(
-                            /** Fail revocation before recording an invocation under the executing viewer. */ function* () {
-                                // The executing Caller must not be the subject captured when the screen mounted.
+                            /**
+                             * Fail revocation before recording an invocation under the executing viewer.
+                             *
+                             * The executing Caller must not be the subject captured when the screen mounted.
+                             */ function* () {
                                 const current = yield* Caller;
                                 if (!state.allowed) return yield* new UiModuleFailure({ reason: 'denied' });
                                 state.calls.push({ subject: current.subject, action: entry.action });
@@ -210,8 +214,11 @@ const fixture = () => {
                      */
                     value: () =>
                         Effect.gen(
-                            /** Expose a deterministic field barrier without capturing the mounting subject. */ function* () {
-                                // Reading Caller after the barrier makes the resulting projection viewer-specific.
+                            /**
+                             * Expose a deterministic field barrier without capturing the mounting subject.
+                             *
+                             * Reading Caller after the barrier makes the resulting projection viewer-specific.
+                             */ function* () {
                                 yield* state.beforeValue;
                                 const current = yield* Caller;
                                 return current.subject === caller.subject ? 37 : 5;
@@ -323,14 +330,18 @@ it.scoped(
     /**
      * Prove empty, mounted, revoked and stale states never dispatch noncanonical or unauthorized requests.
      *
+     * Shared mutable policy and mounted capabilities expose stale authorization across successive context reads.
+     *
      * @returns The scoped test effect.
      */
     () => {
-        // Shared mutable policy and mounted capabilities expose stale authorization across successive context reads.
         const { state, layer } = fixture();
         return Effect.gen(
-            /** Exercise real registry capabilities through the context, changing viewer and gates after mounting. */ function* () {
-                // Contrasting subjects share a session but must receive fresh independently masked values.
+            /**
+             * Exercise real registry capabilities through the context, changing viewer and gates after mounting.
+             *
+             * Contrasting subjects share a session but must receive fresh independently masked values.
+             */ function* () {
                 const context = yield* makeScreenContext;
                 const registry = yield* DeclarativeRegistry;
                 const registration = yield* registry.register(JSON.stringify(definition));
@@ -410,8 +421,11 @@ it.scoped(
      */
     () =>
         Effect.gen(
-            /** Contrast separate factories and separate slot keys while allowing a subject change in the owner session. */ function* () {
-                // Each foreign caller receives its own slot rather than access to the owner's capability.
+            /**
+             * Contrast separate factories and separate slot keys while allowing a subject change in the owner session.
+             *
+             * Each foreign caller receives its own slot rather than access to the owner's capability.
+             */ function* () {
                 const context = yield* makeScreenContext;
                 const isolated = yield* makeScreenContext;
                 yield* context.service.mount(screen('owner'));
@@ -448,8 +462,12 @@ it.scoped(
      */
     () =>
         Effect.gen(
-            /** Close the replaced scope first, then its successor, checking active capability ownership at both boundaries. */ function* () {
-                // Distinct closeable scopes expose accidental deletion by A's finalizer.
+            /**
+             * Close the replaced scope first, then its successor, checking active capability ownership at both
+             * boundaries.
+             *
+             * Distinct closeable scopes expose accidental deletion by A's finalizer.
+             */ function* () {
                 const context = yield* makeScreenContext;
                 const a = yield* Scope.make();
                 const b = yield* Scope.make();
@@ -473,8 +491,11 @@ it.scoped(
      */
     () =>
         Effect.gen(
-            /** Mount both identity shapes and confirm independent active slots. */ function* () {
-                // Only tenant presence differs; matching subject/session must not collapse the keys.
+            /**
+             * Mount both identity shapes and confirm independent active slots.
+             *
+             * Only tenant presence differs; matching subject/session must not collapse the keys.
+             */ function* () {
                 const context = yield* makeScreenContext;
                 const platformCaller = Schema.decodeUnknownSync(CallerIdentity)({
                     subject: caller.subject,
@@ -498,14 +519,18 @@ for (const change of ['replace', 'unmount', 'interrupt'] as const) {
         /**
          * Prove a field read cannot release an invalidated or interrupted screen projection.
          *
+         * Each race gets fresh mounted state, while its masking barrier spans the ownership change being tested.
+         *
          * @returns The scoped test effect for this ownership change.
          */
         () => {
-            // Each race gets fresh mounted state, while its masking barrier spans the ownership change being tested.
             const { state, layer } = fixture();
             return Effect.gen(
-                /** Hold real masking in flight while screen ownership or fiber lifetime changes. */ function* () {
-                    // The entered barrier proves the old projection started before invalidation, not after it.
+                /**
+                 * Hold real masking in flight while screen ownership or fiber lifetime changes.
+                 *
+                 * The entered barrier proves the old projection started before invalidation, not after it.
+                 */ function* () {
                     const context = yield* makeScreenContext;
                     const registry = yield* DeclarativeRegistry;
                     const registration = yield* registry.register(JSON.stringify(definition));
@@ -542,14 +567,19 @@ for (const change of ['replace', 'unmount'] as const) {
         /**
          * Prove losing the screen during projection prevents canonical dispatch.
          *
+         * Suspend the real projection dependency rather than dispatch itself, testing cancellation before the platform
+         * boundary.
+         *
          * @returns The scoped test effect for this ownership change.
          */
         () => {
-            // Suspend the real projection dependency rather than dispatch itself, testing cancellation before the platform boundary.
             const { state, layer } = fixture();
             return Effect.gen(
-                /** Invalidate while invocation awaits masking, then assert no platform call escapes. */ function* () {
-                    // Joining before releasing the field barrier demonstrates invalidation cancels the pending operation.
+                /**
+                 * Invalidate while invocation awaits masking, then assert no platform call escapes.
+                 *
+                 * Joining before releasing the field barrier demonstrates invalidation cancels the pending operation.
+                 */ function* () {
                     const context = yield* makeScreenContext;
                     const registry = yield* DeclarativeRegistry;
                     const registration = yield* registry.register(JSON.stringify(definition));
@@ -586,8 +616,11 @@ it.scoped(
      */
     () =>
         Effect.gen(
-            /** Release a delayed old result only after a replacement has taken ownership. */ function* () {
-                // A noncooperative capability must not turn delayed interruption into stale-data release.
+            /**
+             * Release a delayed old result only after a replacement has taken ownership.
+             *
+             * A noncooperative capability must not turn delayed interruption into stale-data release.
+             */ function* () {
                 const context = yield* makeScreenContext;
                 const entered = yield* Deferred.make<void>();
                 const release = yield* Deferred.make<void>();
@@ -624,8 +657,11 @@ it.scoped(
      */
     () =>
         Effect.gen(
-            /** Close the host with an active blocked read and another session still mounted. */ function* () {
-                // Host lifetime is independent of the test's mount scope and must dominate every session.
+            /**
+             * Close the host with an active blocked read and another session still mounted.
+             *
+             * Host lifetime is independent of the test's mount scope and must dominate every session.
+             */ function* () {
                 const host = yield* Scope.make();
                 const context = yield* mountIn(makeScreenContext, host);
                 const entered = yield* Deferred.make<void>();
@@ -659,8 +695,11 @@ it.scoped(
      */
     () =>
         Effect.gen(
-            /** Compare typed failures with dying adapters for both read and invocation operations. */ function* () {
-                // Absence is the public refusal shape, not a catch-all for broken implementations.
+            /**
+             * Compare typed failures with dying adapters for both read and invocation operations.
+             *
+             * Absence is the public refusal shape, not a catch-all for broken implementations.
+             */ function* () {
                 const context = yield* makeScreenContext;
                 yield* context.service.mount({
                     read: Effect.fail(new UiModuleFailure({ reason: 'denied' })),

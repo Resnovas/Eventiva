@@ -230,8 +230,11 @@ const dependencies = (manifest: KernelManifest, bindings: ReadonlyArray<Provider
 
 type KernelOutcome = 'succeeded' | 'failed' | 'interrupted' | 'emitted' | 'unchanged' | 'updated' | 'restart-required';
 
-// Operation observations only; central telemetry sanitizes Exit causes before export.
-/** Annotate lifecycle outcomes without changing results or exporting raw failure causes. */
+/**
+ * Annotate lifecycle outcomes without changing results or exporting raw failure causes.
+ *
+ * Operation observations only; central telemetry sanitizes Exit causes before export.
+ */
 const kernelSpan = <A, E, R>(
     effect: Effect.Effect<A, E, R>,
     name: `kernel.${LifecycleOperation | 'compose' | 'preflight' | 'release' | 'provider.select' | 'workflow.acquire' | 'workflow.release'}`,
@@ -386,8 +389,11 @@ interface Admission {
  */
 const admitIntent = (k: KernelState, configured: typeof KernelProducer.Service, admission: Admission) =>
     Effect.gen(
-        /** Bind policy to core state, then require fresh admission rather than replaying any duplicate. */ function* () {
-            // Once outcome is ambiguous, ordinary callbacks stay fenced until reconciliation instead of retrying admission.
+        /**
+         * Bind policy to core state, then require fresh admission rather than replaying any duplicate.
+         *
+         * Once outcome is ambiguous, ordinary callbacks stay fenced until reconciliation instead of retrying admission.
+         */ function* () {
             if (k.degraded && !admission.mandatory) return yield* error('<platform>', 'recovery-required');
             const request = yield* configured.requestId;
             admission.mutation = { request, projection: admission.fact };
@@ -418,14 +424,21 @@ function begin(k: KernelState, fact: Projection, mandatory?: boolean): Effect.Ef
  */
 function begin(k: KernelState, fact: Projection, mandatory = false) {
     return Effect.gen(
-        /** Journal opt-out returns an unadmitted context; otherwise admission failure is sticky. */ function* () {
-            // Journal opt-out is distinct from failed admission; only the former may omit intent during ordinary work.
+        /**
+         * Journal opt-out returns an unadmitted context; otherwise admission failure is sticky.
+         *
+         * Journal opt-out is distinct from failed admission; only the former may omit intent during ordinary work.
+         */ function* () {
             const admission: Admission = { fact, mandatory, mutation: { request: null, projection: fact } };
             if (Option.isNone(k.journal)) return admission.mutation;
             return yield* admitIntent(k, k.journal.value, admission).pipe(
                 Effect.catchAllCause(
-                    /** A failed admission can have lost its acknowledgement; never infer absence or replay. */ () => {
-                        // Mandatory cleanup still runs, but its null request prevents later confirmation from fabricating evidence.
+                    /**
+                     * A failed admission can have lost its acknowledgement; never infer absence or replay.
+                     *
+                     * Mandatory cleanup still runs, but its null request prevents later confirmation from fabricating
+                     * evidence.
+                     */ () => {
                         k.degraded = true;
                         if (admission.mutation.request !== null) k.unconfirmed.add(admission.mutation.request);
                         return admission.mandatory
@@ -452,8 +465,11 @@ const callback = <A, E, R>(k: KernelState, effect: Effect.Effect<A, E, R>, mutat
         Effect.onError(
             /** Callback failure does not prove absence of external side effects. */ () =>
                 Effect.sync(
-                    /** Make callback ambiguity sticky for the lifetime of this kernel incarnation. */ () => {
-                        // A callback failure cannot establish that its external side effects were rolled back.
+                    /**
+                     * Make callback ambiguity sticky for the lifetime of this kernel incarnation.
+                     *
+                     * A callback failure cannot establish that its external side effects were rolled back.
+                     */ () => {
                         if (mutation.request !== null) k.degraded = true;
                     }
                 )
@@ -468,16 +484,22 @@ const callback = <A, E, R>(k: KernelState, effect: Effect.Effect<A, E, R>, mutat
  */
 const confirm = (k: KernelState, mutation: Mutation): Effect.Effect<void, KernelError> =>
     Effect.gen(
-        /** Never fabricate a fact for mandatory teardown that lacked durable admission. */ function* () {
-            // Neither journal opt-out nor the mandatory-cleanup fallback grants durable intent that may be confirmed.
+        /**
+         * Never fabricate a fact for mandatory teardown that lacked durable admission.
+         *
+         * Neither journal opt-out nor the mandatory-cleanup fallback grants durable intent that may be confirmed.
+         */ function* () {
             const journal = k.journal;
             if (mutation.request === null || Option.isNone(journal)) return;
             const status = yield* journal.value.producer.confirm(mutation.request).pipe(
                 Effect.provideService(HookProducerPolicy, journal.value.policy),
                 Effect.provideService(KernelMutation, mutation),
                 Effect.catchAllCause(
-                    /** Commit acknowledgement loss requires reconciliation, not callback replay. */ () => {
-                        // Preserve the recovery fence even when the caller handles this typed failure.
+                    /**
+                     * Commit acknowledgement loss requires reconciliation, not callback replay.
+                     *
+                     * Preserve the recovery fence even when the caller handles this typed failure.
+                     */ () => {
                         k.degraded = true;
                         return Effect.fail(error('<platform>', 'recovery-required'));
                     }
@@ -498,8 +520,11 @@ const confirm = (k: KernelState, mutation: Mutation): Effect.Effect<void, Kernel
  */
 const changed = (k: KernelState): Effect.Effect<void> =>
     Effect.gen(
-        /** Internal invalidation cannot undo the mutation that made readiness stale. */ function* () {
-            // Readiness describes the whole composition; one committed mutation invalidates every ready entry.
+        /**
+         * Internal invalidation cannot undo the mutation that made readiness stale.
+         *
+         * Readiness describes the whole composition; one committed mutation invalidates every ready entry.
+         */ function* () {
             k.generation += 1;
             k.readyGeneration = -1;
             for (const entry of k.entries.values()) {
@@ -524,8 +549,11 @@ const changed = (k: KernelState): Effect.Effect<void> =>
  */
 const committed = (k: KernelState, mutation: Mutation, advance = false): Effect.Effect<void, KernelError> =>
     Effect.gen(
-        /** Always invalidate readiness, including when confirmation fails after the state write. */ function* () {
-            // Capture failure as data so invalidation runs before the confirmation failure is propagated.
+        /**
+         * Always invalidate readiness, including when confirmation fails after the state write.
+         *
+         * Capture failure as data so invalidation runs before the confirmation failure is propagated.
+         */ function* () {
             const result = yield* Effect.exit(confirm(k, mutation));
             if (advance) yield* changed(k);
             if (Exit.isFailure(result)) return yield* result;
@@ -545,8 +573,12 @@ const serialized = <A, E, R>(k: KernelState, effect: Effect.Effect<A, E, R>) =>
             Effect.onError(
                 /** Unsettled intent is never permission to repeat an interrupted public operation. */ () =>
                     Effect.sync(
-                        /** Preserve ambiguity even for a later phase that failed before its own callback. */ () => {
-                            // The public operation can fail after another phase created intent; fence on outstanding work, not only this error.
+                        /**
+                         * Preserve ambiguity even for a later phase that failed before its own callback.
+                         *
+                         * The public operation can fail after another phase created intent; fence on outstanding work,
+                         * not only this error.
+                         */ () => {
                             if (k.unconfirmed.size > 0) k.degraded = true;
                         }
                     )
@@ -563,8 +595,11 @@ const serialized = <A, E, R>(k: KernelState, effect: Effect.Effect<A, E, R>) =>
  */
 const lookup = (k: KernelState, id: string, registry: ReadonlyMap<string, Entry> = k.entries) =>
     Effect.suspend(
-        /** Avoid capturing an entry before its serialized operation executes. */ () => {
-            // Registry replacement may happen before this suspended lookup runs; resolve from the execution-time view.
+        /**
+         * Avoid capturing an entry before its serialized operation executes.
+         *
+         * Registry replacement may happen before this suspended lookup runs; resolve from the execution-time view.
+         */ () => {
             const entry = registry.get(id);
             return entry === undefined ? Effect.fail(error(id, 'missing')) : Effect.succeed(entry);
         }
@@ -579,9 +614,12 @@ const lookup = (k: KernelState, id: string, registry: ReadonlyMap<string, Entry>
  */
 const authorize = (k: KernelState, entry: Entry, operation: LifecycleOperation) =>
     Effect.gen(
-        /** Caller identity remains operation-scoped rather than construction-scoped. */ function* () {
+        /**
+         * Caller identity remains operation-scoped rather than construction-scoped.
+         *
+         * Authority may inspect or retain its view, but cannot rewrite later planning or disposal.
+         */ function* () {
             const caller = yield* Caller;
-            // Authority may inspect or retain its view, but cannot rewrite later planning or disposal.
             yield* k.authority.authorize(caller, operation, copyManifest(entry.manifest));
         }
     );
@@ -619,9 +657,12 @@ const declarationsUnique = (manifest: KernelManifest) =>
  */
 const admitted = (k: KernelState, manifest: KernelManifest) =>
     Effect.gen(
-        /** Require host admission in addition to trusted manifest declarations. */ function* () {
+        /**
+         * Require host admission in addition to trusted manifest declarations.
+         *
+         * A self-declared isolation mode is not an actual sandbox. No executable fallback.
+         */ function* () {
             if (manifest.trust === 'untrusted') return yield* error(manifest.id, 'untrusted');
-            // A self-declared isolation mode is not an actual sandbox. No executable fallback.
             if (manifest.isolation !== 'in-process') return yield* error(manifest.id, 'isolation-unavailable');
             yield* k.authority.admit(copyManifest(manifest));
             if (!declarationsUnique(manifest)) return yield* error(manifest.id, 'duplicate');
@@ -648,8 +689,11 @@ const selected = (k: KernelState, consumer: string, requirement: string, view: S
     const registry = view.registry ?? k.entries;
     const selectionBindings = view.bindings ?? k.bindings;
     return Effect.gen(
-        /** Selection checks contracts only; service liveness is checked by resolution. */ function* () {
-            // Explicit binding and exact capability versions prevent inferred provider authority.
+        /**
+         * Selection checks contracts only; service liveness is checked by resolution.
+         *
+         * Explicit binding and exact capability versions prevent inferred provider authority.
+         */ function* () {
             const entry = view.candidate ?? (yield* lookup(k, consumer));
             const required = entry.manifest.requires.find(
                 /** Match the consumer's declared requirement slot. */ ({ name }) => name === requirement
@@ -726,8 +770,11 @@ const checkBindings = (all: ReadonlyMap<string, Entry>, plannedBindings: Readonl
  */
 const enterNode = (k: KernelState, walk: PlanWalk, id: string) =>
     Effect.gen(
-        /** Validate each node before adding it to dependency-first output. */ function* () {
-            // The active path distinguishes a real cycle from an already completed shared dependency.
+        /**
+         * Validate each node before adding it to dependency-first output.
+         *
+         * The active path distinguishes a real cycle from an already completed shared dependency.
+         */ function* () {
             if (walk.visiting.has(id))
                 return yield* new KernelError({
                     module: id,
@@ -813,8 +860,11 @@ const plan = (
     plannedBindings: ReadonlyArray<ProviderBinding> = k.bindings
 ) =>
     Effect.gen(
-        /** Overlay a replacement privately so incompatibility cannot mutate the registry. */ function* () {
-            // A private overlay lets hot-update planning include every existing consumer.
+        /**
+         * Overlay a replacement privately so incompatibility cannot mutate the registry.
+         *
+         * A private overlay lets hot-update planning include every existing consumer.
+         */ function* () {
             const all = new Map(registry);
             if (candidate !== undefined) all.set(candidate.manifest.id, candidate);
             yield* checkBindings(all, plannedBindings);
@@ -861,8 +911,11 @@ const preflight = (entry: Entry) =>
     entry.definition.validate.pipe(
         Effect.interruptible,
         Effect.catchAllCause(
-            /** Preserve only actionable migration status from private validation diagnostics. */ (cause) => {
-                // Cancellation is control flow; all other details remain behind public kernel reasons.
+            /**
+             * Preserve only actionable migration status from private validation diagnostics.
+             *
+             * Cancellation is control flow; all other details remain behind public kernel reasons.
+             */ (cause) => {
                 if (Cause.isInterruptedOnly(cause)) return Effect.interrupt;
                 const failure = Cause.failureOption(cause);
                 return Effect.fail(
@@ -889,8 +942,11 @@ const release = (id: string, running: Running) =>
     Effect.uninterruptibleMask(
         /** Permit cancellation only around the module hook, not release entry or resource finalizers. */ () =>
             Effect.gen(
-                /** Capture both exits so deactivation failure cannot skip owned finalizers. */ function* () {
-                    // Finalizers run even when deactivation fails or is interrupted.
+                /**
+                 * Capture both exits so deactivation failure cannot skip owned finalizers.
+                 *
+                 * Finalizers run even when deactivation fails or is interrupted.
+                 */ function* () {
                     const result = yield* Effect.exit(
                         Effect.interruptible(guardFailure(id, running.service.deactivate))
                     );
@@ -926,7 +982,11 @@ const cleanup = (id: string, running: Running) =>
  */
 const close = (k: KernelState, entry: Entry, mandatory = false) =>
     Effect.gen(
-        /** Clear running ownership after release and confirm the physical inactive transition. */ function* () {
+        /**
+         * Clear running ownership after release and confirm the physical inactive transition.
+         *
+         * Never restore interruption before release installs its finalization mask.
+         */ function* () {
             const running = entry.running;
             if (running === undefined) return;
             const mutation = yield* begin(
@@ -934,7 +994,6 @@ const close = (k: KernelState, entry: Entry, mandatory = false) =>
                 projection(k, entry, { operation: 'deactivate', to: 'inactive', advance: true }),
                 mandatory
             );
-            // Never restore interruption before release installs its finalization mask.
             const result = yield* Effect.exit(callback(k, release(entry.manifest.id, running), mutation, false));
             entry.running = undefined;
             entry.state = 'inactive';
@@ -1049,13 +1108,14 @@ const failEntry = (k: KernelState, entry: Entry, operation: LifecycleOperation) 
 /**
  * Fail live dependents first and dispose resources even if durable admission is unavailable.
  *
+ * Consumers lose their providers, so teardown propagates before the provider is marked failed.
+ *
  * @param k - The kernel state used for admission and confirmation.
  * @param entry - The failed registration.
  * @param operation - The lifecycle operation that failed.
  * @returns Success once the registration and its live dependents are failed.
  */
 const markFailed = (k: KernelState, entry: Entry, operation: LifecycleOperation = 'activate'): Effect.Effect<void> =>
-    // Consumers lose their providers, so teardown propagates before the provider is marked failed.
     cascade(k, entry.manifest.id, entry, {
         /** Every live dependent is failed, even one reached twice. */
         enter: () => true,
@@ -1100,6 +1160,8 @@ const removeEntry = (k: KernelState, id: string, entry: Entry) =>
 /**
  * Remove only the owned registration identity, first disposing its live dependents.
  *
+ * A stale finalizer must not remove a later registration with the same identifier.
+ *
  * @param k - The kernel state whose registry changes.
  * @param id - The registration identifier.
  * @param entry - The owned registration.
@@ -1107,7 +1169,6 @@ const removeEntry = (k: KernelState, id: string, entry: Entry) =>
  */
 const removeScoped = (k: KernelState, id: string, entry: Entry): Effect.Effect<void> =>
     cascade(k, id, entry, {
-        // A stale finalizer must not remove a later registration with the same identifier.
         /** Skip a registration already replaced or removed when its turn comes. */
         enter: (key, owned) => k.entries.get(key) === owned,
         /** Remove each registration after its dependents. */
@@ -1123,9 +1184,12 @@ const removeScoped = (k: KernelState, id: string, entry: Entry): Effect.Effect<v
  */
 const dispose = (k: KernelState, id: string, entry: Entry) =>
     Effect.gen(
-        /** Keep lease draining outside the mutex needed by lease release. */ function* () {
+        /**
+         * Keep lease draining outside the mutex needed by lease release.
+         *
+         * Do not hold the lifecycle mutex while waiting: workflow releases must progress.
+         */ function* () {
             if (k.entries.get(id) !== entry) return;
-            // Do not hold the lifecycle mutex while waiting: workflow releases must progress.
             const wait = yield* k.mutex.withPermits(1)(
                 Effect.sync(
                     /** Establish the closing barrier before observing outstanding leases. */ () => {
@@ -1157,8 +1221,11 @@ const dispose = (k: KernelState, id: string, entry: Entry) =>
  */
 const publish = (k: KernelState, entry: Entry) =>
     Effect.gen(
-        /** Admit registration before transferring its removal to the caller's scope. */ function* () {
-            // The finalizer is installed before visibility, including confirmation-loss paths.
+        /**
+         * Admit registration before transferring its removal to the caller's scope.
+         *
+         * The finalizer is installed before visibility, including confirmation-loss paths.
+         */ function* () {
             const id = entry.manifest.id;
             const mutation = yield* begin(
                 k,
@@ -1181,8 +1248,12 @@ const publish = (k: KernelState, entry: Entry) =>
  */
 const register = (k: KernelState, definition: ModuleDefinition) =>
     Effect.gen(
-        /** No executable module layer is built during registration. */ function* () {
-            // Validate and admit the manifest before it becomes registry-visible.
+        /**
+         * No executable module layer is built during registration.
+         *
+         * Validate and admit the manifest before it becomes registry-visible.
+         * Only wire metadata is copied; executable layers and decoded provider services stay intact.
+         */ function* () {
             yield* mutable(k);
             const manifest = yield* decode(KernelManifest, definition.manifest);
             const entry: Entry = {
@@ -1201,7 +1272,6 @@ const register = (k: KernelState, definition: ModuleDefinition) =>
                     previous.manifest.version === manifest.version ? 'duplicate' : 'incompatible'
                 );
             yield* publish(k, entry);
-            // Only wire metadata is copied; executable layers and decoded provider services stay intact.
             return copyManifest(manifest);
         }
     ).pipe(
@@ -1217,8 +1287,11 @@ const register = (k: KernelState, definition: ModuleDefinition) =>
  */
 const validate = (k: KernelState, id: string) =>
     Effect.gen(
-        /** Revalidation checks health without recording a duplicate validated transition. */ function* () {
-            // Authorization precedes state inspection; only the first transition needs durable intent.
+        /**
+         * Revalidation checks health without recording a duplicate validated transition.
+         *
+         * Authorization precedes state inspection; only the first transition needs durable intent.
+         */ function* () {
             const entry = yield* lookup(k, id);
             yield* authorize(k, entry, 'validate');
             yield* mutable(k);
@@ -1247,8 +1320,11 @@ const moduleEnvironment = (k: KernelState, entry: Entry) =>
         /** Resolve only a declared live provider through its consumer schema boundary. */
         resolve: (requirement, schema) =>
             Effect.gen(
-                /** Binding validity does not imply service availability; check both. */ function* () {
-                    // Provider values never bypass the schema selected by this consumer.
+                /**
+                 * Binding validity does not imply service availability; check both.
+                 *
+                 * Provider values never bypass the schema selected by this consumer.
+                 */ function* () {
                     const { binding, provider } = yield* selected(k, entry.manifest.id, requirement, {
                         candidate: entry,
                     });
@@ -1269,13 +1345,19 @@ const moduleEnvironment = (k: KernelState, entry: Entry) =>
  */
 const build = (k: KernelState, entry: Entry) =>
     Effect.gen(
-        /** Supply only the module's explicit provider environment to its layer. */ function* () {
-            // Kernel and registration finalizers drain leases before closing these private scopes.
+        /**
+         * Supply only the module's explicit provider environment to its layer.
+         *
+         * Kernel and registration finalizers drain leases before closing these private scopes.
+         */ function* () {
             const scope = yield* Scope.make();
             const environment = moduleEnvironment(k, entry);
             const prepared = Effect.gen(
-                /** Require runtime provider keys to match the admitted manifest exactly. */ function* () {
-                    // Layer construction remains private until its declared provider surface is verified.
+                /**
+                 * Require runtime provider keys to match the admitted manifest exactly.
+                 *
+                 * Layer construction remains private until its declared provider surface is verified.
+                 */ function* () {
                     const context = yield* Layer.buildWithScope(entry.definition.layer, scope).pipe(
                         Effect.provideService(KernelEnvironment, environment)
                     );
@@ -1317,8 +1399,11 @@ const coordinatedMigration = (manifest: KernelManifest) =>
  */
 const install = (k: KernelState, id: string) =>
     Effect.gen(
-        /** Admit installation before building services or invoking the module hook. */ function* () {
-            // Unsupported migrations stop before durable intent or resource acquisition.
+        /**
+         * Admit installation before building services or invoking the module hook.
+         *
+         * Unsupported migrations stop before durable intent or resource acquisition.
+         */ function* () {
             const entry = yield* lookup(k, id);
             yield* authorize(k, entry, 'install');
             yield* mutable(k);
@@ -1327,8 +1412,11 @@ const install = (k: KernelState, id: string) =>
             if (coordinatedMigration(entry.manifest)) return yield* error(id, 'migration-required');
             const mutation = yield* begin(k, projection(k, entry, { operation: 'install', to: 'installed' }));
             const prepared = Effect.gen(
-                /** Release newly built resources if the install hook fails. */ function* () {
-                    // Until installation succeeds, cleanup belongs to this preparation branch.
+                /**
+                 * Release newly built resources if the install hook fails.
+                 *
+                 * Until installation succeeds, cleanup belongs to this preparation branch.
+                 */ function* () {
                     const running = yield* build(k, entry);
                     yield* guardFailure(id, running.service.install).pipe(
                         Effect.onError(
@@ -1361,8 +1449,11 @@ const install = (k: KernelState, id: string) =>
  */
 const activate = (k: KernelState, id: string) =>
     Effect.gen(
-        /** Rebuild disposed services when needed and commit only after readiness succeeds. */ function* () {
-            // Provider liveness is checked before admitting activation or executing module code.
+        /**
+         * Rebuild disposed services when needed and commit only after readiness succeeds.
+         *
+         * Provider liveness is checked before admitting activation or executing module code.
+         */ function* () {
             const entry = yield* lookup(k, id);
             yield* authorize(k, entry, 'activate');
             yield* mutable(k);
@@ -1403,14 +1494,17 @@ const activate = (k: KernelState, id: string) =>
  */
 const readyOrder = (k: KernelState) =>
     Effect.gen(
-        /** Reject degraded or closing kernels and empty graphs before inspecting module health. */ function* () {
+        /**
+         * Reject degraded or closing kernels and empty graphs before inspecting module health.
+         *
+         * Precheck the whole graph before durable intent or callbacks; a missing provider is not a mutation.
+         */ function* () {
             if (k.degraded) return yield* error('<platform>', 'recovery-required');
             if (k.closing) return yield* error('<platform>', 'invalid-state');
             const order = yield* plan(k);
             if (order.length === 0) return yield* error('<platform>', 'invalid-state');
             for (const id of order) yield* authorize(k, yield* lookup(k, id), 'ready');
             if (k.readyGeneration === k.generation) return Option.none<ReadonlyArray<string>>();
-            // Precheck the whole graph before durable intent or callbacks; a missing provider is not a mutation.
             for (const id of order) {
                 const entry = yield* lookup(k, id);
                 if (!live(entry) || entry.running === undefined) return yield* error(id, 'not-ready');
@@ -1502,8 +1596,11 @@ const stopDenied = (entry: Entry, operation: StopOperation) =>
  */
 const stop = (k: KernelState, id: string, operation: StopOperation) =>
     Effect.gen(
-        /** Finish resource shutdown before committing removal or retirement. */ function* () {
-            // Ordinary stop is fail-closed; mandatory scope disposal uses a separate path.
+        /**
+         * Finish resource shutdown before committing removal or retirement.
+         *
+         * Ordinary stop is fail-closed; mandatory scope disposal uses a separate path.
+         */ function* () {
             const entry = yield* lookup(k, id);
             yield* authorize(k, entry, operation);
             yield* mutable(k);
@@ -1545,13 +1642,14 @@ const retained = <A>(before: ReadonlyArray<A>, after: ReadonlyArray<A>) =>
 /**
  * Decide whether a candidate breaks hot compatibility: explicit pin, trust, isolation, declarations or version order.
  *
+ * Exact dependencies stay pinned. No inferred range, downgrade or major compatibility.
+ *
  * @param entry - The current registration.
  * @param definition - The candidate definition and its compatibility declaration.
  * @param manifest - The decoded candidate manifest.
  * @returns True when the candidate cannot replace the registration in place.
  */
 const incompatibleUpdate = (entry: Entry, definition: ModuleDefinition, manifest: KernelManifest) =>
-    // Exact dependencies stay pinned. No inferred range, downgrade or major compatibility.
     definition.compatibleWith !== entry.manifest.version ||
     manifest.trust !== entry.manifest.trust ||
     manifest.isolation !== entry.manifest.isolation ||
@@ -1646,8 +1744,11 @@ const updateCandidate = (k: KernelState, id: string, definition: ModuleDefinitio
  */
 const candidateHooks = (entry: Entry, running: Running) =>
     Effect.gen(
-        /** Install the candidate and verify live replacements before publication. */ function* () {
-            // Inactive replacements stay inactive; live replacements must pass readiness first.
+        /**
+         * Install the candidate and verify live replacements before publication.
+         *
+         * Inactive replacements stay inactive; live replacements must pass readiness first.
+         */ function* () {
             yield* running.service.install;
             if (live(entry)) {
                 yield* running.service.activate;
@@ -1666,7 +1767,12 @@ const candidateHooks = (entry: Entry, running: Running) =>
  */
 const replaceEntry = (k: KernelState, id: string, entry: Entry, candidate: Entry) =>
     Effect.gen(
-        /** Keep the old service installed until the candidate has passed compatibility and hooks. */ function* () {
+        /**
+         * Keep the old service installed until the candidate has passed compatibility and hooks.
+         *
+         * Keep the registration identity so its scope finalizer owns the replacement too.
+         * Release old code only after the candidate is ready. Cleanup failure is visible.
+         */ function* () {
             const { manifest, definition } = candidate;
             const nextState = live(entry) ? 'active' : entry.state;
             const mutation = yield* begin(
@@ -1686,7 +1792,6 @@ const replaceEntry = (k: KernelState, id: string, entry: Entry, candidate: Entry
                 yield* callback(k, release(id, running), mutation, false);
                 candidate.running = undefined;
             }
-            // Keep the registration identity so its scope finalizer owns the replacement too.
             entry.manifest = manifest;
             entry.definition = definition;
             entry.running = candidate.running;
@@ -1694,7 +1799,6 @@ const replaceEntry = (k: KernelState, id: string, entry: Entry, candidate: Entry
             entry.state = nextState;
             const confirmation = yield* Effect.exit(committed(k, mutation, true));
             if (previous !== undefined) {
-                // Release old code only after the candidate is ready. Cleanup failure is visible.
                 const released = yield* Effect.exit(callback(k, release(id, previous), mutation, false));
                 if (Exit.isFailure(confirmation)) return yield* Effect.failCause(confirmation.cause);
                 if (Exit.isFailure(released)) return yield* Effect.failCause(released.cause);
@@ -1739,8 +1843,11 @@ const update = (k: KernelState, id: string, definition: ModuleDefinition): Opera
  */
 const rebuild = (k: KernelState, id: string, entry: Entry) =>
     Effect.gen(
-        /** Reuse installation history without rerunning an already successful install hook. */ function* () {
-            // Rebuild prior installations; fresh failures still follow the normal install contract.
+        /**
+         * Reuse installation history without rerunning an already successful install hook.
+         *
+         * Rebuild prior installations; fresh failures still follow the normal install contract.
+         */ function* () {
             yield* validate(k, id);
             if (entry.installed) {
                 const mutation = yield* begin(k, projection(k, entry, { operation: 'install', to: 'installed' }));
@@ -1762,8 +1869,11 @@ const rebuild = (k: KernelState, id: string, entry: Entry) =>
  */
 const recover = (k: KernelState, id: string) =>
     Effect.gen(
-        /** Revalidate before reconstructing services, retaining whether installation already succeeded. */ function* () {
-            // This lifecycle operation is not durable-attempt reconciliation or permission to replay callbacks.
+        /**
+         * Revalidate before reconstructing services, retaining whether installation already succeeded.
+         *
+         * This lifecycle operation is not durable-attempt reconciliation or permission to replay callbacks.
+         */ function* () {
             const entry = yield* lookup(k, id);
             yield* authorize(k, entry, 'recover');
             yield* mutable(k);
@@ -1835,8 +1945,11 @@ const pinCandidates = (
     decoded: ReadonlyArray<{ readonly manifest: KernelManifest; readonly definition: ModuleDefinition }>
 ) =>
     Effect.gen(
-        /** Every pin needs an executable with exactly its identifier and version. */ function* () {
-            // Plan and preflight private candidates; no registration or layer is published yet.
+        /**
+         * Every pin needs an executable with exactly its identifier and version.
+         *
+         * Plan and preflight private candidates; no registration or layer is published yet.
+         */ function* () {
             const candidates = new Map<string, Entry>();
             for (const pin of composition.modules) {
                 const chosen = decoded.find(
@@ -1898,12 +2011,19 @@ const startComposition = (
     order: ReadonlyArray<string>
 ) =>
     Effect.gen(
-        /** Start in dependency order under the caller's scope, rolling back directly on failure. */ function* () {
+        /**
+         * Start in dependency order under the caller's scope, rolling back directly on failure.
+         *
+         * Rollback finalizers cannot acquire the mutex already held by compose.
+         */ function* () {
             const scope = yield* Scope.fork(yield* Effect.scope, ExecutionStrategy.sequential);
             const previous = k.bindings;
             const start = Effect.gen(
-                /** Publish preflighted registrations into the rollback-owned child scope. */ function* () {
-                    // Provider bindings must be visible before dependency-ordered installation and activation.
+                /**
+                 * Publish preflighted registrations into the rollback-owned child scope.
+                 *
+                 * Provider bindings must be visible before dependency-ordered installation and activation.
+                 */ function* () {
                     k.bindings = composition.bindings;
                     for (const entry of candidates.values()) {
                         yield* publish(k, entry);
@@ -1923,13 +2043,15 @@ const startComposition = (
                     return yield* ready(k);
                 }
             ).pipe(Effect.provideService(Scope.Scope, scope));
-            // Rollback finalizers cannot acquire the mutex already held by compose.
             return yield* start.pipe(
                 Effect.onError(
                     /** Undo owned registrations directly while compose still holds the lifecycle lock. */ () =>
                         Effect.gen(
-                            /** Remove published candidates before closing their registration finalizers. */ function* () {
-                                // Direct removal makes finalizers identity no-ops and avoids recursive mutex acquisition.
+                            /**
+                             * Remove published candidates before closing their registration finalizers.
+                             *
+                             * Direct removal makes finalizers identity no-ops and avoids recursive mutex acquisition.
+                             */ function* () {
                                 for (const [id, entry] of [...k.entries].reverse()) yield* removeScoped(k, id, entry);
                                 k.bindings = previous;
                                 yield* Scope.close(scope, Exit.void);
@@ -1974,8 +2096,11 @@ const compose = (k: KernelState, input: PlatformComposition, definitions: Readon
  */
 const acquireWorkflow = (k: KernelState, id: string) =>
     Effect.gen(
-        /** Reject stale readiness before increasing process-local workflow ownership. */ function* () {
-            // The shared lock makes readiness validation and lease acquisition atomic to mutation.
+        /**
+         * Reject stale readiness before increasing process-local workflow ownership.
+         *
+         * The shared lock makes readiness validation and lease acquisition atomic to mutation.
+         */ function* () {
             const entry = yield* lookup(k, id);
             yield* authorize(k, entry, 'activate');
             if (k.degraded) return yield* error(id, 'recovery-required');
@@ -1991,8 +2116,11 @@ const acquireWorkflow = (k: KernelState, id: string) =>
                 ),
                 /** Wake waiting disposals only when the last workflow owner releases its lease. */ () =>
                     Effect.suspend(
-                        /** Release cannot wait on the lifecycle mutex held by acquisition. */ () => {
-                            // The last release resolves the barrier that mandatory disposal awaits.
+                        /**
+                         * Release cannot wait on the lifecycle mutex held by acquisition.
+                         *
+                         * The last release resolves the barrier that mandatory disposal awaits.
+                         */ () => {
                             k.leases -= 1;
                             return k.leases === 0
                                 ? Deferred.succeed(k.drained, undefined).pipe(Effect.asVoid)
@@ -2052,8 +2180,12 @@ const kernelObservers = (k: KernelState): KernelObservers => ({
     resolve: (consumer, requirement) =>
         k.mutex.withPermits(1)(
             Effect.gen(
-                /** Authorize the consumer before exposing provider selection. */ function* () {
-                    // Provider selection can reveal composition metadata, so even a nonmutating resolve needs current consumer authority.
+                /**
+                 * Authorize the consumer before exposing provider selection.
+                 *
+                 * Provider selection can reveal composition metadata, so even a nonmutating resolve needs current
+                 * consumer authority.
+                 */ function* () {
                     const entry = yield* lookup(k, consumer);
                     yield* authorize(k, entry, 'validate');
                     return (yield* selected(k, consumer, requirement)).binding;
@@ -2075,8 +2207,11 @@ const kernelObservers = (k: KernelState): KernelObservers => ({
         )
     ),
     snapshot: Effect.suspend(
-        /** Read current public registry state without exposing resources or generation. */ () =>
-            // Empty preflight state is observable without waiting for its lifecycle lock.
+        /**
+         * Read current public registry state without exposing resources or generation.
+         *
+         * Empty preflight state is observable without waiting for its lifecycle lock.
+         */ () =>
             k.entries.size === 0
                 ? Effect.succeed([])
                 : k.mutex.withPermits(1)(
@@ -2103,8 +2238,11 @@ export const KernelLive = (runtimeId: string): Layer.Layer<Kernel, KernelError, 
     Layer.scoped(
         Kernel,
         Effect.gen(
-            /** Capture trusted services once; a later caller cannot substitute producer provenance. */ function* () {
-                // Producer capability is captured from layer construction, never from a lifecycle caller.
+            /**
+             * Capture trusted services once; a later caller cannot substitute producer provenance.
+             *
+             * Producer capability is captured from layer construction, never from a lifecycle caller.
+             */ function* () {
                 yield* decode(ModuleId, runtimeId);
                 const authority = yield* KernelAuthority;
                 const journal = yield* Effect.serviceOption(KernelProducer);

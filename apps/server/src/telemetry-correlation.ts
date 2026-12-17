@@ -33,9 +33,10 @@ const pair = Schema.Struct({ 'posthog.distinct_id': token, 'posthog.session_id':
  * Decode the complete synthetic pair without retaining decoder failures. Keep raw header
  * entries until here so adapters can preserve duplicates; normalized comma joins also reject.
  * Header names match @posthog/core 1.64.1 tracing-headers.js, not authenticated identity.
+ *
+ * Never learn an allowlist from request data, including syntactically valid identifiers.
  */
 const admittedPair = (headers: Iterable<readonly [string, string]>, policy: TelemetryPolicy) => {
-    // Never learn an allowlist from request data, including syntactically valid identifiers.
     const distinct: string[] = [];
     const session: string[] = [];
     for (const [name, value] of headers) {
@@ -71,7 +72,12 @@ export const withRequestCorrelation = <A, E, R>(
     request: Effect.Effect<A, E, R>
 ): Effect.Effect<A, E, Exclude<R, Scope.Scope> | Flags> =>
     Effect.gen(
-        /** Evaluate opt-outs before decoding any header and install annotations outside span construction/error handling. */
+        /**
+         * Evaluate opt-outs before decoding any header and install annotations outside span construction/error
+         * handling.
+         *
+         * Cleanup and failure logging stay inside correlation; withSpan observes the original failed Exit.
+         */
         function* () {
             const enabled = yield* Config.boolean('enabled').pipe(
                 Config.nested('telemetry'),
@@ -84,7 +90,6 @@ export const withRequestCorrelation = <A, E, R>(
             const flags = yield* Flags;
             const correlate = enabled && (yield* flags.evaluate(correlationFlag)).value;
             const annotations = correlate ? admittedPair(headers, policy) : Option.none();
-            // Cleanup and failure logging stay inside correlation; withSpan observes the original failed Exit.
             const scoped = request.pipe(
                 Effect.scoped,
                 Effect.tapErrorCause(

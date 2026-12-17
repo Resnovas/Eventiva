@@ -96,7 +96,11 @@ const deduplicateAndReconnect =
      */
     () =>
         Effect.gen(
-            /** Keep every database disposable and close clients before removing its fixture. */ function* () {
+            /**
+             * Keep every database disposable and close clients before removing its fixture.
+             *
+             * A rolled-back unrelated transaction cannot own the output commit via SQL's shared transaction tag.
+             */ function* () {
                 const connection = yield* disposableConnection(dialect);
                 const first = Context.get(yield* Layer.build(connection), SqlClient.SqlClient);
                 yield* migrate(
@@ -190,7 +194,6 @@ const deduplicateAndReconnect =
                     expect(failure).toMatchObject({ left: { reason: 'invalid' } });
                     expect(JSON.stringify(failure)).not.toContain('raw-prompt-canary');
                 }
-                // A rolled-back unrelated transaction cannot own the output commit via SQL's shared transaction tag.
                 const unrelated =
                     dialect === 'sqlite' ? Context.get(yield* Layer.build(memory()), SqlClient.SqlClient) : first;
                 yield* unrelated
@@ -233,8 +236,12 @@ const deduplicateAndReconnect =
 
 describe(
     'durable tenant/run output log',
-    /** Register both real SQL dialects; missing PostgreSQL is a failure. */ () => {
-        // Each driver must prove concurrent retry and reconnect guarantees; one dialect's success cannot stand in for the other.
+    /**
+     * Register both real SQL dialects; missing PostgreSQL is a failure.
+     *
+     * Each driver must prove concurrent retry and reconnect guarantees; one dialect's success cannot stand in for the
+     * other.
+     */ () => {
         for (const dialect of ['sqlite', 'postgres'] as const) {
             it.scopedLive(
                 `deduplicates concurrent logical retries and reconstructs exclusive pages after ${dialect} reconnect`,

@@ -117,8 +117,11 @@ const names = (composed: Either.Either<{ readonly resources: ReadonlyArray<Resou
 
 describe(
     'fields',
-    /** Cover field type inference, metadata immutability and wire transformations on a concrete event row. */ () => {
-        // A single derived row ties inference, metadata and encode/decode checks to the same concrete resource definition.
+    /**
+     * Cover field type inference, metadata immutability and wire transformations on a concrete event row.
+     *
+     * A single derived row ties inference, metadata and encode/decode checks to the same concrete resource definition.
+     */ () => {
         const row = Resource.row(Event);
 
         it(
@@ -138,8 +141,12 @@ describe(
 
         it(
             'uses concrete field schemas directly without mutating their source schema',
-            /** Verify field decoration preserves source identity and transformations without modifying the source schema. */ () => {
-                // The wrapper must retain date codecs while keeping field-specific metadata off the caller's source schema.
+            /**
+             * Verify field decoration preserves source identity and transformations without modifying the source
+             * schema.
+             *
+             * The wrapper must retain date codecs while keeping field-specific metadata off the caller's source schema.
+             */ () => {
                 const source = Schema.Struct({ at: Schema.Date });
                 const value = Field.json(source).pipe(Field.classify('vault'), Field.label('events.event.meta'));
                 const at = new Date('2026-11-15T02:40:00.125Z');
@@ -154,8 +161,13 @@ describe(
 
         it(
             'keeps nullable metadata and transformations without changing the original field',
-            /** Verify nullable decoration retains reference metadata and date transformations without mutating the original field. */ () => {
-                // Nullability is additive: it must not erase ownership-related metadata or weaken non-null value validation.
+            /**
+             * Verify nullable decoration retains reference metadata and date transformations without mutating the
+             * original field.
+             *
+             * Nullability is additive: it must not erase ownership-related metadata or weaken non-null value
+             * validation.
+             */ () => {
                 const original = Field.reference('venues.venue').pipe(
                     Field.classify('restricted'),
                     Field.conflict('server-authoritative'),
@@ -180,8 +192,12 @@ describe(
 
         it(
             'round-trip a record whose wire form differs from its decoded form',
-            /** Verify row decoding transforms timestamps to Date while encoding restores exact millisecond wire precision. */ () => {
-                // Boundary values and empty fields ensure the round trip preserves falsy data, not just populated records.
+            /**
+             * Verify row decoding transforms timestamps to Date while encoding restores exact millisecond wire
+             * precision.
+             *
+             * Boundary values and empty fields ensure the round trip preserves falsy data, not just populated records.
+             */ () => {
                 const wire = {
                     id: '0193a4f0-0000-7000-8000-000000000001',
                     title: '',
@@ -201,8 +217,11 @@ describe(
 
         it(
             'bound text and exact decimals at their limits',
-            /** Verify decimal precision and scale independently of text maximum-length boundaries. */ () => {
-                // Keep decimals as strings: numeric coercion would erase the trailing separator and scale being validated.
+            /**
+             * Verify decimal precision and scale independently of text maximum-length boundaries.
+             *
+             * Keep decimals as strings: numeric coercion would erase the trailing separator and scale being validated.
+             */ () => {
                 const price = Schema.is(Event.fields.price.schema);
                 expect(price('999.99')).toBe(true);
                 expect(price('1000.5')).toBe(false);
@@ -216,8 +235,12 @@ describe(
 
         it(
             'carry their metadata',
-            /** Verify labels, conflicts, nullability, reference targets and baseline classification remain visible. */ () => {
-                // Field and resource defaults are asserted separately so decorating a field cannot silently reclassify its owner.
+            /**
+             * Verify labels, conflicts, nullability, reference targets and baseline classification remain visible.
+             *
+             * Field and resource defaults are asserted separately so decorating a field cannot silently reclassify its
+             * owner.
+             */ () => {
                 expect(Event.fields.title.label).toEqual(Option.some('events.event.title'));
                 expect(Event.fields.seats.conflict).toBe('server-authoritative');
                 expect(Event.fields.notes.nullable).toBe(true);
@@ -231,9 +254,10 @@ describe(
 
 /**
  * Verify successful tied-source composition retains every original field without sorting or decorating input objects.
+ *
+ * Freeze containers and snapshot descriptors: schema functions are opaque references, not sortable/serializable data.
  */
 const verifyTiedValidDeclarations = () => {
-    // Freeze containers and snapshot descriptors: schema functions are opaque references, not sortable/serializable data.
     const metadata = Field.json(Schema.Struct({ at: Schema.Date }));
     const timestamp = Field.timestamp();
     const link = Field.reference('venues.venue').pipe(Field.nullable);
@@ -315,9 +339,10 @@ const verifyTiedValidDeclarations = () => {
 
 /**
  * Pin fixed typed errors across equal-module ties, including metadata ties beyond field names.
+ *
+ * Each expected error is independent of compose; comparing two executions alone could preserve the same bug.
  */
 const verifyTiedDiagnostics = () => {
-    // Each expected error is independent of compose; comparing two executions alone could preserve the same bug.
     const collision = Resource.make('events.collision', {
         module: 'events',
         version: 1,
@@ -417,8 +442,11 @@ const verifyTiedDiagnostics = () => {
  */
 const verifyErrorYieldability = () =>
     Effect.gen(
-        /** Verify errors retain tags and enumerable diagnostic fields when yielded into the typed failure channel. */ function* () {
-            // Constructor typing alone does not prove runtime Error identity, diagnostic payloads or Effect yieldability.
+        /**
+         * Verify errors retain tags and enumerable diagnostic fields when yielded into the typed failure channel.
+         *
+         * Constructor typing alone does not prove runtime Error identity, diagnostic payloads or Effect yieldability.
+         */ function* () {
             const errors = [
                 new DuplicateResource({ resource: 'events.event', modules: ['events', 'other'] }),
                 new DuplicateField({ resource: 'events.event', field: 'title', modules: ['events', 'other'] }),
@@ -483,8 +511,11 @@ const verifyErrorYieldability = () =>
 
 describe(
     'compose',
-    /** Cover deterministic resource merging, contribution ownership and classification floors. */ () => {
-        // Exercise object and canonical-name targets so contribution coverage does not depend solely on resource identity.
+    /**
+     * Cover deterministic resource merging, contribution ownership and classification floors.
+     *
+     * Exercise object and canonical-name targets so contribution coverage does not depend solely on resource identity.
+     */ () => {
         const tickets = contribute(Event, 'tickets', { ticketLimit: Field.integer() });
         const venueLink = contribute('events.event', 'venues', { venue: Field.reference('venues.venue') });
 
@@ -527,8 +558,11 @@ describe(
 
         it(
             'gives the same result whatever order modules arrive in',
-            /** Verify resource and contribution permutations produce identical canonically ordered owned fields. */ () => {
-                // Reversing both inputs proves ordering is composition policy rather than incidental caller order.
+            /**
+             * Verify resource and contribution permutations produce identical canonically ordered owned fields.
+             *
+             * Reversing both inputs proves ordering is composition policy rather than incidental caller order.
+             */ () => {
                 const a = compose([Event, Venue], [tickets, venueLink]);
                 const b = compose([Venue, Event], [venueLink, tickets]);
                 expect(a).toEqual(b);
@@ -554,8 +588,12 @@ describe(
 
         it(
             'reports the same duplicate field in every order',
-            /** Verify duplicate diagnostics sort contribution owners and also detect collisions with base resource fields. */ () => {
-                // Deterministic diagnostics matter for both contribution/contribution and contribution/base collisions.
+            /**
+             * Verify duplicate diagnostics sort contribution owners and also detect collisions with base resource
+             * fields.
+             *
+             * Deterministic diagnostics matter for both contribution/contribution and contribution/base collisions.
+             */ () => {
                 const again = contribute(Event, 'badges', { ticketLimit: Field.text() });
                 const one = compose([Event], [tickets, again]);
                 const two = compose([Event], [again, tickets]);
@@ -583,8 +621,11 @@ describe(
 
         it(
             'lets a contribution raise a profile but never lower it below the resource',
-            /** Verify contribution security honors the resource floor while allowing stronger field classification. */ () => {
-                // The stronger control distinguishes a floor constraint from a blanket ban on classified contributions.
+            /**
+             * Verify contribution security honors the resource floor while allowing stronger field classification.
+             *
+             * The stronger control distinguishes a floor constraint from a blanket ban on classified contributions.
+             */ () => {
                 const weaker = compose([Venue], [contribute(Venue, 'crm', { notes: Field.text() })]);
                 expect(Either.getLeft(weaker)).toEqual(
                     Option.some(
@@ -606,7 +647,11 @@ describe(
 
         it(
             'refuses unknown targets, duplicate resources and names that are not canonical',
-            /** Verify missing targets and malformed or duplicate identities yield stable typed composition errors. */ () => {
+            /**
+             * Verify missing targets and malformed or duplicate identities yield stable typed composition errors.
+             *
+             * Missing referenced resources and missing contribution targets are distinct routes to UnknownTarget.
+             */ () => {
                 /**
                  * Select the failure tag without turning successful composition into an error.
                  *
@@ -625,7 +670,6 @@ describe(
                             (error) => error._tag
                         )
                     );
-                // Missing referenced resources and missing contribution targets are distinct routes to UnknownTarget.
                 expect(left(compose([Event], [venueLink]))).toEqual(Option.some('UnknownTarget'));
                 expect(left(compose([], [tickets]))).toEqual(Option.some('UnknownTarget'));
                 expect(
@@ -648,8 +692,12 @@ describe(
     /** Cover optional resource declarations on module manifest wire data. */ () => {
         it(
             'are optional and must be canonical resource names',
-            /** Verify omitted resources remain compatible while supplied entries require qualified canonical names. */ () => {
-                // The otherwise-valid manifest isolates backward-compatible omission from malformed supplied resource names.
+            /**
+             * Verify omitted resources remain compatible while supplied entries require qualified canonical names.
+             *
+             * The otherwise-valid manifest isolates backward-compatible omission from malformed supplied resource
+             * names.
+             */ () => {
                 const manifest = {
                     format: 1,
                     id: 'events',

@@ -28,8 +28,12 @@ describe('PostHog server provider', /** Register optional configuration, redacti
         'stays off without a project key',
         /** Supply no configuration so acquisition remains optional. */ () =>
             Effect.gen(
-                /** Verify absent credentials disable both parsed options and provider acquisition. */ function* () {
-                    // Check acquisition as well as parsing so an empty configuration cannot instantiate an unintended client.
+                /**
+                 * Verify absent credentials disable both parsed options and provider acquisition.
+                 *
+                 * Check acquisition as well as parsing so an empty configuration cannot instantiate an unintended
+                 * client.
+                 */ function* () {
                     expect(Option.isNone(yield* options)).toBe(true);
                     expect(Option.isNone(yield* Effect.scoped(fromConfig))).toBe(true);
                 }
@@ -40,8 +44,11 @@ describe('PostHog server provider', /** Register optional configuration, redacti
         'reads the key as a secret and defaults to the EU host',
         /** Supply only a fixture key to exercise redaction and the default endpoint. */ () =>
             Effect.gen(
-                /** Verify explicit secret access works while ordinary rendering conceals the key. */ function* () {
-                    // Explicit unwrapping is permitted; ordinary string conversion must not expose the same secret.
+                /**
+                 * Verify explicit secret access works while ordinary rendering conceals the key.
+                 *
+                 * Explicit unwrapping is permitted; ordinary string conversion must not expose the same secret.
+                 */ function* () {
                     const settings = Option.getOrThrow(yield* options);
                     expect(Redacted.value(settings.apiKey)).toBe('phc_test');
                     expect(String(settings.apiKey)).not.toContain('phc_test');
@@ -54,8 +61,12 @@ describe('PostHog server provider', /** Register optional configuration, redacti
         'builds an OpenFeature provider whose client lives as long as the scope',
         /** Compare explicit and configuration-driven scoped provider acquisition. */ () =>
             Effect.gen(
-                /** Verify both construction routes acquire a provider and complete their scopes. */ function* () {
-                    // Close each acquisition without evaluating flags; this checks construction rather than remote delivery.
+                /**
+                 * Verify both construction routes acquire a provider and complete their scopes.
+                 *
+                 * Close each acquisition without evaluating flags; this checks construction rather than remote
+                 * delivery.
+                 */ function* () {
                     const built = yield* Effect.scoped(
                         provider({ apiKey: Redacted.make('phc_test'), host: 'http://127.0.0.1:9' })
                     );

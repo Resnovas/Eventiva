@@ -41,8 +41,11 @@ it.effect(
      */
     () =>
         Effect.gen(
-            /** Assert one millisecond before and exactly at each independent expected release time. */ function* () {
-                // Asymmetric event times expose implementations anchored to the wrong contractual timestamp.
+            /**
+             * Assert one millisecond before and exactly at each independent expected release time.
+             *
+             * Asymmetric event times expose implementations anchored to the wrong contractual timestamp.
+             */ function* () {
                 for (const [maturity, eligibleAt] of [
                     ['new', 15 * day + 2],
                     ['established', 8 * day + 2],
@@ -72,8 +75,11 @@ it.effect(
      */
     () =>
         Effect.gen(
-            /** Exercise unanswered and late obligations without granting eligibility to another milestone. */ function* () {
-                // Late fulfilment starts a new delay rather than borrowing the older no-response deadline.
+            /**
+             * Exercise unanswered and late obligations without granting eligibility to another milestone.
+             *
+             * Late fulfilment starts a new delay rather than borrowing the older no-response deadline.
+             */ function* () {
                 yield* TestClock.setTime(40 * day);
                 const unanswered = { ...evidence, confirmedAt: null };
                 expect(yield* assessFulfilment(unanswered)).toEqual({ state: 'blocked', reason: 'reminders-required' });
@@ -106,8 +112,11 @@ it.effect(
      */
     () =>
         Effect.gen(
-            /** Use amounts beyond safe floating-point precision and independently derived tax-inclusive totals. */ function* () {
-                // A one-unit total mismatch must survive decoding even where Number arithmetic would erase the difference.
+            /**
+             * Use amounts beyond safe floating-point precision and independently derived tax-inclusive totals.
+             *
+             * A one-unit total mismatch must survive decoding even where Number arithmetic would erase the difference.
+             */ function* () {
                 const revision = {
                     invoice: evidence.obligation,
                     revision: 1,
@@ -153,8 +162,12 @@ it.effect(
      */
     () =>
         Effect.gen(
-            /** Reevaluate the same accepted milestone after a dispute or capability change. */ function* () {
-                // Establish elapsed-time eligibility first so the negative controls isolate dispute and provider-hold gates.
+            /**
+             * Reevaluate the same accepted milestone after a dispute or capability change.
+             *
+             * Establish elapsed-time eligibility first so the negative controls isolate dispute and provider-hold
+             * gates.
+             */ function* () {
                 yield* TestClock.setTime(40 * day);
                 expect(yield* assessFulfilment(evidence)).toEqual({ state: 'eligible', eligibleAt: 15 * day + 2 });
                 expect(yield* assessFulfilment({ ...evidence, openDispute: true })).toEqual({
@@ -178,8 +191,11 @@ it.effect(
      */
     () =>
         Effect.gen(
-            /** Invalid schemas fail before policy evaluation; future confirmation remains pending. */ function* () {
-                // Distinguish structurally invalid evidence from valid evidence whose confirmation time has not arrived.
+            /**
+             * Invalid schemas fail before policy evaluation; future confirmation remains pending.
+             *
+             * Distinguish structurally invalid evidence from valid evidence whose confirmation time has not arrived.
+             */ function* () {
                 for (const input of [
                     { ...evidence, confirmedAt: day },
                     { ...evidence, fulfilledAt: null },

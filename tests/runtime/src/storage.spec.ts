@@ -110,8 +110,12 @@ it.effect(
     /** Exercise bridge validation independently of persistence implementation. */ () =>
         run(
             Effect.gen(
-                /** Reject substituted receipt bindings and non-JSON results while accepting valid evidence. */ function* () {
-                    // Start with valid evidence, then vary each binding independently so rejection cannot hide an unchecked field.
+                /**
+                 * Reject substituted receipt bindings and non-JSON results while accepting valid evidence.
+                 *
+                 * Start with valid evidence, then vary each binding independently so rejection cannot hide an unchecked
+                 * field.
+                 */ function* () {
                     const integrity = yield* Integrity;
                     const audit = yield* Audit;
                     const request = { key: 'key', inputHash: 'hash', caller, action: receipt.action, version: 1 };
@@ -180,8 +184,12 @@ it.effect(
     'durable bridge preserves handler errors and translates storage failures without a spool fallback',
     /** Exercise driver failures separately from handler failures. */ () =>
         Effect.gen(
-            /** Verify storage error translation does not reinterpret a handler's similarly named error. */ function* () {
-                // Inject each failure at its owning port to distinguish storage translation from handler error preservation.
+            /**
+             * Verify storage error translation does not reinterpret a handler's similarly named error.
+             *
+             * Inject each failure at its owning port to distinguish storage translation from handler error
+             * preservation.
+             */ function* () {
                 const request = { key: 'key', inputHash: 'hash', caller, action: receipt.action, version: 1 };
                 const invoke = Effect.flatMap(
                     Integrity,

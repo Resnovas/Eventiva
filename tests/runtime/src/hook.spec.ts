@@ -98,10 +98,11 @@ const volatileOutbox = (
         stage: (source, observers) =>
             Ref.modify(
                 rows,
-                /** Retain the original row set on conflict or capacity rejection. */ (
-                    all
-                ): readonly [Effect.Effect<void, HookOutboxFailure>, ReadonlyArray<Row>] => {
-                    // Accumulate candidates separately so a later observer failure cannot publish a partial batch.
+                /**
+                 * Retain the original row set on conflict or capacity rejection.
+                 *
+                 * Accumulate candidates separately so a later observer failure cannot publish a partial batch.
+                 */ (all): readonly [Effect.Effect<void, HookOutboxFailure>, ReadonlyArray<Row>] => {
                     const added: Array<Row> = [];
                     for (const d of observers) {
                         const prior = all.find(
@@ -140,7 +141,11 @@ const volatileOutbox = (
         claim: (d, now) =>
             Ref.modify(
                 rows,
-                /** Mark the chosen row running while preserving its stable idempotency key. */ (all) => {
+                /**
+                 * Mark the chosen row running while preserving its stable idempotency key.
+                 *
+                 * Deliberately corrupt only the specified fields at the adapter boundary.
+                 */ (all) => {
                     const candidate = all.find(
                         /** Require a due pending/retry row with no unfinished earlier event in its resource stream. */ (
                             r
@@ -163,7 +168,6 @@ const volatileOutbox = (
                         ...candidate.claim,
                         attempt: candidate.claim.attempt + 1,
                     };
-                    // Deliberately corrupt only the specified fields at the adapter boundary.
                     options.corruptClaim?.(claim);
                     return [
                         claim,
@@ -178,10 +182,11 @@ const volatileOutbox = (
         settle: (claim, settlement) =>
             Ref.modify(
                 rows,
-                /** Preserve running state when acknowledgement fails or lease ownership is lost. */ (
-                    all
-                ): readonly [Effect.Effect<void, HookOutboxFailure>, ReadonlyArray<Row>] => {
-                    // Match both lease and attempt so a stale worker cannot settle a newer delivery attempt.
+                /**
+                 * Preserve running state when acknowledgement fails or lease ownership is lost.
+                 *
+                 * Match both lease and attempt so a stale worker cannot settle a newer delivery attempt.
+                 */ (all): readonly [Effect.Effect<void, HookOutboxFailure>, ReadonlyArray<Row>] => {
                     if (options.settleFailure)
                         return [Effect.fail(new HookOutboxFailure({ reason: 'unavailable' })), all];
                     const row = all.find(
@@ -241,8 +246,11 @@ const setup = (
     } = {}
 ) =>
     Effect.gen(
-        /** Build a volatile outbox protocol model with observable delivery and release-policy entry. */ function* () {
-            // This Ref-backed model checks dispatcher protocol only; it supplies no durable transaction guarantee.
+        /**
+         * Build a volatile outbox protocol model with observable delivery and release-policy entry.
+         *
+         * This Ref-backed model checks dispatcher protocol only; it supplies no durable transaction guarantee.
+         */ function* () {
             const rows = yield* Ref.make<ReadonlyArray<Row>>([]);
             const calls = yield* Ref.make<ReadonlyArray<{ event: HookEvent; key: string }>>([]);
             const policyCalls = yield* Ref.make(0);
@@ -293,8 +301,11 @@ it.scoped(
     'retries observers independently with stable keys and ordered stream heads, then dead-letters',
     /** Run two observers over the same ordered event stream. */ () =>
         Effect.gen(
-            /** Require failed observers to retry independently without blocking healthy observers or rekeying work. */ function* () {
-                // One observer always fails; the other must advance while the failed stream retains its head ordering.
+            /**
+             * Require failed observers to retry independently without blocking healthy observers or rekeying work.
+             *
+             * One observer always fails; the other must advance while the failed stream retains its head ordering.
+             */ function* () {
                 const t = yield* setup({
                     /** Fail only the designated observer so isolation is visible in the shared event stream. */
                     deliver: (d) =>
@@ -334,17 +345,20 @@ it.scoped(
     'bounds pending capacity, deduplicates staging and rejects changed event content',
     /** Exercise one-slot admission and exact duplicate staging. */ () =>
         Effect.gen(
-            /** Require duplicate idempotence, changed-content rejection and capacity recovery after delivery. */ function* () {
+            /**
+             * Require duplicate idempotence, changed-content rejection and capacity recovery after delivery.
+             *
+             * Saturate the queue so duplicate admission and changed-content conflict cannot hide behind spare capacity.
+             * A distinct event must enter after delivery; permanent saturation could otherwise satisfy the refusals.
+             */ function* () {
                 const t = yield* setup();
                 const d = declaration('fixture.observe', { capacity: 1 });
-                // Saturate the queue so duplicate admission and changed-content conflict cannot hide behind spare capacity.
                 yield* t.outbox.stage(event(), [d]);
                 yield* t.outbox.stage(event(), [d]);
                 expect((yield* Effect.flip(t.outbox.stage(event(2), [d]))).reason).toBe('capacity');
                 expect((yield* Effect.flip(t.outbox.stage(event(1, { purpose: 'different' }), [d]))).reason).toBe(
                     'conflict'
                 );
-                // A distinct event must enter after delivery; permanent saturation could otherwise satisfy the refusals.
                 const h = yield* t.dispatcher.register(d);
                 expect(yield* h.dispatch).toBe('delivered');
                 yield* t.outbox.stage(event(2), [d]);
@@ -358,8 +372,12 @@ it.scoped(
     'runs authorized additive commands and ordinary executable observations without operation authority',
     /** Exercise allowed declarative and executable observer forms. */ () =>
         Effect.gen(
-            /** Require executable callbacks to receive immutable metadata rather than mutation authority. */ function* () {
-                // Contrast additive commands with observers: callback delivery must not inherit the command's operation authority.
+            /**
+             * Require executable callbacks to receive immutable metadata rather than mutation authority.
+             *
+             * Contrast additive commands with observers: callback delivery must not inherit the command's operation
+             * authority.
+             */ function* () {
                 const t = yield* setup();
                 const code = yield* Ref.make<ReadonlyArray<string>>([]);
                 const d = declaration('fixture.add', {
@@ -373,8 +391,11 @@ it.scoped(
                     executable,
                     /** Inspect released metadata and record its stable delivery key. */ (e, key) =>
                         Effect.gen(
-                            /** Attempt nested metadata mutation to prove callback snapshots are deeply immutable. */ function* () {
-                                // Reflect.set observes frozen objects without relying on strict-mode mutation exceptions.
+                            /**
+                             * Attempt nested metadata mutation to prove callback snapshots are deeply immutable.
+                             *
+                             * Reflect.set observes frozen objects without relying on strict-mode mutation exceptions.
+                             */ function* () {
                                 expect(Reflect.set(e, 'profile', 'vault')).toBe(false);
                                 expect(Reflect.set(e.projection, 'secret', 'FORBIDDEN')).toBe(false);
                                 if ('identity' in e.projection)
@@ -395,8 +416,11 @@ it.scoped(
     'validates registration and snapshots declaration/pin data rather than retaining mutable caller objects',
     /** Validate declarations before testing ownership of their mutable caller objects. */ () =>
         Effect.gen(
-            /** Require registration validation and immutable snapshots to prevent post-registration privilege changes. */ function* () {
-                // Mutate the original declaration only after registering, separating validation from snapshot ownership.
+            /**
+             * Require registration validation and immutable snapshots to prevent post-registration privilege changes.
+             *
+             * Mutate the original declaration only after registering, separating validation from snapshot ownership.
+             */ function* () {
                 const t = yield* setup();
                 const d = declaration();
                 yield* t.outbox.stage(event(), [declaration()]);
@@ -441,8 +465,13 @@ for (const [name, claimPatch] of [
         `quarantines ${name} without invoking release policy or observer`,
         /** Corrupt one adapter claim before dispatcher validation. */ () =>
             Effect.gen(
-                /** Require invalid envelopes to stop before policy or observer entry, with safe quarantine where possible. */ function* () {
-                    // Some malformed claims cannot be safely settled; their running row must not imply successful quarantine.
+                /**
+                 * Require invalid envelopes to stop before policy or observer entry, with safe quarantine where
+                 * possible.
+                 *
+                 * Some malformed claims cannot be safely settled; their running row must not imply successful
+                 * quarantine.
+                 */ function* () {
                     const t = yield* setup({
                         /** Inject only this case's untrusted adapter fields. */ corruptClaim: (claim) =>
                             Object.assign(claim, claimPatch),
@@ -465,10 +494,13 @@ it.scoped(
     'rejects an adapter null envelope without invoking settlement, policy or sink',
     /** Replace adapter entry points with observable malformed behavior. */ () =>
         Effect.gen(
-            /** Require a null claim to fail before any lease settlement or private-data release. */ function* () {
+            /**
+             * Require a null claim to fail before any lease settlement or private-data release.
+             *
+             * Simulate an untrusted adapter violating its contract without an unsafe type assertion.
+             */ function* () {
                 const t = yield* setup();
                 const settlements = yield* Ref.make(0);
-                // Simulate an untrusted adapter violating its contract without an unsafe type assertion.
                 Reflect.set(
                     t.outbox,
                     'claim',
@@ -494,8 +526,12 @@ it.scoped(
     'surfaces lost durable settlement rather than declaring successful delivery',
     /** Inject a settlement acknowledgement failure after observer delivery. */ () =>
         Effect.gen(
-            /** Require failed settlement to remain visible rather than reporting a delivered row. */ function* () {
-                // Delivery already happened; keeping the row running exposes lost acknowledgement instead of claiming durable success.
+            /**
+             * Require failed settlement to remain visible rather than reporting a delivered row.
+             *
+             * Delivery already happened; keeping the row running exposes lost acknowledgement instead of claiming
+             * durable success.
+             */ function* () {
                 const t = yield* setup({ settleFailure: true });
                 const d = declaration();
                 yield* t.outbox.stage(event(), [d]);
@@ -511,8 +547,11 @@ for (const profile of ['restricted', 'vault'] as const) {
         `denies executable ${profile} observers before policy/callback and only releases authorized metadata`,
         /** Contrast forbidden executable release with permitted declarative metadata release for this profile. */ () =>
             Effect.gen(
-                /** Require restricted profiles to bypass executable callbacks before policy entry. */ function* () {
-                    // A declarative control proves the profile is not globally disabled; only executable release is barred.
+                /**
+                 * Require restricted profiles to bypass executable callbacks before policy entry.
+                 *
+                 * A declarative control proves the profile is not globally disabled; only executable release is barred.
+                 */ function* () {
                     const t = yield* setup();
                     const d = declaration('fixture.code', { target: 'executable' });
                     const codeCalls = yield* Ref.make(0);
@@ -545,8 +584,11 @@ for (const operation of ['emergency', 'decrypting'] as const) {
         `never enters policy, sink or hook code for ${operation} paths`,
         /** Try both observer targets on an operation with mandatory hook exclusion. */ () =>
             Effect.gen(
-                /** Require protected operation paths to dead-letter without policy, sink or callback entry. */ function* () {
-                    // Both target forms must stop before release; a policy grant cannot override this operation floor.
+                /**
+                 * Require protected operation paths to dead-letter without policy, sink or callback entry.
+                 *
+                 * Both target forms must stop before release; a policy grant cannot override this operation floor.
+                 */ function* () {
                     const t = yield* setup();
                     const codeCalls = yield* Ref.make(0);
                     for (const target of ['declarative', 'executable'] as const) {
@@ -573,15 +615,21 @@ it.scoped(
     'denies financial additive commands and rechecks live tenant/resource/purpose release on retry',
     /** Compare mandatory operation exclusions with revocable live release authorization. */ () =>
         Effect.gen(
-            /** Require financial additive rejection and fresh tenant/resource/purpose policy on each retry. */ function* () {
-                // Revoke release after one failed delivery; retry must not reuse the earlier grant.
+            /**
+             * Require financial additive rejection and fresh tenant/resource/purpose policy on each retry.
+             *
+             * Revoke release after one failed delivery; retry must not reuse the earlier grant.
+             */ function* () {
                 const allowed = yield* Ref.make(true);
                 const t = yield* setup({
                     /** Verify metadata-only release requirements before consulting the mutable policy grant. */
                     authorize: (d, e, req) =>
                         Effect.gen(
-                            /** Assert tenant/resource/purpose binding and deny after live grant revocation. */ function* () {
-                                // Observation release never confers decryption authority, even for sensitive profiles.
+                            /**
+                             * Assert tenant/resource/purpose binding and deny after live grant revocation.
+                             *
+                             * Observation release never confers decryption authority, even for sensitive profiles.
+                             */ function* () {
                                 expect(d.pin.tenant).toBe(e.tenant);
                                 expect(e.resource).toBe('fixture.record');
                                 expect(e.purpose).toBe('fixture.notify');
@@ -624,8 +672,11 @@ it.scoped(
     'drains admission and in-flight delivery, retaining pending exact-generation work for reload',
     /** Hold delivery open while draining its observer generation. */ () =>
         Effect.gen(
-            /** Require drain to await in-flight work and preserve pending rows only for the matching reload pin. */ function* () {
-                // The barriers distinguish draining admitted work from abandoning pending exact-generation work.
+            /**
+             * Require drain to await in-flight work and preserve pending rows only for the matching reload pin.
+             *
+             * The barriers distinguish draining admitted work from abandoning pending exact-generation work.
+             */ function* () {
                 const entered = yield* Deferred.make<void>();
                 const release = yield* Deferred.make<void>();
                 const t = yield* setup({
@@ -659,8 +710,11 @@ it.scoped(
     'scope closure drains once, prevents stale handles and supports the same exact pin after unloading',
     /** Close a registration scope before reloading its exact pin. */ () =>
         Effect.gen(
-            /** Require old handles to remain unloaded and unable to drain or replace the new registration. */ function* () {
-                // Invoke the stale drain after reload to detect cleanup that accidentally targets a newer registration.
+            /**
+             * Require old handles to remain unloaded and unable to drain or replace the new registration.
+             *
+             * Invoke the stale drain after reload to detect cleanup that accidentally targets a newer registration.
+             */ function* () {
                 const t = yield* setup();
                 const d = declaration();
                 const scope = yield* Scope.make();
@@ -681,7 +735,11 @@ for (const behavior of ['failure', 'defect', 'interrupt', 'timeout'] as const) {
         `contains observer ${behavior} in independent retry state`,
         /** Inject one observer failure channel into a leased dispatch. */ () =>
             Effect.gen(
-                /** Require retry settlement and private-cause containment even when dispatch is interrupted. */ function* () {
+                /**
+                 * Require retry settlement and private-cause containment even when dispatch is interrupted.
+                 *
+                 * A self-interruption is propagated, but the durable lease is still settled for retry.
+                 */ function* () {
                     const t = yield* setup({
                         /** Produce the selected observer failure without changing claim or policy behavior. */
                         deliver: () =>
@@ -699,7 +757,6 @@ for (const behavior of ['failure', 'defect', 'interrupt', 'timeout'] as const) {
                     const run = yield* h.dispatch.pipe(Effect.fork);
                     if (behavior === 'timeout') yield* TestClock.adjust(100);
                     const result = yield* Fiber.await(run);
-                    // A self-interruption is propagated, but the durable lease is still settled for retry.
                     if (behavior !== 'interrupt') expect(result).toEqual(Exit.succeed('retry'));
                     expect((yield* Ref.get(t.rows))[0]?.state).toBe('retry');
                     expect(JSON.stringify(yield* Ref.get(t.rows))).not.toContain('SECRET-ERROR');
@@ -712,8 +769,11 @@ it.scoped(
     'defaults deny without production bindings; disabled flag leaves pending work untouched',
     /** Exercise safe-default dispatch and unavailable production seams. */ () =>
         Effect.gen(
-            /** Require disabled admission to preserve pending rows and fallback bindings to deny explicitly. */ function* () {
-                // Test both the fixture-disabled path and default production seams; neither may silently claim work.
+            /**
+             * Require disabled admission to preserve pending rows and fallback bindings to deny explicitly.
+             *
+             * Test both the fixture-disabled path and default production seams; neither may silently claim work.
+             */ function* () {
                 const t = yield* setup({ enabled: false });
                 const d = declaration();
                 yield* t.outbox.stage(event(), [d]);
@@ -761,7 +821,11 @@ it.scoped(
     'observer failure cannot replay or undo a committed ActionHost operation; emergency still needs deliberate human approval',
     /** Compare post-commit observer failure with the independent emergency-action approval boundary. */ () =>
         Effect.gen(
-            /** Require observer retries to leave committed actions intact and unable to authorize emergency work. */ function* () {
+            /**
+             * Require observer retries to leave committed actions intact and unable to authorize emergency work.
+             *
+             * Explicit post-commit handoff only: the production SAME-transaction stage binding is integration work.
+             */ function* () {
                 const caller = {
                     subject: SubjectId.make(uuid(2)),
                     session: SessionId.make(uuid(3)),
@@ -832,7 +896,6 @@ it.scoped(
                         Effect.fail(new HookObserverFailure()),
                 });
                 const d = declaration();
-                // Explicit post-commit handoff only: the production SAME-transaction stage binding is integration work.
                 yield* t.outbox.stage(event(), [d]);
                 const observer = yield* t.dispatcher.register(d);
                 expect(yield* observer.dispatch).toBe('retry');

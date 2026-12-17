@@ -158,7 +158,9 @@ const DiscoveryEnvelope = Schema.Struct(
     },
     { key: Schema.String, value: DiscoveryValue }
 );
-// Validate without reconstructing records: assignment-based decoding can change a JSON member named __proto__.
+/**
+ * Validate without reconstructing records: assignment-based decoding can change a JSON member named __proto__.
+ */
 const DiscoveryDocument = Schema.declare(Schema.is(DiscoveryEnvelope));
 
 /**
@@ -209,11 +211,12 @@ const scanUnquoted = (scan: StructureScan, character: string): void => {
 /**
  * Reject deep/container-heavy JSON before recursive decoding; quoted schema patterns do not count as structure.
  *
+ * Scan only unquoted punctuation: parser stack depth and work must be bounded without changing schema data.
+ *
  * @param text - The response body.
  * @returns Whether it nests at most 64 containers and has at most 100,000 unquoted container and separator tokens.
  */
 const discoveryStructureFits = (text: string): boolean => {
-    // Scan only unquoted punctuation: parser stack depth and work must be bounded without changing schema data.
     const scan: StructureScan = { depth: 0, tokens: 0, quoted: false, escaped: false };
     for (const character of text) {
         if (scan.quoted) {
@@ -228,8 +231,11 @@ const discoveryStructureFits = (text: string): boolean => {
 
 /** Acquire current protected proof and disable raw tenant tracing for exactly one explicit client operation. */
 const protectedHttpClient = Effect.gen(
-    /** Admission belongs to each caller; this shared boundary supplies neither cached authority nor retry policy. */ function* () {
-        // Proof is read anew after local admission, never retained in public results, diagnostics or destinations.
+    /**
+     * Admission belongs to each caller; this shared boundary supplies neither cached authority nor retry policy.
+     *
+     * Proof is read anew after local admission, never retained in public results, diagnostics or destinations.
+     */ function* () {
         const credentials = yield* HttpActionCredentials;
         const proof = yield* credentials.proof.pipe(
             Effect.mapError(
@@ -309,8 +315,12 @@ const readBoundedBody = <E>(stream: Stream.Stream<Uint8Array, E>) =>
              */
             (state, chunk) =>
                 Effect.gen(
-                    /** The remaining-capacity comparison also avoids arithmetic overflow on hostile chunks. */ function* () {
-                        // Do not append an excess chunk: downstream parsing must never see a truncated document as complete.
+                    /**
+                     * The remaining-capacity comparison also avoids arithmetic overflow on hostile chunks.
+                     *
+                     * Do not append an excess chunk: downstream parsing must never see a truncated document as
+                     * complete.
+                     */ function* () {
                         if (chunk.byteLength > state.bytes.length - state.length)
                             return yield* new HttpActionClientFailure({ reason: 'response-limit' });
                         state.bytes.set(chunk, state.length);
@@ -422,7 +432,11 @@ export const discoverHttpActions = (
     target: Omit<HttpActionTarget, 'idempotencyKey'>
 ): Effect.Effect<HttpActionOpenApiDocument, HttpActionClientFailure, HttpActionCredentials | HttpClient.HttpClient> =>
     Effect.gen(
-        /** Bound and detach untrusted bytes before decoding a deliberately narrow structural envelope. */ function* () {
+        /**
+         * Bound and detach untrusted bytes before decoding a deliberately narrow structural envelope.
+         *
+         * Rest-record schemas retain every JSON keyword/reference/extension without asserting full OpenAPI semantics.
+         */ function* () {
             const route = yield* decodeTenantRoute(target);
             const http = yield* protectedHttpClient;
             const response = yield* http.get(`${route.origin.origin}/tenants/${route.tenant}/openapi.json`).pipe(
@@ -439,7 +453,6 @@ export const discoverHttpActions = (
             const text = yield* decodeExactText(body);
             if (!discoveryStructureFits(text)) return yield* new HttpActionClientFailure({ reason: 'response-limit' });
             if (response.status !== 200) return yield* discoveryRefusal(response.status, text);
-            // Rest-record schemas retain every JSON keyword/reference/extension without asserting full OpenAPI semantics.
             return yield* Schema.decodeUnknown(Schema.parseJson(DiscoveryDocument))(text).pipe(
                 Effect.mapError(
                     /**
@@ -483,7 +496,11 @@ const requestAction = <A, I, B, J>(
     success: Schema.Schema<B, J>
 ) =>
     Effect.gen(
-        /** Proof is acquired only after the caller has completed its local admission checks. */ function* () {
+        /**
+         * Proof is acquired only after the caller has completed its local admission checks.
+         *
+         * Keep retries out of the shared transport: a lost response can follow a committed mutation.
+         */ function* () {
             const http = yield* protectedHttpClient;
             const api = HttpApi.make('eventiva-action-client').add(
                 HttpApiGroup.make('actions').add(
@@ -516,7 +533,6 @@ const requestAction = <A, I, B, J>(
                         )
                 )
             );
-            // Keep retries out of the shared transport: a lost response can follow a committed mutation.
             return yield* HttpApiClient.endpoint(api, {
                 group: 'actions',
                 endpoint: 'invoke',
@@ -729,7 +745,11 @@ export const invokeHttpActionBatch = <const S extends readonly ActionSpec[]>(
     target: Omit<HttpActionTarget, 'idempotencyKey'>
 ): Effect.Effect<HttpActionBatchResults<S>, HttpActionClientFailure, HttpActionCredentials | HttpClient.HttpClient> =>
     Effect.gen(
-        /** Capture all schemas and request identity before yielding to an external credential store. */ function* () {
+        /**
+         * Capture all schemas and request identity before yielding to an external credential store.
+         *
+         * A failed response can follow commits; neither this request nor individual items are automatically retried.
+         */ function* () {
             const route = yield* decodeTenantRoute(target);
             const names = yield* captureBatchNames(specs, calls);
             const snapshot = yield* encodeBatchPayload(specs, calls, names);
@@ -740,7 +760,6 @@ export const invokeHttpActionBatch = <const S extends readonly ActionSpec[]>(
                 BatchWirePayload,
                 results
             );
-            // A failed response can follow commits; neither this request nor individual items are automatically retried.
             const response = yield* invoke({ payload: snapshot }).pipe(
                 Effect.mapError(
                     /**
@@ -796,7 +815,11 @@ export const invokeHttpAction = <S extends ActionSpec>(
     HttpActionCredentials | HttpClient.HttpClient
 > =>
     Effect.gen(
-        /** Validate routing before retrieving proof, then leave canonical domain encoding/decoding to HttpApi. */
+        /**
+         * Validate routing before retrieving proof, then leave canonical domain encoding/decoding to HttpApi.
+         *
+         * ActionSchema deliberately exposes only the AST and preserves the exact schema type parameters.
+         */
         function* () {
             const route = yield* Schema.decodeUnknown(
                 Schema.Struct({
@@ -820,7 +843,6 @@ export const invokeHttpAction = <S extends ActionSpec>(
                     () => new HttpActionClientFailure({ reason: 'invalid-request' })
                 )
             );
-            // ActionSchema deliberately exposes only the AST and preserves the exact schema type parameters.
             const inputCodec = Schema.make<Input<S>, Schema.Schema.Encoded<S['input']>>(spec.input.ast);
             const outputCodec = Schema.make<Output<S>, Schema.Schema.Encoded<S['output']>>(spec.output.ast);
             const invoke = yield* requestAction(

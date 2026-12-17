@@ -57,8 +57,12 @@ const expectFailureReleaseOrder = (journal: string) => {
  */
 const compareObservedServer = (environment: Readonly<Record<string, string>>) =>
     Effect.gen(
-        /** Keep the observer's side channel independent from stdout, stderr and process results. */ function* () {
-            // Independent executions require timestamp/ID normalization, not relaxed business-output assertions.
+        /**
+         * Keep the observer's side channel independent from stdout, stderr and process results.
+         *
+         * Independent executions require timestamp/ID normalization, not relaxed business-output assertions.
+         * Observer parity needs an uninstrumented control, not an untimed child.
+         */ function* () {
             const original = yield* probe(['apps/server/src/main.ts'], environment, false);
             const observed = yield* probe(['--import', preload, 'apps/server/src/main.ts'], environment);
             expect(original.error).toBeUndefined();
@@ -68,7 +72,6 @@ const compareObservedServer = (environment: Readonly<Record<string, string>>) =>
             expect(observed.stderr).toBe(original.stderr);
             expect(stableOutput(observed.stdout)).toBe(stableOutput(original.stdout));
             expect(original.output[3]).toBeUndefined();
-            // Observer parity needs an uninstrumented control, not an untimed child.
             for (const result of [original, observed])
                 expect(result.timings).toEqual(
                     expect.arrayContaining([
@@ -94,8 +97,14 @@ const compareObservedServer = (environment: Readonly<Record<string, string>>) =>
 
 describe(
     'bootstrap diagnostic observer',
-    /** Exercise real descriptors and process termination, not mocked lifecycle callbacks. @agent-optimization reviewed=2026-11-20; result=best-found; evidence=docs/core-qualification/telemetry-timeouts.md#function-optimization-review */ () => {
-        // These real children distinguish normal drain, diagnostic noninterference and forced termination; none implies the others.
+    /**
+     * Exercise real descriptors and process termination, not mocked lifecycle callbacks.
+     *
+     * These real children distinguish normal drain, diagnostic noninterference and forced termination; none implies the
+     * others.
+     *
+     * @agent-optimization reviewed=2026-11-20; result=best-found; evidence=docs/core-qualification/telemetry-timeouts.md#function-optimization-review
+     */ () => {
         childTest(
             'exits a failed bootstrap while native workers await main-thread garbage collection',
             [10000],
@@ -106,8 +115,12 @@ describe(
              */
             () =>
                 Effect.gen(
-                    /** Keep the same ten-second process deadline and safe failure contract as ordinary bootstrap tests. */ function* () {
-                        // Finite native pressure exercises teardown while preserving the ordinary failed-bootstrap deadline.
+                    /**
+                     * Keep the same ten-second process deadline and safe failure contract as ordinary bootstrap tests.
+                     *
+                     * Finite native pressure exercises teardown while preserving the ordinary failed-bootstrap
+                     * deadline.
+                     */ function* () {
                         const result = yield* probe(
                             [
                                 '--v8-pool-size=4',
@@ -163,8 +176,13 @@ describe(
              */
             () =>
                 Effect.gen(
-                    /** Flood the actual subscriber with untrusted values and keep one closed phase. */ function* () {
-                        // Repeated valid phases accompany hostile payloads, exposing both reflection leaks and unbounded journals.
+                    /**
+                     * Flood the actual subscriber with untrusted values and keep one closed phase.
+                     *
+                     * Repeated valid phases accompany hostile payloads, exposing both reflection leaks and unbounded
+                     * journals.
+                     * A deliberately missing fd3 must still retain the outer process lifetime.
+                     */ function* () {
                         const script = `import { channel } from 'node:diagnostics_channel';
                 const lifecycle = channel('eventiva.bootstrap.lifecycle');
                 for (let i = 0; i < 10000; i++) {
@@ -184,7 +202,6 @@ describe(
                             expect(result.status).toBe(0);
                             expect(result.stdout).toBe('business-result');
                             expect(result.stderr).toBe('');
-                            // A deliberately missing fd3 must still retain the outer process lifetime.
                             expect(result.timings).toEqual(
                                 expect.arrayContaining([
                                     expect.objectContaining({ phase: 'spawn-request' }),
@@ -216,8 +233,12 @@ describe(
              */
             () =>
                 Effect.gen(
-                    /** Use a synthetic keepalive, not a modified production bootstrap, to prove timeout capture. */ function* () {
-                        // A deliberate live timer separates preserved last-phase evidence from successful process completion.
+                    /**
+                     * Use a synthetic keepalive, not a modified production bootstrap, to prove timeout capture.
+                     *
+                     * A deliberate live timer separates preserved last-phase evidence from successful process
+                     * completion.
+                     */ function* () {
                         const result = yield* probe([
                             '--import',
                             preload,

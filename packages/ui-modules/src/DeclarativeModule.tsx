@@ -83,12 +83,13 @@ const maxRenderedNodes = 4096;
 /**
  * Resolve one projected id to an adapter using exact installed component versions; absent nodes render nothing.
  *
+ * Do not substitute another adapter version when the approved implementation is absent.
+ *
  * @param interpreter - The projection and host inputs.
  * @param id - Projected node id to interpret, taken from the root or a parent's children.
  * @returns The adapter awaiting its children, the host fallback when no exact adapter is installed, or a `null` result when the id is absent.
  */
 const visitNode = (interpreter: Interpreter, id: string): Visit => {
-    // Do not substitute another adapter version when the approved implementation is absent.
     const node = interpreter.projection.nodes.find(
         /**
          * Match the child reference within this projection only.
@@ -166,6 +167,8 @@ const assemble = (visits: ReadonlyArray<Visit>): ReactNode => {
  * Installed adapters and the host own interaction and focus; this interpreter
  * neither moves focus nor manages DOM lifetimes.
  *
+ * Interpret only supplied projection data; admission and viewer masking belong to its producer.
+ *
  * @param props - Projection, installed adapters and host callbacks for one interpreted module.
  * @param props.projection - Fresh, already masked projection whose first node is the root.
  * @param props.renderers - Preinstalled adapters matched by exact component id and version.
@@ -189,7 +192,6 @@ export const DeclarativeModule = ({
     /** Let the host own accessible fallback presentation for unavailable projections or missing adapters. */
     readonly unavailable: (message: string) => ReactNode;
 }): ReactNode => {
-    // Interpret only supplied projection data; admission and viewer masking belong to its producer.
     if (projection.state !== 'available') return unavailable(projection.message);
     if (projection.nodes[0] === undefined) return null;
     const visits = collectVisits({ projection, renderers, invoke, unavailable }, projection.nodes[0].id);

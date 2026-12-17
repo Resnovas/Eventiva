@@ -56,8 +56,11 @@ class Records {
     constructor(prefix: string) {
         this.read = /** Build a caller-dependent read without executing it during provider resolution. */ (key) =>
             Effect.gen(
-                /** Reject negative keys and include caller kind in successful fixture output. */ function* () {
-                    // Caller lookup stays inside each read so resolving a provider cannot capture an earlier identity.
+                /**
+                 * Reject negative keys and include caller kind in successful fixture output.
+                 *
+                 * Caller lookup stays inside each read so resolving a provider cannot capture an earlier identity.
+                 */ function* () {
                     const identity = yield* Caller;
                     if (key < 0) return yield* new ReadFailure({ code: 'negative-key' });
                     return `${prefix}:${key}:${identity.kind}`;
@@ -115,8 +118,12 @@ const definition = (
     layer: Layer.scoped(
         KernelModule,
         Effect.gen(
-            /** Acquire tracked resources and expose each declared string provider. */ function* () {
-                // Track resource ownership independently of lifecycle hooks so failed hooks cannot hide leaked acquisitions.
+            /**
+             * Acquire tracked resources and expose each declared string provider.
+             *
+             * Track resource ownership independently of lifecycle hooks so failed hooks cannot hide leaked
+             * acquisitions.
+             */ function* () {
                 yield* Effect.acquireRelease(
                     Effect.sync(
                         /** Record acquisition of this exact module version. */ () =>
@@ -173,8 +180,12 @@ const composition = (
 /** Traverse the public lifecycle to a ready receipt for one module. */
 const start = (kernel: typeof Kernel.Service, module: ModuleDefinition) =>
     Effect.gen(
-        /** Register, validate, install and activate before requesting readiness. */ function* () {
-            // Use public transitions rather than fixture state mutation so readiness exercises actual lifecycle prerequisites.
+        /**
+         * Register, validate, install and activate before requesting readiness.
+         *
+         * Use public transitions rather than fixture state mutation so readiness exercises actual lifecycle
+         * prerequisites.
+         */ function* () {
             const spec = yield* kernel.register(module);
             yield* kernel.validate(spec.id);
             yield* kernel.install(spec.id);
@@ -195,12 +206,13 @@ const reason = <A, R>(effect: Effect.Effect<A, KernelError, R>) =>
 /**
  * Build one provider module exposing two same-capability callable instances with tracked release.
  *
+ * Give each instance distinct output so resolving the right capability with the wrong binding still fails parity.
+ *
  * @param id - The provider module identity.
  * @param released - Evidence of every released instance, appended on finalization.
  * @returns The provider manifest and its module definition.
  */
 const namedRecordsProvider = (id: string, released: Array<string>) => {
-    // Give each instance distinct output so resolving the right capability with the wrong binding still fails parity.
     const spec = manifest(id, {
         provides: ['Tenant A', 'Tenant B'].map(
             /** Declare two same-capability instances under distinct names. */ (name) => ({
@@ -216,8 +228,12 @@ const namedRecordsProvider = (id: string, released: Array<string>) => {
         layer: Layer.scoped(
             KernelModule,
             Effect.gen(
-                /** Acquire a separate callable service for each declared instance. */ function* () {
-                    // Instance-level finalizers prove all provided services close with their module, including unused bindings.
+                /**
+                 * Acquire a separate callable service for each declared instance.
+                 *
+                 * Instance-level finalizers prove all provided services close with their module, including unused
+                 * bindings.
+                 */ function* () {
                     const values = yield* Effect.forEach(
                         spec.provides,
                         /** Couple callable provider ownership to module scope. */ ({ name }) =>
@@ -263,15 +279,22 @@ const bindingFeatureModule = (feature: KernelManifest, observed: Ref.Ref<Readonl
     layer: Layer.effect(
         KernelModule,
         Effect.gen(
-            /** Resolve services only through the consumer's injected environment. */ function* () {
-                // Capture the scoped environment, not a concrete provider, so named bindings remain observable.
+            /**
+             * Resolve services only through the consumer's injected environment.
+             *
+             * Capture the scoped environment, not a concrete provider, so named bindings remain observable.
+             */ function* () {
                 const environment = yield* KernelEnvironment;
                 return KernelModule.of({
                     providers: new Map<string, KernelProvider>(),
                     install: Effect.void,
                     activate: Effect.gen(
-                        /** Exercise both bound services and reject an undeclared dependency name. */ function* () {
-                            // Resolve consumer-local aliases only; selected provider and instance names belong exclusively to composition.
+                        /**
+                         * Exercise both bound services and reject an undeclared dependency name.
+                         *
+                         * Resolve consumer-local aliases only; selected provider and instance names belong exclusively
+                         * to composition.
+                         */ function* () {
                             const primary = yield* environment.resolve('primary', RecordsSchema);
                             const reporting = yield* environment.resolve('reporting', RecordsSchema);
                             expectTypeOf(primary.read).toEqualTypeOf<Records['read']>();
@@ -306,9 +329,12 @@ const configFailure =
     (module: string) => /** Replace the private configuration failure with a bounded kernel error. */ () =>
         new KernelError({ module, reason: 'invalid-config' });
 
-/** Register Schema validation, static typing and named callable binding cases. */
+/**
+ * Register Schema validation, static typing and named callable binding cases.
+ *
+ * Repeat provider choices against identical consumers; composition metadata must be the only selection mechanism.
+ */
 const registerSchemaAndBindingCases = (): void => {
-    // Repeat provider choices against identical consumers; composition metadata must be the only selection mechanism.
     it(
         'keeps decoded public results and authority requirements statically concrete',
         /** Assert decoded public types retain exact error and authority requirements. */ () => {
@@ -343,8 +369,12 @@ const registerSchemaAndBindingCases = (): void => {
         'validates producer and consumer Schemas without encoding decoded services',
         /** Exercise strict provider validation with transformed and callable schemas. */ () =>
             Effect.gen(
-                /** Verify decoded service identity and its callable error/environment contract survive resolution. */ function* () {
-                    // Transformed numbers and class instances distinguish decoded-value validation from accidental encoding.
+                /**
+                 * Verify decoded service identity and its callable error/environment contract survive resolution.
+                 *
+                 * Transformed numbers and class instances distinguish decoded-value validation from accidental
+                 * encoding.
+                 */ function* () {
                     expect(yield* reason(kernelProvider(Schema.NonEmptyString, ''))).toBe('invalid-contract');
                     const extra = { label: 'valid', secret: 'must-not-escape' };
                     expect(yield* reason(kernelProvider(Schema.Struct({ label: Schema.String }), extra))).toBe(
@@ -373,13 +403,21 @@ const registerSchemaAndBindingCases = (): void => {
     for (const selected of ['local', 'regional']) {
         it.effect(
             `swaps callable ${selected} services using only named composition bindings`,
-            /** Select callable provider instances without changing consumer implementation. */ () => {
-                // Check release after run closes its kernel scope, not while provider resources are still live.
+            /**
+             * Select callable provider instances without changing consumer implementation.
+             *
+             * Check release after run closes its kernel scope, not while provider resources are still live.
+             */ () => {
                 const released: Array<string> = [];
                 return run(
                     Effect.gen(
-                        /** Verify named bindings resolve the selected callable instances and conceal unbound names. */ function* () {
-                            // Both providers exist simultaneously; only explicit composition bindings select what the unchanged feature observes.
+                        /**
+                         * Verify named bindings resolve the selected callable instances and conceal unbound names.
+                         *
+                         * Both providers exist simultaneously; only explicit composition bindings select what the
+                         * unchanged feature observes.
+                         * This feature is unchanged across provider swaps and cannot see unbound instances.
+                         */ function* () {
                             const kernel = yield* Kernel;
                             const observed = yield* Ref.make<ReadonlyArray<string>>([]);
                             const providers = ['local', 'regional'].map(
@@ -396,7 +434,6 @@ const registerSchemaAndBindingCases = (): void => {
                                     })
                                 ),
                             });
-                            // This feature is unchanged across provider swaps and cannot see unbound instances.
                             const featureModule = bindingFeatureModule(feature, observed);
                             yield* kernel.compose(
                                 composition(
@@ -467,7 +504,11 @@ const registerProviderSelectionCases = (): void => {
             /** Select the reporting instance solely through composition metadata. */ () =>
                 run(
                     Effect.gen(
-                        /** Verify interchangeable string providers leave feature code and alias names unchanged. */ function* () {
+                        /**
+                         * Verify interchangeable string providers leave feature code and alias names unchanged.
+                         *
+                         * The feature has no knowledge of provider module or instance names.
+                         */ function* () {
                             const kernel = yield* Kernel;
                             const events: Array<string> = [];
                             const observed = yield* Ref.make('');
@@ -480,15 +521,18 @@ const registerProviderSelectionCases = (): void => {
                             const feature = manifest('feature', {
                                 requires: [{ name: 'records', capability: 'storage', version: '2.0.0' }],
                             });
-                            // The feature has no knowledge of provider module or instance names.
                             const module: ModuleDefinition = {
                                 manifest: feature,
                                 validate: Effect.void,
                                 layer: Layer.effect(
                                     KernelModule,
                                     Effect.gen(
-                                        /** Capture the injected consumer environment rather than a concrete provider. */ function* () {
-                                            // The feature never reads the chosen database name; only the supplied environment can select it.
+                                        /**
+                                         * Capture the injected consumer environment rather than a concrete provider.
+                                         *
+                                         * The feature never reads the chosen database name; only the supplied
+                                         * environment can select it.
+                                         */ function* () {
                                             const environment = yield* KernelEnvironment;
                                             return KernelModule.of({
                                                 providers: new Map<string, KernelProvider>(),
@@ -550,14 +594,20 @@ const registerProviderSelectionCases = (): void => {
 const registerProviderLifecycleCases = (): void => {
     it.effect(
         'enforces transitions, scoped release, reactivation and data retention',
-        /** Observe lifecycle events through retirement and final scope cleanup. */ () => {
-            // Observe finalization after run closes its scope; assertions inside it would precede the last release.
+        /**
+         * Observe lifecycle events through retirement and final scope cleanup.
+         *
+         * Observe finalization after run closes its scope; assertions inside it would precede the last release.
+         */ () => {
             const events: Array<string> = [];
             const data = ['persisted-record'];
             return run(
                 Effect.gen(
-                    /** Verify reactivation skips reinstall and retirement prevents future activation. */ function* () {
-                        // Keep fixture data outside module ownership to distinguish service teardown from data deletion.
+                    /**
+                     * Verify reactivation skips reinstall and retirement prevents future activation.
+                     *
+                     * Keep fixture data outside module ownership to distinguish service teardown from data deletion.
+                     */ function* () {
                         const kernel = yield* Kernel;
                         yield* start(kernel, definition(manifest('feature'), events));
                         expect(yield* reason(kernel.unregister('feature'))).toBe('invalid-state');
@@ -584,8 +634,11 @@ const registerProviderLifecycleCases = (): void => {
                 Effect.tap(
                     /** Check ownership after the enclosing kernel scope closes. */ () =>
                         Effect.sync(
-                            /** Require acquisition and release counts to balance across reactivation. */ () => {
-                                // Reactivation owns a second acquisition, but retirement must not cause a third release.
+                            /**
+                             * Require acquisition and release counts to balance across reactivation.
+                             *
+                             * Reactivation owns a second acquisition, but retirement must not cause a third release.
+                             */ () => {
                                 expect(
                                     events.filter(
                                         /** Count owned resource acquisitions. */ (event) =>
@@ -610,8 +663,12 @@ const registerProviderLifecycleCases = (): void => {
         /** Replace a serving provider with an explicitly compatible version. */ () =>
             run(
                 Effect.gen(
-                    /** Verify successful replacement advances readiness and releases the old version once. */ function* () {
-                        // Compare receipts across replacement so a version change without generation invalidation cannot pass.
+                    /**
+                     * Verify successful replacement advances readiness and releases the old version once.
+                     *
+                     * Compare receipts across replacement so a version change without generation invalidation cannot
+                     * pass.
+                     */ function* () {
                         const kernel = yield* Kernel;
                         const events: Array<string> = [];
                         const spec = manifest('provider', {
@@ -646,8 +703,12 @@ const registerProviderLifecycleCases = (): void => {
         /** Fail replacement readiness after candidate acquisition. */ () =>
             run(
                 Effect.gen(
-                    /** Verify failed candidate cleanup leaves the serving version and receipt unchanged. */ function* () {
-                        // Track releases by version to prove rollback closes only the failed candidate, not the serving module.
+                    /**
+                     * Verify failed candidate cleanup leaves the serving version and receipt unchanged.
+                     *
+                     * Track releases by version to prove rollback closes only the failed candidate, not the serving
+                     * module.
+                     */ function* () {
                         const kernel = yield* Kernel;
                         const events: Array<string> = [];
                         const spec = manifest('feature');
@@ -685,8 +746,11 @@ const registerLeaseAndActivationCases = (): void => {
         /** Hold a workflow lease across replacement and deactivation attempts. */ () =>
             run(
                 Effect.gen(
-                    /** Verify active leases block mutation until their owning work completes. */ function* () {
-                        // Coordinate lease ownership with barriers so update rejection cannot depend on scheduler timing.
+                    /**
+                     * Verify active leases block mutation until their owning work completes.
+                     *
+                     * Coordinate lease ownership with barriers so update rejection cannot depend on scheduler timing.
+                     */ function* () {
                         const kernel = yield* Kernel;
                         const events: Array<string> = [];
                         const spec = manifest('workflow');
@@ -696,8 +760,12 @@ const registerLeaseAndActivationCases = (): void => {
                         const effects = yield* Ref.make(0);
                         const workflow = yield* Effect.scoped(
                             Effect.gen(
-                                /** Hold this exact serving generation until the test permits completion. */ function* () {
-                                    // Signal only after lease acquisition so concurrent mutations encounter a genuinely pinned generation.
+                                /**
+                                 * Hold this exact serving generation until the test permits completion.
+                                 *
+                                 * Signal only after lease acquisition so concurrent mutations encounter a genuinely
+                                 * pinned generation.
+                                 */ function* () {
                                     const lease = yield* kernel.workflow('workflow');
                                     expect(lease).toEqual({
                                         module: 'workflow',
@@ -737,8 +805,12 @@ const registerLeaseAndActivationCases = (): void => {
         /** Fail activation once while leaving installation successful. */ () =>
             run(
                 Effect.gen(
-                    /** Verify recovery resumes activation without reinstalling the verified module. */ function* () {
-                        // Toggle only activation health after failure; recovery must retain the successful installation phase.
+                    /**
+                     * Verify recovery resumes activation without reinstalling the verified module.
+                     *
+                     * Toggle only activation health after failure; recovery must retain the successful installation
+                     * phase.
+                     */ function* () {
                         const kernel = yield* Kernel;
                         const events: Array<string> = [];
                         const fail = yield* Ref.make(true);
@@ -782,8 +854,12 @@ const registerInstallRollbackCases = (): void => {
         /** Fail a dependent installation after its prerequisite has started. */ () =>
             run(
                 Effect.gen(
-                    /** Verify composition rollback empties registrations and permits a fresh composition. */ function* () {
-                        // Submit the dependent first so dependency ordering and rollback are exercised rather than fixture array order.
+                    /**
+                     * Verify composition rollback empties registrations and permits a fresh composition.
+                     *
+                     * Submit the dependent first so dependency ordering and rollback are exercised rather than fixture
+                     * array order.
+                     */ function* () {
                         const kernel = yield* Kernel;
                         const events: Array<string> = [];
                         const first = manifest('first');
@@ -818,8 +894,12 @@ const registerInstallRollbackCases = (): void => {
         /** Compare restart-only candidates with an additive online-compatible update. */ () =>
             run(
                 Effect.gen(
-                    /** Verify unsafe candidates never acquire resources or invalidate serving readiness. */ function* () {
-                        // Check acquisition count before the positive online migration control to isolate rejected candidates.
+                    /**
+                     * Verify unsafe candidates never acquire resources or invalidate serving readiness.
+                     *
+                     * Check acquisition count before the positive online migration control to isolate rejected
+                     * candidates.
+                     */ function* () {
                         const kernel = yield* Kernel;
                         const events: Array<string> = [];
                         const spec = manifest('feature');
@@ -880,8 +960,12 @@ const registerAdmissionAndConfigCases = (): void => {
         /** Probe authorization and admission failures before lifecycle acquisition. */ () =>
             run(
                 Effect.gen(
-                    /** Verify rejected registrations leave no published modules or acquired resources. */ function* () {
-                        // Establish an empty snapshot before the valid registration, then distinguish duplicate from incompatible reuse.
+                    /**
+                     * Verify rejected registrations leave no published modules or acquired resources.
+                     *
+                     * Establish an empty snapshot before the valid registration, then distinguish duplicate from
+                     * incompatible reuse.
+                     */ function* () {
                         const kernel = yield* Kernel;
                         const events: Array<string> = [];
                         const spec = manifest('feature');
@@ -919,8 +1003,12 @@ const registerAdmissionAndConfigCases = (): void => {
         /** Feed invalid then valid configuration into the same registered module. */ () =>
             run(
                 Effect.gen(
-                    /** Verify configuration failures stay bounded and validation can subsequently succeed. */ function* () {
-                        // Keep the secret constant across failure and retry so successful validation cannot depend on removing redaction.
+                    /**
+                     * Verify configuration failures stay bounded and validation can subsequently succeed.
+                     *
+                     * Keep the secret constant across failure and retry so successful validation cannot depend on
+                     * removing redaction.
+                     */ function* () {
                         const kernel = yield* Kernel;
                         const events: Array<string> = [];
                         const module = definition(manifest('feature'), events);
@@ -990,8 +1078,12 @@ const registerCompositionPreflightCases = (): void => {
         /** Observe validation order and resource state during whole-composition preflight. */ () =>
             run(
                 Effect.gen(
-                    /** Verify all validation succeeds before any composition module acquires or publishes. */ function* () {
-                        // Fail the second validator first; a valid prerequisite must not become visible before whole-plan validation finishes.
+                    /**
+                     * Verify all validation succeeds before any composition module acquires or publishes.
+                     *
+                     * Fail the second validator first; a valid prerequisite must not become visible before whole-plan
+                     * validation finishes.
+                     */ function* () {
                         const kernel = yield* Kernel;
                         const events: Array<string> = [];
                         const first = manifest('first');
@@ -1001,8 +1093,12 @@ const registerCompositionPreflightCases = (): void => {
                             /** Attach an observable preflight validator to each module. */ (spec) => ({
                                 ...definition(spec, events),
                                 validate: Effect.gen(
-                                    /** Assert no publication or acquisition occurs while validating configuration. */ function* () {
-                                        // Inspect the kernel from inside validation to detect premature publication, not just eventual rollback.
+                                    /**
+                                     * Assert no publication or acquisition occurs while validating configuration.
+                                     *
+                                     * Inspect the kernel from inside validation to detect premature publication, not
+                                     * just eventual rollback.
+                                     */ function* () {
                                         validations.push(spec.id);
                                         expect(events).toEqual([]);
                                         expect(yield* kernel.snapshot).toEqual([]);
@@ -1065,8 +1161,12 @@ const registerPreflightFailureCases = (): void => {
         /** Cancel composition while a validator is suspended. */ () =>
             run(
                 Effect.gen(
-                    /** Verify canceled preflight finalizes validation without acquiring or publishing modules. */ function* () {
-                        // Wait for the validator barrier before cancellation, then retry unmodified modules to expose retained transaction state.
+                    /**
+                     * Verify canceled preflight finalizes validation without acquiring or publishing modules.
+                     *
+                     * Wait for the validator barrier before cancellation, then retry unmodified modules to expose
+                     * retained transaction state.
+                     */ function* () {
                         const kernel = yield* Kernel;
                         const events: Array<string> = [];
                         const first = manifest('first');
@@ -1110,8 +1210,12 @@ const registerPreflightFailureCases = (): void => {
         /** Defect during whole-plan validation before module acquisition. */ () =>
             run(
                 Effect.gen(
-                    /** Verify private configuration defects become bounded failures and leave composition retryable. */ function* () {
-                        // Retry after checking the empty snapshot to distinguish true preflight isolation from cleanup after publication.
+                    /**
+                     * Verify private configuration defects become bounded failures and leave composition retryable.
+                     *
+                     * Retry after checking the empty snapshot to distinguish true preflight isolation from cleanup
+                     * after publication.
+                     */ function* () {
                         const kernel = yield* Kernel;
                         const events: Array<string> = [];
                         const first = manifest('first');
@@ -1154,8 +1258,11 @@ const registerDependencyGraphCases = (): void => {
         /** Start a module under a deliberately short registration scope. */ () =>
             run(
                 Effect.gen(
-                    /** Verify scope exit releases resources and removes future lifecycle addressability. */ function* () {
-                        // Keep the kernel alive beyond registration ownership to expose a stale entry after finalization.
+                    /**
+                     * Verify scope exit releases resources and removes future lifecycle addressability.
+                     *
+                     * Keep the kernel alive beyond registration ownership to expose a stale entry after finalization.
+                     */ function* () {
                         const kernel = yield* Kernel;
                         const events: Array<string> = [];
                         yield* Effect.scoped(start(kernel, definition(manifest('temporary'), events)));
@@ -1177,8 +1284,12 @@ const registerDependencyGraphCases = (): void => {
         /** Exercise rejected dependency and migration graphs without acquisition. */ () =>
             run(
                 Effect.gen(
-                    /** Verify plan failures include exact cycle witnesses only when a cycle exists. */ function* () {
-                        // Reuse an empty kernel across invalid plans so any leaked registration or acquisition contaminates later controls.
+                    /**
+                     * Verify plan failures include exact cycle witnesses only when a cycle exists.
+                     *
+                     * Reuse an empty kernel across invalid plans so any leaked registration or acquisition contaminates
+                     * later controls.
+                     */ function* () {
                         const kernel = yield* Kernel;
                         const events: Array<string> = [];
                         for (const [specs, expected, cycle] of [
@@ -1363,8 +1474,12 @@ const registerSharedDependenciesCases = (): void => {
         /** Compose a diamond with one shared base module. */ () =>
             run(
                 Effect.gen(
-                    /** Verify shared dependencies install once in dependency order rather than triggering cycle rejection. */ function* () {
-                        // Select the top module first so topological startup must differ from the supplied manifest order.
+                    /**
+                     * Verify shared dependencies install once in dependency order rather than triggering cycle
+                     * rejection.
+                     *
+                     * Select the top module first so topological startup must differ from the supplied manifest order.
+                     */ function* () {
                         const kernel = yield* Kernel;
                         const events: Array<string> = [];
                         const specs = [
@@ -1424,8 +1539,11 @@ const registerBindingCycleCases = (): void => {
         /** Build cycles through named capability bindings rather than declared dependency edges. */ () =>
             run(
                 Effect.gen(
-                    /** Verify self, two-node and three-node capability cycles remain unpublished. */ function* () {
-                        // Close each binding ring explicitly so cycle detection must include provider-selection edges.
+                    /**
+                     * Verify self, two-node and three-node capability cycles remain unpublished.
+                     *
+                     * Close each binding ring explicitly so cycle detection must include provider-selection edges.
+                     */ function* () {
                         const kernel = yield* Kernel;
                         const events: Array<string> = [];
                         const specs = ['alpha', 'beta', 'gamma'].map(
@@ -1478,8 +1596,12 @@ const registerDeclarationCases = (): void => {
         /** Vary provider bindings while preserving consumer capability requirements. */ () =>
             run(
                 Effect.gen(
-                    /** Verify binding validation fails before acquisition and undeclared runtime resolution is denied. */ function* () {
-                        // Keep module implementations valid so each rejection is attributable to binding selection or version metadata.
+                    /**
+                     * Verify binding validation fails before acquisition and undeclared runtime resolution is denied.
+                     *
+                     * Keep module implementations valid so each rejection is attributable to binding selection or
+                     * version metadata.
+                     */ function* () {
                         const kernel = yield* Kernel;
                         const events: Array<string> = [];
                         const provider = manifest('provider', {
@@ -1523,8 +1645,12 @@ const registerDeclarationCases = (): void => {
         /** Exercise strict manifest decoding and unique declaration names. */ () =>
             run(
                 Effect.gen(
-                    /** Verify duplicate declaration categories and excess fields never publish registrations. */ function* () {
-                        // Duplicate each declaration family independently to prevent one early category from masking another.
+                    /**
+                     * Verify duplicate declaration categories and excess fields never publish registrations.
+                     *
+                     * Duplicate each declaration family independently to prevent one early category from masking
+                     * another.
+                     */ function* () {
                         const kernel = yield* Kernel;
                         const events: Array<string> = [];
                         const dep = { id: 'base', version: '1.0.0' };
@@ -1559,8 +1685,12 @@ const registerModuleStateCases = (): void => {
         /** Invoke lifecycle operations outside their permitted states. */ () =>
             run(
                 Effect.gen(
-                    /** Verify invalid transitions do not mutate state and valid cleanup still releases once. */ function* () {
-                        // Continue with valid transitions after rejection to reveal state corruption caused by failed requests.
+                    /**
+                     * Verify invalid transitions do not mutate state and valid cleanup still releases once.
+                     *
+                     * Continue with valid transitions after rejection to reveal state corruption caused by failed
+                     * requests.
+                     */ function* () {
                         const kernel = yield* Kernel;
                         const events: Array<string> = [];
                         expect(yield* reason(kernel.ready)).toBe('invalid-state');
@@ -1603,8 +1733,12 @@ const registerModuleStateCases = (): void => {
         /** Replace versions outside the serving state. */ () =>
             run(
                 Effect.gen(
-                    /** Verify updates preserve installed or inactive status without silently activating replacements. */ function* () {
-                        // Exercise installed and previously deactivated states separately; neither grants implicit activation on update.
+                    /**
+                     * Verify updates preserve installed or inactive status without silently activating replacements.
+                     *
+                     * Exercise installed and previously deactivated states separately; neither grants implicit
+                     * activation on update.
+                     */ function* () {
                         const kernel = yield* Kernel;
                         const events: Array<string> = [];
                         yield* kernel.register(definition(manifest('feature'), events));
@@ -1654,8 +1788,12 @@ const registerUpdatePreflightCases = (): void => {
         /** Combine a held workflow lease with a migration-denying candidate validator. */ () =>
             run(
                 Effect.gen(
-                    /** Verify lease rejection precedes preflight and migration preflight precedes acquisition. */ function* () {
-                        // Count preflight entry to distinguish lease admission rejection from candidate migration rejection.
+                    /**
+                     * Verify lease rejection precedes preflight and migration preflight precedes acquisition.
+                     *
+                     * Count preflight entry to distinguish lease admission rejection from candidate migration
+                     * rejection.
+                     */ function* () {
                         const kernel = yield* Kernel;
                         const events: Array<string> = [];
                         const before = yield* start(kernel, definition(manifest('feature'), events));
@@ -1674,8 +1812,12 @@ const registerUpdatePreflightCases = (): void => {
                         };
                         yield* Effect.scoped(
                             Effect.gen(
-                                /** Keep a workflow lease live while attempting the migration candidate. */ function* () {
-                                    // Lease rejection must precede even candidate preflight, not merely block publication afterward.
+                                /**
+                                 * Keep a workflow lease live while attempting the migration candidate.
+                                 *
+                                 * Lease rejection must precede even candidate preflight, not merely block publication
+                                 * afterward.
+                                 */ function* () {
                                     yield* kernel.workflow('feature');
                                     expect(yield* reason(kernel.update('feature', candidate))).toBe('workflow-active');
                                     expect(yield* Ref.get(preflights)).toBe(0);
@@ -1704,8 +1846,12 @@ const registerUpdatePreflightCases = (): void => {
         /** Attempt dependency-changing and pinned-provider updates against a serving composition. */ () =>
             run(
                 Effect.gen(
-                    /** Verify incompatible dependency edits require restart and preserve readiness generation. */ function* () {
-                        // Change dependencies independently from version so compatibility checks cannot rely on semver alone.
+                    /**
+                     * Verify incompatible dependency edits require restart and preserve readiness generation.
+                     *
+                     * Change dependencies independently from version so compatibility checks cannot rely on semver
+                     * alone.
+                     */ function* () {
                         const kernel = yield* Kernel;
                         const events: Array<string> = [];
                         const base = manifest('base');
@@ -1752,8 +1898,12 @@ const registerUpdateSafetyCases = (): void => {
         /** Suspend candidate activation before canceling replacement. */ () =>
             run(
                 Effect.gen(
-                    /** Verify interrupted replacement releases only candidate ownership and retains the serving receipt. */ function* () {
-                        // Interrupt after candidate activation enters, ensuring cleanup covers an actually acquired candidate scope.
+                    /**
+                     * Verify interrupted replacement releases only candidate ownership and retains the serving receipt.
+                     *
+                     * Interrupt after candidate activation enters, ensuring cleanup covers an actually acquired
+                     * candidate scope.
+                     */ function* () {
                         const kernel = yield* Kernel;
                         const events: Array<string> = [];
                         const before = yield* start(kernel, definition(manifest('feature'), events));
@@ -1782,8 +1932,12 @@ const registerUpdateSafetyCases = (): void => {
         /** Close registration ownership while an independently scoped workflow lease remains active. */ () =>
             run(
                 Effect.gen(
-                    /** Verify disposal blocks new work but defers release until existing workflow ownership drains. */ function* () {
-                        // Separate registration and work scopes so disposal can wait for, rather than forcibly close, the lease.
+                    /**
+                     * Verify disposal blocks new work but defers release until existing workflow ownership drains.
+                     *
+                     * Separate registration and work scopes so disposal can wait for, rather than forcibly close, the
+                     * lease.
+                     */ function* () {
                         const kernel = yield* Kernel;
                         const events: Array<string> = [];
                         const owner = yield* Scope.make();
@@ -1824,8 +1978,12 @@ const registerUpdateSafetyCases = (): void => {
         /** Attempt installation with missing services and offline staged migration metadata. */ () =>
             run(
                 Effect.gen(
-                    /** Verify missing provider cleanup and pre-acquisition migration rejection remain distinct. */ function* () {
-                        // Compare release and acquisition counts to distinguish post-acquisition provider failure from migration preflight denial.
+                    /**
+                     * Verify missing provider cleanup and pre-acquisition migration rejection remain distinct.
+                     *
+                     * Compare release and acquisition counts to distinguish post-acquisition provider failure from
+                     * migration preflight denial.
+                     */ function* () {
                         const kernel = yield* Kernel;
                         const events: Array<string> = [];
                         const spec = manifest('provider', {
@@ -1870,8 +2028,12 @@ const registerDependentCleanupCases = (): void => {
         /** Dispose provider registration while its dependent remains independently registered. */ () =>
             run(
                 Effect.gen(
-                    /** Verify provider scope disposal cascades dependent cleanup in reverse dependency order. */ function* () {
-                        // Bind only the base registration to the short scope so dependent cleanup must be driven by kernel dependency ownership.
+                    /**
+                     * Verify provider scope disposal cascades dependent cleanup in reverse dependency order.
+                     *
+                     * Bind only the base registration to the short scope so dependent cleanup must be driven by kernel
+                     * dependency ownership.
+                     */ function* () {
                         const kernel = yield* Kernel;
                         const events: Array<string> = [];
                         const scope = yield* Scope.make();
@@ -1905,8 +2067,12 @@ const registerDependentCleanupCases = (): void => {
         /** Fail base health after startup, then fail its recovery preflight. */ () =>
             run(
                 Effect.gen(
-                    /** Verify health failure cascades cleanup and invalid recovery never fabricates an active state. */ function* () {
-                        // Independent health and preflight switches distinguish readiness failure from a failed recovery attempt.
+                    /**
+                     * Verify health failure cascades cleanup and invalid recovery never fabricates an active state.
+                     *
+                     * Independent health and preflight switches distinguish readiness failure from a failed recovery
+                     * attempt.
+                     */ function* () {
                         const kernel = yield* Kernel;
                         const events: Array<string> = [];
                         const unhealthy = yield* Ref.make(false);
@@ -1966,8 +2132,12 @@ const registerCompositionSelectionCases = (): void => {
         /** Reject candidate validation and invalid mutations of a serving kernel. */ () =>
             run(
                 Effect.gen(
-                    /** Verify failed configuration and invalid composition leave the existing generation serving. */ function* () {
-                        // Establish readiness first so rejection must preserve a serving generation rather than merely leave an empty kernel.
+                    /**
+                     * Verify failed configuration and invalid composition leave the existing generation serving.
+                     *
+                     * Establish readiness first so rejection must preserve a serving generation rather than merely
+                     * leave an empty kernel.
+                     */ function* () {
                         const kernel = yield* Kernel;
                         const events: Array<string> = [];
                         const before = yield* start(kernel, definition(manifest('feature'), events));
@@ -1989,8 +2159,12 @@ const registerCompositionSelectionCases = (): void => {
         /** Supply duplicate, mismatched and undeclared composition metadata. */ () =>
             run(
                 Effect.gen(
-                    /** Verify invalid selections publish no registration and acquire no module resources. */ function* () {
-                        // Reuse the empty kernel after each rejection to expose partial registration or acquisition from any invalid request.
+                    /**
+                     * Verify invalid selections publish no registration and acquire no module resources.
+                     *
+                     * Reuse the empty kernel after each rejection to expose partial registration or acquisition from
+                     * any invalid request.
+                     */ function* () {
                         const kernel = yield* Kernel;
                         const events: Array<string> = [];
                         const spec = manifest('feature');
@@ -2038,8 +2212,12 @@ const registerIdentitySnapshotCases = (): void => {
         'attests provenance and assurance independently of self-declared trust',
         /** Deny attestation despite a first-party manifest and otherwise allowed operations. */ () =>
             Effect.gen(
-                /** Verify independent authority admission overrides self-declared manifest trust. */ function* () {
-                    // Allow operation checks so only the independent provenance decision can reject this first-party fixture.
+                /**
+                 * Verify independent authority admission overrides self-declared manifest trust.
+                 *
+                 * Allow operation checks so only the independent provenance decision can reject this first-party
+                 * fixture.
+                 */ function* () {
                     const events: Array<string> = [];
                     const denied = Layer.succeed(KernelAuthority, {
                         /** Leave operation authorization open to isolate provenance admission. */
@@ -2048,8 +2226,11 @@ const registerIdentitySnapshotCases = (): void => {
                         admit: () => Effect.fail(new KernelError({ module: 'feature', reason: 'assurance-unmet' })),
                     });
                     yield* Effect.gen(
-                        /** Verify failed admission neither registers the module nor acquires its layer. */ function* () {
-                            // Empty public state alone would miss a layer acquired and rolled back before the denial.
+                        /**
+                         * Verify failed admission neither registers the module nor acquires its layer.
+                         *
+                         * Empty public state alone would miss a layer acquired and rolled back before the denial.
+                         */ function* () {
                             const kernel = yield* Kernel;
                             expect(yield* reason(kernel.register(definition(manifest('feature'), events)))).toBe(
                                 'assurance-unmet'
@@ -2071,16 +2252,23 @@ const registerIdentitySnapshotCases = (): void => {
         /** Mutate source manifest metadata after successful startup. */ () =>
             run(
                 Effect.gen(
-                    /** Verify caller-owned objects cannot rewrite registered identity or lease version. */ function* () {
-                        // Retain the exact input object so later mutation probes the public ownership boundary.
+                    /**
+                     * Verify caller-owned objects cannot rewrite registered identity or lease version.
+                     *
+                     * Retain the exact input object so later mutation probes the public ownership boundary.
+                     */ function* () {
                         const kernel = yield* Kernel;
                         const events: Array<string> = [];
                         const source = { ...manifest('feature'), version: '1.0.0' };
                         const receipt = yield* start(kernel, definition(source, events));
                         yield* Effect.scoped(
                             Effect.gen(
-                                /** Compare a pinned lease and live snapshot after mutating the source version. */ function* () {
-                                    // Mutate only after leasing so both the lease and kernel snapshot must retain independently decoded identity.
+                                /**
+                                 * Compare a pinned lease and live snapshot after mutating the source version.
+                                 *
+                                 * Mutate only after leasing so both the lease and kernel snapshot must retain
+                                 * independently decoded identity.
+                                 */ function* () {
                                     const lease = yield* kernel.workflow('feature');
                                     source.version = '9.9.9';
                                     expect(lease).toEqual({
@@ -2105,13 +2293,22 @@ const registerIdentitySnapshotCases = (): void => {
             /** Keep dependency rejection and scope removal bound to the admitted manifest. */ () =>
                 run(
                     Effect.gen(
-                        /** Observe validation and disposal before asserting, so a renamed registration cannot hide a leak. */ function* () {
-                            // The registration scope closes while the kernel stays alive, exposing stale registry entries.
+                        /**
+                         * Observe validation and disposal before asserting, so a renamed registration cannot hide a
+                         * leak.
+                         *
+                         * The registration scope closes while the kernel stays alive, exposing stale registry entries.
+                         */ function* () {
                             const kernel = yield* Kernel;
                             const observed = yield* Effect.scoped(
                                 Effect.gen(
-                                    /** Attempt independent identity, topology and security rewrites through the public return value. */ function* () {
-                                        // The missing dependency is deliberate: clearing a returned array must not make validation succeed.
+                                    /**
+                                     * Attempt independent identity, topology and security rewrites through the public
+                                     * return value.
+                                     *
+                                     * The missing dependency is deliberate: clearing a returned array must not make
+                                     * validation succeed.
+                                     */ function* () {
                                         const returned = yield* kernel.register(
                                             definition(
                                                 manifest('consumer', {
@@ -2167,12 +2364,19 @@ const registerAdmissionBoundaryCases = (): void => {
     for (const boundary of ['untouched', 'admit', 'authorize'] as const) {
         it.effect(
             `isolates authority manifest views during composition: ${boundary}`,
-            /** Exercise original provider pins, lifecycle and disposal despite adapter rewrites. */ () => {
-                // Give the adapter mutable views, then observe operation and cleanup for leaked authority.
+            /**
+             * Exercise original provider pins, lifecycle and disposal despite adapter rewrites.
+             *
+             * Give the adapter mutable views, then observe operation and cleanup for leaked authority.
+             */ () => {
                 const events: Array<string> = [];
-                /** Corrupt both nested declarations and top-level fields to distinguish deep isolation from a shallow copy. */
+                /**
+                 * Corrupt both nested declarations and top-level fields to distinguish deep isolation from a shallow
+                 * copy.
+                 *
+                 * Mutate nested entries too; testing only container replacement would miss a shallow snapshot.
+                 */
                 const rewrite = (view: KernelManifest) => {
-                    // Mutate nested entries too; testing only container replacement would miss a shallow snapshot.
                     for (const item of [...view.dependencies, ...view.provides, ...view.requires, ...view.migrations])
                         Object.assign(item, {
                             id: 'absent',
@@ -2194,23 +2398,34 @@ const registerAdmissionBoundaryCases = (): void => {
                     /** Inspect a disposable view without authority to rewrite admitted provenance. */
                     admit: (view) =>
                         Effect.sync(
-                            /** Apply the mutation only at the boundary selected by this scenario. */ () => {
-                                // Leave authorization untouched to attribute a metadata leak to admission alone.
+                            /**
+                             * Apply the mutation only at the boundary selected by this scenario.
+                             *
+                             * Leave authorization untouched to attribute a metadata leak to admission alone.
+                             */ () => {
                                 if (boundary === 'admit') rewrite(view);
                             }
                         ),
                     /** Inspect every operation, including resolve and workflow, without changing registry metadata. */
                     authorize: (_identity, _operation, view) =>
                         Effect.sync(
-                            /** Isolate operation authorization from provenance admission mutations. */ () => {
-                                // Admission remains a positive control while later operation checks attempt the rewrite.
+                            /**
+                             * Isolate operation authorization from provenance admission mutations.
+                             *
+                             * Admission remains a positive control while later operation checks attempt the rewrite.
+                             */ () => {
                                 if (boundary === 'authorize') rewrite(view);
                             }
                         ),
                 });
                 return Effect.gen(
-                    /** Start an explicitly bound graph, observe provider selection and then close only registration ownership. */ function* () {
-                        // Keep two same-capability instances so a changed instance cannot accidentally return an equivalent binding.
+                    /**
+                     * Start an explicitly bound graph, observe provider selection and then close only registration
+                     * ownership.
+                     *
+                     * Keep two same-capability instances so a changed instance cannot accidentally return an equivalent
+                     * binding.
+                     */ function* () {
                         const kernel = yield* Kernel;
                         const provider = manifest('provider', {
                             provides: [
@@ -2231,8 +2446,12 @@ const registerAdmissionBoundaryCases = (): void => {
                         };
                         yield* Effect.scoped(
                             Effect.gen(
-                                /** Verify admitted manifests still drive planning and public ready leases. */ function* () {
-                                    // Resolve around repeated authority callbacks so a late rewrite cannot hide behind startup.
+                                /**
+                                 * Verify admitted manifests still drive planning and public ready leases.
+                                 *
+                                 * Resolve around repeated authority callbacks so a late rewrite cannot hide behind
+                                 * startup.
+                                 */ function* () {
                                     yield* kernel.compose(composition([consumer, provider], [binding]), [
                                         definition(consumer, events),
                                         definition(provider, events),
@@ -2279,31 +2498,45 @@ const registerCallerBoundaryCases = (): void => {
     for (const boundary of ['caller', 'admit', 'authorize'] as const) {
         it.effect(
             `isolates a staged update from retained ${boundary} manifests`,
-            /** Attempt replacement rewrites while deterministic preflight holds the candidate unpublished. */ () => {
-                // Retain callback views beyond admission to probe delayed mutation while an update is suspended.
+            /**
+             * Attempt replacement rewrites while deterministic preflight holds the candidate unpublished.
+             *
+             * Retain callback views beyond admission to probe delayed mutation while an update is suspended.
+             */ () => {
                 const retained: Array<KernelManifest> = [];
                 const events: Array<string> = [];
                 const observing = Layer.succeed(KernelAuthority, {
                     /** Retain the candidate admission view for mutation during its later preflight. */
                     admit: (view) =>
                         Effect.sync(
-                            /** Capture only the replacement, leaving the serving control untouched. */ () => {
-                                // The old version remains an unmodified control while the candidate is suspended.
+                            /**
+                             * Capture only the replacement, leaving the serving control untouched.
+                             *
+                             * The old version remains an unmodified control while the candidate is suspended.
+                             */ () => {
                                 if (boundary === 'admit' && view.version === '1.0.1') retained.push(view);
                             }
                         ),
                     /** Retain the candidate authorization view rather than the serving module's update check. */
                     authorize: (_identity, _operation, view) =>
                         Effect.sync(
-                            /** Separate candidate and serving identities using their exact versions. */ () => {
-                                // Authorization also inspects the serving module; retaining that view would probe the wrong generation.
+                            /**
+                             * Separate candidate and serving identities using their exact versions.
+                             *
+                             * Authorization also inspects the serving module; retaining that view would probe the wrong
+                             * generation.
+                             */ () => {
                                 if (boundary === 'authorize' && view.version === '1.0.1') retained.push(view);
                             }
                         ),
                 });
                 return Effect.gen(
-                    /** Keep the admitted replacement and its registration finalizer independent of all retained views. */ function* () {
-                        // Mutate after admission but before build, without letting fixture layer closures read caller-owned metadata.
+                    /**
+                     * Keep the admitted replacement and its registration finalizer independent of all retained views.
+                     *
+                     * Mutate after admission but before build, without letting fixture layer closures read caller-owned
+                     * metadata.
+                     */ function* () {
                         const kernel = yield* Kernel;
                         const entered = yield* Deferred.make<void>();
                         const resume = yield* Deferred.make<void>();
@@ -2326,8 +2559,12 @@ const registerCallerBoundaryCases = (): void => {
                         };
                         yield* Effect.scoped(
                             Effect.gen(
-                                /** Stage and publish a compatible replacement under the original registration scope. */ function* () {
-                                    // Wait for preflight so every rewrite happens after snapshotting and before publication.
+                                /**
+                                 * Stage and publish a compatible replacement under the original registration scope.
+                                 *
+                                 * Wait for preflight so every rewrite happens after snapshotting and before
+                                 * publication.
+                                 */ function* () {
                                     yield* kernel.compose(composition([consumer, provider], [binding]), [
                                         definition(consumer, events),
                                         definition(provider, events),
@@ -2397,8 +2634,13 @@ const registerCallerBoundaryCases = (): void => {
         /** Exercise private validation defects and failed deactivation cleanup. */ () =>
             run(
                 Effect.gen(
-                    /** Verify bounded configuration errors and resource finalization survive distinct lifecycle failures. */ function* () {
-                        // Unregister the invalid module before the deactivation scenario so its unacquired scope cannot inflate cleanup evidence.
+                    /**
+                     * Verify bounded configuration errors and resource finalization survive distinct lifecycle
+                     * failures.
+                     *
+                     * Unregister the invalid module before the deactivation scenario so its unacquired scope cannot
+                     * inflate cleanup evidence.
+                     */ function* () {
                         const kernel = yield* Kernel;
                         const events: Array<string> = [];
                         yield* kernel.register({
@@ -2438,8 +2680,11 @@ const registerInstallRecoveryCases = (): void => {
         /** Fail the first install while allowing its recovery attempt. */ () =>
             run(
                 Effect.gen(
-                    /** Verify recovery repeats failed installation before reporting readiness. */ function* () {
-                        // Count the actual hook calls so a state-only recovery cannot falsely satisfy readiness.
+                    /**
+                     * Verify recovery repeats failed installation before reporting readiness.
+                     *
+                     * Count the actual hook calls so a state-only recovery cannot falsely satisfy readiness.
+                     */ function* () {
                         const kernel = yield* Kernel;
                         const events: Array<string> = [];
                         const attempts = yield* Ref.make(0);

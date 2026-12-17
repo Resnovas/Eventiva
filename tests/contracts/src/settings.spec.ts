@@ -38,7 +38,11 @@ it.effect(
      */
     () =>
         Effect.gen(
-            /** Check defaults, strict metadata and sanitized diagnostics independently of runtime storage. */ function* () {
+            /**
+             * Check defaults, strict metadata and sanitized diagnostics independently of runtime storage.
+             *
+             * The declaration entry point, not a raw parser diagnostic, is the safe registration boundary.
+             */ function* () {
                 expect(yield* declareSetting(declaration)).toEqual(declaration);
                 const mutable = { ...declaration };
                 const captured = yield* declareSetting(mutable);
@@ -66,7 +70,6 @@ it.effect(
                     { ...declaration, type: 'text', default: 'x'.repeat(4097) },
                     {},
                 ]) {
-                    // The declaration entry point, not a raw parser diagnostic, is the safe registration boundary.
                     const result = yield* declareSetting(input).pipe(Effect.flip);
                     expect(result.reason).toBe('invalid-definition');
                     expect(JSON.stringify(result)).not.toContain('CANARY');

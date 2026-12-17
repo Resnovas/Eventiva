@@ -88,8 +88,11 @@ type Options = {
 /** VOLATILE FIXTURE ONLY. Ref atomicity is not SQL/crash/custody/provider conformance. */
 const fixture = (options: Options = {}) =>
     Effect.gen(
-        /** Build observable gate ports and one atomic in-memory nonce consumption cell. */ function* () {
-            // Keep call order separate from nonce state so early gate failures can prove replay was never reached.
+        /**
+         * Build observable gate ports and one atomic in-memory nonce consumption cell.
+         *
+         * Keep call order separate from nonce state so early gate failures can prove replay was never reached.
+         */ function* () {
             const consumed = yield* Ref.make(false);
             const calls = yield* Ref.make<ReadonlyArray<TrustGate>>([]);
             /** Build one gate's metadata verifier with independently injectable failure behavior. */
@@ -97,8 +100,11 @@ const fixture = (options: Options = {}) =>
                 /** Record gate entry before applying faults or returning request-bound evidence. */
                 verify: (input, settings) =>
                     Effect.gen(
-                        /** Produce matching metadata unless this scenario injects a gate fault or mutation. */ function* () {
-                            // Record admission even for faults so later-gate suppression is independently observable.
+                        /**
+                         * Produce matching metadata unless this scenario injects a gate fault or mutation.
+                         *
+                         * Record admission even for faults so later-gate suppression is independently observable.
+                         */ function* () {
                             yield* Ref.update(
                                 calls,
                                 /** Append this gate without discarding previous admission order. */ (all) => [
@@ -130,8 +136,12 @@ const fixture = (options: Options = {}) =>
                 /** Consume the fixture nonce at most once after optional replay-port fault injection. */
                 consume: (input, settings) =>
                     Effect.gen(
-                        /** Model atomic nonce consumption, not durable replay protection. */ function* () {
-                            // Fault injection precedes consumption; the atomic swap arbitrates concurrent successful preflights.
+                        /**
+                         * Model atomic nonce consumption, not durable replay protection.
+                         *
+                         * Fault injection precedes consumption; the atomic swap arbitrates concurrent successful
+                         * preflights.
+                         */ function* () {
                             yield* Ref.update(
                                 calls,
                                 /** Record replay admission after all verification gates. */ (
@@ -174,10 +184,14 @@ for (const gate of gates) {
         `sanitizes ${gate} defects without invoking later gates`,
         /** Inject a private defect at the selected gate. */ () =>
             Effect.gen(
-                /** Verify bounded failure translation and exact early-stop gate ordering. */ function* () {
+                /**
+                 * Verify bounded failure translation and exact early-stop gate ordering.
+                 *
+                 * Sanitized failure alone does not prove short-circuiting; the completed gate prefix must also stop
+                 * here.
+                 */ function* () {
                     const f = yield* fixture({ defective: gate });
                     const result = yield* Effect.exit(f.run());
-                    // Sanitized failure alone does not prove short-circuiting; the completed gate prefix must also stop here.
                     expect(result).toEqual(Exit.fail(new TrustFailure({ gate, reason: 'unavailable' })));
                     expect(inspect(result)).not.toContain('PRIVATE-PROVIDER-CANARY');
                     expect(yield* Ref.get(f.calls)).toEqual(gates.slice(0, gates.indexOf(gate) + 1));
@@ -188,8 +202,11 @@ for (const gate of gates) {
         `preserves ${gate} interruption without invoking later gates`,
         /** Interrupt the selected verifier rather than failing it. */ () =>
             Effect.gen(
-                /** Verify interruption remains cancellation and suppresses later gates. */ function* () {
-                    // The call prefix includes the interrupted verifier but must exclude all later authorities.
+                /**
+                 * Verify interruption remains cancellation and suppresses later gates.
+                 *
+                 * The call prefix includes the interrupted verifier but must exclude all later authorities.
+                 */ function* () {
                     const f = yield* fixture({ interrupted: gate });
                     expect(Exit.isInterrupted(yield* Effect.exit(f.run()))).toBe(true);
                     expect(yield* Ref.get(f.calls)).toEqual(gates.slice(0, gates.indexOf(gate) + 1));
@@ -200,8 +217,11 @@ for (const gate of gates) {
         `fails closed with missing ${gate}`,
         /** Omit exactly one required service from the fixture layer. */ () =>
             Effect.gen(
-                /** Verify missing-service preflight rejects before any provider is invoked. */ function* () {
-                    // Missing configuration is rejected as a whole, not discovered after earlier gates have consumed work.
+                /**
+                 * Verify missing-service preflight rejects before any provider is invoked.
+                 *
+                 * Missing configuration is rejected as a whole, not discovered after earlier gates have consumed work.
+                 */ function* () {
                     const f = yield* fixture({ missing: gate });
                     expect(yield* Effect.flip(f.run())).toEqual(new TrustFailure({ gate, reason: 'unavailable' }));
                     expect(yield* Ref.get(f.calls)).toEqual([]);
@@ -213,8 +233,12 @@ for (const gate of gates) {
             `preserves safe ${gate} ${reason} failure and stops`,
             /** Inject a typed safe failure at this gate. */ () =>
                 Effect.gen(
-                    /** Verify safe reason preservation and no later verification work. */ function* () {
-                        // Check both reason and stopping point; preserving the error while continuing verification is unsafe.
+                    /**
+                     * Verify safe reason preservation and no later verification work.
+                     *
+                     * Check both reason and stopping point; preserving the error while continuing verification is
+                     * unsafe.
+                     */ function* () {
                         const f = yield* fixture({ failed: gate, reason });
                         expect(yield* Effect.flip(f.run())).toEqual(new TrustFailure({ gate, reason }));
                         expect(yield* Ref.get(f.calls)).toEqual(gates.slice(0, gates.indexOf(gate) + 1));
@@ -228,8 +252,11 @@ it.effect(
     'sanitizes synchronous provider throws and malformed failure reasons',
     /** Exercise failures outside the ordinary typed provider contract. */ () =>
         Effect.gen(
-            /** Verify thrown or malformed private causes normalize to bounded gate unavailability. */ function* () {
-                // Override the first gate so malformed failures cannot be hidden by successful later verification.
+            /**
+             * Verify thrown or malformed private causes normalize to bounded gate unavailability.
+             *
+             * Override the first gate so malformed failures cannot be hidden by successful later verification.
+             */ function* () {
                 const canary = 'PRIVATE-PROVIDER-FAILURE';
                 const f = yield* fixture();
                 const ports: ReadonlyArray<TrustVerifier> = [
@@ -267,8 +294,11 @@ it.effect(
     'safe default and absent services deny without defects',
     /** Compare absent services with the explicit unavailable layer. */ () =>
         Effect.gen(
-            /** Verify both unconfigured paths fail closed with the same typed identity failure. */ function* () {
-                // An absent service and an explicitly unavailable one must not diverge into a defect or accidental allow.
+            /**
+             * Verify both unconfigured paths fail closed with the same typed identity failure.
+             *
+             * An absent service and an explicitly unavailable one must not diverge into a defect or accidental allow.
+             */ function* () {
                 expect(yield* Effect.flip(trustPreflight(request, policy))).toEqual(
                     new TrustFailure({ gate: 'identity', reason: 'unavailable' })
                 );
@@ -283,8 +313,11 @@ it.effect(
     'every safe-default port individually refuses verification or consumption',
     /** Probe each unavailable service directly rather than only preflight's first failure. */ () =>
         Effect.gen(
-            /** Verify every verification and replay default independently refuses authority. */ function* () {
-                // Direct calls expose unsafe later defaults that an early identity rejection would otherwise mask.
+            /**
+             * Verify every verification and replay default independently refuses authority.
+             *
+             * Direct calls expose unsafe later defaults that an early identity rejection would otherwise mask.
+             */ function* () {
                 const identity = yield* IdentityGate;
                 const resource = yield* ResourceGate;
                 const workload = yield* WorkloadGate;
@@ -399,8 +432,12 @@ for (const gate of ['identity', 'resource', 'workload', 'broker'] as const) {
             `rejects ${gate} mismatched ${name}`,
             /** Inject this binding substitution at one verification gate. */ () =>
                 Effect.gen(
-                    /** Verify mismatched evidence is denied before nonce consumption. */ function* () {
-                        // Replay consumption is irreversible within the fixture, so binding must fail before reaching that gate.
+                    /**
+                     * Verify mismatched evidence is denied before nonce consumption.
+                     *
+                     * Replay consumption is irreversible within the fixture, so binding must fail before reaching that
+                     * gate.
+                     */ function* () {
                         const f = yield* fixture({
                             /** Mutate only the selected gate's evidence request. */ change: (e) =>
                                 e.gate === gate ? { ...e, request: change(e.request) } : e,
@@ -422,8 +459,11 @@ for (const gate of ['identity', 'resource', 'workload', 'broker'] as const) {
             `rejects ${gate} stale/future metadata ${JSON.stringify(patch)}`,
             /** Inject one timestamp boundary violation at this gate. */ () =>
                 Effect.gen(
-                    /** Verify stale or future evidence cannot satisfy preflight freshness. */ function* () {
-                        // Keep other evidence valid so the selected verifier's freshness rule supplies the rejection.
+                    /**
+                     * Verify stale or future evidence cannot satisfy preflight freshness.
+                     *
+                     * Keep other evidence valid so the selected verifier's freshness rule supplies the rejection.
+                     */ function* () {
                         const f = yield* fixture({
                             /** Alter timestamps only for the selected verifier. */ change: (e) =>
                                 e.gate === gate ? { ...e, ...patch } : e,
@@ -442,8 +482,12 @@ for (const assurance of Assurance.literals) {
                 `${profile}/${operation}/${assurance} floor`,
                 /** Exercise this profile, operation and assurance combination. */ () =>
                     Effect.gen(
-                        /** Compare the assurance matrix with metadata-only success and absolute vault denial. */ function* () {
-                            // Vault decryption is categorically denied; other cases compare evidence assurance with the operation-specific floor.
+                        /**
+                         * Compare the assurance matrix with metadata-only success and absolute vault denial.
+                         *
+                         * Vault decryption is categorically denied; other cases compare evidence assurance with the
+                         * operation-specific floor.
+                         */ function* () {
                             const f = yield* fixture({ assurance });
                             const result = yield* Effect.either(
                                 f.run({ ...request, scope: { ...request.scope, profile, operation } })
@@ -479,8 +523,11 @@ it.effect(
     'tenant policy can tighten to A5; current evidence cannot weaken it',
     /** Raise policy above the fixture's default evidence assurance. */ () =>
         Effect.gen(
-            /** Verify caller-supplied evidence cannot lower the trusted tenant assurance minimum. */ function* () {
-                // Raise only trusted policy; the fixture's otherwise valid evidence must no longer satisfy it.
+            /**
+             * Verify caller-supplied evidence cannot lower the trusted tenant assurance minimum.
+             *
+             * Raise only trusted policy; the fixture's otherwise valid evidence must no longer satisfy it.
+             */ function* () {
                 const f = yield* fixture();
                 expect(yield* Effect.flip(f.run(request, { ...policy, minimumAssurance: 'A5' }))).toEqual(
                     new TrustFailure({ gate: 'workload', reason: 'assurance' })
@@ -493,8 +540,11 @@ it.effect(
     'isolates the trusted A5 floor from identity adapter mutation',
     /** Attempt a policy downgrade through the public verifier port. */ () =>
         Effect.gen(
-            /** Deny A4 without consumption and admit a genuine A5 metadata-only control. */ function* () {
-                // Reflect.set models an adapter that ignores failed writes without manufacturing a mutable contract type.
+            /**
+             * Deny A4 without consumption and admit a genuine A5 metadata-only control.
+             *
+             * Reflect.set models an adapter that ignores failed writes without manufacturing a mutable contract type.
+             */ function* () {
                 for (const assurance of ['A4', 'A5'] as const) {
                     const settings: TrustPolicy = {
                         ...policy,
@@ -506,8 +556,12 @@ it.effect(
                         /** Only the first independent adapter attempts to lower trusted policy. */
                         beforeVerify: (gate, _input, received) =>
                             Effect.sync(
-                                /** Attempt the downgrade without throwing on immutable input. */ () => {
-                                    // Reflect permits both frozen and isolated writable views without turning rejected mutation into a defect.
+                                /**
+                                 * Attempt the downgrade without throwing on immutable input.
+                                 *
+                                 * Reflect permits both frozen and isolated writable views without turning rejected
+                                 * mutation into a defect.
+                                 */ () => {
                                     if (gate === 'identity') Reflect.set(received, 'minimumAssurance', 'A1');
                                 }
                             ),
@@ -532,7 +586,12 @@ it.effect(
     'isolates nested bindings and policy through all gates and replay',
     /** Attempt scope, nonce, version and freshness substitution at identity admission. */ () =>
         Effect.gen(
-            /** Verify every later gate and replay sees the original admitted metadata. */ function* () {
+            /**
+             * Verify every later gate and replay sees the original admitted metadata.
+             *
+             * Both isolated writable views and rejected writes are safe; inspect detached observations as well as the
+             * result.
+             */ function* () {
                 const input = { ...request, scope: { ...request.scope }, keys: { ...request.keys } };
                 const settings = { ...policy, freshAfter: { ...policy.freshAfter } };
                 const observations = yield* Ref.make<ReadonlyArray<readonly [TrustRequest, TrustPolicy]>>([]);
@@ -554,8 +613,12 @@ it.effect(
                     /** Capture admission, then attempt nested and top-level writes at the early verifier. */
                     beforeVerify: (gate, received, receivedPolicy) =>
                         Effect.gen(
-                            /** Record before mutation to permit isolated writable views as well as rejected writes. */ function* () {
-                                // Preserve the adapter's entry state before probing deep aliases into later verifiers and policy.
+                            /**
+                             * Record before mutation to permit isolated writable views as well as rejected writes.
+                             *
+                             * Preserve the adapter's entry state before probing deep aliases into later verifiers and
+                             * policy.
+                             */ function* () {
                                 yield* record(received, receivedPolicy);
                                 if (gate === 'identity') {
                                     Reflect.set(received.scope, 'purpose', 'fixture.changed');
@@ -571,7 +634,6 @@ it.effect(
                         ),
                     beforeReplay: record,
                 });
-                // Both isolated writable views and rejected writes are safe; inspect detached observations as well as the result.
                 const result = yield* Effect.either(f.run(input, settings));
                 if (Either.isRight(result)) {
                     expect(result.right.release).toBe('denied');
@@ -595,14 +657,22 @@ it.effect(
     'does not let an adapter relax freshness for a later gate',
     /** Attempt to admit stale broker evidence by rewriting its freshness floor. */ () =>
         Effect.gen(
-            /** Verify freshness remains host-owned and replay stays untouched. */ function* () {
-                // Broker timestamps at 89 pass a forged floor of zero but fail the trusted floor of 90, isolating policy ownership.
+            /**
+             * Verify freshness remains host-owned and replay stays untouched.
+             *
+             * Broker timestamps at 89 pass a forged floor of zero but fail the trusted floor of 90, isolating policy
+             * ownership.
+             */ function* () {
                 const f = yield* fixture({
                     /** Lower only the later broker window through the identity adapter reference. */
                     beforeVerify: (gate, _input, settings) =>
                         Effect.sync(
-                            /** Ignore rejected writes so host freshness verification still runs. */ () => {
-                                // Mutate at identity so the broker later tests whether its trusted window was independently retained.
+                            /**
+                             * Ignore rejected writes so host freshness verification still runs.
+                             *
+                             * Mutate at identity so the broker later tests whether its trusted window was independently
+                             * retained.
+                             */ () => {
                                 if (gate === 'identity') Reflect.set(settings.freshAfter, 'broker', 0);
                             }
                         ),
@@ -623,8 +693,12 @@ for (const mutation of ['caller', 'retained adapter'] as const) {
         `isolates ${mutation} writes while a verifier is suspended`,
         /** Mutate both ownership boundaries at deterministic barriers. */ () =>
             Effect.gen(
-                /** Verify asynchronous aliases cannot rewrite the admitted binding or A5 policy. */ function* () {
-                    // Separate caller values from expected constants; barriers establish that both attacks occur after admission.
+                /**
+                 * Verify asynchronous aliases cannot rewrite the admitted binding or A5 policy.
+                 *
+                 * Separate caller values from expected constants; barriers establish that both attacks occur after
+                 * admission.
+                 */ function* () {
                     const input = { ...request, scope: { ...request.scope }, keys: { ...request.keys } };
                     const settings = {
                         ...policy,
@@ -655,7 +729,12 @@ for (const mutation of ['caller', 'retained adapter'] as const) {
                         /** Retain identity references and suspend the gate at the selected ownership boundary. */
                         beforeVerify: (gate, received, receivedPolicy) =>
                             Effect.gen(
-                                /** Coordinate mutations without sleeps or scheduler assumptions. */ function* () {
+                                /**
+                                 * Coordinate mutations without sleeps or scheduler assumptions.
+                                 *
+                                 * Check admission before attacks, and later gates after the barrier; a safe early
+                                 * denial is also allowed.
+                                 */ function* () {
                                     if (gate === 'identity') {
                                         yield* Ref.set(retained, [received, receivedPolicy]);
                                     }
@@ -663,7 +742,6 @@ for (const mutation of ['caller', 'retained adapter'] as const) {
                                         yield* Deferred.succeed(entered, undefined);
                                         yield* Deferred.await(resume);
                                     }
-                                    // Check admission before attacks, and later gates after the barrier; a safe early denial is also allowed.
                                     yield* record(received, receivedPolicy);
                                 }
                             ),
@@ -709,7 +787,12 @@ it.effect(
     'sanitizes rejected mutation writes without leaking adapter canaries',
     /** Model an adapter that throws when a write is rejected. */ () =>
         Effect.gen(
-            /** Verify input isolation defects remain bounded and suppress nonce consumption. */ function* () {
+            /**
+             * Verify input isolation defects remain bounded and suppress nonce consumption.
+             *
+             * Rejected immutable writes and mismatched mutated bindings may refuse differently; neither may consume the
+             * nonce or leak the canary.
+             */ function* () {
                 const f = yield* fixture({
                     /** Assign private text to an immutable nested binding inside the observed adapter boundary. */
                     beforeVerify: (_gate, input) =>
@@ -720,7 +803,6 @@ it.effect(
                         ),
                 });
                 const result = yield* Effect.either(f.run());
-                // Rejected immutable writes and mismatched mutated bindings may refuse differently; neither may consume the nonce or leak the canary.
                 expect(Either.isLeft(result)).toBe(true);
                 if (Either.isLeft(result)) {
                     expect(result.left.gate).toBe('identity');
@@ -736,8 +818,12 @@ it.effect(
     'consumes once atomically under concurrent preflights',
     /** Race two preflights against one volatile replay cell. */ () =>
         Effect.gen(
-            /** Verify one admission succeeds and the competitor receives replay denial. */ function* () {
-                // Share the same fixture and nonce so concurrency tests atomic consumption rather than independent requests.
+            /**
+             * Verify one admission succeeds and the competitor receives replay denial.
+             *
+             * Share the same fixture and nonce so concurrency tests atomic consumption rather than independent
+             * requests.
+             */ function* () {
                 const f = yield* fixture();
                 const results = yield* Effect.all([Effect.either(f.run()), Effect.either(f.run())], {
                     concurrency: 'unbounded',
@@ -756,8 +842,11 @@ it.effect(
     'rotation metadata is algorithm agnostic and versions remain exact',
     /** Exercise version rotation and strict key metadata schemas. */ () =>
         Effect.gen(
-            /** Verify metadata rotation grants no release and malformed or aliased authorities remain invalid. */ function* () {
-                // Accepted version metadata is not release authority or approval of a cryptographic algorithm/provider.
+            /**
+             * Verify metadata rotation grants no release and malformed or aliased authorities remain invalid.
+             *
+             * Accepted version metadata is not release authority or approval of a cryptographic algorithm/provider.
+             */ function* () {
                 const f = yield* fixture();
                 const rotated = { ...request, keys: { ...request.keys, kekVersion: 300, dekVersion: 900 } };
                 expect((yield* f.run(rotated)).release).toBe('denied');
@@ -780,8 +869,12 @@ it.effect(
     'rejects payloads and does not serialize secret canaries in errors/audit',
     /** Inject private request and receipt fields into otherwise valid preflights. */ () =>
         Effect.gen(
-            /** Verify error renderings and metadata-only audit results exclude private payloads and resource identifiers. */ function* () {
-                // Inspect several renderers and the success path so hiding a canary in just JSON errors is insufficient.
+            /**
+             * Verify error renderings and metadata-only audit results exclude private payloads and resource
+             * identifiers.
+             *
+             * Inspect several renderers and the success path so hiding a canary in just JSON errors is insufficient.
+             */ function* () {
                 const canary = 'SECRET-CANARY-DO-NOT-EXPOSE';
                 const f = yield* fixture();
                 const bad = { ...request, plaintext: canary };
@@ -802,8 +895,12 @@ it.effect(
     'rejects wrong gate, invalid evidence and invalid trusted time policy',
     /** Exercise independent gate, schema and trusted-time failures. */ () =>
         Effect.gen(
-            /** Verify malformed evidence and policy receive the expected bounded failure categories. */ function* () {
-                // Separate binding, structural decoding and trusted-policy failures rather than accepting a generic rejection.
+            /**
+             * Verify malformed evidence and policy receive the expected bounded failure categories.
+             *
+             * Separate binding, structural decoding and trusted-policy failures rather than accepting a generic
+             * rejection.
+             */ function* () {
                 const wrong = yield* fixture({
                     /** Mislabel identity evidence as a different verifier's result. */ change: (e) => ({
                         ...e,
@@ -834,8 +931,11 @@ it.effect(
     'checks revocation ordering even when both timestamps are within the freshness window',
     /** Supply fresh timestamps with revocation checked before evidence issuance. */ () =>
         Effect.gen(
-            /** Verify freshness alone cannot satisfy revocation ordering or consume the nonce. */ function* () {
-                // Both times remain fresh; only their reversed causal order makes this evidence invalid.
+            /**
+             * Verify freshness alone cannot satisfy revocation ordering or consume the nonce.
+             *
+             * Both times remain fresh; only their reversed causal order makes this evidence invalid.
+             */ function* () {
                 const f = yield* fixture({
                     /** Reverse issuance/revocation order while keeping both inside the trusted window. */ change: (
                         e
@@ -851,8 +951,12 @@ it.effect(
     'valid metadata is not cryptographic proof and safe-default examples remain unavailable',
     /** Round-trip metadata before testing default and fixture-backed authority. */ () =>
         Effect.gen(
-            /** Verify schema validity neither supplies missing verifiers nor authorizes payload release. */ function* () {
-                // Compare decoded input with and without fixture verifiers; successful metadata preflight still explicitly denies release.
+            /**
+             * Verify schema validity neither supplies missing verifiers nor authorizes payload release.
+             *
+             * Compare decoded input with and without fixture verifiers; successful metadata preflight still explicitly
+             * denies release.
+             */ function* () {
                 const decodedRequest = yield* Schema.decodeUnknown(Schema.parseJson(TrustRequest))(
                     JSON.stringify(request)
                 );
@@ -874,12 +978,16 @@ it.effect(
     'invalid policy metadata and evidence payloads fail without consuming a nonce',
     /** Exercise strict policy and provider-evidence validation. */ () =>
         Effect.gen(
-            /** Verify invalid metadata fails before replay and private evidence contents stay redacted. */ function* () {
+            /**
+             * Verify invalid metadata fails before replay and private evidence contents stay redacted.
+             *
+             * Keep evidence bindings valid so refusal measures the forbidden payload field, not an unrelated binding
+             * failure.
+             */ function* () {
                 const f = yield* fixture();
                 expect(yield* Effect.flip(f.run(request, { ...policy, now: -1 }))).toEqual(
                     new TrustFailure({ gate: 'preflight', reason: 'invalid' })
                 );
-                // Keep evidence bindings valid so refusal measures the forbidden payload field, not an unrelated binding failure.
                 const evidencePayload = yield* fixture({
                     /** Add a forbidden evidence payload field without changing its valid bindings. */ change: (e) => ({
                         ...e,

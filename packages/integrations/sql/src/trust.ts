@@ -50,9 +50,12 @@ export const trustReplay = Layer.effect(
                  */
                 consume: (request, policy) =>
                     Effect.gen(
-                        /** Validate metadata and commit nonce consumption independently of any caller transaction. */ function* () {
-                            // Nested SQL transactions are savepoints, not this port's durable commit.
-                            // Reject ambient transactions even when they belong to another client.
+                        /**
+                         * Validate metadata and commit nonce consumption independently of any caller transaction.
+                         *
+                         * Nested SQL transactions are savepoints, not this port's durable commit. Reject ambient
+                         * transactions even when they belong to another client.
+                         */ function* () {
                             if (Option.isSome(yield* Effect.serviceOption(SqlClient.TransactionConnection)))
                                 return yield* failure('unavailable');
                             const checked = yield* Schema.decode(TrustRequest)(request, {
@@ -106,8 +109,12 @@ export const trustReplay = Layer.effect(
                             });
                             return yield* sql.withTransaction(
                                 Effect.gen(
-                                    /** Let the nonce uniqueness constraint choose the sole consumer before returning its audit reference. */ function* () {
-                                        // UUID spelling must not allow a second claim through letter casing.
+                                    /**
+                                     * Let the nonce uniqueness constraint choose the sole consumer before returning its
+                                     * audit reference.
+                                     *
+                                     * UUID spelling must not allow a second claim through letter casing.
+                                     */ function* () {
                                         const nonce = checked.nonce.toLowerCase();
                                         const rows =
                                             yield* sql`INSERT INTO trust_replay (nonce, request, consumed_at, audit) VALUES (${nonce}, ${body}, ${trusted.now}, ${audit}) ON CONFLICT (nonce) DO NOTHING RETURNING nonce`;
@@ -122,11 +129,12 @@ export const trustReplay = Layer.effect(
                             /**
                              * Preserve interruption and typed trust failures while sanitizing unknown infrastructure causes.
                              *
+                             * Cancellation is control flow, never an unavailable receipt decision.
+                             *
                              * @param cause - The full failure cause of the consumption attempt.
                              * @returns An interruption, the original TrustFailure, or a TrustFailure with the `unavailable` reason.
                              */
                             (cause) => {
-                                // Cancellation is control flow, never an unavailable receipt decision.
                                 if (Cause.isInterrupted(cause)) return Effect.interrupt;
                                 const error = Cause.failureOption(cause);
                                 return Effect.fail(

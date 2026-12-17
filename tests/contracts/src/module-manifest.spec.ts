@@ -48,8 +48,12 @@ describe('kernel wire contracts', /** Cover exact kernel declarations separately
          */
         () =>
             Effect.gen(
-                /** Require canonical three-part version pins and reject ranges, prereleases and build suffixes. */ function* () {
-                    // A concrete multi-digit pin is the positive control for rejection of ambiguous or noncanonical versions.
+                /**
+                 * Require canonical three-part version pins and reject ranges, prereleases and build suffixes.
+                 *
+                 * A concrete multi-digit pin is the positive control for rejection of ambiguous or noncanonical
+                 * versions.
+                 */ function* () {
                     for (const version of [
                         '^1.0.0',
                         '~1.2.0',
@@ -76,8 +80,12 @@ describe('kernel wire contracts', /** Cover exact kernel declarations separately
          */
         () =>
             Effect.gen(
-                /** Accept nonempty human-readable instance and requirement names but reject empty names and invalid module ids. */ function* () {
-                    // Spaces and slashes are legal in local names, not in module identifiers used for provider lookup.
+                /**
+                 * Accept nonempty human-readable instance and requirement names but reject empty names and invalid
+                 * module ids.
+                 *
+                 * Spaces and slashes are legal in local names, not in module identifiers used for provider lookup.
+                 */ function* () {
                     const key = { module: 'storage', instance: 'Tenant A/primary' };
                     expect(yield* Schema.decode(ProviderKey)(key)).toEqual(key);
                     const declaration = { name: key.instance, capability: 'storage', version: '2.0.0' };
@@ -114,8 +122,11 @@ describe('kernel wire contracts', /** Cover exact kernel declarations separately
          */
         () =>
             Effect.gen(
-                /** Verify manifest transport rejects extra root and migration fields plus incomplete provider bindings. */ function* () {
-                    // Migration declarations carry portable metadata, not executable SQL smuggled through an extra field.
+                /**
+                 * Verify manifest transport rejects extra root and migration fields plus incomplete provider bindings.
+                 *
+                 * Migration declarations carry portable metadata, not executable SQL smuggled through an extra field.
+                 */ function* () {
                     const input = {
                         id: 'feature',
                         version: '1.0.0',

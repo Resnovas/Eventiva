@@ -41,51 +41,61 @@ const verifier: OidcVerifier = {
             : Effect.fail(new OidcTokenRejected({ reason: 'unsupported-client' })),
 };
 
-describe('OIDC token seam composition', /** Server-side mapping from the adapter to the runtime seam. */ () => {
-    it.effect(
-        'passes only the runtime claim fields and maps refusals to a fixed InvocationDenied reason',
-        /** Compare the mapped claims and error. */ () =>
-            Effect.gen(
-                /** The client ID must not cross into the runtime claims. */ function* () {
-                    // Compare the complete claim object to catch extra provider metadata as well as missing runtime fields.
-                    const seam = yield* StandardsTokenVerifier;
-                    expect(yield* seam.verify(Redacted.make('accepted'))).toEqual({
-                        issuer,
-                        subject: 'external-user',
-                        audiences: ['eventiva-api'],
-                        scopes: ['eventiva.invoke'],
-                        session: oidcSessionId(issuer, 'sid-1'),
-                        expiresAt: 5000,
-                        notBefore: 500,
-                    });
-                    expect(yield* Effect.flip(seam.verify(Redacted.make('other')))).toMatchObject({
-                        _tag: 'InvocationDenied',
-                        action: '<token>',
-                        reason: 'oidc-unsupported-client',
-                    });
-                }
-            ).pipe(Effect.provide(oidcStandardsVerifier(verifier)))
-    );
+describe(
+    'OIDC token seam composition',
+    /** Server-side mapping from the adapter to the runtime seam. */ () => {
+        it.effect(
+            'passes only the runtime claim fields and maps refusals to a fixed InvocationDenied reason',
+            /** Compare the mapped claims and error. */ () =>
+                Effect.gen(
+                    /**
+                     * The client ID must not cross into the runtime claims.
+                     *
+                     * Compare the complete claim object to catch extra provider metadata as well as missing runtime fields.
+                     */ function* () {
+                        const seam = yield* StandardsTokenVerifier;
+                        expect(yield* seam.verify(Redacted.make('accepted'))).toEqual({
+                            issuer,
+                            subject: 'external-user',
+                            audiences: ['eventiva-api'],
+                            scopes: ['eventiva.invoke'],
+                            session: oidcSessionId(issuer, 'sid-1'),
+                            expiresAt: 5000,
+                            notBefore: 500,
+                        });
+                        expect(yield* Effect.flip(seam.verify(Redacted.make('other')))).toMatchObject({
+                            _tag: 'InvocationDenied',
+                            action: '<token>',
+                            reason: 'oidc-unsupported-client',
+                        });
+                    }
+                ).pipe(Effect.provide(oidcStandardsVerifier(verifier)))
+        );
 
-    it.effect(
-        'fails construction from configuration instead of falling back to an accepting verifier',
-        /** An insecure configured issuer must stop the layer from building. */ () =>
-            Effect.gen(
-                /** Build the live layer against refused settings. */ function* () {
-                    // Layer construction itself must fail; postponing rejection until token verification would publish an invalid service.
-                    const error = yield* Effect.flip(Layer.build(OidcStandardsVerifierLive).pipe(Effect.scoped));
-                    expect(error).toMatchObject({ _tag: 'OidcConfigurationError', reason: 'insecure-issuer' });
-                }
-            ).pipe(
-                Effect.withConfigProvider(
-                    ConfigProvider.fromMap(
-                        new Map([
-                            ['OIDC_ISSUER', 'http://issuer.test/realms/eventiva'],
-                            ['OIDC_AUDIENCE', 'eventiva-api'],
-                            ['OIDC_CLIENTS', 'eventiva-web'],
-                        ])
+        it.effect(
+            'fails construction from configuration instead of falling back to an accepting verifier',
+            /** An insecure configured issuer must stop the layer from building. */ () =>
+                Effect.gen(
+                    /**
+                     * Build the live layer against refused settings.
+                     *
+                     * Layer construction itself must fail; postponing rejection until token verification would publish an
+                     * invalid service.
+                     */ function* () {
+                        const error = yield* Effect.flip(Layer.build(OidcStandardsVerifierLive).pipe(Effect.scoped));
+                        expect(error).toMatchObject({ _tag: 'OidcConfigurationError', reason: 'insecure-issuer' });
+                    }
+                ).pipe(
+                    Effect.withConfigProvider(
+                        ConfigProvider.fromMap(
+                            new Map([
+                                ['OIDC_ISSUER', 'http://issuer.test/realms/eventiva'],
+                                ['OIDC_AUDIENCE', 'eventiva-api'],
+                                ['OIDC_CLIENTS', 'eventiva-web'],
+                            ])
+                        )
                     )
                 )
-            )
-    );
-});
+        );
+    }
+);

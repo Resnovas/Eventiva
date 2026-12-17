@@ -101,8 +101,12 @@ const encode = (value: JsonValue) =>
  */
 const checkRunSchema = (snapshot: RunSnapshot) =>
     Effect.gen(
-        /** Compare the full applied history while the caller holds the run transaction lock. */ function* () {
-            // Additional migrations are not assumed compatible: recovery has permission to execute only the recorded schema.
+        /**
+         * Compare the full applied history while the caller holds the run transaction lock.
+         *
+         * Additional migrations are not assumed compatible: recovery has permission to execute only the recorded
+         * schema.
+         */ function* () {
             const sql = yield* SqlClient.SqlClient;
             const rows = yield* sql<{
                 name: string;
@@ -150,8 +154,11 @@ const checkRunSchema = (snapshot: RunSnapshot) =>
  */
 export const checkRunFence = (sql: SqlClient.SqlClient, input: RunFence) =>
     Effect.gen(
-        /** A conditional no-op UPDATE locks the authoritative row on both engines until commit or rollback. */ function* () {
-            // Takeover uses this same row, establishing a total commit order without depending on Cluster lease timing.
+        /**
+         * A conditional no-op UPDATE locks the authoritative row on both engines until commit or rollback.
+         *
+         * Takeover uses this same row, establishing a total commit order without depending on Cluster lease timing.
+         */ function* () {
             const fence = yield* decode(RunFence, input);
             const locked =
                 yield* sql`UPDATE module_run_owner SET epoch = epoch WHERE tenant_id = ${fence.tenant} AND run_id = ${fence.runId} AND owner = ${fence.owner} AND epoch = ${fence.epoch} RETURNING run_id`;
@@ -247,8 +254,11 @@ const transactional = (sql: SqlClient.SqlClient) => {
  */
 const decodeRow = (row: Row) =>
     Effect.gen(
-        /** Reject corrupted retained records instead of returning unchecked driver data. */ function* () {
-            // The JSON codec and record codec enforce separate boundaries: valid JSON need not be a valid stored record.
+        /**
+         * Reject corrupted retained records instead of returning unchecked driver data.
+         *
+         * The JSON codec and record codec enforce separate boundaries: valid JSON need not be a valid stored record.
+         */ function* () {
             const payload = yield* decode(JsonDocumentText, row.payload);
             return yield* decode(StoredRecord, {
                 id: row.id,
@@ -311,8 +321,11 @@ const auditor = (scope: StorageScope): Storage['Type']['audit'] => {
      */
     const audit: Storage['Type']['audit'] = (id, receipt) =>
         Effect.gen(
-            /** Compare the retained receipt after insert-or-ignore so identifier reuse cannot replace evidence. */ function* () {
-                // Compare encoded text, not structural JSON equality: the original receipt remains authoritative.
+            /**
+             * Compare the retained receipt after insert-or-ignore so identifier reuse cannot replace evidence.
+             *
+             * Compare encoded text, not structural JSON equality: the original receipt remains authoritative.
+             */ function* () {
                 const body = yield* encode(receipt);
                 yield* scope.sql`INSERT INTO action_receipt (id, receipt) VALUES (${id}, ${body}) ON CONFLICT (id) DO NOTHING`;
                 const [stored] = yield* scope.sql<{
@@ -344,8 +357,11 @@ const auditor = (scope: StorageScope): Storage['Type']['audit'] => {
 const expirer = (scope: StorageScope): Storage['Type']['expire'] =>
     transactional(scope.sql)(
         Effect.gen(
-            /** Reclaim only newly expired pending reservations and append compensating quantity entries atomically. */ function* () {
-                // UPDATE RETURNING identifies the winning state changes, preventing repeated stock restoration.
+            /**
+             * Reclaim only newly expired pending reservations and append compensating quantity entries atomically.
+             *
+             * UPDATE RETURNING identifies the winning state changes, preventing repeated stock restoration.
+             */ function* () {
                 const now = yield* Clock.currentTimeMillis;
                 const rows = yield* scope.sql<{
                     id: string;
@@ -387,8 +403,11 @@ const runReader = (scope: StorageScope): Storage['Type']['getRun'] => {
      */
     const getRun: Storage['Type']['getRun'] = (tenant, id) =>
         Effect.gen(
-            /** Tenant and run together identify a record even when a trusted fixture shares a physical database. */ function* () {
-                // Ownership is mutable, but the joined acceptance never resolves any process-local default.
+            /**
+             * Tenant and run together identify a record even when a trusted fixture shares a physical database.
+             *
+             * Ownership is mutable, but the joined acceptance never resolves any process-local default.
+             */ function* () {
                 const [row] = yield* scope.sql<{
                     input: string;
                     snapshot: string;
@@ -430,8 +449,11 @@ const runAcceptor = (scope: StorageScope): Storage['Type']['acceptRun'] => {
     const acceptRun: Storage['Type']['acceptRun'] = (tenant, id, input, snapshot) =>
         transactional(sql)(
             Effect.gen(
-                /** Create the snapshot and its initial owner row atomically, preserving existing acceptance on conflict. */ function* () {
-                    // Insert-ignore may win or lose a race; compare the retained bytes before acknowledging either case.
+                /**
+                 * Create the snapshot and its initial owner row atomically, preserving existing acceptance on conflict.
+                 *
+                 * Insert-ignore may win or lose a race; compare the retained bytes before acknowledging either case.
+                 */ function* () {
                     yield* decode(UuidV7, id);
                     const pinned = yield* decode(RunSnapshot, snapshot);
                     yield* checkRunSchema(pinned).pipe(Effect.provideService(SqlClient.SqlClient, sql));
@@ -478,8 +500,12 @@ const runClaimer = (scope: StorageScope): Storage['Type']['claimRun'] => {
     const claimRun: Storage['Type']['claimRun'] = (tenant, id, expectedEpoch, owner) =>
         transactional(sql)(
             Effect.gen(
-                /** Compare-and-increment takes the same row lock as every fenced acceptance. */ function* () {
-                    // Validate the recorded schema before this transaction commits; a failed check rolls the increment back.
+                /**
+                 * Compare-and-increment takes the same row lock as every fenced acceptance.
+                 *
+                 * Validate the recorded schema before this transaction commits; a failed check rolls the increment
+                 * back.
+                 */ function* () {
                     yield* decode(Version, expectedEpoch);
                     yield* decode(Schema.NonEmptyString, owner);
                     const rows =
@@ -534,10 +560,13 @@ const committer = (scope: StorageScope): Storage['Type']['commit'] => {
     const commit: Storage['Type']['commit'] = (request, execute) =>
         transactional(sql)(
             Effect.gen(
-                /** Persist mutation result and receipt in the same transaction as the supplied execution effect. */ function* () {
-                    // Lock ownership BEFORE dedup lookup: stale owners cannot replay a previously successful result either.
+                /**
+                 * Persist mutation result and receipt in the same transaction as the supplied execution effect.
+                 *
+                 * Lock ownership BEFORE dedup lookup: stale owners cannot replay a previously successful result either.
+                 * Lock the idempotency row before executing so concurrent requests cannot both mutate.
+                 */ function* () {
                     if (request.fence !== undefined) yield* checkRunFence(sql, request.fence);
-                    // Lock the idempotency row before executing so concurrent requests cannot both mutate.
                     yield* sql`INSERT INTO action_commit (key, input_hash) VALUES (${request.key}, ${request.inputHash}) ON CONFLICT (key) DO NOTHING`;
                     const [stored] = yield* sql<{
                         input_hash: string;
@@ -580,8 +609,11 @@ const creator = (scope: StorageScope): Storage['Type']['create'] => {
     const create: Storage['Type']['create'] = (value) =>
         transactional(sql)(
             Effect.gen(
-                /** Encode the validated payload and report duplicate identity as a domain conflict. */ function* () {
-                    // Conflict-ignore plus RETURNING distinguishes a new insert without replacing existing state.
+                /**
+                 * Encode the validated payload and report duplicate identity as a domain conflict.
+                 *
+                 * Conflict-ignore plus RETURNING distinguishes a new insert without replacing existing state.
+                 */ function* () {
                     const input = yield* decode(StoredRecord, value);
                     const body = yield* encode(input.payload);
                     const rows =
@@ -662,10 +694,14 @@ const transitioner = (scope: StorageScope): Storage['Type']['compareAndSet'] => 
     const compareAndSet: Storage['Type']['compareAndSet'] = (input, transition) =>
         transactional(sql)(
             Effect.gen(
-                /** Serialize the current record, validate its transition and return the decoded updated version. */ function* () {
+                /**
+                 * Serialize the current record, validate its transition and return the decoded updated version.
+                 *
+                 * Take the record lock before reading the clock: expiry is decided after a lock wait.
+                 * Validate the retained bytes before UPDATE can erase corruption; preserve expired/stale precedence.
+                 */ function* () {
                     const { next, payload, machine, leaseUntil } = transition;
                     const command = yield* decode(GuardedCommand, input);
-                    // Take the record lock before reading the clock: expiry is decided after a lock wait.
                     const [current] =
                         yield* sql<Row>`SELECT * FROM operational_record WHERE id = ${command.id} ${lockClause(scope)}`;
                     const now = yield* Clock.currentTimeMillis;
@@ -673,7 +709,6 @@ const transitioner = (scope: StorageScope): Storage['Type']['compareAndSet'] => 
                         return yield* new Conflict({ id: command.id, reason: 'expired' });
                     if (!isExpectedRecord(current, command))
                         return yield* new Conflict({ id: command.id, reason: 'stale' });
-                    // Validate the retained bytes before UPDATE can erase corruption; preserve expired/stale precedence.
                     yield* decodeRow(current);
                     if (!machine[current.state]?.includes(next))
                         return yield* new Conflict({ id: command.id, reason: 'illegal-transition' });
@@ -716,8 +751,11 @@ const stocker = (scope: StorageScope): Storage['Type']['stock'] => {
     const stock: Storage['Type']['stock'] = (id, capacity) =>
         transactional(sql)(
             Effect.gen(
-                /** Validate stock identity/quantity before atomically establishing balance and opening evidence. */ function* () {
-                    // The opening balance and its ledger entry must roll back together on either insert failure.
+                /**
+                 * Validate stock identity/quantity before atomically establishing balance and opening evidence.
+                 *
+                 * The opening balance and its ledger entry must roll back together on either insert failure.
+                 */ function* () {
                     yield* decode(UuidV7, id);
                     yield* decode(Quantity, capacity);
                     const now = yield* Clock.currentTimeMillis;
@@ -745,8 +783,11 @@ const availability = (scope: StorageScope): Storage['Type']['available'] => {
      */
     const available: Storage['Type']['available'] = (id) =>
         Effect.gen(
-            /** Normalize the driver's stock integer or report that no stock row exists. */ function* () {
-                // Expiry is explicit: observing a balance must not release holds or append ledger entries.
+            /**
+             * Normalize the driver's stock integer or report that no stock row exists.
+             *
+             * Expiry is explicit: observing a balance must not release holds or append ledger entries.
+             */ function* () {
                 const [entry] = yield* scope.sql<{
                     available: string | number;
                 }>`SELECT available FROM stock WHERE id = ${id}`;
@@ -790,13 +831,17 @@ const reserver = (scope: StorageScope): Storage['Type']['reserve'] => {
     const reserve: Storage['Type']['reserve'] = (id, resource, quantity, expiresAt) =>
         transactional(sql)(
             Effect.gen(
-                /** Validate reservation fields and reject unavailable, duplicate or already-expired holds without partial debit. */ function* () {
+                /**
+                 * Validate reservation fields and reject unavailable, duplicate or already-expired holds without
+                 * partial debit.
+                 *
+                 * Serialize stock decisions first, then validate deadline after lock acquisition.
+                 */ function* () {
                     yield* decode(UuidV7, id);
                     yield* decode(UuidV7, resource);
                     yield* decode(Quantity, quantity);
                     yield* decode(EpochMillis, expiresAt);
                     yield* expire;
-                    // Serialize stock decisions first, then validate deadline after lock acquisition.
                     yield* sql`UPDATE stock SET available = available WHERE id = ${resource}`;
                     const now = yield* Clock.currentTimeMillis;
                     if (expiresAt <= now) return yield* new Conflict({ id, reason: 'expired' });
@@ -833,8 +878,11 @@ const settler = (scope: StorageScope): Storage['Type']['settle'] => {
     const settle: Storage['Type']['settle'] = (id, outcome) =>
         transactional(sql)(
             Effect.gen(
-                /** Serialize reservation settlement and reject stale or expired entries before updating its outcome. */ function* () {
-                    // Decide expiry after acquiring the reservation lock; a lock wait cannot extend the hold.
+                /**
+                 * Serialize reservation settlement and reject stale or expired entries before updating its outcome.
+                 *
+                 * Decide expiry after acquiring the reservation lock; a lock wait cannot extend the hold.
+                 */ function* () {
                     const [entry] = yield* sql<{
                         resource: string;
                         quantity: number | string;
@@ -877,8 +925,11 @@ const reconciler = (scope: StorageScope): Storage['Type']['reconcile'] => {
     const reconcile: Storage['Type']['reconcile'] = (event, payment, currency, minorUnits) =>
         transactional(sql)(
             Effect.gen(
-                /** Validate amount spelling and currency before comparing insert-or-ignore data with the retained event. */ function* () {
-                    // Amounts remain strings so deduplication never rounds integer payment units through Number.
+                /**
+                 * Validate amount spelling and currency before comparing insert-or-ignore data with the retained event.
+                 *
+                 * Amounts remain strings so deduplication never rounds integer payment units through Number.
+                 */ function* () {
                     yield* decode(MinorUnits, minorUnits);
                     yield* decode(Schema.String.pipe(Schema.pattern(/^[A-Z]{3}$/)), currency);
                     const inserted =
@@ -978,8 +1029,12 @@ export const storage = (dialect: Dialect) =>
     Layer.effect(
         Storage,
         Effect.gen(
-            /** Bind operational storage to the supplied client and dialect; tenant admission belongs to composition/router. */ function* () {
-                // These tables have no tenant predicate: the injected client must already select the tenant database.
+            /**
+             * Bind operational storage to the supplied client and dialect; tenant admission belongs to
+             * composition/router.
+             *
+             * These tables have no tenant predicate: the injected client must already select the tenant database.
+             */ function* () {
                 const sql = yield* SqlClient.SqlClient;
                 return storageService({ sql, dialect });
             }

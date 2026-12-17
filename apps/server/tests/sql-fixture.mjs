@@ -81,7 +81,9 @@ const waitOpen = (sql, key) =>
         Effect.asVoid
     );
 
-// Disposable loopback only, independently checked in both parent and child.
+/**
+ * Disposable loopback only, independently checked in both parent and child.
+ */
 const checked = (value, admin = false) => {
     const url = new URL(value);
     if (
@@ -92,6 +94,11 @@ const checked = (value, admin = false) => {
     return url;
 };
 
+/**
+ * FORCE also checks roleless autovacuum workers; signal only sessions owned by this fixture role.
+ * Append every executor entry independently of the tenant business transaction. No unique business key or ON CONFLICT
+ * can conceal repeated Activity execution.
+ */
 export const prepare = Effect.gen(function* () {
     const url = checked(
         process.env.STORAGE_TEST_POSTGRES_URL ?? 'postgres://postgres@127.0.0.1:5432/eventiva_test',
@@ -104,7 +111,6 @@ export const prepare = Effect.gen(function* () {
     for (const cell of ['c', 'a', 'b']) {
         const database = `cluster_test_${suffix}_${cell}`;
         yield* admin`CREATE DATABASE ${admin(database)} TEMPLATE template0`;
-        // FORCE also checks roleless autovacuum workers; signal only sessions owned by this fixture role.
         yield* Effect.addFinalizer(() =>
             admin`SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = ${database} AND usename = current_user AND pid <> pg_backend_pid()`.pipe(
                 Effect.zipRight(admin`DROP DATABASE ${admin(database)}`),
@@ -122,8 +128,6 @@ export const prepare = Effect.gen(function* () {
     }
     const sql = connections.c;
     yield* sql`CREATE TABLE fixture_control (key text PRIMARY KEY, enabled boolean NOT NULL)`;
-    // Append every executor entry independently of the tenant business transaction.
-    // No unique business key or ON CONFLICT can conceal repeated Activity execution.
     yield* sql`CREATE TABLE fixture_agent_entry (sequence bigserial PRIMARY KEY, tenant text NOT NULL, run_id text NOT NULL, step integer NOT NULL, pid integer NOT NULL, business_key text NOT NULL)`;
     /** Every fixture.change handler entry, appended outside the business transaction so a rollback or kill keeps it. */
     yield* sql`CREATE TABLE fixture_action_entry (sequence bigserial PRIMARY KEY, record_id text NOT NULL, pid integer NOT NULL)`;
@@ -145,15 +149,19 @@ export const prepare = Effect.gen(function* () {
     };
 });
 
+/**
+ * Includes caller, input and intent. Never a bare business idempotency key.
+ */
 export const Recovery = Workflow.make({
     name: 'FixtureRecovery',
     payload: { request: ClusterInvocation },
-    // Includes caller, input and intent. Never a bare business idempotency key.
     idempotencyKey: ({ request }) => JSON.stringify(request),
     success: Schema.Unknown,
 }).annotate(ShardGroup, () => 'eventiva-actions');
 
-// Preserve only the typed failure category over fixture IPC, not inputs or cached output.
+/**
+ * Preserve only the typed failure category over fixture IPC, not inputs or cached output.
+ */
 const agentFailure = (error) =>
     new Error(error._tag === 'AgentRunDenied' ? `AgentRunDenied:${error.reason}` : error._tag);
 
@@ -192,8 +200,10 @@ const tenantClients = Effect.gen(function* () {
     return outputClients;
 });
 
-// Effect SQL shares a transaction context tag across clients. Control-plane
-// reads must not accidentally run on the current tenant transaction.
+/**
+ * Effect SQL shares a transaction context tag across clients. Control-plane reads must not accidentally run on the
+ * current tenant transaction.
+ */
 const controlFlag = (sql) => (key) =>
     sql`SELECT enabled FROM fixture_control WHERE key = ${key}`.pipe(
         Effect.mapInputContext(Context.omit(SqlClient.TransactionConnection)),
@@ -371,13 +381,16 @@ const agentEntry = (sql) => (tenant, runId, step, key) =>
         Effect.orDie
     );
 
-/** Scripted agent model: records each entry, emits two chunks, may park at the output gate, then answers by step. */
+/**
+ * Scripted agent model: records each entry, emits two chunks, may park at the output gate, then answers by step.
+ *
+ * Emit has committed, but this model Activity has not returned or journaled its reply.
+ */
 const scriptedModel = (sql, entered) => ({
     call: ({ caller: runCaller, runId, stepIndex, idempotencyKey, input, emit }) =>
         Effect.gen(function* () {
             yield* entered(runCaller.tenant, runId, stepIndex, idempotencyKey);
             for (const index of [0, 1]) yield* emit(index, `scripted:${stepIndex}:${index}`);
-            // Emit has committed, but this model Activity has not returned or journaled its reply.
             const [gate] = yield* sql`SELECT enabled FROM fixture_output_gate WHERE run_id = ${runId}`;
             if (stepIndex === 1 && gate?.enabled) {
                 process.send?.({ barrier: 'agent-output-persisted', pid: process.pid, runId });
