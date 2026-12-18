@@ -8,6 +8,10 @@ pointer at the bottom naming the cutoff version when you trim.
 One terse line per change. If an entry wants a second sentence, that sentence
 belongs in a reference file and the line points at it.
 
+## 2026-12-14
+
+- RES-89: publishing opens PRs as the repository's machine user or an app, never a human's account; platforms without a bot identity add the AI-03 callout.
+
 ## 2026-11-28
 
 - HOUSERULES-1: publishing points PR bodies at the one-second-review template shape in `creating-pull-requests`.

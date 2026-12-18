@@ -91,6 +91,15 @@ AI tools: every tool and model, e.g. Claude Code (claude-opus-5-5), or none.
 Accountable human: the GitHub handle accountable for this PR.
 Human review: what that person read, ran and checked; required for outside contributions.
 Certification and commit trailers: AI_POLICY.md AI-02 and AI-03.
+
+Platform identity callout (AI-03): only when your platform cannot commit or sign as the
+repository's agent identity, so the commits carry a human's name; otherwise delete this.
+Put it directly above "AI level:", filled in, with all three statements.
+> [!IMPORTANT]
+> **Platform:** the agent platform and model that made this change.
+> **Identity:** committed as <human handle> only because this platform cannot use the agent identity.
+> **Authorship:** the work is agent-written, not authored by <human handle>.
+> **Limitation:** GitHub treats this PR as <human handle>'s own, so they cannot formally approve it. This callout makes the authorship clear but does not fix that.
 -->
 
 AI level:
