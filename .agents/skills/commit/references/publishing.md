@@ -5,6 +5,8 @@
 A change is finished when it is reviewable. The reviewer does not run git
 commands or finish an agent's commit for it.
 
+Open the PR as the repository's agent machine user (`AGENT_IDENTITY`, AI-03) or an app such as the Linear app, never from a human's account, and request the human as reviewer: GitHub does not let a person approve a PR they opened. A platform that cannot use the machine user adds the AI-03 callout to the AI disclosure.
+
 Use ordinary Git in the task worktree: push the task branch, then create the PR with an explicit head and base. For dependent work, use the parent branch as the base: `gh pr create --draft --head <task-branch> --base <parent-branch> --body-file <description-file>`. Follow the repository template, in the shape the `creating-pull-requests` skill describes, and the house batch policy.
 
 Use `--draft` when the work is real but not ready for review, rather than

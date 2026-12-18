@@ -38,6 +38,7 @@ LICENSE
 .graphifyignore
 .agents/skills/
 tools/graphify/
+tools/skills-audit/
 tools/dev/surfaces.mjs
 tools/dev/open.mjs
 tools/dev/commit-check.mjs

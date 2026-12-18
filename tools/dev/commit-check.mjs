@@ -159,6 +159,17 @@ export const checkMessage = (message, author, linearPrefix = 'none') => {
       )
     }
   }
+  // Assisted-by declares AI help, so the AI-02 credit has to sit beside it. The
+  // pull request check fails the same commit, and by then the only fix is to
+  // rewrite pushed history, so say it here while the message is still a draft.
+  const credited = trailer('Co-authored-by')
+    .map(parseIdentity)
+    .some((coAuthor) => coAuthor !== undefined && isAi(coAuthor))
+  if (trailer('Assisted-by').length > 0 && !credited) {
+    problems.push(
+      `Assisted-by is present but no Co-authored-by credits the AI tool. Add, above the sign-off, Co-authored-by: <tool and model> <the tool's attribution address>, for example "Claude Opus 5.5 <noreply@anthropic.com>" (AI-02). See ${POLICY}/AI_POLICY.md#ai-02`,
+    )
+  }
   for (const line of trailers.concat(lines.filter((line) => HOST_LINE.test(line)))) {
     if (HOST_LINE.test(line))
       problems.push(`Remove the host attribution line "${line.trim()}"; the Co-authored-by trailer and the sign-off are the only attribution (AI-02). See ${POLICY}/AI_POLICY.md#ai-02`)

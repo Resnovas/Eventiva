@@ -1,6 +1,6 @@
 // Synced from Resnovas/.github templates/tools/dev/pre-commit.mjs. Edit it there.
 import { execFileSync, spawnSync } from 'node:child_process'
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 
@@ -60,6 +60,13 @@ export function runPreCommit(root) {
     if (result.status !== 0) throw new Error(`${name} failed. Fix the reported path; do not skip checks or weaken coverage.`)
     assertSnapshot()
     if (git('write-tree').trim() !== index) throw new Error('The staged tree changed during verification. Review it and rerun the commit.')
+  }
+  // No skill lands until its description passes the lint and Drex agrees it is in the right place (RES-95).
+  const skills = resolve(root, 'tools/skills-audit/skills-audit.mjs')
+  if (existsSync(skills) && git('diff', '--cached', '--name-only', '--diff-filter=ACMR').split('\n').some((path) => /(?:^|\/)(?:\.agents\/skills|skills)\/[^/]+\//.test(path))) {
+    const result = spawnSync(process.execPath, [skills, 'check', '--staged'], { cwd: root, stdio: 'inherit' })
+    if (result.error) throw result.error
+    if (result.status !== 0) throw new Error('The skills check failed. Fix the reported skills, or settle a placement Drex was unsure of with `node tools/skills-audit/skills-audit.mjs decide`; do not skip it.')
   }
 }
 
