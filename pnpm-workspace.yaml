@@ -13,11 +13,6 @@ packages:
 # Supply chain: a version is installable only once it is seven days old, the
 # same cooldown as Dependabot, and only the build scripts listed here run.
 minimumReleaseAge: 10080
-# Owner override (Jonathan, 2026-12-10): one-time exclusion for this exact version,
-# independently reviewed; it reaches the seven-day age on 2026-12-16 22:02 UTC, after
-# which this entry must be removed.
-minimumReleaseAgeExclude:
-    - '@tanstack/oracles@0.0.5'
 
 allowBuilds:
     nx: true
