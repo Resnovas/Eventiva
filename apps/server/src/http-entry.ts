@@ -17,6 +17,7 @@
 import { createServer } from 'node:http';
 import * as NodeHttpServer from '@effect/platform-node/NodeHttpServer';
 import type { TokenPolicy } from '@eventiva/runtime/identity';
+import { currentRateLimiter, RateLimiter } from '@eventiva/runtime/rate-limit';
 import { Config, Effect } from 'effect';
 import { httpActions } from './http-actions.ts';
 
@@ -42,7 +43,9 @@ export const serveLocalHttp = (policy: TokenPolicy) =>
                 })
             );
             const server = yield* NodeHttpServer.make(createServer, { host: '127.0.0.1', port });
-            yield* server.serve(httpActions(policy));
+            /** One limiter for the listener's lifetime, so every request counts against the same windows. */
+            const limiter = yield* currentRateLimiter;
+            yield* server.serve(httpActions(policy).pipe(Effect.provideService(RateLimiter, limiter)));
             return server.address;
         }
     );

@@ -548,8 +548,9 @@ export default escalateWarnings([
                 callee: 'define',
                 source: '(?:^|/)action(?:\\.ts)?$',
                 argument: 1,
-                properties: ['permission'],
-                message: 'Every action declares the permission the server Authorizer checks on every invocation.',
+                properties: ['permission', 'rateLimit'],
+                message:
+                    'Every action declares the permission the server Authorizer checks and the rate limit the runtime enforces on every invocation.',
             },
         ]),
         files: ['**/*.{ts,tsx,mts}'],

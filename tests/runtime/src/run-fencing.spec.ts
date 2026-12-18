@@ -20,7 +20,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { SqlClient } from '@effect/sql';
 import { describe, expect, it } from '@effect/vitest';
-import { define } from '@eventiva/contracts/action';
+import { define, RateLimits } from '@eventiva/contracts/action';
 import { AgentOutputLog } from '@eventiva/contracts/agent-output';
 import { Authorizer, Caller, CallerIdentity } from '@eventiva/contracts/caller';
 import { FlagsSafeDefaults } from '@eventiva/contracts/flags';
@@ -84,6 +84,7 @@ const action = define('fixture.fenced', {
     description: 'Synthetic fenced transaction.',
     permission: 'fixture.fenced',
     sideEffect: 'write',
+    rateLimit: RateLimits.write,
     offline: 'online-only',
     input: Schema.Struct({ id: Schema.String, value: Schema.Number }),
     output: Schema.Number,

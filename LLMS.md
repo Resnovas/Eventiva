@@ -251,7 +251,7 @@ The original 2026-11-19 planning checkpoint is retained in `docs/core-qualificat
 
 Portable API:
 
-- `@eventiva/contracts/action`: `ApprovalPolicy`, `Risk`, and specification fields `approval` (default `none`), `risk` (default `routine`), `sensitive` (default `false`). Existing required version, schemas, description, permission, sideEffect and offline fields remain.
+- `@eventiva/contracts/action`: `ApprovalPolicy`, `Risk`, and specification fields `approval` (default `none`), `risk` (default `routine`), `sensitive` (default `false`). Existing required version, schemas, description, permission, sideEffect and offline fields remain. `rateLimit` is required: per-caller and per-tenant `{ requests, windowMillis }` quotas, usually a `RateLimits` tier. The host charges it after `canInvoke` and before decoding, failing with platform error `RateLimited { action, retryAfterMillis }`; registration rejects non-positive or fractional quotas. Model calls reserve through `ModelBudget` (`@eventiva/runtime/rate-limit`), which never switches payer (AI-PAY-1).
 - `@eventiva/contracts/inventory`: `ActionInventory`, `ActionMetadata`, `SurfaceAction`, `validateDefinitions`, `validateInventory`, `validateParity`; typed `InvalidActionDefinition`, `DuplicateAction`, `InventoryParityError`. Discovery also fails with portable `Forbidden` for invalid identity.
 - `@eventiva/contracts/receipt`: portable `Receipt` schema/type for callers and audit consumers without importing the backend runtime.
 - `@eventiva/contracts/json-schema`: `Provider` (`anthropic`, `openai`, `google`), `ProviderSchema`, `make`, `UnsupportedSchema`. Structural Effect AST compilation only. Flattened object composition, homogeneous arrays, nested homogeneous literal enums and accepted refinement annotations are supported. Root tool inputs must be objects. Root unions, arbitrary nested unions, transformations (including NumberFromString), recursive schemas, records, tuples, unannotated filters and unsafe annotation keywords fail explicitly. Do not use encodedSchema to silently erase post-transform validation. Runtime invocation retains EVE-23 transforming-schema support, but such schemas cannot be advertised in provider profiles. Keep provider-facing DTOs within the structural subset. Optional properties remain optional; OpenAI strict mode is not implied. Snapshot tests do not claim live provider certification.
@@ -3009,7 +3009,7 @@ export const inspectAfterProof = (proof: Redacted.Redacted<string>, policy: Toke
 Bind credentials independently of action input and evaluate them when the Effect runs.
 
 ```ts
-import { define, type ActionSpec, type Input } from '@eventiva/contracts/action';
+import { define, type ActionSpec, type Input, RateLimits } from '@eventiva/contracts/action';
 import {
     discoverHttpActions,
     HttpActionCredentials,
@@ -3068,9 +3068,7 @@ export const discoverWithCurrentProof = (
              *
              * @param document - Validated private snapshot from this GET.
              * @returns Its discovery fields alongside the complete inert document.
-             */ (
-                document
-            ) => ({
+             */ (document) => ({
                 version: document.openapi,
                 title: document.info.title,
                 paths: document.paths,
@@ -3088,6 +3086,7 @@ const reserve = define('example.reserve', {
     output: Schema.Struct({ reserved: Schema.Int }),
     permission: 'example.write',
     sideEffect: 'write',
+    rateLimit: RateLimits.write,
     offline: 'online-only',
 });
 const annotate = define('example.annotate', {
@@ -3097,6 +3096,7 @@ const annotate = define('example.annotate', {
     output: Schema.Struct({ accepted: Schema.Boolean }),
     permission: 'example.write',
     sideEffect: 'write',
+    rateLimit: RateLimits.write,
     offline: 'online-only',
 });
 

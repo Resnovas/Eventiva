@@ -16,7 +16,7 @@
 
 import { expect, it } from '@effect/vitest';
 import { Caller } from '@eventiva/contracts/caller';
-import { define } from '@eventiva/contracts/action';
+import { define, RateLimits } from '@eventiva/contracts/action';
 import { Flags, FlagsSafeDefaults } from '@eventiva/contracts/flags';
 import { TenantId, SubjectId, SessionId } from '@eventiva/contracts/ids';
 import {
@@ -843,6 +843,7 @@ it.scoped(
                         output: Schema.Null,
                         permission: name,
                         sideEffect: 'write',
+                        rateLimit: RateLimits.write,
                         offline: 'online-only',
                         approval: emergency ? 'always' : 'none',
                         risk: emergency ? 'live-production' : 'routine',

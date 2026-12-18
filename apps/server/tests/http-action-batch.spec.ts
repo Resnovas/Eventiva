@@ -24,7 +24,7 @@ import type * as HttpClientResponse from '@effect/platform/HttpClientResponse';
 import * as NodeSocketServer from '@effect/platform-node/NodeSocketServer';
 import { SqlClient } from '@effect/sql';
 import { describe, expect, it } from '@effect/vitest';
-import { define } from '@eventiva/contracts/action';
+import { define, RateLimits } from '@eventiva/contracts/action';
 import { Authorizer } from '@eventiva/contracts/caller';
 import { Forbidden } from '@eventiva/contracts/errors';
 import { Flags } from '@eventiva/contracts/flags';
@@ -70,6 +70,7 @@ const common = {
     error: Schema.Literal('fixture-denied'),
     permission: 'fixture.invoke',
     sideEffect: 'write',
+    rateLimit: RateLimits.write,
     offline: 'online-only',
 } as const;
 const write = define('batch.write', common);

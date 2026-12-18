@@ -22,7 +22,7 @@ import * as NodeSocketServer from '@effect/platform-node/NodeSocketServer';
 import * as Rpc from '@effect/rpc/Rpc';
 import { SqlClient } from '@effect/sql';
 import { describe, expect, it } from '@effect/vitest';
-import { define } from '@eventiva/contracts/action';
+import { define, RateLimits } from '@eventiva/contracts/action';
 import { Caller, CallerIdentity } from '@eventiva/contracts/caller';
 import { FlagsSafeDefaults } from '@eventiva/contracts/flags';
 import { TenantId } from '@eventiva/contracts/ids';
@@ -147,6 +147,7 @@ const pinnedSpec = () =>
         description: 'Retained SQL action.',
         permission: 'fixture.pinned',
         sideEffect: 'write',
+        rateLimit: RateLimits.write,
         offline: 'online-only',
         input: Schema.Number,
         output: Schema.Number,
@@ -573,6 +574,7 @@ describe(
                             description: 'Observe registered retained code.',
                             permission: 'fixture.version',
                             sideEffect: 'read',
+                            rateLimit: RateLimits.read,
                             offline: 'local',
                             input: Schema.Number,
                             output: Schema.Number,

@@ -23,12 +23,14 @@ import * as HttpServerResponse from '@effect/platform/HttpServerResponse';
 import * as OpenApi from '@effect/platform/OpenApi';
 import type { CallerIdentity } from '@eventiva/contracts/caller';
 import { Flags, type Flag } from '@eventiva/contracts/flags';
+import type { RateLimit } from '@eventiva/contracts/action';
 import { ActionInventory, type ActionMetadata } from '@eventiva/contracts/inventory';
 import { CurrentTenant, JsonDocument, type JsonValue } from '@eventiva/contracts/storage';
 import { authenticateTokenSession, type TokenPolicy } from '@eventiva/runtime/identity';
+import { callerQuotas, RateLimiter } from '@eventiva/runtime/rate-limit';
 import { Effect, Option, Redacted, Schema } from 'effect';
 import { ClusterActions } from './cluster-actions.ts';
-import { HttpActionFailure, literalBatchPath, projectBatch } from './http-action-batch.ts';
+import { dispatchFailure, HttpActionFailure, literalBatchPath, projectBatch } from './http-action-batch.ts';
 
 /** Default-off transport capability, independently rechecked from each action's own live flags. */
 export const httpActionsFlag: Flag = {
@@ -38,16 +40,29 @@ export const httpActionsFlag: Flag = {
     safeDefault: false,
 };
 
+/**
+ * Every request to the action routes, including OpenAPI and batch, counts against this limit per authenticated caller
+ * and per tenant, before discovery or decoding. Each dispatched action is then also charged its own declared limit.
+ */
+export const httpActionsRateLimit: RateLimit = {
+    caller: { requests: 300, windowMillis: 60_000 },
+    tenant: { requests: 3_000, windowMillis: 60_000 },
+};
+
 const Envelope = Schema.Struct({
     input: JsonDocument,
     idempotencyKey: Schema.String.pipe(Schema.pattern(/^[A-Za-z0-9._:-]{1,128}$/)),
 });
 
 /** Serialize public wire JSON and prevent authenticated metadata/results being cached across callers. */
-const response = (value: JsonValue, status = 200) =>
+const response = (value: JsonValue, status = 200, retryAfterSeconds?: number) =>
     HttpServerResponse.json(value, {
         status,
-        headers: { 'cache-control': 'no-store', 'x-content-type-options': 'nosniff' },
+        headers: {
+            'cache-control': 'no-store',
+            'x-content-type-options': 'nosniff',
+            ...(retryAfterSeconds === undefined ? {} : { 'retry-after': String(retryAfterSeconds) }),
+        },
     }).pipe(Effect.orDie);
 
 /** Produce an HttpApi endpoint using the host's portable schemas, not a second action schema registry. */
@@ -122,22 +137,37 @@ const invoke = (action: ActionMetadata, caller: CallerIdentity, cluster: Cluster
                         new HttpActionFailure({ status: 400, code: 'invalid-request' })
                 )
             );
-            const result = yield* cluster
-                .execute({
-                    caller,
-                    entityKey: caller.subject,
-                    action: action.id,
-                    input: body.input,
-                    intent: { idempotencyKey: body.idempotencyKey },
-                })
-                .pipe(
-                    Effect.mapError(
-                        /** Never disclose action errors, stored input, audit records or backend routing diagnostics. */ () =>
-                            new HttpActionFailure({ status: 503, code: 'unavailable' })
-                    )
-                );
+            const result = yield* (
+                cluster
+                    .execute({
+                        caller,
+                        entityKey: caller.subject,
+                        action: action.id,
+                        input: body.input,
+                        intent: { idempotencyKey: body.idempotencyKey },
+                    })
+                    /** Never disclose action errors, stored input, audit records or backend routing diagnostics. */
+                    .pipe(Effect.mapError(dispatchFailure))
+            );
             return yield* response({ output: result.output, receiptId: result.receipt.id });
         }
+    );
+
+/** Charge the transport's own limit for an authenticated caller; refuse before discovery so a flood never reaches inventory or the backend. */
+const admitTransport = (caller: CallerIdentity) =>
+    Effect.flatMap(
+        RateLimiter,
+        /** Charge this request against the caller's and tenant's transport windows. */ (limiter) =>
+            limiter.consume(callerQuotas('http.actions', caller, httpActionsRateLimit))
+    ).pipe(
+        Effect.mapError(
+            /** Expose only when to retry, in whole seconds. */ ({ retryAfterMillis }) =>
+                new HttpActionFailure({
+                    status: 429,
+                    code: 'rate-limited',
+                    retryAfterSeconds: Math.ceil(retryAfterMillis / 1000),
+                })
+        )
     );
 
 /** Authenticate the bearer credential against live identity; every refusal reason is deliberately indistinguishable. */
@@ -210,7 +240,7 @@ export const httpActions = (policy: TokenPolicy) =>
          * The document is private and refreshed like invocation, not a startup snapshot that survives revocation.
          */ function* () {
             const request = yield* HttpServerRequest.HttpServerRequest;
-            const caller = yield* authenticate(request, policy);
+            const caller = yield* authenticate(request, policy).pipe(Effect.tap(admitTransport));
             const flags = yield* Flags;
             if (!(yield* flags.evaluate(httpActionsFlag)).value)
                 return yield* new HttpActionFailure({ status: 404, code: 'unavailable' });
@@ -259,7 +289,7 @@ export const httpActions = (policy: TokenPolicy) =>
         Effect.catchTag(
             'HttpActionFailure',
             /** Public status and code are closed server-owned values, never error messages. */ (error) =>
-                response({ error: error.code }, error.status)
+                response({ error: error.code }, error.status, error.retryAfterSeconds)
         ),
         Effect.catchAllCause(
             /** Conceal defects, encoding failures and timeouts without logging credentials or submitted input. */ () =>

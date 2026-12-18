@@ -15,7 +15,7 @@
  */
 
 import { Effect, Schema } from 'effect';
-import { define } from './action.ts';
+import { define, RateLimits } from './action.ts';
 import { declareResource, resourceFieldSchema } from './resource.ts';
 import type { JsonValue } from './storage.ts';
 
@@ -262,6 +262,7 @@ export const settingsRead = define('settings.read', {
     error: SettingsFailure,
     permission: 'settings.read',
     sideEffect: 'read',
+    rateLimit: RateLimits.read,
     offline: 'online-only',
     flag: 'settings.enabled',
 });
@@ -287,6 +288,7 @@ export const settingsWrite = define('settings.write', {
     error: SettingsFailure,
     permission: 'settings.write',
     sideEffect: 'write',
+    rateLimit: RateLimits.write,
     offline: 'online-only',
     flag: 'settings.enabled',
 });

@@ -20,7 +20,7 @@ import * as FetchHttpClient from '@effect/platform/FetchHttpClient';
 import * as NodeSocketServer from '@effect/platform-node/NodeSocketServer';
 import { SqlClient } from '@effect/sql';
 import { describe, expect, it } from '@effect/vitest';
-import { define, type ActionSpec, type Input } from '@eventiva/contracts/action';
+import { define, type ActionSpec, type Input, RateLimits } from '@eventiva/contracts/action';
 import { Authorizer } from '@eventiva/contracts/caller';
 import { Forbidden } from '@eventiva/contracts/errors';
 import { Flags } from '@eventiva/contracts/flags';
@@ -74,6 +74,7 @@ const common = {
     output: Schema.Struct({ total: Schema.Int }),
     permission: 'fixture.invoke',
     sideEffect: 'write',
+    rateLimit: RateLimits.write,
     offline: 'online-only',
 } as const;
 const writeFlag = {

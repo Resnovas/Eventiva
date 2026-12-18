@@ -14,7 +14,7 @@
  * DELETING THIS NOTICE AUTOMATICALLY VOIDS YOUR LICENSE.
  */
 
-import { define } from '@eventiva/contracts/action';
+import { define, RateLimits } from '@eventiva/contracts/action';
 import { implement } from '@eventiva/runtime/action';
 import type { ServerModule } from '@eventiva/runtime/host';
 import { Effect, Schema } from 'effect';
@@ -31,6 +31,7 @@ export const Status = define('platform.status', {
     output: Schema.Struct({ runtime: Schema.Literal('eventiva'), actions: Schema.Array(Schema.String) }),
     permission: 'platform.status',
     sideEffect: 'read',
+    rateLimit: RateLimits.read,
     offline: 'local',
 });
 
@@ -52,7 +53,7 @@ export const platformModule = (actions: Effect.Effect<ReadonlyArray<string>>): S
                     actions,
                     /** Preserve registry ordering in the status response. */ (names) => ({
                         runtime: 'eventiva' as const,
-                        actions: names
+                        actions: names,
                     })
                 )
         ),

@@ -75,6 +75,20 @@ export class Forbidden extends Schema.TaggedError<Forbidden>()('Forbidden', {
 }) {}
 
 /**
+ * The caller or its tenant has used up the action's declared rate limit for the current window. Raised after the
+ * permission check and before decoding, so the refused input is never inspected. `retryAfterMillis` is when the
+ * window that refused the call resets.
+ *
+ * @since 0.0.1
+ * @example
+ * const error = new RateLimited({ action: 'events.create', retryAfterMillis: 12_000 });
+ */
+export class RateLimited extends Schema.TaggedError<RateLimited>()('RateLimited', {
+    action: Schema.String,
+    retryAfterMillis: Schema.NonNegativeInt,
+}) {}
+
+/**
  * The handler failed with one of the action's declared errors, carried encoded. `error` is that error encoded by the
  * action's error schema, so it is plain JSON; undeclared failures stay defects and never become this error.
  *
@@ -95,7 +109,14 @@ export class ActionFailed extends Schema.TaggedError<ActionFailed>()('ActionFail
  * @example
  * const wire = Schema.encodeSync(PlatformError)(new UnknownAction({ action: 'events.create' }));
  */
-export const PlatformError = Schema.Union(UnknownAction, InvalidInput, Unavailable, Forbidden, ActionFailed);
+export const PlatformError = Schema.Union(
+    UnknownAction,
+    InvalidInput,
+    Unavailable,
+    Forbidden,
+    RateLimited,
+    ActionFailed
+);
 /**
  * Any one decoded platform error, told apart by its `_tag`.
  *

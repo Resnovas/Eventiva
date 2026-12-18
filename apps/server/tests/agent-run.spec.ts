@@ -22,7 +22,7 @@ import * as RunnerStorage from '@effect/cluster/RunnerStorage';
 import * as Sharding from '@effect/cluster/Sharding';
 import * as ShardingConfig from '@effect/cluster/ShardingConfig';
 import { describe, expect, it } from '@effect/vitest';
-import { define } from '@eventiva/contracts/action';
+import { define, RateLimits } from '@eventiva/contracts/action';
 import { AgentOutputLog, AgentOutputFailure, type OutputEvent } from '@eventiva/contracts/agent-output';
 import { CallerIdentity } from '@eventiva/contracts/caller';
 import { FlagsSafeDefaults } from '@eventiva/contracts/flags';
@@ -397,6 +397,7 @@ const registeredAction = Effect.gen(
             output: Schema.Number,
             permission: 'fixture.run',
             sideEffect: 'write',
+            rateLimit: RateLimits.write,
             offline: 'queued',
         });
         yield* host.register({
@@ -862,6 +863,7 @@ const echoAction = Effect.gen(
             output: Schema.String,
             permission: 'fixture.echo',
             sideEffect: 'read',
+            rateLimit: RateLimits.read,
             offline: 'online-only',
         });
         yield* host.register({

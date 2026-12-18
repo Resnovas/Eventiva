@@ -34,7 +34,7 @@ import * as MessageStorage from '@effect/cluster/MessageStorage';
 import * as Runners from '@effect/cluster/Runners';
 import { FlagsSafeDefaults } from '@eventiva/contracts/flags';
 import { SessionId, SubjectId, TenantId } from '@eventiva/contracts/ids';
-import { define } from '@eventiva/contracts/action';
+import { define, RateLimits } from '@eventiva/contracts/action';
 import { ActionHost, ActionHostLive } from '@eventiva/runtime/host';
 import { IdentityResolver } from '@eventiva/runtime/invocation';
 import { makeTestOnlyHarness } from '@eventiva/runtime/testing';
@@ -264,6 +264,7 @@ const fixture = Effect.gen(
             output: Schema.Number,
             permission: 'fixture.change',
             sideEffect: 'write',
+            rateLimit: RateLimits.write,
             offline: 'queued',
         });
         yield* host.register({

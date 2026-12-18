@@ -15,7 +15,7 @@
  */
 
 import { Effect, Schema } from 'effect';
-import { define } from './action.ts';
+import { define, RateLimits } from './action.ts';
 import { inventoryFlag } from './inventory-product.ts';
 import { declareResource } from './resource.ts';
 import { UuidV7 } from './storage.ts';
@@ -69,8 +69,18 @@ const common = {
     flag: inventoryFlag.key,
     error: LocationFailure,
 } as const;
-const write = { ...common, permission: 'inventory.location.write', sideEffect: 'write' } as const;
-const read = { ...common, permission: 'inventory.location.read', sideEffect: 'read' } as const;
+const write = {
+    ...common,
+    permission: 'inventory.location.write',
+    sideEffect: 'write',
+    rateLimit: RateLimits.write,
+} as const;
+const read = {
+    ...common,
+    permission: 'inventory.location.read',
+    sideEffect: 'read',
+    rateLimit: RateLimits.read,
+} as const;
 
 /**
  * Create a distinct client UUIDv7 identity; omitted or null parent means root, with no kind hierarchy inferred.

@@ -14,7 +14,7 @@
  * DELETING THIS NOTICE AUTOMATICALLY VOIDS YOUR LICENSE.
  */
 
-import { define } from '@eventiva/contracts/action';
+import { define, RateLimits } from '@eventiva/contracts/action';
 import { Authorizer, Caller, CallerIdentity } from '@eventiva/contracts/caller';
 import { FlagsSafeDefaults } from '@eventiva/contracts/flags';
 import { SessionId, SubjectId, TenantId } from '@eventiva/contracts/ids';
@@ -84,6 +84,7 @@ const fixture = (
                 }),
                 permission: 'qualification.caller',
                 sideEffect,
+                rateLimit: RateLimits.write,
                 offline: 'local',
             });
             /** Keep full identity values so a correct subject cannot conceal a wrong tenant, session or delegation. */

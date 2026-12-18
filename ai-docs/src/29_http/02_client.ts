@@ -19,7 +19,7 @@
  *
  * @title Invoke a canonical specification with portable domain types and separately protected current proof
  */
-import { define, type ActionSpec, type Input } from '@eventiva/contracts/action';
+import { define, type ActionSpec, type Input, RateLimits } from '@eventiva/contracts/action';
 import {
     discoverHttpActions,
     HttpActionCredentials,
@@ -78,9 +78,7 @@ export const discoverWithCurrentProof = (
              *
              * @param document - Validated private snapshot from this GET.
              * @returns Its discovery fields alongside the complete inert document.
-             */ (
-                document
-            ) => ({
+             */ (document) => ({
                 version: document.openapi,
                 title: document.info.title,
                 paths: document.paths,
@@ -98,6 +96,7 @@ const reserve = define('example.reserve', {
     output: Schema.Struct({ reserved: Schema.Int }),
     permission: 'example.write',
     sideEffect: 'write',
+    rateLimit: RateLimits.write,
     offline: 'online-only',
 });
 const annotate = define('example.annotate', {
@@ -107,6 +106,7 @@ const annotate = define('example.annotate', {
     output: Schema.Struct({ accepted: Schema.Boolean }),
     permission: 'example.write',
     sideEffect: 'write',
+    rateLimit: RateLimits.write,
     offline: 'online-only',
 });
 

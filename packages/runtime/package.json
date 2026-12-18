@@ -137,7 +137,12 @@
             "types": "./dist/testing.d.ts",
             "default": "./dist/testing.js"
         },
-        "./package.json": "./package.json"
+        "./package.json": "./package.json",
+        "./rate-limit": {
+            "@eventiva/source": "./src/rate-limit.ts",
+            "types": "./dist/rate-limit.d.ts",
+            "default": "./dist/rate-limit.js"
+        }
     },
     "dependencies": {
         "@eventiva/contracts": "workspace:*",

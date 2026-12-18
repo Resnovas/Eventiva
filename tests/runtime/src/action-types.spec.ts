@@ -20,7 +20,7 @@ import ts from 'typescript';
 
 /** Compile-checked positive contract examples; negative expressions are appended after its final line. */
 const positive = `
-import { define, type Input, type Output, type Failure } from '@eventiva/contracts/action';
+import { define, RateLimits, type Input, type Output, type Failure } from '@eventiva/contracts/action';
 import { Authorizer, Caller, type CallerIdentity } from '@eventiva/contracts/caller';
 import { implement } from '@eventiva/runtime/action';
 import { ActionHost, ActionHostLive, type RegistrationError, type InvocationError } from '@eventiva/runtime/host';
@@ -48,7 +48,7 @@ const spec = define('fixture.exact', {
     input: Schema.Struct({ value: Schema.NumberFromString }),
     output: Schema.Struct({ doubled: Schema.NumberFromString }),
     error: Schema.TaggedStruct('Rejected', { code: Schema.Number }),
-    permission: 'fixture.exact', sideEffect: 'read', offline: 'local',
+    permission: 'fixture.exact', sideEffect: 'read', offline: 'local', rateLimit: RateLimits.read,
 });
 const binding = implement(spec, ({ value }) => Effect.map(Store, (store) => ({ doubled: value * store.value })));
 const retainedSchema: typeof spec.input = binding.spec.input;
@@ -62,13 +62,13 @@ declare const contextualSchema: Schema.Schema<string, string, Store>;
 declare const astOnly: { readonly ast: typeof Schema.String.ast; readonly Context: never };
 const portableOptions = {
     version: 1, description: 'Service-free schemas.', input: Schema.String, output: Schema.String, error: Schema.String,
-    permission: spec.permission, sideEffect: spec.sideEffect, offline: spec.offline,
+    permission: spec.permission, sideEffect: spec.sideEffect, offline: spec.offline, rateLimit: spec.rateLimit,
 };
 const portableControl = define('fixture.portable', portableOptions);
 const identifier = Schema.String.pipe(Schema.brand('ActionIdentifier'));
 const branded = define('fixture.branded', {
     version: 1, description: 'Branded schema proof.', input: identifier, output: identifier,
-    permission: 'fixture.branded', sideEffect: 'read', offline: 'local',
+    permission: 'fixture.branded', sideEffect: 'read', offline: 'local', rateLimit: RateLimits.read,
 });
 const brandedBinding = implement(branded, (value) => Effect.succeed(value));
 const retainedBrand: Effect.Effect<typeof identifier.Type> = brandedBinding.handler(identifier.make('id'));
@@ -81,7 +81,7 @@ const output: Output<typeof spec> = { doubled: 4 };
 const failure: Failure<typeof spec> = { _tag: 'Rejected', code: 7 };
 const noError = define('fixture.pure', {
     version: 1, description: 'No failure schema.', input: Schema.String, output: Schema.Number,
-    permission: 'fixture.pure', sideEffect: 'read', offline: 'local',
+    permission: 'fixture.pure', sideEffect: 'read', offline: 'local', rateLimit: RateLimits.read,
 });
 declare const caller: CallerIdentity;
 declare const auth: typeof Authorizer.Service;

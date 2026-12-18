@@ -15,7 +15,7 @@
  */
 
 import { expect, it } from '@effect/vitest';
-import { define } from '@eventiva/contracts/action';
+import { define, RateLimits } from '@eventiva/contracts/action';
 import { validateInventory } from '@eventiva/contracts/inventory';
 import { make, Provider } from '@eventiva/contracts/json-schema';
 import { UuidV7 } from '@eventiva/contracts/storage';
@@ -96,6 +96,7 @@ it.effect(
                     description: 'Synthetic output shape.',
                     permission: 'fixture.read',
                     sideEffect: 'read',
+                    rateLimit: RateLimits.read,
                     offline: 'local',
                     input,
                     output: Schema.Array(Schema.Boolean),
@@ -132,6 +133,7 @@ it.effect(
                     description: 'Synthetic unsupported input.',
                     permission: 'fixture.read',
                     sideEffect: 'read',
+                    rateLimit: RateLimits.read,
                     offline: 'local',
                     input: Schema.Array(Schema.Boolean),
                     output: Schema.String,

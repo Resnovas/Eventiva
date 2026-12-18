@@ -138,6 +138,7 @@ Fixed errors contain only `{ "error": "<code>" }`:
 | 400    | `invalid-request` | Invalid transport envelope, content type, URL/query or body limit.                                                                                                          |
 | 401    | `unauthenticated` | Missing, malformed, expired, invalid or SQL-revoked credential/identity.                                                                                                    |
 | 404    | `unavailable`     | Unknown, foreign-tenant, unauthorized, disabled or sensitive action, or transport flag off.                                                                                 |
+| 429    | `rate-limited`    | The caller or tenant spent the transport limit (`httpActionsRateLimit`, sent with `Retry-After`) or the dispatched action's own declared limit.                             |
 | 503    | `unavailable`     | Discovery dependency loss, backend refusal (including domain input validation), missing audit, defect or timeout. The adapter does not disclose which internal gate failed. |
 
 No automatic HTTP retries, request/body logging or error-message serialization

@@ -19,7 +19,7 @@ import { fileURLToPath } from 'node:url';
 import { inspect } from 'node:util';
 import { SqlClient } from '@effect/sql';
 import { describe, expect, it } from '@effect/vitest';
-import { define } from '@eventiva/contracts/action';
+import { define, RateLimits } from '@eventiva/contracts/action';
 import { Authorizer, Caller, CallerIdentity } from '@eventiva/contracts/caller';
 import { Flags } from '@eventiva/contracts/flags';
 import { IdentityStore, RoleId } from '@eventiva/contracts/identity';
@@ -62,6 +62,7 @@ const action = define('fixture.commit', {
     description: 'Stage synthetic guarded metadata without external effects.',
     permission: 'fixture.commit',
     sideEffect: 'write',
+    rateLimit: RateLimits.write,
     sensitive: true,
     offline: 'online-only',
     input: Schema.Struct({ payload: Schema.String }),

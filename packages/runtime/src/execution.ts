@@ -16,7 +16,7 @@
 
 import type { ActionSpec, ApprovalPolicy } from '@eventiva/contracts/action';
 import { Authorizer, Caller, type CallerIdentity } from '@eventiva/contracts/caller';
-import { type ActionFailed, type PlatformError } from '@eventiva/contracts/errors';
+import { type ActionFailed, type PlatformError, RateLimited } from '@eventiva/contracts/errors';
 import { CurrentRunFence, JsonDocument, JsonDocumentText, type JsonValue } from '@eventiva/contracts/storage';
 import { Cause, Clock, Effect, Either, Exit, Option, Random, Schema } from 'effect';
 import type { ActionBinding } from './action.ts';
@@ -38,6 +38,7 @@ import {
     type ApprovalTarget,
     canonicalJson,
 } from './invocation.ts';
+import { actionQuotas, currentRateLimiter, type RateLimiter } from './rate-limit.ts';
 import { recheckResourceAccess, recordResourceAccess, ResourceAccess } from './resource.ts';
 
 export type InvocationError = PlatformError | InvocationDenied | AuditUnavailable;
@@ -284,6 +285,7 @@ interface ExecutorServices {
     readonly audit: typeof Audit.Service;
     readonly integrity: typeof Integrity.Service;
     readonly digest: typeof InputDigest.Service;
+    readonly limiter: typeof RateLimiter.Service;
 }
 
 /** One invocation's request and the trusted receipt metadata it accumulates as gates pass. */
@@ -355,6 +357,14 @@ const admit = (invocation: Invocation) =>
             invocation.spec = spec;
             yield* entry.available;
             yield* services.authorizer.canInvoke(invocation.caller, spec);
+            yield* services.limiter
+                .consume(actionQuotas(invocation.caller, spec))
+                .pipe(
+                    Effect.mapError(
+                        /** Report only when to retry; the refused input is never decoded. */ ({ retryAfterMillis }) =>
+                            new RateLimited({ action, retryAfterMillis })
+                    )
+                );
             const intent = yield* Schema.decodeUnknown(Intent)(invocation.options).pipe(
                 Effect.mapError(
                     /** Hide untrusted intent decoding diagnostics behind a bounded public denial. */ () =>
@@ -682,6 +692,8 @@ export const makeExecutor = Effect.gen(
             audit: yield* Audit,
             integrity: yield* Integrity,
             digest: yield* InputDigest,
+            /** A composed shared limiter wins; otherwise this executor counts in process, so no action is unlimited. */
+            limiter: yield* currentRateLimiter,
         };
 
         return /** Execute untrusted wire input through refreshed authority and durable receipt handling; audit failure stays on the outer channel. */ (

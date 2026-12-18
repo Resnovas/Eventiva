@@ -14,7 +14,7 @@
  * DELETING THIS NOTICE AUTOMATICALLY VOIDS YOUR LICENSE.
  */
 
-import { define, type Input, type Output } from '@eventiva/contracts/action';
+import { define, type Input, type Output, RateLimits } from '@eventiva/contracts/action';
 import type { JsonValue } from '@eventiva/contracts/storage';
 import {
     discoverHttpActions,
@@ -31,6 +31,7 @@ const canonical = define('fixture.client-types', {
     output: Schema.Struct({ total: Schema.NumberFromString }),
     permission: 'fixture.invoke',
     sideEffect: 'write',
+    rateLimit: RateLimits.write,
     offline: 'online-only',
 });
 
@@ -41,6 +42,7 @@ const distinct = define('fixture.batch-types', {
     output: Schema.Struct({ label: Schema.String }),
     permission: 'fixture.invoke',
     sideEffect: 'write',
+    rateLimit: RateLimits.write,
     offline: 'online-only',
 });
 

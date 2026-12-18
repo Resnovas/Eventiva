@@ -14,7 +14,7 @@
  * DELETING THIS NOTICE AUTOMATICALLY VOIDS YOUR LICENSE.
  */
 
-import { ActionName, define } from '@eventiva/contracts/action';
+import { ActionName, define, RateLimits } from '@eventiva/contracts/action';
 import { ApprovalEvents, ApprovalFailure, ApprovalPreparation, ApprovalStore } from '@eventiva/contracts/approval';
 import { Authorizer, Caller, CallerIdentity } from '@eventiva/contracts/caller';
 import { Forbidden } from '@eventiva/contracts/errors';
@@ -63,6 +63,7 @@ export const prepareConsent = define('approvals.prepare', {
     input: intent,
     output: review,
     sideEffect: 'read',
+    rateLimit: RateLimits.read,
 });
 /** The explicit authenticated human confirmation operation; its transport key deduplicates issuance, not target execution. */
 export const completeConsent = define('approvals.complete', {
@@ -71,6 +72,7 @@ export const completeConsent = define('approvals.complete', {
     input: confirmation,
     output: Schema.Struct({ id: UuidV7, expiresAt: EpochMillis }),
     sideEffect: 'write',
+    rateLimit: RateLimits.write,
 });
 /** Own-pending cancellation needs no administrative grant; cancelling another human's proof is separately authorized. */
 export const cancelConsent = define('approvals.cancel', {
@@ -79,6 +81,7 @@ export const cancelConsent = define('approvals.cancel', {
     input: Schema.Struct({ id: UuidV7 }),
     output: Schema.Struct({ id: UuidV7, revokedAt: EpochMillis }),
     sideEffect: 'write',
+    rateLimit: RateLimits.write,
 });
 
 /** Identify only this registered module's intrinsic human operations, never target actions with similar prefixes. */

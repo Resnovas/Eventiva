@@ -14,7 +14,7 @@
  * DELETING THIS NOTICE AUTOMATICALLY VOIDS YOUR LICENSE.
  */
 
-import { define } from '@eventiva/contracts/action';
+import { define, RateLimits } from '@eventiva/contracts/action';
 import { Authorizer, Caller, type CallerIdentity } from '@eventiva/contracts/caller';
 import { Forbidden } from '@eventiva/contracts/errors';
 import { Flags, FlagsSafeDefaults } from '@eventiva/contracts/flags';
@@ -27,7 +27,7 @@ import { contribute } from '@eventiva/schema/compose';
 import * as Field from '@eventiva/schema/field';
 import * as Resource from '@eventiva/schema/resource';
 import { describe, expect, it } from '@effect/vitest';
-import { Cause, Context, Deferred, Effect, Exit, Fiber, Layer, Option, Ref, Schema, Scope } from 'effect';
+import { Cause, Context, Deferred, Effect, Exit, Fiber, Layer, Option, Ref, Schema, Scope, TestClock } from 'effect';
 
 /** Declare a schema-backed handler failure so encoding can be distinguished from undeclared defects. */
 class LimitReached extends Schema.TaggedError<LimitReached>()('LimitReached', { limit: Schema.Int }) {}
@@ -44,6 +44,7 @@ const Double = define('test.double', {
     error: LimitReached,
     permission: 'test.double',
     sideEffect: 'read',
+    rateLimit: RateLimits.read,
     offline: 'local',
 });
 
@@ -54,6 +55,7 @@ const Gated = define('test.gated', {
     output: Schema.Struct({}),
     permission: 'test.gated',
     sideEffect: 'write',
+    rateLimit: RateLimits.write,
     offline: 'queued',
     flag: 'test.gated-enabled',
 });
@@ -202,6 +204,7 @@ const registerWireCases = (): void => {
                         output: Schema.Struct({}),
                         permission: 'test.fragile',
                         sideEffect: 'read',
+                        rateLimit: RateLimits.read,
                         offline: 'local',
                     });
                     yield* actions.register({
@@ -267,6 +270,7 @@ const registerWireCases = (): void => {
                         input: Schema.Struct({}),
                         permission: 'test.redaction',
                         sideEffect: 'read' as const,
+                        rateLimit: RateLimits.read,
                         offline: 'local' as const,
                     };
                     const Defect = define('test.defect', { ...base, output: Schema.String });
@@ -361,6 +365,7 @@ const registerGatingCases = (): void => {
                         output: Schema.Struct({ span: Schema.String, action: Schema.String }),
                         permission: 'test.traced',
                         sideEffect: 'read',
+                        rateLimit: RateLimits.read,
                         offline: 'local',
                     });
                     const actions = yield* ActionHost;
@@ -422,6 +427,7 @@ const registerManifestCases = (): void => {
                         output: Schema.Struct({}),
                         permission: 'test.other',
                         sideEffect: 'read',
+                        rateLimit: RateLimits.read,
                         offline: 'local',
                     });
                     const error = yield* Effect.flip(
@@ -537,6 +543,7 @@ const registerRemovalCases = (): void => {
                             output: Schema.Struct({}),
                             permission: name,
                             sideEffect: 'read',
+                            rateLimit: RateLimits.read,
                             offline: 'local',
                         });
                     const badName = yield* Effect.flip(
@@ -854,6 +861,7 @@ const Label = define('store.label', {
     output: Schema.Struct({ label: Schema.String }),
     permission: 'store.label',
     sideEffect: 'read',
+    rateLimit: RateLimits.read,
     offline: 'local',
 });
 
@@ -1464,5 +1472,132 @@ describe(
         registerAbsentMetadataCases();
         registerSchemaConflictCases();
         registerSchemaTracingCases();
+    }
+);
+
+/** Two calls per caller and three per tenant each minute, small enough to exhaust within one test. */
+const Limited = define('test.limited', {
+    version: 1,
+    description: 'A tightly rate-limited action.',
+    input: Schema.Struct({ value: Schema.NumberFromString }),
+    output: Schema.Struct({ value: Schema.Number }),
+    permission: 'test.limited',
+    sideEffect: 'read',
+    rateLimit: { caller: { requests: 2, windowMillis: 60_000 }, tenant: { requests: 3, windowMillis: 60_000 } },
+    offline: 'local',
+});
+
+/** Count handler entries, so a refused call is proven never to reach the handler. */
+const limitedModule = (calls: Ref.Ref<number>): ServerModule => ({
+    manifest: manifest('limits', ['test.limited']),
+    actions: [
+        implement(
+            Limited,
+            /** Echo the decoded value after counting entry. */ ({ value }) =>
+                Ref.update(calls, /** Record one admitted handler. */ (n) => n + 1).pipe(Effect.as({ value }))
+        ),
+    ],
+});
+
+const carol = person('0193a4f0-0000-7000-8000-000000000003');
+/** Refuse carol before decoding, so a denied caller is shown not to spend anyone's quota. */
+const denyCarol = Layer.succeed(Authorizer, {
+    /** Deny only carol's coarse permission. */ canInvoke: (caller, action) =>
+        caller.subject === carol.subject
+            ? Effect.fail(new Forbidden({ action: action.name, reason: 'denied' }))
+            : Effect.void,
+    /** Admit every decoded target. */ check: () => Effect.void,
+});
+
+/** Invoke the limited action as one caller and return its failure tag, or `ok`. */
+const limitedAs = (caller: CallerIdentity, value: string) =>
+    Effect.flatMap(
+        ActionHost,
+        /** Invoke through the host's public path. */ (actions) => actions.invoke('test.limited', { value })
+    ).pipe(
+        Effect.provideService(Caller, caller),
+        Effect.match({
+            /** Report only the platform error tag. */ onFailure: (error) => error._tag,
+            /** Report admission. */ onSuccess: () => 'ok',
+        })
+    );
+
+describe(
+    'ActionHost rate limits',
+    /** Register exhaustion, ordering, reset and registration cases for the declared rate limit. */ () => {
+        it.scoped(
+            'refuses a caller past its quota and a tenant past its shared quota, before decoding, until the window resets',
+            /** Exhaust alice's own quota, then the tenant's through bob, and let the window reset. */ () =>
+                Effect.gen(
+                    /**
+                     * Carol is denied first: if the host charged before the permission check, she would drain the
+                     * tenant quota and alice's first call would be refused. Invalid input past the limit must report
+                     * RateLimited, not InvalidInput, which proves the refusal comes before decoding.
+                     */ function* () {
+                        const calls = yield* Ref.make(0);
+                        yield* (yield* ActionHost).register(limitedModule(calls));
+                        for (let attempt = 0; attempt < 4; attempt++)
+                            expect(yield* limitedAs(carol, '1')).toBe('Forbidden');
+                        expect(yield* limitedAs(alice, '1')).toBe('ok');
+                        expect(yield* limitedAs(alice, '2')).toBe('ok');
+                        const refused = yield* Effect.flip(
+                            Effect.flatMap(
+                                ActionHost,
+                                /** Keep the full RateLimited error, not only its tag. */ (actions) =>
+                                    actions.invoke('test.limited', { value: '3' })
+                            )
+                        );
+                        expect(refused).toMatchObject({
+                            _tag: 'RateLimited',
+                            action: 'test.limited',
+                            retryAfterMillis: 60_000,
+                        });
+                        expect(yield* limitedAs(alice, 'not-a-number')).toBe('RateLimited');
+                        expect(yield* limitedAs(bob, '4')).toBe('ok');
+                        expect(yield* limitedAs(bob, '5')).toBe('RateLimited');
+                        expect(yield* Ref.get(calls)).toBe(3);
+                        yield* TestClock.adjust('59999 millis');
+                        expect(yield* limitedAs(alice, '6')).toBe('RateLimited');
+                        yield* TestClock.adjust('1 millis');
+                        expect(yield* limitedAs(alice, '7')).toBe('ok');
+                        expect(yield* limitedAs(bob, '8')).toBe('ok');
+                        expect(yield* Ref.get(calls)).toBe(5);
+                    }
+                ).pipe(Effect.provide(hostWith(FlagsSafeDefaults, denyCarol)))
+        );
+
+        it.scoped(
+            'rejects a registration whose quota the limiter cannot enforce',
+            /** Try zero, fractional and negative quotas. */ () =>
+                Effect.gen(
+                    /** Each malformed quota must refuse the whole module. */ function* () {
+                        const actions = yield* ActionHost;
+                        const bad = [
+                            { caller: { requests: 0, windowMillis: 60_000 }, tenant: Limited.rateLimit.tenant },
+                            { caller: Limited.rateLimit.caller, tenant: { requests: 1.5, windowMillis: 60_000 } },
+                            { caller: { requests: 1, windowMillis: -1 }, tenant: Limited.rateLimit.tenant },
+                        ];
+                        for (const rateLimit of bad) {
+                            const error = yield* Effect.flip(
+                                actions.register({
+                                    manifest: manifest('limits', ['test.limited']),
+                                    actions: [
+                                        implement(
+                                            { ...Limited, rateLimit },
+                                            /** Never runs: registration refuses first. */ ({ value }) =>
+                                                Effect.succeed({ value })
+                                        ),
+                                    ],
+                                })
+                            );
+                            expect(error).toMatchObject({
+                                _tag: 'InvalidModule',
+                                reason: 'test.limited has an invalid rate limit',
+                            });
+                        }
+                        expect(yield* actions.actions).toEqual([]);
+                    }
+                ).pipe(Effect.provide(hostWith(FlagsSafeDefaults)))
+        );
     }
 );
