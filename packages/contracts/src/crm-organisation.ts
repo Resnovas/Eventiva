@@ -15,7 +15,7 @@
  */
 
 import { Effect, Schema } from 'effect';
-import { define } from './action.ts';
+import { define, RateLimits } from './action.ts';
 import { SubjectId } from './ids.ts';
 import { declareResource } from './resource.ts';
 import { UuidV7 } from './storage.ts';
@@ -91,8 +91,8 @@ const common = {
     error: OrganisationFailure,
     flag: crmFlag.key,
 } as const;
-const write = { ...common, permission: 'crm.write', sideEffect: 'write' } as const;
-const read = { ...common, permission: 'crm.read', sideEffect: 'read' } as const;
+const write = { ...common, permission: 'crm.write', sideEffect: 'write', rateLimit: RateLimits.write } as const;
+const read = { ...common, permission: 'crm.read', sideEffect: 'read', rateLimit: RateLimits.read } as const;
 const expected = { id: UuidV7, expectedRevision: Revision };
 
 /**

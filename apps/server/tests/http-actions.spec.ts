@@ -24,7 +24,7 @@ import type * as HttpClientResponse from '@effect/platform/HttpClientResponse';
 import * as NodeSocketServer from '@effect/platform-node/NodeSocketServer';
 import { SqlClient } from '@effect/sql';
 import { describe, expect, it } from '@effect/vitest';
-import { define } from '@eventiva/contracts/action';
+import { define, RateLimits } from '@eventiva/contracts/action';
 import { Authorizer } from '@eventiva/contracts/caller';
 import { Forbidden } from '@eventiva/contracts/errors';
 import { Flags } from '@eventiva/contracts/flags';
@@ -42,13 +42,14 @@ import { implement } from '@eventiva/runtime/action';
 import { ActionHost, ActionHostLive } from '@eventiva/runtime/host';
 import { identitySecurity } from '@eventiva/runtime/identity';
 import { Approvals, InputDigest, InvocationDenied } from '@eventiva/runtime/invocation';
+import { callerQuotas, makeRateLimiterMemory, RateLimiter } from '@eventiva/runtime/rate-limit';
 import { durable } from '@eventiva/runtime/storage';
 import { ConfigProvider, Context, Effect, Exit, Layer, Logger, Ref, Schedule, Schema } from 'effect';
 import { backend } from '../src/backend.ts';
 import { DeploymentProfile } from '../src/cluster-profile.ts';
 import { ClusterActions } from '../src/cluster-actions.ts';
 import { ClusterStatus } from '../src/cluster.ts';
-import { httpActionsFlag } from '../src/http-actions.ts';
+import { httpActionsFlag, httpActionsRateLimit } from '../src/http-actions.ts';
 import { serveLocalHttp } from '../src/http-entry.ts';
 import { oidcStandardsVerifier } from '../src/identity-oidc.ts';
 
@@ -68,14 +69,20 @@ const common = {
     output: Schema.Struct({ value: Schema.Number }),
     permission: 'fixture.invoke',
     sideEffect: 'read',
+    rateLimit: RateLimits.read,
     offline: 'online-only',
 } as const;
-const write = define('fixture.write', { ...common, sideEffect: 'write' });
+const write = define('fixture.write', { ...common, sideEffect: 'write', rateLimit: RateLimits.write });
 const read = define('fixture.read', common);
 const hidden = define('fixture.hidden', { ...common, permission: 'fixture.admin' });
 const disabled = define('fixture.disabled', { ...common, flag: 'fixture.disabled-enabled' });
 const sensitive = define('fixture.secret', { ...common, sensitive: true, description: 'PRIVATE_METADATA_CANARY' });
-const registered = [write, read, hidden, disabled, sensitive];
+/** Two calls per caller each minute, so the third is refused over HTTP. */
+const limited = define('fixture.limited', {
+    ...common,
+    rateLimit: { caller: { requests: 2, windowMillis: 60_000 }, tenant: { requests: 100, windowMillis: 60_000 } },
+});
+const registered = [write, read, hidden, disabled, sensitive, limited];
 const disabledFlag = {
     key: 'fixture.disabled-enabled',
     description: 'Conformance gate.',
@@ -538,8 +545,17 @@ const fixture = Effect.gen(
         const runner = yield* clusterRunner(dependencies, database, logger);
         const { privateKey, publicKey } = generateKeyPairSync('rsa', { modulusLength: 2048 });
         const mint = minter(privateKey, Math.floor(Date.now() / 1000));
+        const transportLimiter = yield* Ref.make(yield* makeRateLimiterMemory);
         const services = Layer.mergeAll(
             dependencies,
+            Layer.succeed(RateLimiter, {
+                /** Delegate to a replaceable limiter, so one step can drain the transport quota and the next start fresh. */
+                consume: (requests) =>
+                    Effect.flatMap(
+                        Ref.get(transportLimiter),
+                        /** Charge the current limiter. */ (limiter) => limiter.consume(requests)
+                    ),
+            }),
             routing,
             Layer.succeedContext(state),
             oidcStandardsVerifier(yield* httpVerifier(publicKey)),
@@ -563,6 +579,7 @@ const fixture = Effect.gen(
             enabled,
             captured,
             services,
+            transportLimiter,
             fault,
             register: Context.get(hostContext, ActionHost).register,
             inventory: Context.get(hostContext, ActionInventory),
@@ -657,7 +674,7 @@ const reconcilesOpenApi = (f: HttpFixture) =>
             );
             expect(
                 projected.map(/** Compare complete names, not a success count. */ (entry) => entry.id).sort()
-            ).toEqual(['fixture.read', 'fixture.write']);
+            ).toEqual(['fixture.limited', 'fixture.read', 'fixture.write']);
             const document = yield* f.request(documentPath, { method: 'GET' });
             expect(document.status).toBe(200);
             expect(document.headers['cache-control']).toBe('no-store');
@@ -802,6 +819,44 @@ const unsupportedDiscovery = (f: HttpFixture) =>
         }
     );
 
+/** An action's own limit and the transport limit each refuse with 429 once spent; other routes keep their own quota. */
+const enforcesRateLimits = (f: HttpFixture) =>
+    Effect.gen(
+        /**
+         * Spend the limited action's per-caller quota over HTTP, then drain the transport quota and require the next
+         * request of any route to be refused before discovery, with a Retry-After. A fresh transport limiter restores
+         * service for later steps.
+         */ function* () {
+            const limitedPath = `${prefix}/actions/${limited.name}`;
+            /** Post one limited call under its own idempotency key. */
+            const call = (key: string) =>
+                f.request(limitedPath, { body: JSON.stringify({ input: { value: 1 }, idempotencyKey: key }) });
+            expect(yield* call('http-limited-1')).toMatchObject({ status: 200 });
+            expect(yield* call('http-limited-2')).toMatchObject({ status: 200 });
+            expect(yield* call('http-limited-3')).toMatchObject({ status: 429, text: '{"error":"rate-limited"}' });
+            const otherAction = yield* f.request(`${prefix}/actions/${read.name}`, {
+                body: JSON.stringify({ input: { value: 1 }, idempotencyKey: 'http-read-after-limit' }),
+            });
+            expect(otherAction.status).toBe(200);
+            const transport = yield* Ref.get(f.transportLimiter);
+            let drained = 0;
+            while (
+                Exit.isSuccess(
+                    yield* Effect.exit(transport.consume(callerQuotas('http.actions', caller, httpActionsRateLimit)))
+                )
+            )
+                drained++;
+            expect(drained).toBeLessThan(httpActionsRateLimit.caller.requests);
+            const refused = yield* f.request(documentPath, { method: 'GET' });
+            expect(refused).toMatchObject({ status: 429, text: '{"error":"rate-limited"}' });
+            expect(Number(refused.headers['retry-after'])).toBeGreaterThan(0);
+            expect(Number(refused.headers['retry-after'])).toBeLessThanOrEqual(60);
+            expect(yield* f.request(writePath, { authorization: 'Basic invalid' })).toMatchObject({ status: 401 });
+            yield* Ref.set(f.transportLimiter, yield* makeRateLimiterMemory);
+            expect(yield* f.request(documentPath, { method: 'GET' })).toMatchObject({ status: 200 });
+        }
+    );
+
 /** Receipt storage, flag evaluation and inventory projection outages all fail closed and recover. */
 const failsClosedOnOutages = (f: HttpFixture) =>
     Effect.gen(
@@ -899,6 +954,7 @@ describe(
                         yield* refusesUnavailableAndMalformed(f, documentText);
                         yield* replaysSafely(f);
                         yield* durableEvidence(f);
+                        yield* enforcesRateLimits(f);
                         yield* failsClosedOnOutages(f);
                         yield* revokesLiveAuthority(f);
                         yield* redactsAndRefusesUnsafeListeners(f);

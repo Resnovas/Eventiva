@@ -20,7 +20,7 @@ import { SqlClient } from '@effect/sql';
 import { ShardGroup } from '@effect/cluster/ClusterSchema';
 import * as Workflow from '@effect/workflow/Workflow';
 import * as Activity from '@effect/workflow/Activity';
-import { define } from '@eventiva/contracts/action';
+import { define, RateLimits } from '@eventiva/contracts/action';
 import { AgentOutputFailure } from '@eventiva/contracts/agent-output';
 import { Authorizer } from '@eventiva/contracts/caller';
 import { Forbidden } from '@eventiva/contracts/errors';
@@ -316,6 +316,7 @@ const fixtureChange = () =>
         output: Schema.Struct({ value: Schema.Number, tenant: Schema.String }),
         permission: 'fixture.change',
         sideEffect: 'write',
+        rateLimit: RateLimits.write,
         offline: 'queued',
     });
 

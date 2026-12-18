@@ -14,7 +14,7 @@
  * DELETING THIS NOTICE AUTOMATICALLY VOIDS YOUR LICENSE.
  */
 
-import { define } from '@eventiva/contracts/action';
+import { define, RateLimits } from '@eventiva/contracts/action';
 import { Caller, type CallerIdentity } from '@eventiva/contracts/caller';
 import { FlagsSafeDefaults } from '@eventiva/contracts/flags';
 import { SessionId, SubjectId, TenantId } from '@eventiva/contracts/ids';
@@ -36,6 +36,7 @@ const action = define('qualification.proof', {
     description: 'Qualify unavailable approval lookup without claiming a production proof store.',
     permission: 'qualification.proof',
     sideEffect: 'write',
+    rateLimit: RateLimits.write,
     offline: 'online-only',
     approval: 'always',
     input: Schema.Struct({ quantity: Schema.Number }),

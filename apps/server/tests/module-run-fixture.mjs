@@ -17,7 +17,7 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { SqlClient } from '@effect/sql';
-import { define } from '@eventiva/contracts/action';
+import { define, RateLimits } from '@eventiva/contracts/action';
 import { AgentOutputLog } from '@eventiva/contracts/agent-output';
 import { Authorizer, Caller } from '@eventiva/contracts/caller';
 import { FlagsSafeDefaults } from '@eventiva/contracts/flags';
@@ -125,6 +125,7 @@ const pinnedSpec = () =>
         output: Schema.Struct({ id: Schema.String, value: Schema.Number }),
         permission: 'fixture.pinned',
         sideEffect: 'write',
+        rateLimit: RateLimits.write,
         offline: 'online-only',
     });
 

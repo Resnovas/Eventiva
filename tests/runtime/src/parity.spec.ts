@@ -15,7 +15,7 @@
  */
 
 import { describe, expect, it } from '@effect/vitest';
-import { define } from '@eventiva/contracts/action';
+import { define, RateLimits } from '@eventiva/contracts/action';
 import { Authorizer, Caller } from '@eventiva/contracts/caller';
 import { Forbidden } from '@eventiva/contracts/errors';
 import { Flags, FlagsSafeDefaults } from '@eventiva/contracts/flags';
@@ -38,6 +38,7 @@ const Status = define('parity.read', {
     output: Schema.Struct({ ok: Schema.Boolean }),
     permission: 'parity.read',
     sideEffect: 'read',
+    rateLimit: RateLimits.read,
     offline: 'local',
 });
 
@@ -154,6 +155,7 @@ const registerDispatchCases = (): void => {
                                 output: Status.output,
                                 permission: 'parity.write',
                                 sideEffect: 'write',
+                                rateLimit: RateLimits.write,
                                 offline: 'queued',
                             });
                             yield* host
@@ -218,6 +220,7 @@ const registerDiscoveryCases = (): void => {
                         output: Schema.Struct({}),
                         permission: 'parity.optional',
                         sideEffect: 'read',
+                        rateLimit: RateLimits.read,
                         offline: 'local',
                         flag: 'parity.enabled',
                     });

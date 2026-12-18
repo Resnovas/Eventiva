@@ -38,7 +38,7 @@ import {
     HookReleaseDeny,
 } from '@eventiva/contracts/hook';
 import { CurrentTenant, Storage } from '@eventiva/contracts/storage';
-import { define } from '@eventiva/contracts/action';
+import { define, RateLimits } from '@eventiva/contracts/action';
 import { Authorizer, Caller, CallerIdentity } from '@eventiva/contracts/caller';
 import { Forbidden } from '@eventiva/contracts/errors';
 import { SubjectId, TenantId } from '@eventiva/contracts/ids';
@@ -516,6 +516,7 @@ const additive = (f: Effect.Effect.Success<ReturnType<typeof fixture>>) =>
                 output: Schema.Struct({ accepted: Schema.Boolean }),
                 permission: 'fixture.annotate',
                 sideEffect: 'write',
+                rateLimit: RateLimits.write,
                 offline: 'online-only',
             });
             const d = Schema.decodeUnknownSync(HookDeclaration)({

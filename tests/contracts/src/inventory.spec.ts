@@ -16,7 +16,7 @@
 
 import { describe, expect, it } from '@effect/vitest';
 import { Effect, Either, Option, Schema } from 'effect';
-import { define, type ActionSpec } from '@eventiva/contracts/action';
+import { define, type ActionSpec, RateLimits } from '@eventiva/contracts/action';
 import {
     ActionInventory,
     DuplicateAction,
@@ -36,6 +36,7 @@ const read = define('events.get', {
     output: Schema.Struct({ title: Schema.String, tags: Schema.Array(Schema.String), active: Schema.Boolean }),
     permission: 'events.read',
     sideEffect: 'read',
+    rateLimit: RateLimits.read,
     offline: 'local',
 });
 const write = define('events.create', {
@@ -53,6 +54,7 @@ const write = define('events.create', {
     output: Schema.Struct({ id: Schema.String }),
     permission: 'events.create',
     sideEffect: 'write',
+    rateLimit: RateLimits.write,
     offline: 'queued',
     approval: 'confirm',
     risk: 'capacity',
@@ -64,6 +66,7 @@ const external = define('payments.refund', {
     output: Schema.Struct({ status: Schema.Literal('refunded'), receipt: Schema.Null }),
     permission: 'payments.refund',
     sideEffect: 'external',
+    rateLimit: RateLimits.write,
     offline: 'online-only',
     approval: 'always',
     risk: 'financial',

@@ -102,6 +102,48 @@ export type ApprovalPolicy = 'none' | 'confirm' | 'always';
 export type Risk = 'routine' | 'irreversible' | 'financial' | 'permission' | 'capacity' | 'stock' | 'live-production';
 
 /**
+ * How many requests one key may make in each fixed window. Registration rejects a quota whose `requests` or
+ * `windowMillis` is not a positive integer.
+ *
+ * @since 0.0.1
+ * @example
+ * const quota: RateLimitQuota = { requests: 60, windowMillis: 60_000 };
+ */
+export interface RateLimitQuota {
+    readonly requests: number;
+    readonly windowMillis: number;
+}
+
+/**
+ * The rate-limit policy every action declares. The runtime enforces both quotas on every invocation, after the
+ * permission check and before input is decoded: `caller` per subject within its tenant, `tenant` across every caller
+ * in that tenant. Platform services outside any tenant share one tenant quota.
+ *
+ * @since 0.0.1
+ * @example
+ * const limit: RateLimit = { caller: { requests: 60, windowMillis: 60_000 }, tenant: { requests: 600, windowMillis: 60_000 } };
+ */
+export interface RateLimit {
+    readonly caller: RateLimitQuota;
+    readonly tenant: RateLimitQuota;
+}
+
+/**
+ * Shared rate-limit tiers, per minute. `read` suits cheap reads, `write` suits ordinary writes and external effects,
+ * and `sensitive` suits credentials, identity and other actions an attacker would repeat. An action may declare its
+ * own `RateLimit` when no tier fits.
+ *
+ * @since 0.0.1
+ * @example
+ * const Status = define('platform.status', { ...options, rateLimit: RateLimits.read });
+ */
+export const RateLimits = {
+    read: { caller: { requests: 600, windowMillis: 60_000 }, tenant: { requests: 6_000, windowMillis: 60_000 } },
+    write: { caller: { requests: 120, windowMillis: 60_000 }, tenant: { requests: 1_200, windowMillis: 60_000 } },
+    sensitive: { caller: { requests: 10, windowMillis: 60_000 }, tenant: { requests: 100, windowMillis: 60_000 } },
+} as const satisfies Readonly<Record<string, RateLimit>>;
+
+/**
  * Discovery needs the AST, not a widened decoder or encoder. `Context` is `never`, so a schema that requires
  * services cannot describe an action.
  *
@@ -159,6 +201,8 @@ export interface ActionSpec<
     readonly approval: ApprovalPolicy;
     readonly risk: Risk;
     readonly sensitive: boolean;
+    /** Enforced by the runtime per caller and per tenant on every invocation. */
+    readonly rateLimit: RateLimit;
     /** The flag that switches an optional capability on, declared in the module manifest. */
     readonly flag: Option.Option<FlagKey>;
 }
@@ -211,10 +255,11 @@ export type Failure<S extends ActionSpec> =
  * @param options.approval - The minimum approval policy; defaults to `none`.
  * @param options.risk - The operational risk; defaults to `routine`.
  * @param options.sensitive - Whether the action handles sensitive data; defaults to `false`.
+ * @param options.rateLimit - The per-caller and per-tenant quotas the runtime enforces; required, usually a `RateLimits` tier.
  * @param options.flag - The manifest flag that switches an optional capability on; when omitted, `flag` is `Option.none()`.
  * @returns A handler-free `ActionSpec` that keeps the exact name and schema types.
  * @example
- * const Status = define('platform.status', { version: 1, description: 'Report the running runtime.', input: Schema.Struct({}), output: Schema.Struct({ runtime: Schema.Literal('eventiva') }), permission: 'platform.status', sideEffect: 'read', offline: 'local' });
+ * const Status = define('platform.status', { version: 1, description: 'Report the running runtime.', input: Schema.Struct({}), output: Schema.Struct({ runtime: Schema.Literal('eventiva') }), permission: 'platform.status', sideEffect: 'read', offline: 'local', rateLimit: RateLimits.read });
  */
 export const define = <
     const Name extends string,
@@ -235,6 +280,7 @@ export const define = <
         readonly approval?: ApprovalPolicy;
         readonly risk?: Risk;
         readonly sensitive?: boolean;
+        readonly rateLimit: RateLimit;
         readonly flag?: FlagKey;
     }
 ): ActionSpec<Name, In, Out, Err> => ({
@@ -251,6 +297,7 @@ export const define = <
     approval: options.approval ?? 'none',
     risk: options.risk ?? 'routine',
     sensitive: options.sensitive ?? false,
+    rateLimit: options.rateLimit,
     flag: Option.fromNullable(options.flag),
 });
 

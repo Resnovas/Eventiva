@@ -15,7 +15,7 @@
  */
 
 import { type Cause, Context, Data, type Effect, Schema } from 'effect';
-import { define } from './action.ts';
+import { define, RateLimits } from './action.ts';
 import { SubjectId } from './ids.ts';
 import { UuidV7 } from './storage.ts';
 
@@ -299,8 +299,18 @@ const draftCommon = {
     flag: invoiceDraftFlag.key,
     error: InvoiceDraftFailure,
 } as const;
-const draftWrite = { ...draftCommon, permission: 'accounting.invoice.write', sideEffect: 'write' } as const;
-const draftRead = { ...draftCommon, permission: 'accounting.read', sideEffect: 'read' } as const;
+const draftWrite = {
+    ...draftCommon,
+    permission: 'accounting.invoice.write',
+    sideEffect: 'write',
+    rateLimit: RateLimits.write,
+} as const;
+const draftRead = {
+    ...draftCommon,
+    permission: 'accounting.read',
+    sideEffect: 'read',
+    rateLimit: RateLimits.read,
+} as const;
 
 /**
  * Persist revision one of an explicit canonical preparation snapshot; it never issues an invoice. Like every draft

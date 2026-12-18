@@ -23,6 +23,7 @@ import { TenantSqlRouter } from '@eventiva/integrations.sql/router';
 import { approvalServices } from '@eventiva/runtime/approval';
 import { ActionHost, ActionHostLive } from '@eventiva/runtime/host';
 import { identitySecurity } from '@eventiva/runtime/identity';
+import { makeRateLimiterMemory, RateLimiter } from '@eventiva/runtime/rate-limit';
 import {
     Approvals,
     AuditUnavailable,
@@ -68,7 +69,8 @@ export interface BackendOptions {
 interface RouteContext<E> {
     readonly routing: TenantSqlRouter['Type'];
     readonly catalog: Option.Option<ModuleRunCatalog['Type']>;
-    readonly dependencies: Context.Context<Flags | InputDigest>;
+    /** Includes the one limiter every routed host shares, since each invocation builds a fresh host. */
+    readonly dependencies: Context.Context<Flags | InputDigest | RateLimiter>;
     readonly security: SecurityLayer;
     readonly sessionPolicy: SessionPolicyLayer;
     /** Register tenant-bound handlers in the routed storage scope before dispatching each invocation. */
@@ -272,7 +274,7 @@ export const backend = <E, WE = never, WR = never>(
              *
              * Never retain a tenant, caller or transaction from the layer's acquisition context across requests.
              */ function* () {
-                const dependencies = (yield* Effect.context<Flags | InputDigest>()).pipe(
+                const shared = (yield* Effect.context<Flags | InputDigest>()).pipe(
                     Context.omit(
                         Caller,
                         Storage,
@@ -288,6 +290,14 @@ export const backend = <E, WE = never, WR = never>(
                         Approvals
                     )
                 );
+                const limiter = yield* Effect.serviceOption(RateLimiter).pipe(
+                    Effect.flatMap(
+                        /** Keep a composed shared limiter; otherwise count for this process across every routed host. */ (
+                            option
+                        ) => Option.match(option, { onNone: () => makeRateLimiterMemory, onSome: Effect.succeed })
+                    )
+                );
+                const dependencies = Context.add(shared, RateLimiter, limiter);
                 const routing = yield* TenantSqlRouter;
                 const catalog = yield* Effect.serviceOption(ModuleRunCatalog);
                 const execute = routedExecutor({ routing, catalog, dependencies, security, sessionPolicy, initialize });

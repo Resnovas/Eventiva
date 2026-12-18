@@ -15,7 +15,7 @@
  */
 
 import { type Cause, Context, Data, Effect, Schema } from 'effect';
-import { define } from './action.ts';
+import { define, RateLimits } from './action.ts';
 import { SubjectId, TenantId } from './ids.ts';
 import { ProductFields } from './inventory-product.ts';
 import { JsonDocument, type JsonValue, UuidV7 } from './storage.ts';
@@ -369,6 +369,7 @@ export const StageImport = define('inventory.import.stage', {
     permission: 'inventory.catalogue.write',
     description: 'Stage an evidence-bound private metadata plan without applying stock.',
     sideEffect: 'write',
+    rateLimit: RateLimits.write,
     input: Schema.Struct({
         id: UuidV7,
         source: Schema.UUID,
@@ -392,6 +393,7 @@ export const GetImport = define('inventory.import.get', {
     permission: 'inventory.catalogue.read',
     description: 'Read a private reviewed metadata import plan.',
     sideEffect: 'read',
+    rateLimit: RateLimits.read,
     input: Schema.Struct({ id: UuidV7 }).annotations(strict),
     output: ImportPlan,
 });
@@ -411,6 +413,7 @@ export const CancelImport = define('inventory.import.cancel', {
     permission: 'inventory.catalogue.write',
     description: 'Cancel unapplied metadata rows without undoing existing products.',
     sideEffect: 'write',
+    rateLimit: RateLimits.write,
     input: Schema.Struct({ id: UuidV7, revision: expectedRevision }).annotations(strict),
     output: ImportPlan,
 });
@@ -428,6 +431,7 @@ export const ApplyImportRow = define('inventory.import.apply-row', {
     permission: 'inventory.catalogue.write',
     description: 'Apply one reviewed product metadata row; stock stays pending.',
     sideEffect: 'write',
+    rateLimit: RateLimits.write,
     input: Schema.Struct({
         id: UuidV7,
         revision: expectedRevision,

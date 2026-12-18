@@ -19,7 +19,7 @@ import { fileURLToPath } from 'node:url';
 import * as NodeSocketServer from '@effect/platform-node/NodeSocketServer';
 import { SqlClient } from '@effect/sql';
 import { describe, expect, it } from '@effect/vitest';
-import { define } from '@eventiva/contracts/action';
+import { define, RateLimits } from '@eventiva/contracts/action';
 import { FlagsSafeDefaults } from '@eventiva/contracts/flags';
 import { SessionId, SubjectId, TenantId } from '@eventiva/contracts/ids';
 import { CurrentTenant, RoutingDenied, Storage } from '@eventiva/contracts/storage';
@@ -173,6 +173,7 @@ describe(
                                         output: Schema.Number,
                                         permission: 'fixture.change',
                                         sideEffect: 'write',
+                                        rateLimit: RateLimits.write,
                                         offline: 'queued',
                                     });
                                     yield* host.register({

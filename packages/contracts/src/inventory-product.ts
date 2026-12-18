@@ -15,7 +15,7 @@
  */
 
 import { Schema } from 'effect';
-import { define } from './action.ts';
+import { define, RateLimits } from './action.ts';
 import { UuidV7 } from './storage.ts';
 
 const text = Schema.NonEmptyTrimmedString.pipe(Schema.maxLength(200));
@@ -144,6 +144,7 @@ export const CreateProduct = define('inventory.product.create', {
     description: 'Create a tenant-private product without adding stock.',
     permission: 'inventory.catalogue.write',
     sideEffect: 'write',
+    rateLimit: RateLimits.write,
     input: Schema.Struct({ id: UuidV7, product: ProductFields }).annotations(strict),
     output: Product,
 });
@@ -162,6 +163,7 @@ export const UpdateProduct = define('inventory.product.update', {
     description: 'Update tenant-private product metadata at the expected revision.',
     permission: 'inventory.catalogue.write',
     sideEffect: 'write',
+    rateLimit: RateLimits.write,
     input: Schema.Struct({ id: UuidV7, revision, product: ProductFields }).annotations(strict),
     output: Product,
 });
@@ -180,6 +182,7 @@ export const ArchiveProduct = define('inventory.product.archive', {
     description: 'Archive a tenant-private product while retaining its identity and SKU.',
     permission: 'inventory.catalogue.write',
     sideEffect: 'write',
+    rateLimit: RateLimits.write,
     input: Schema.Struct({ id: UuidV7, revision }).annotations(strict),
     output: Product,
 });
@@ -197,6 +200,7 @@ export const GetProduct = define('inventory.product.get', {
     description: 'Get a tenant-private product, including its archive state.',
     permission: 'inventory.catalogue.read',
     sideEffect: 'read',
+    rateLimit: RateLimits.read,
     input: Schema.Struct({ id: UuidV7 }).annotations(strict),
     output: Product,
 });
@@ -216,6 +220,7 @@ export const ListProducts = define('inventory.product.list', {
     description: 'List tenant-private products by optional exact category and archive visibility.',
     permission: 'inventory.catalogue.read',
     sideEffect: 'read',
+    rateLimit: RateLimits.read,
     input: Schema.Struct({
         category: Schema.optional(text),
         after: Schema.optional(UuidV7),

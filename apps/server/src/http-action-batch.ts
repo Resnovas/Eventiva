@@ -37,9 +37,22 @@ export const httpActionBatchFlag: Flag = {
 
 /** Closed transport failure shared by single and batch routes; internal diagnostics never cross HTTP. */
 export class HttpActionFailure extends Data.TaggedError('HttpActionFailure')<{
-    readonly status: 400 | 401 | 404 | 503;
-    readonly code: 'invalid-request' | 'unauthenticated' | 'unavailable';
+    readonly status: 400 | 401 | 404 | 429 | 503;
+    readonly code: 'invalid-request' | 'unauthenticated' | 'rate-limited' | 'unavailable';
+    /** Whole seconds until the refusing window resets, sent as `Retry-After` when known. */
+    readonly retryAfterSeconds?: number;
 }> {}
+
+/**
+ * Map a backend dispatch failure to its public HTTP failure. A refused rate limit becomes 429; every other failure stays
+ * the indistinguishable 503, since action errors, stored input and routing diagnostics never cross HTTP.
+ */
+export const dispatchFailure = (
+    error: Effect.Effect.Error<ReturnType<ClusterActions['Type']['execute']>>
+): HttpActionFailure =>
+    error._tag === 'ClusterActionDenied' && error.reason === 'rate-limited'
+        ? new HttpActionFailure({ status: 429, code: 'rate-limited' })
+        : new HttpActionFailure({ status: 503, code: 'unavailable' });
 
 /**
  * Generic transport decoding accepts JSON; the operation override below supplies the current domain alternatives
@@ -218,10 +231,8 @@ const dispatchCalls = (session: BatchSession, calls: ReadonlyArray<typeof Call.T
                         intent: { idempotencyKey: call.idempotencyKey },
                     })
                     .pipe(
-                        Effect.mapError(
-                            /** First failure stops the suffix without hiding that the prefix may already be durable. */ () =>
-                                new HttpActionFailure({ status: 503, code: 'unavailable' })
-                        )
+                        /** First failure stops the suffix without hiding that the prefix may already be durable. */
+                        Effect.mapError(dispatchFailure)
                     );
                 results.push({ output: result.output, receiptId: result.receipt.id });
             }

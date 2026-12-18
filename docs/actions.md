@@ -7,7 +7,7 @@ EVE-40 extends the EVE-23 boundary: declare portable specifications in `@eventiv
 Use this complete specification/module example, compiled in `apps/server/src/status.ts`:
 
 ```ts
-import { define } from '@eventiva/contracts/action';
+import { define, RateLimits } from '@eventiva/contracts/action';
 import { implement } from '@eventiva/runtime/action';
 import type { ServerModule } from '@eventiva/runtime/host';
 import { Effect, Schema } from 'effect';
@@ -19,6 +19,7 @@ export const Status = define('platform.status', {
     output: Schema.Struct({ runtime: Schema.Literal('eventiva'), actions: Schema.Array(Schema.String) }),
     permission: 'platform.status',
     sideEffect: 'read',
+    rateLimit: RateLimits.read,
     offline: 'local',
 });
 
@@ -54,10 +55,19 @@ Specification options:
 | `permission`      | Required  | Canonical dotted permission, checked before decode and again against the decoded resource.                                                             |
 | `sideEffect`      | Required  | `read`, `write` or `external`. External handlers stage an outbox command; they do not send external effects inside a transaction.                      |
 | `offline`         | Required  | `local`, `queued` or `online-only`; this metadata never grants authorization or authoritative offline success.                                         |
+| `rateLimit`       | Required  | Per-caller and per-tenant quotas. Use a `RateLimits` tier (`read`, `write`, `sensitive`) or declare whole requests per whole-millisecond window.       |
 | `approval`        | `none`    | `none`, `confirm` or `always`. This is a minimum, never a tenant override.                                                                             |
 | `risk`            | `routine` | `routine`, `irreversible`, `financial`, `permission`, `capacity`, `stock` or `live-production`. Nonroutine risks enforce `always`.                     |
 | `sensitive`       | `false`   | Sensitive reads require durable audit, without a spool fallback.                                                                                       |
 | `flag`            | None      | Optional capability flag declared in the module manifest; existing safe-default flag evaluation remains in force.                                      |
+
+## Rate limits
+
+Every invocation charges the action's `rateLimit` after the coarse permission check and before input is decoded. The `caller` quota counts one subject within its tenant; the `tenant` quota counts every caller in that tenant. A refused call fails with `RateLimited` and its `retryAfterMillis`, runs no handler and charges neither quota. Registration rejects a quota whose requests or window is not a positive integer.
+
+`ActionHostLive` uses a `RateLimiter` when one is composed and otherwise counts in process, so an action is never unlimited. The in-process limiter counts per server process: a deployment with several processes must compose a shared `RateLimiter` for its limits to hold across them. The SQL Cluster backend holds one limiter for all its routed hosts.
+
+Every model call and agent skill reserves through `ModelBudget` from `@eventiva/runtime/rate-limit` before it calls a provider. `reserve` resolves the payer, applies the per-caller and per-tenant model rate limit, charges that payer's budget and returns the payer the call must use. Eventiva's account and each tenant key have separate budgets, and a refused or unresolved payer fails with `ModelBudgetRefused`; the port never switches payer (rule AI-PAY-1).
 
 ## Discover capabilities
 
@@ -182,6 +192,7 @@ For tests only, use `makeTestOnlyHarness` from `@eventiva/runtime/testing`. Its 
 - `InvalidModule`: fix the manifest/specification mismatch, blank description, invalid permission/version or security metadata; do not bypass registration.
 - `Forbidden` with `action-version-conflict`: restore the exact pinned action registration or explicitly reauthorize new work for the new contract. Do not retry with the current version copied from inventory.
 - `UnsupportedSchema`: simplify the wire schema or add a reviewed structural profile rule with a negative test. Do not silently discard validation constraints.
+- `RateLimited`: wait `retryAfterMillis` before retrying. Raise the declared limit only when the action's real traffic needs it, never to hide a loop.
 - `InvocationDenied`: inspect the safe reason identifier, then correct identity, approval, timing or live resource state. Retrying an expired or changed intent does not repair it.
 - `AuditUnavailable`: wire/recover the durable audit or integrity adapter. Do not catch this error and return the handler output.
 - `ActivationFailed`: check the module's service configuration and provider health; never copy credentials or raw causes into the public registration error.

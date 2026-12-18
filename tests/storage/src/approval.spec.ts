@@ -17,7 +17,7 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { SqlClient } from '@effect/sql';
-import { define } from '@eventiva/contracts/action';
+import { define, RateLimits } from '@eventiva/contracts/action';
 import {
     ApprovalEvents,
     ApprovalFailure,
@@ -80,6 +80,7 @@ const spec = define('fixture.approval.write', {
     output: Schema.Number,
     permission: 'fixture.approval.write',
     sideEffect: 'write',
+    rateLimit: RateLimits.write,
     offline: 'online-only',
     approval: 'confirm',
 });

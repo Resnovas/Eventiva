@@ -14,7 +14,7 @@
  * DELETING THIS NOTICE AUTOMATICALLY VOIDS YOUR LICENSE.
  */
 
-import { type ActionSpec, define, type Risk, type SideEffect } from '@eventiva/contracts/action';
+import { type ActionSpec, define, type Risk, type SideEffect, RateLimits } from '@eventiva/contracts/action';
 import { Authorizer, Caller, type CallerIdentity } from '@eventiva/contracts/caller';
 import { FlagsSafeDefaults } from '@eventiva/contracts/flags';
 import { SessionId, SubjectId, TenantId } from '@eventiva/contracts/ids';
@@ -112,6 +112,7 @@ const spec = (
         error: Rejected,
         permission: `fixture.${sideEffect}`,
         sideEffect,
+        rateLimit: RateLimits.write,
         offline: 'queued',
         ...extra,
     });
@@ -476,6 +477,7 @@ const isolationAction = (Target: ReturnType<typeof isolationTargetSchema>) =>
         output: Target,
         permission: 'fixture.write',
         sideEffect: 'write',
+        rateLimit: RateLimits.write,
         offline: 'online-only',
         risk: 'financial',
     });

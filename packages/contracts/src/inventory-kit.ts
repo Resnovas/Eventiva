@@ -15,7 +15,7 @@
  */
 
 import { Schema } from 'effect';
-import { define } from './action.ts';
+import { define, RateLimits } from './action.ts';
 import { inventoryFlag } from './inventory-product.ts';
 import { UuidV7 } from './storage.ts';
 
@@ -127,6 +127,7 @@ export const DefineKit = define('inventory.kit.define', {
     description: 'Replace an existing private product kit composition without changing stock.',
     permission: 'inventory.catalogue.write',
     sideEffect: 'write',
+    rateLimit: RateLimits.write,
     input: Schema.Struct({
         id: UuidV7,
         revision: Schema.Int.pipe(Schema.between(0, 2147483646)),
@@ -148,6 +149,7 @@ export const GetKit = define('inventory.kit.get', {
     description: 'Read a recorded tenant-private kit composition, not available stock.',
     permission: 'inventory.catalogue.read',
     sideEffect: 'read',
+    rateLimit: RateLimits.read,
     input: Schema.Struct({ id: UuidV7 }).annotations(strict),
     output: Kit,
 });

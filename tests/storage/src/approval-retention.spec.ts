@@ -17,7 +17,7 @@
 import { randomUUID } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { SqlClient } from '@effect/sql';
-import { define } from '@eventiva/contracts/action';
+import { define, RateLimits } from '@eventiva/contracts/action';
 import { ApprovalRecord, ApprovalRetention, ApprovalStore, approvalRetentionEnd } from '@eventiva/contracts/approval';
 import { ApprovalRetentionMaintenance } from '@eventiva/contracts/approval-retention';
 import { Authorizer, Caller, CallerIdentity } from '@eventiva/contracts/caller';
@@ -50,6 +50,7 @@ const spec = define('fixture.retention.write', {
     output: Schema.Void,
     permission: 'fixture.retention.write',
     sideEffect: 'write',
+    rateLimit: RateLimits.write,
     offline: 'online-only',
     approval: 'confirm',
 });

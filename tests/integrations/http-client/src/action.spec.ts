@@ -20,7 +20,7 @@ import * as HttpClient from '@effect/platform/HttpClient';
 import * as HttpClientError from '@effect/platform/HttpClientError';
 import * as HttpClientResponse from '@effect/platform/HttpClientResponse';
 import { describe, expect, it } from '@effect/vitest';
-import { define } from '@eventiva/contracts/action';
+import { define, RateLimits } from '@eventiva/contracts/action';
 import { TenantId } from '@eventiva/contracts/ids';
 import {
     discoverHttpActions,
@@ -39,6 +39,7 @@ const spec = define('fixture.typed', {
     output: Schema.Struct({ total: Schema.NumberFromString }),
     permission: 'fixture.invoke',
     sideEffect: 'write',
+    rateLimit: RateLimits.write,
     offline: 'online-only',
 });
 const target = { baseUrl: 'http://127.0.0.1:12345', tenant, idempotencyKey: 'chosen-by-caller:7' };
@@ -50,6 +51,7 @@ const label = define('fixture.label', {
     output: Schema.Struct({ accepted: Schema.BooleanFromString }),
     permission: 'fixture.invoke',
     sideEffect: 'write',
+    rateLimit: RateLimits.write,
     offline: 'online-only',
 });
 const batchSpecs = [spec, label] as const;
@@ -553,6 +555,7 @@ const admitBatchCounts = () =>
                 output: label.output,
                 permission: 'fixture.invoke',
                 sideEffect: 'write',
+                rateLimit: RateLimits.write,
                 offline: 'online-only',
                 input: Schema.Struct({ amount: Schema.Finite }),
             });

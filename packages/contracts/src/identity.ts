@@ -15,7 +15,7 @@
  */
 
 import { Context, type Effect, Schema } from 'effect';
-import { define, Permission } from './action.ts';
+import { define, Permission, RateLimits } from './action.ts';
 import { CallerKind } from './caller.ts';
 import { SessionId, SubjectId, type TenantId } from './ids.ts';
 import { Receipt } from './receipt.ts';
@@ -329,7 +329,13 @@ export const identityFlag = {
     safeDefault: false,
 };
 const common = { version: 1, offline: 'online-only', sensitive: true, error: IdentityFailure } as const;
-const write = { ...common, sideEffect: 'write', risk: 'permission', approval: 'always' } as const;
+const write = {
+    ...common,
+    sideEffect: 'write',
+    rateLimit: RateLimits.sensitive,
+    risk: 'permission',
+    approval: 'always',
+} as const;
 const expectedVersion = Schema.NullOr(Version);
 /**
  * Pair a record codec with its optimistic version while preserving its decoded and encoded value types.
@@ -356,6 +362,7 @@ export const organizationGet = define('identity.organization.get', {
     output: Schema.NullOr(stored(Organization)),
     permission: 'identity.organization.read',
     sideEffect: 'read',
+    rateLimit: RateLimits.sensitive,
 });
 /**
  * Create the organization with `expectedVersion: null` or replace it at its current version. It always needs an explicit approval and, because its risk is `permission`, step-up.
@@ -436,6 +443,7 @@ export const profileGet = define('identity.profile.get', {
     output: Schema.NullOr(stored(Profile)),
     permission: 'identity.profile.read',
     sideEffect: 'read',
+    rateLimit: RateLimits.sensitive,
 });
 /**
  * Create or replace a profile at its expected version, after checking that the subject's membership exists. A human
@@ -454,6 +462,7 @@ export const profileSet = define('identity.profile.set', {
     output: Schema.Null,
     permission: 'identity.profile.write',
     sideEffect: 'write',
+    rateLimit: RateLimits.sensitive,
 });
 /**
  * Read a subject's membership with its version, or null when none exists. Grants are matched against the subject id.
@@ -470,6 +479,7 @@ export const membershipGet = define('identity.membership.get', {
     output: Schema.NullOr(stored(Membership)),
     permission: 'identity.membership.read',
     sideEffect: 'read',
+    rateLimit: RateLimits.sensitive,
 });
 /**
  * Read a role definition with its version, or null when none exists. Grants are matched against the role id.
@@ -486,6 +496,7 @@ export const roleGet = define('identity.role.get', {
     output: Schema.NullOr(stored(Role)),
     permission: 'identity.role.read',
     sideEffect: 'read',
+    rateLimit: RateLimits.sensitive,
 });
 /**
  * Read a team with its version, or null when none exists. Grants are matched against the team id.
@@ -502,6 +513,7 @@ export const teamGet = define('identity.team.get', {
     output: Schema.NullOr(stored(Team)),
     permission: 'identity.team.read',
     sideEffect: 'read',
+    rateLimit: RateLimits.sensitive,
 });
 /**
  * Read up to `limit` recent action receipts for this tenant, where `limit` is 1 to 100. Grants are matched against
@@ -519,4 +531,5 @@ export const auditList = define('identity.audit.list', {
     output: Schema.Array(Receipt),
     permission: 'identity.audit.read',
     sideEffect: 'read',
+    rateLimit: RateLimits.sensitive,
 });

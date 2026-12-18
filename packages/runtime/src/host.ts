@@ -14,7 +14,7 @@
  * DELETING THIS NOTICE AUTOMATICALLY VOIDS YOUR LICENSE.
  */
 
-import { ActionName, type ActionSpec } from '@eventiva/contracts/action';
+import { ActionName, type ActionSpec, type RateLimitQuota } from '@eventiva/contracts/action';
 import {
     ApprovalFailure,
     ApprovalPreparation,
@@ -338,8 +338,15 @@ interface ActionPlanScope {
     readonly seen: Set<string>;
 }
 
+/** A quota the limiter can enforce: whole requests in a whole, non-empty window. */
+const validQuota = (quota: RateLimitQuota): boolean =>
+    Number.isSafeInteger(quota.requests) &&
+    quota.requests > 0 &&
+    Number.isSafeInteger(quota.windowMillis) &&
+    quota.windowMillis > 0;
+
 /**
- * Check one implementation's canonical name, description, uniqueness and flag, and plan its registry entry.
+ * Check one implementation's canonical name, description, rate limit, uniqueness and flag, and plan its registry entry.
  *
  * @param scope - The registry snapshot and module facts.
  * @param implementation - One supplied action binding.
@@ -355,6 +362,8 @@ const planAction = <R>(
     if (Either.isLeft(Schema.decodeUnknownEither(ActionName)(name)))
         return invalid(module, `${name} is not a canonical action name`);
     if (description.trim() === '') return invalid(module, `${name} has no description`);
+    if (!validQuota(spec.rateLimit.caller) || !validQuota(spec.rateLimit.tenant))
+        return invalid(module, `${name} has an invalid rate limit`);
     if (scope.seen.has(name)) return Either.left(new DuplicateAction({ action: name, module, registeredBy: module }));
     const existing = HashMap.get(scope.state.actions, name);
     if (Option.isSome(existing)) {
@@ -460,6 +469,7 @@ const outcomes: Readonly<Record<string, Outcome>> = {
     InvalidInput: 'invalid-input',
     Unavailable: 'unavailable',
     Forbidden: 'forbidden',
+    RateLimited: 'rate-limited',
 };
 
 /** Project execution into bounded telemetry outcomes without sending failure messages, input or outputs. */

@@ -15,7 +15,7 @@
  */
 
 import { Context, Effect, Layer, Redacted, Schema } from 'effect';
-import { define } from './action.ts';
+import { define, RateLimits } from './action.ts';
 import type { Caller } from './caller.ts';
 import { TenantId } from './ids.ts';
 import { declareResource } from './resource.ts';
@@ -434,6 +434,7 @@ export const credentialsCreate = define('credentials.create', {
     error: CredentialActionFailure,
     permission: 'credentials.create',
     sideEffect: 'write',
+    rateLimit: RateLimits.sensitive,
     sensitive: true,
     offline: 'online-only',
     flag: 'credentials.enabled',
@@ -456,6 +457,7 @@ export const credentialsRevoke = define('credentials.revoke', {
     error: CredentialActionFailure,
     permission: 'credentials.revoke',
     sideEffect: 'write',
+    rateLimit: RateLimits.sensitive,
     sensitive: true,
     offline: 'online-only',
     flag: 'credentials.enabled',
@@ -478,6 +480,7 @@ export const credentialsDescribe = define('credentials.describe', {
     error: CredentialActionFailure,
     permission: 'credentials.describe',
     sideEffect: 'read',
+    rateLimit: RateLimits.sensitive,
     sensitive: true,
     offline: 'online-only',
     flag: 'credentials.enabled',

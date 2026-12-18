@@ -19,7 +19,7 @@ import { fileURLToPath } from 'node:url';
 import * as NodeSocketServer from '@effect/platform-node/NodeSocketServer';
 import { SqlClient } from '@effect/sql';
 import { describe, expect, it } from '@effect/vitest';
-import { define, type ActionSpec } from '@eventiva/contracts/action';
+import { define, type ActionSpec, RateLimits } from '@eventiva/contracts/action';
 import { ApprovalPreparation } from '@eventiva/contracts/approval';
 import { Authorizer, Caller, CallerIdentity } from '@eventiva/contracts/caller';
 import { Flags } from '@eventiva/contracts/flags';
@@ -79,6 +79,7 @@ const target = define('fixture.consent.write', {
     output: Schema.Number,
     permission: 'fixture.consent.write',
     sideEffect: 'write',
+    rateLimit: RateLimits.write,
     offline: 'online-only',
     approval: 'confirm',
 });

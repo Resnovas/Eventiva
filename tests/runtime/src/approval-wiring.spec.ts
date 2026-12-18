@@ -15,7 +15,7 @@
  */
 
 import { describe, expect, it } from '@effect/vitest';
-import { define } from '@eventiva/contracts/action';
+import { define, RateLimits } from '@eventiva/contracts/action';
 import { Caller, CallerIdentity } from '@eventiva/contracts/caller';
 import { Flags, FlagsSafeDefaults } from '@eventiva/contracts/flags';
 import { implement } from '@eventiva/runtime/action';
@@ -35,6 +35,7 @@ const action = define('fixture.review', {
     description: 'Prepare synthetic transformed input without invoking its mutation.',
     permission: 'fixture.review',
     sideEffect: 'write',
+    rateLimit: RateLimits.write,
     offline: 'online-only',
     approval: 'confirm',
     flag: 'fixture.review-enabled',
@@ -134,6 +135,7 @@ const acceptingHost = (sideEffect: 'write' | 'read') =>
                 description: 'Exercise registered accepting approval lifecycle.',
                 permission: 'fixture.accept',
                 sideEffect,
+                rateLimit: RateLimits.write,
                 offline: 'online-only',
                 approval: 'confirm',
                 input: Schema.Struct({ amount: Schema.NumberFromString }),

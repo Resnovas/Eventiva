@@ -47,7 +47,8 @@ export const Attributes = {
  * @example
  * const outcome: Outcome = 'invalid-input';
  */
-export type Outcome = 'succeeded' | 'failed' | 'invalid-input' | 'unavailable' | 'forbidden' | 'unknown-action';
+export type Outcome =
+    'succeeded' | 'failed' | 'invalid-input' | 'unavailable' | 'forbidden' | 'rate-limited' | 'unknown-action';
 
 /**
  * The span name for one invocation of an action: the action name prefixed with `action.`.

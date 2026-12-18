@@ -109,8 +109,12 @@ export const receive = (address: string, request: ClusterInvocation) =>
             );
             const output = yield* result.result.pipe(
                 Effect.mapError(
-                    /** Convert a failed action result to the bounded wire rejection. */ () =>
-                        new ClusterActionDenied({ reason: 'invocation-denied' })
+                    /** Convert a failed action result to the bounded wire rejection; only a rate limit keeps its own reason. */ (
+                        error
+                    ) =>
+                        new ClusterActionDenied({
+                            reason: error._tag === 'RateLimited' ? 'rate-limited' : 'invocation-denied',
+                        })
                 )
             );
             return { output, receipt: result.receipt, replayed: result.replayed, audit: result.audit };
