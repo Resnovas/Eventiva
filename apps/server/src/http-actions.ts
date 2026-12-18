@@ -155,8 +155,10 @@ const invoke = (action: ActionMetadata, caller: CallerIdentity, cluster: Cluster
 
 /** Charge the transport's own limit for an authenticated caller; refuse before discovery so a flood never reaches inventory or the backend. */
 const admitTransport = (caller: CallerIdentity) =>
-    Effect.flatMap(RateLimiter, (limiter) =>
-        limiter.consume(callerQuotas('http.actions', caller, httpActionsRateLimit))
+    Effect.flatMap(
+        RateLimiter,
+        /** Charge this request against the caller's and tenant's transport windows. */ (limiter) =>
+            limiter.consume(callerQuotas('http.actions', caller, httpActionsRateLimit))
     ).pipe(
         Effect.mapError(
             /** Expose only when to retry, in whole seconds. */ ({ retryAfterMillis }) =>

@@ -67,7 +67,9 @@ import {
  *
  * Declaration: each action carries its documented name, version 1, a non-blank description, its documented
  * permission and side effect (`accounting.invoice.write` and `write` for draft and update, `accounting.read` and
- * `read` for get and list), `online-only`, approval `none`, risk `routine`, `sensitive` true, the flag
+ * `read` for get and list), the write rate-limit tier (120 per caller, 1,200 per tenant each minute) for draft
+ * and update and the read tier (600 and 6,000) for get and list, `online-only`, approval `none`, risk `routine`,
+ * `sensitive` true, the flag
  * `accounting.f11-accounting`, and an error schema that decodes exactly the seven documented draft failure reasons;
  * `invoiceDraftActions` lists them in that canonical order. Flag: `invoiceDraftFlag` has key
  * `accounting.f11-accounting`, a non-blank owner and description, and safe default `false`. Input decision and output
@@ -151,6 +153,7 @@ interface Declaration {
     readonly approval: unknown;
     readonly risk: unknown;
     readonly sensitive: unknown;
+    readonly rateLimit: unknown;
     readonly flag: unknown;
     readonly reasons: ReadonlyArray<string> | null;
     readonly position: number;
@@ -206,19 +209,49 @@ const declarationOf = (spec: DraftSpec, actions: Invoice['invoiceDraftActions'])
     approval: spec.approval,
     risk: spec.risk,
     sensitive: spec.sensitive,
+    rateLimit: spec.rateLimit,
     flag: Option.isOption(spec.flag) ? Option.getOrNull(spec.flag) : 'not an option',
     reasons: Option.isOption(spec.error) ? decodedReasons(spec.error) : null,
     position: actions.indexOf(spec),
 });
 
-/** The documented permission, side effect and canonical position of each action. */
+/** The documented write tier: 120 calls per caller and 1,200 per tenant each minute. */
+const writeLimit = {
+    caller: { requests: 120, windowMillis: 60_000 },
+    tenant: { requests: 1_200, windowMillis: 60_000 },
+};
+/** The documented read tier: 600 calls per caller and 6,000 per tenant each minute. */
+const readLimit = {
+    caller: { requests: 600, windowMillis: 60_000 },
+    tenant: { requests: 6_000, windowMillis: 60_000 },
+};
+
+/** The documented permission, side effect, rate limit and canonical position of each action. */
 const documented: Readonly<
-    Record<ActionName, { readonly permission: string; readonly sideEffect: string; readonly position: number }>
+    Record<
+        ActionName,
+        {
+            readonly permission: string;
+            readonly sideEffect: string;
+            readonly rateLimit: typeof writeLimit;
+            readonly position: number;
+        }
+    >
 > = {
-    'accounting.invoice.draft': { permission: 'accounting.invoice.write', sideEffect: 'write', position: 0 },
-    'accounting.invoice.update': { permission: 'accounting.invoice.write', sideEffect: 'write', position: 1 },
-    'accounting.invoice.get': { permission: 'accounting.read', sideEffect: 'read', position: 2 },
-    'accounting.invoice.list': { permission: 'accounting.read', sideEffect: 'read', position: 3 },
+    'accounting.invoice.draft': {
+        permission: 'accounting.invoice.write',
+        sideEffect: 'write',
+        rateLimit: writeLimit,
+        position: 0,
+    },
+    'accounting.invoice.update': {
+        permission: 'accounting.invoice.write',
+        sideEffect: 'write',
+        rateLimit: writeLimit,
+        position: 1,
+    },
+    'accounting.invoice.get': { permission: 'accounting.read', sideEffect: 'read', rateLimit: readLimit, position: 2 },
+    'accounting.invoice.list': { permission: 'accounting.read', sideEffect: 'read', rateLimit: readLimit, position: 3 },
 };
 
 /**
@@ -238,6 +271,7 @@ const owedDeclaration = (name: ActionName): Declaration => ({
     approval: 'none',
     risk: 'routine',
     sensitive: true,
+    rateLimit: documented[name].rateLimit,
     flag: flagKey,
     reasons: draftReasons,
     position: documented[name].position,

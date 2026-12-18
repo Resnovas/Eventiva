@@ -1511,7 +1511,10 @@ const denyCarol = Layer.succeed(Authorizer, {
 
 /** Invoke the limited action as one caller and return its failure tag, or `ok`. */
 const limitedAs = (caller: CallerIdentity, value: string) =>
-    Effect.flatMap(ActionHost, (actions) => actions.invoke('test.limited', { value })).pipe(
+    Effect.flatMap(
+        ActionHost,
+        /** Invoke through the host's public path. */ (actions) => actions.invoke('test.limited', { value })
+    ).pipe(
         Effect.provideService(Caller, caller),
         Effect.match({
             /** Report only the platform error tag. */ onFailure: (error) => error._tag,
@@ -1538,7 +1541,11 @@ describe(
                         expect(yield* limitedAs(alice, '1')).toBe('ok');
                         expect(yield* limitedAs(alice, '2')).toBe('ok');
                         const refused = yield* Effect.flip(
-                            Effect.flatMap(ActionHost, (actions) => actions.invoke('test.limited', { value: '3' }))
+                            Effect.flatMap(
+                                ActionHost,
+                                /** Keep the full RateLimited error, not only its tag. */ (actions) =>
+                                    actions.invoke('test.limited', { value: '3' })
+                            )
                         );
                         expect(refused).toMatchObject({
                             _tag: 'RateLimited',

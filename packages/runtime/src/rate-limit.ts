@@ -17,7 +17,7 @@
 import type { ActionSpec, RateLimit, RateLimitQuota } from '@eventiva/contracts/action';
 import type { CallerIdentity } from '@eventiva/contracts/caller';
 import { CredentialId } from '@eventiva/contracts/credential';
-import { Clock, Context, Effect, Layer, Ref, Schema } from 'effect';
+import { Clock, Context, Effect, Layer, Option, Ref, Schema } from 'effect';
 
 /**
  * Fixed-window rate limiting for actions, transports and model calls, and the budgeted port every model call goes
@@ -58,7 +58,10 @@ export class QuotaExceeded extends Schema.TaggedError<QuotaExceeded>()('QuotaExc
  */
 export class RateLimiter extends Context.Tag('@eventiva/runtime/RateLimiter')<
     RateLimiter,
-    { readonly consume: (requests: ReadonlyArray<QuotaRequest>) => Effect.Effect<void, QuotaExceeded> }
+    {
+        /** Charge every request's counter, or refuse with the latest reset delay and charge none. */
+        readonly consume: (requests: ReadonlyArray<QuotaRequest>) => Effect.Effect<void, QuotaExceeded>;
+    }
 >() {}
 
 /** One fixed window: when it started, how long it lasts and how many units it has used. */
@@ -86,27 +89,37 @@ export const makeRateLimiterMemory: Effect.Effect<RateLimiter['Type']> = Effect.
         return RateLimiter.of({
             /** Refuse when any counter would exceed its quota; otherwise charge all of them. */
             consume: (requests) =>
-                Effect.flatMap(Clock.currentTimeMillis, (now) =>
-                    Ref.modify(windows, (current): readonly [number, Map<string, Window>] => {
-                        const next = new Map(current);
-                        if (next.size > pruneAbove)
-                            for (const [key, window] of next) if (now >= window.start + window.length) next.delete(key);
-                        let retryAfter = 0;
-                        const charged: Array<readonly [string, Window]> = [];
-                        for (const request of requests) {
-                            const existing = next.get(request.key);
-                            const window =
-                                existing === undefined || now >= existing.start + existing.length
-                                    ? { start: now, length: request.quota.windowMillis, used: 0 }
-                                    : existing;
-                            if (window.used + request.units > request.quota.requests)
-                                retryAfter = Math.max(retryAfter, window.start + window.length - now, 1);
-                            else charged.push([request.key, { ...window, used: window.used + request.units }]);
-                        }
-                        if (retryAfter > 0) return [retryAfter, current];
-                        for (const [key, window] of charged) next.set(key, window);
-                        return [0, next];
-                    })
+                Effect.flatMap(
+                    Clock.currentTimeMillis,
+                    /** Decide against one clock reading, so every counter in the call sees the same instant. */ (
+                        now
+                    ) =>
+                        Ref.modify(
+                            windows,
+                            /** Return the refusal delay, or zero with every counter charged. */ (
+                                current
+                            ): readonly [number, Map<string, Window>] => {
+                                const next = new Map(current);
+                                if (next.size > pruneAbove)
+                                    for (const [key, window] of next)
+                                        if (now >= window.start + window.length) next.delete(key);
+                                let retryAfter = 0;
+                                const charged: Array<readonly [string, Window]> = [];
+                                for (const request of requests) {
+                                    const existing = next.get(request.key);
+                                    const window =
+                                        existing === undefined || now >= existing.start + existing.length
+                                            ? { start: now, length: request.quota.windowMillis, used: 0 }
+                                            : existing;
+                                    if (window.used + request.units > request.quota.requests)
+                                        retryAfter = Math.max(retryAfter, window.start + window.length - now, 1);
+                                    else charged.push([request.key, { ...window, used: window.used + request.units }]);
+                                }
+                                if (retryAfter > 0) return [retryAfter, current];
+                                for (const [key, window] of charged) next.set(key, window);
+                                return [0, next];
+                            }
+                        )
                 ).pipe(
                     Effect.flatMap(
                         /** Turn a refusal into a typed failure that carries only the reset delay. */ (
@@ -127,6 +140,23 @@ export const makeRateLimiterMemory: Effect.Effect<RateLimiter['Type']> = Effect.
  * const live = httpActions(policy).pipe(Effect.provide(RateLimiterMemory));
  */
 export const RateLimiterMemory: Layer.Layer<RateLimiter> = Layer.effect(RateLimiter, makeRateLimiterMemory);
+
+/**
+ * The composed `RateLimiter`, or a fresh in-process one when none is composed, so a host or transport is never
+ * unlimited. Run it once per owner and reuse the result: each run without a composed limiter starts empty counters.
+ *
+ * @since 0.0.1
+ * @example
+ * const limiter = yield* currentRateLimiter;
+ */
+export const currentRateLimiter: Effect.Effect<RateLimiter['Type']> = Effect.flatMap(
+    Effect.serviceOption(RateLimiter),
+    /** Keep a composed limiter; otherwise build an in-process one. */ (option) =>
+        Option.match(option, {
+            /** No limiter is composed, so count in this process. */ onNone: () => makeRateLimiterMemory,
+            onSome: Effect.succeed,
+        })
+);
 
 /**
  * The two counters a declared rate limit charges for one caller: per subject within its tenant, and per tenant.
@@ -208,6 +238,7 @@ export class ModelBudgetRefused extends Schema.TaggedError<ModelBudgetRefused>()
 export class ModelBudget extends Context.Tag('@eventiva/runtime/ModelBudget')<
     ModelBudget,
     {
+        /** Resolve the payer, rate-limit, charge that payer's budget and return the payer the call must use. */
         readonly reserve: (call: {
             readonly caller: CallerIdentity;
             readonly units: number;
@@ -272,30 +303,37 @@ const budgetQuota = (
 export const modelBudget = (policy: ModelBudgetPolicy): Layer.Layer<ModelBudget, never, RateLimiter> =>
     Layer.effect(
         ModelBudget,
-        Effect.map(RateLimiter, (limiter) =>
-            ModelBudget.of({
-                /** Rate-limit first, so a refused budget charge still counts as an attempt but costs nothing. */
-                reserve: ({ caller, units }) =>
-                    Effect.gen(function* () {
-                        const payer = yield* policy.payerOf(caller);
-                        yield* limiter
-                            .consume(callerQuotas('model', caller, policy.rateLimit))
-                            .pipe(
-                                Effect.mapError(
-                                    ({ retryAfterMillis }) =>
-                                        new ModelBudgetRefused({ reason: 'rate-limited', retryAfterMillis })
-                                )
-                            );
-                        yield* limiter
-                            .consume([budgetQuota(caller, payer, policy, units)])
-                            .pipe(
-                                Effect.mapError(
-                                    ({ retryAfterMillis }) =>
-                                        new ModelBudgetRefused({ reason: 'budget-exhausted', retryAfterMillis })
-                                )
-                            );
-                        return payer;
-                    }),
-            })
+        Effect.map(
+            RateLimiter,
+            /** Bind the port to one limiter, so every reservation counts against the same windows. */ (limiter) =>
+                ModelBudget.of({
+                    /** Rate-limit first, so a refused budget charge still counts as an attempt but costs nothing. */
+                    reserve: ({ caller, units }) =>
+                        Effect.gen(
+                            /** Resolve the payer before charging anything, so an unresolved payer costs nothing. */ function* () {
+                                const payer = yield* policy.payerOf(caller);
+                                yield* limiter
+                                    .consume(callerQuotas('model', caller, policy.rateLimit))
+                                    .pipe(
+                                        Effect.mapError(
+                                            /** Report a rate-limit refusal with only its reset delay. */ ({
+                                                retryAfterMillis,
+                                            }) => new ModelBudgetRefused({ reason: 'rate-limited', retryAfterMillis })
+                                        )
+                                    );
+                                yield* limiter
+                                    .consume([budgetQuota(caller, payer, policy, units)])
+                                    .pipe(
+                                        Effect.mapError(
+                                            /** Report a spent budget with only its reset delay. */ ({
+                                                retryAfterMillis,
+                                            }) =>
+                                                new ModelBudgetRefused({ reason: 'budget-exhausted', retryAfterMillis })
+                                        )
+                                    );
+                                return payer;
+                            }
+                        ),
+                })
         )
     );

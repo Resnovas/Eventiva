@@ -20,7 +20,7 @@ import { SqlClient } from '@effect/sql';
 import { ShardGroup } from '@effect/cluster/ClusterSchema';
 import * as Workflow from '@effect/workflow/Workflow';
 import * as Activity from '@effect/workflow/Activity';
-import { define, RateLimits } from '@eventiva/contracts/action';
+import { define } from '@eventiva/contracts/action';
 import { AgentOutputFailure } from '@eventiva/contracts/agent-output';
 import { Authorizer } from '@eventiva/contracts/caller';
 import { Forbidden } from '@eventiva/contracts/errors';
@@ -307,7 +307,11 @@ const fixtureSecurity = (sql, outputClients) => {
     );
 };
 
-/** The synthetic write action whose executions the recovery probes count. */
+/**
+ * The synthetic write action whose executions the recovery probes count. Its rate limit is sized for the probes, which
+ * stream well over a hundred persisted calls from one caller within a minute, so the limit never decides a recovery
+ * outcome.
+ */
 const fixtureChange = () =>
     define('fixture.change', {
         version: 1,
@@ -316,7 +320,10 @@ const fixtureChange = () =>
         output: Schema.Struct({ value: Schema.Number, tenant: Schema.String }),
         permission: 'fixture.change',
         sideEffect: 'write',
-        rateLimit: RateLimits.write,
+        rateLimit: {
+            caller: { requests: 10_000, windowMillis: 60_000 },
+            tenant: { requests: 10_000, windowMillis: 60_000 },
+        },
         offline: 'queued',
     });
 

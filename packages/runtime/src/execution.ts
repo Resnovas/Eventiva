@@ -38,7 +38,7 @@ import {
     type ApprovalTarget,
     canonicalJson,
 } from './invocation.ts';
-import { actionQuotas, makeRateLimiterMemory, RateLimiter } from './rate-limit.ts';
+import { actionQuotas, currentRateLimiter, type RateLimiter } from './rate-limit.ts';
 import { recheckResourceAccess, recordResourceAccess, ResourceAccess } from './resource.ts';
 
 export type InvocationError = PlatformError | InvocationDenied | AuditUnavailable;
@@ -693,12 +693,7 @@ export const makeExecutor = Effect.gen(
             integrity: yield* Integrity,
             digest: yield* InputDigest,
             /** A composed shared limiter wins; otherwise this executor counts in process, so no action is unlimited. */
-            limiter: yield* Effect.serviceOption(RateLimiter).pipe(
-                Effect.flatMap(
-                    /** Fall back to a fresh in-process limiter owned by this executor. */ (option) =>
-                        Option.match(option, { onNone: () => makeRateLimiterMemory, onSome: Effect.succeed })
-                )
-            ),
+            limiter: yield* currentRateLimiter,
         };
 
         return /** Execute untrusted wire input through refreshed authority and durable receipt handling; audit failure stays on the outer channel. */ (

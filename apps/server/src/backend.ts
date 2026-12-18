@@ -23,7 +23,7 @@ import { TenantSqlRouter } from '@eventiva/integrations.sql/router';
 import { approvalServices } from '@eventiva/runtime/approval';
 import { ActionHost, ActionHostLive } from '@eventiva/runtime/host';
 import { identitySecurity } from '@eventiva/runtime/identity';
-import { makeRateLimiterMemory, RateLimiter } from '@eventiva/runtime/rate-limit';
+import { currentRateLimiter, RateLimiter } from '@eventiva/runtime/rate-limit';
 import {
     Approvals,
     AuditUnavailable,
@@ -290,13 +290,7 @@ export const backend = <E, WE = never, WR = never>(
                         Approvals
                     )
                 );
-                const limiter = yield* Effect.serviceOption(RateLimiter).pipe(
-                    Effect.flatMap(
-                        /** Keep a composed shared limiter; otherwise count for this process across every routed host. */ (
-                            option
-                        ) => Option.match(option, { onNone: () => makeRateLimiterMemory, onSome: Effect.succeed })
-                    )
-                );
+                const limiter = yield* currentRateLimiter;
                 const dependencies = Context.add(shared, RateLimiter, limiter);
                 const routing = yield* TenantSqlRouter;
                 const catalog = yield* Effect.serviceOption(ModuleRunCatalog);
