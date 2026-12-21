@@ -1,6 +1,6 @@
 ---
 name: project-dev-surfaces
-description: 'House standard for how every project is run, debugged and bootstrapped: one-click commands, actions and debug configs for Orca, OpenChamber, Cursor, VS Code, Zed, JetBrains and Codex; one-click agent prompts from one source in .agents/prompts; one idempotent cross-platform setup script; and a machine-only AGENT-SETUP.md so cloud agents (Cursor, Claude Code web, Codex, Copilot) can set up and run the project. Covers .vscode, .zed, .run, orca.yaml, Orca quick commands, OpenChamber project actions, .agents/surfaces.json, .codex/environments, .cursor/environment.json, SessionStart hooks and copilot-setup-steps.yml. Use when creating or onboarding a repo, adding a script, docs server, debug target or agent prompt, or when a cloud agent cannot set up a project. Trigger on ''tasks.json'', ''launch.json'', ''zed tasks'', ''orca.yaml'', ''quick commands'', ''openchamber'', ''copilot-setup-steps'', ''setup script'', ''run configuration''.'
+description: "How projects are run, debugged and set up across editors and agents. Use when adding commands, prompts or setup."
 license: MIT
 ---
 # Project dev surfaces
@@ -47,7 +47,7 @@ Read these files directly from `.agents/skills/project-dev-surfaces/` in the rep
 ## Companions
 
 - `coding-preferences` - Nx targets, PNPM, CI, and the cross-platform requirement.
-- `feature-flags` - the setup script provisions the PostHog flag configuration like any other dependency.
+- `coding-preferences` `references/feature-flags.md` - the setup script provisions the PostHog flag configuration like any other dependency.
 
 ## Maintaining this skill
 

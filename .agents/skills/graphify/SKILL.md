@@ -1,6 +1,6 @@
 ---
 name: graphify
-description: Query and refresh the ignored local Graphify navigation graph. Use before broad code searches, when tracing callers or dependencies, after source edits or branch changes, and when migrating a formerly tracked graph.
+description: "Query and refresh the local Graphify code graph. Use before broad code searches or to trace callers and dependencies."
 ---
 
 <!-- Synced from Resnovas/.github templates/.agents/skills/graphify/SKILL.md. -->

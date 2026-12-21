@@ -71,9 +71,9 @@ Nothing else is exempt. "It is only a small utility", "it is simpler without Eff
 | Need | Effect-native option | Decision |
 |---|---|---|
 | AI models, agents, AI UI | `@effect/ai` (0.x; v4 providers incomplete) | AI SDK alongside Effect AI, wrapped in Effect; see `references/ai.md` |
-| Durable workflows | `@effect/workflow` (0.x, needs Cluster) | Vercel Workflow as the engine, Effect inside each step; see `workflow-sdk-vendor` |
-| Chat bots across platforms | none | Chat SDK, wrapped in Effect; see `chat-sdk-vendor` |
-| Feature flags | none | OpenFeature with PostHog, Flags SDK on Next.js and SvelteKit; see `feature-flags` |
+| Durable workflows | `@effect/workflow` (0.x, needs Cluster) | Vercel Workflow as the engine, Effect inside each step; see `references/vercel.md` |
+| Chat bots across platforms | none | Chat SDK, wrapped in Effect; see `references/vercel.md` |
+| Feature flags | none | OpenFeature with PostHog, Flags SDK on Next.js and SvelteKit; see `references/feature-flags.md` |
 
 Re-check this table when an Effect module reaches 1.0: if it then covers the same features, Effect wins.
 

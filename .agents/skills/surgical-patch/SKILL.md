@@ -1,6 +1,6 @@
 ---
 name: surgical-patch
-description: Fix bugs and small behavior changes at the narrowest responsible layer. Use when regression proof, preserved surrounding behavior, and task-relevant tests matter.
+description: "Fix a bug at the narrowest responsible layer with regression proof. Use for bug fixes and small behavior changes."
 license: MIT
 ---
 # Surgical patch

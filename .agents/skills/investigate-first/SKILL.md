@@ -1,6 +1,6 @@
 ---
 name: investigate-first
-description: Diagnose ambiguous failures before editing. Use for unknown causes, intermittent behavior, performance regressions, or investigations needing evidence-ranked hypotheses.
+description: "Diagnose before editing with evidence-ranked hypotheses. Use for unknown causes, flaky behavior or perf regressions."
 license: MIT
 ---
 # Investigate first

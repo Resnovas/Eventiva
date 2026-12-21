@@ -1,0 +1,41 @@
+{
+  "names": [
+    "babysit-pr",
+    "coding-preferences",
+    "commits-and-rd-evidence",
+    "eli5",
+    "full-send",
+    "graphify",
+    "investigate-first",
+    "leaving-pr-comments",
+    "migration",
+    "odoo-enterprise",
+    "project-dev-surfaces",
+    "security-checks",
+    "surgical-patch",
+    "web-accessibility"
+  ],
+  "preferences": [
+    "accounting",
+    "agent-git",
+    "ai",
+    "architecture",
+    "auth",
+    "ci",
+    "data",
+    "docs",
+    "effect",
+    "feature-flags",
+    "feature-flags-odoo",
+    "feature-flags-offline-and-federation",
+    "feature-flags-standard",
+    "integrations",
+    "language",
+    "licensing",
+    "telemetry",
+    "ui",
+    "vendoring",
+    "vendors",
+    "vercel"
+  ]
+}

@@ -1,6 +1,6 @@
 ---
 name: security-checks
-description: "The seven house security checks and how to pass them first time: secrets stay on the server, row-level security on every SQL table, unguessable IDs with access checks, server-side admin gating, no common or production test credentials, rate limits and AI budgets on every endpoint, and server-side input validation with bound SQL and no raw HTML. Use when writing or reviewing server routes, actions, SQL migrations, environment variables, seeds, fixtures, client bundles, AI calls or rendering of user content, and when a house-security lint rule or tools/security/scan.mjs finding fails."
+description: "The seven house security checks and their fixes. Use when writing or reviewing server routes, SQL, auth or input."
 ---
 
 # Security checks

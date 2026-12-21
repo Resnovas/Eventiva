@@ -1,6 +1,6 @@
 # Integrations vs core
 
-Preferences and rationale only. For vendor SDK APIs, call Context7.
+Preferences and rationale only. For vendor SDK APIs, read the vendored source (`references/vendors.md`).
 
 ---
 

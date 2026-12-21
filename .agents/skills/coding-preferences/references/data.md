@@ -27,6 +27,5 @@ Preferences and rationale only. For how any of these libraries actually work - c
 
 ### Platform
 
-Neon is the default Postgres platform. See the `neon-vendor` skill for its
-branching model, pooled versus direct connections, and scale-to-zero
-behaviour, and `database-reviewer` for reviewing the resulting schema.
+Neon is the default Postgres platform. Vendor its source and read the house rules in
+`references/vendors.md` before using its CLI or driver.
