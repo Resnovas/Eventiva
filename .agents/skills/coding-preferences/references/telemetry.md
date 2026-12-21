@@ -30,7 +30,7 @@ Preferences and rationale only. For how any of these libraries actually work - c
 
 ### Feature flags on every application and module
 
-**Preference:** Every application and every Odoo module has PostHog feature flags set up, and new behaviour ships behind a flag. Load the `feature-flags` skill for the full standard: defaults, naming, clean-up, Odoo, offline-first and federated components.
+**Preference:** Every application and every Odoo module has PostHog feature flags set up, and new behaviour ships behind a flag. Read `references/feature-flags.md` for the full standard: defaults, naming, clean-up, Odoo, offline-first and federated components.
 
 ### AI features, always installed when using AI
 
@@ -58,5 +58,5 @@ For larger systems the opt-out route should be discouraged, because it removes t
 ### When it does not apply
 
 - Projects with explicit privacy requirements
-- Offline-only applications. Offline-first applications still apply it; see the `feature-flags` skill.
+- Offline-only applications. Offline-first applications still apply it; see `references/feature-flags.md`.
 - Legacy systems without PostHog integration

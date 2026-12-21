@@ -38,6 +38,7 @@ LICENSE
 .graphifyignore
 .agents/skills/
 tools/graphify/
+tools/skills-audit/
 tools/dev/surfaces.mjs
 tools/dev/open.mjs
 tools/dev/commit-check.mjs
@@ -96,7 +97,6 @@ LLMS.md
 # Ignored local graph output.
 graphify-out/
 graphify-snapshot/
-.agents/skills/git-worktrees/
 # house:managed:end
 # house:local - add this repository's own ignores below this line.
 # Add files here to ignore them from prettier formatting

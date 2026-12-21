@@ -1,6 +1,6 @@
 ---
 name: coding-preferences
-description: 'The authoritative TypeScript preferences for all work here: Effect-TS v3 as the foundation (Effect first, never at the cost of functionality), TypeScript over JavaScript, PNPM, FCL-1.0-MIT licensing, Nx module boundaries and tags, Drizzle with Neon, component-first React Native with self-hosted Module Federation, local-first architecture, i18n by default, PostHog telemetry and feature flags, Vercel as the default deployment target, the AI SDK alongside Effect AI, Git subtree vendoring, and testing with @effect/vitest. Also covers integration-module wiring vs core, Nx/Trunk/smartcloud CI with AI advisory PR review, Blnk/Airwallex accounting roles, enterprise auth, docs, Vercel Connect, eve, Sandbox, BotID, Workflow and Chat SDK. Use when writing, reviewing or scaffolding TypeScript, choosing a package, tool, platform or AI library, setting up a project, CI, auth, integrations, deployment, docs, or structure.'
+description: "House TypeScript, Effect v3, tooling and architecture standards. Use when writing, reviewing or scaffolding code."
 ---
 # Coding preferences
 
@@ -45,8 +45,10 @@ Load only the one you need.
 | `references/ui.md` | Building an interface. Component-first design, React Native with Expo, open-source Module Federation, and i18n by default. |
 | `references/vercel.md` | Deploying or choosing platform services. Vercel as the default deployment target, the Vercel agent plugin, Connect, eve, Sandbox, BotID, Workflow and Chat SDK. |
 | `references/ai.md` | Adding AI. AI SDK alongside Effect AI, PostHog-controlled prompts and agents, which Vercel tool covers which job. |
+| `references/feature-flags.md` | Adding a feature, scaffolding an app or Odoo module, or planning a rollout. The PostHog feature-flag standard, with `feature-flags-*.md` details beside it. |
 | `references/telemetry.md` | Instrumenting anything. PostHog as mandatory, which features to deploy, feature flags on every app and Odoo module, and the opt-out. |
 | `references/vendoring.md` | Bringing in external source. Pinned, sparse submodules under `externals/` that setup fetches, why vendored source beats `node_modules` for agents, and pattern files. |
+| `references/vendors.md` | Using a vendor SDK (Vercel AI, Workflow, Chat, Flags, Neon, Convex, Clerk, Cloudflare, Twilio, Apify, Terraform, Graphify). Which source to vendor and the house rules that override vendor examples. |
 | `references/integrations.md` | Wiring third-party services. Core vs integration modules, one core per vendor, feature hooks, and secrets in config. |
 | `references/ci.md` | CI and quality gates. Nx affected pipelines, Trunk merge queue and flaky tests, smartcloud remote CI, and AI advisory review on PRs. |
 | `references/accounting.md` | Money and ledger roles. Local-first Blnk-style ledger vs online payment rails (Airwallex and peers), and when each applies. |
@@ -63,16 +65,8 @@ Read these files directly from `.agents/skills/coding-preferences/` in the repos
 These stay separate because they are procedures rather than preferences.
 Do not restate their content here, and do not restate this there.
 
-- `commit` - commit message convention, evidence prose, and getting the work
-  onto the target branch.
-- `code-review` - reviewing a change against the repo's standards and against
-  what the originating issue asked for.
-- `typescript-reviewer` and `react-reviewer` - the review lanes that apply
-  these preferences to a concrete diff.
-- `neon-vendor` and `convex-vendor` - platform behaviour for the data layer
-  chosen here, and for the alternative when a project has chosen it.
-- `feature-flags` - the feature-flag standard for every app and Odoo module.
-- `ai-sdk-vendor`, `workflow-sdk-vendor`, `chat-sdk-vendor`, `flags-sdk-vendor` - Vercel's own skills behind the house overrides.
+- `commits-and-rd-evidence` - commit convention and evidence prose;
+  `references/agent-git.md` covers worktrees and pull requests.
 - `project-dev-surfaces` - every project ships Commands, Actions and Debug configs for each tool, one idempotent setup script, and a machine-only `AGENT-SETUP.md` for cloud agents.
 - `graphify` - ignored local code navigation, daily main snapshot artifacts, and the private Graphify Cloud memory workspace.
 

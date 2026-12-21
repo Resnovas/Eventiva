@@ -1,6 +1,6 @@
 # Vercel
 
-Preferences and rationale only. For how any of these work - current API, options, examples - call **Context7** or the matching vendor router skill.
+Preferences and rationale only. For how any of these work - current API, options, examples - read the vendored source; `references/vendors.md` names each repository and its house rules.
 
 ---
 
@@ -71,8 +71,8 @@ The sandbox replaces reviewing the submitted code, not the controls around it:
 
 ## Workflow and Chat SDK
 
-- **Durable workflows:** Vercel Workflow is the durable engine, with Effect inside each step. See `workflow-sdk-vendor` and `references/effect.md`.
-- **Chat bots:** Chat SDK, one bot across Discord, GitHub, Linear, Twilio, the web and vendor-official adapters. See `chat-sdk-vendor`.
+- **Durable workflows:** Vercel Workflow is the durable engine, with Effect inside each step. See `references/effect.md` and `references/vendors.md`.
+- **Chat bots:** Chat SDK, one bot across Discord, GitHub, Linear, Twilio, the web and vendor-official adapters. See `references/vendors.md`.
 
 ---
 

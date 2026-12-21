@@ -1,6 +1,6 @@
 ---
 name: odoo-enterprise
-description: 'Odoo Enterprise engineering defaults: keeping blocking IO off ORM hot paths with cr.postcommit, log-level discipline, Settings sidebar configuration, the architecture ceiling question, and module upgrade verification. Use when implementing or reviewing Odoo addon code, writing create/write/unlink hooks, adding settings, or verifying a module upgrade.'
+description: "Odoo Enterprise engineering defaults. Use when writing or reviewing Odoo addon code, ORM hooks, settings or upgrades."
 ---
 # Odoo Enterprise engineering
 
@@ -47,12 +47,9 @@ Read these files directly from `.agents/skills/odoo-enterprise/` in the reposito
 
 ## Companions
 
-- `odoo-module-separation` - core versus feature module layout for external
-  service integrations, which applies the hot-path rules structurally.
-- `python-reviewer` - the general Python review lane for the same diff.
-- `database-reviewer` - when the change reaches past the ORM into SQL,
-  indexes or a migration.
-- `commit` - conventional commits and evidence prose when the work lands.
+- `coding-preferences` - `references/integrations.md` for the core versus feature
+  module layout, and `references/feature-flags-odoo.md` for flags in modules.
+- `commits-and-rd-evidence` - conventional commits and evidence prose when the work lands.
 
 ## Maintaining this skill
 

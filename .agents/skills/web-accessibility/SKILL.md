@@ -1,6 +1,6 @@
 ---
 name: web-accessibility
-description: WCAG 2.2 AA accessibility rules for anything a person sees in a browser. Load it by default whenever you create or change a web page, template, snippet, form, email layout, CSS or front-end widget, even when the request does not mention accessibility, and when asked to "improve accessibility", "a11y audit", "WCAG compliance", "screen reader support", "keyboard navigation", "fix headings" or "make accessible". Covers headings and landmarks, alt text, contrast, focus, keyboard, forms and errors, ARIA, motion, target size and testing.
+description: "WCAG 2.2 AA rules for anything shown in a browser. Use whenever you create or change a page, form, email or widget."
 license: MIT
 metadata:
   upstream: addyosmani/web-quality-skills skills/accessibility

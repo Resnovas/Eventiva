@@ -1,6 +1,6 @@
 # AI stack
 
-Preferences and rationale only. For how any of these work - current API, options, examples - call **Context7** or the matching vendor router skill.
+Preferences and rationale only. For how any of these work - current API, options, examples - read the vendored source; `references/vendors.md` names each repository and its house rules.
 
 ---
 
@@ -16,10 +16,10 @@ Preferences and rationale only. For how any of these work - current API, options
 
 | Job | Tool | Skill |
 |---|---|---|
-| Model calls, streaming, structured output, tools, agents, AI UI | AI SDK alongside Effect AI | `ai-sdk-vendor` |
+| Model calls, streaming, structured output, tools, agents, AI UI | AI SDK alongside Effect AI | `references/vendors.md` |
 | Durable backend agents | eve | `references/vercel.md` |
-| Long-running or resumable steps | Vercel Workflow, with Effect inside each step | `workflow-sdk-vendor` |
-| Chat surfaces (Discord, GitHub, Linear, Twilio, web) | Chat SDK | `chat-sdk-vendor` |
+| Long-running or resumable steps | Vercel Workflow, with Effect inside each step | `references/vercel.md` |
+| Chat surfaces (Discord, GitHub, Linear, Twilio, web) | Chat SDK | `references/vercel.md` |
 | Acting on behalf of users in other apps | Vercel Connect | `references/vercel.md` |
 | Running AI-generated or user-submitted code | Vercel Sandbox | `references/vercel.md` |
 

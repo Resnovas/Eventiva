@@ -1,6 +1,6 @@
 # Authentication and identity
 
-Preferences and rationale only. For WorkOS, Clerk, Auth0, or peers, call Context7.
+Preferences and rationale only. For WorkOS, Clerk, Auth0, or peers, read the vendored source (`references/vendors.md`), or Context7 when none is vendored.
 
 ---
 

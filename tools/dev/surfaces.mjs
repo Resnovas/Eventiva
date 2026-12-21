@@ -7,8 +7,8 @@
 //
 //   node tools/dev/surfaces.mjs sync      write the agent commands and MCP configs
 //   node tools/dev/surfaces.mjs check     exit 1 if either is out of date
-//   node tools/dev/surfaces.mjs install   register actions and prompts in Orca and OpenChamber,
-//                                         and fetch externals/ submodules (tools/dev/externals.mjs)
+//   node tools/dev/surfaces.mjs install   link .claude/skills, register actions and prompts in Orca and
+//                                         OpenChamber, and fetch externals/ submodules (tools/dev/externals.mjs)
 //   node tools/dev/surfaces.mjs install --dry-run
 //
 // `.agents/surfaces.jsonc` (JSON with comments) lists the actions: the synced
@@ -31,7 +31,7 @@
 // runtime token from Orca's own metadata file at run time and never stores it.
 
 import { execFileSync } from 'node:child_process'
-import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, readlinkSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { createConnection } from 'node:net'
 import { homedir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
@@ -78,16 +78,6 @@ const renamedSources = [['.agents/surfaces.json', '.agents/surfaces.jsonc']]
 const readIfExists = (path, encoding = 'utf8') => {
   try {
     return readFileSync(path, encoding)
-  } catch (error) {
-    if (error.code === 'ENOENT') return null
-    throw error
-  }
-}
-
-// The permission bits of a file, or null when it does not exist.
-const modeOf = (path) => {
-  try {
-    return statSync(path).mode & 0o777
   } catch (error) {
     if (error.code === 'ENOENT') return null
     throw error
@@ -235,61 +225,59 @@ const syncPrompts = (write) => {
 // --- Skills ------------------------------------------------------------------
 
 // `.agents/skills/<name>/` holds each skill once, the house ones synced and
-// the repository's own beside them; `sync` mirrors the whole directory to
-// `.claude/skills`, which this tool owns outright, so Claude Code reads the
-// same files as every other host.
-
-// Every file under a directory, as paths relative to it, in a stable order.
-const listFiles = (directory, prefix = '') =>
-  readdirSync(directory, { withFileTypes: true })
-    .sort((a, b) => a.name.localeCompare(b.name))
-    .flatMap((entry) =>
-      entry.isDirectory()
-        ? listFiles(join(directory, entry.name), `${prefix}${entry.name}/`)
-        : [`${prefix}${entry.name}`],
-    )
-
-// Removes a directory once it is empty, and its empty parents up to `stop`.
-const pruneEmpty = (directory, stop) => {
-  let current = directory
-  while (current !== stop && existsSync(current) && readdirSync(current).length === 0) {
-    rmSync(current, { recursive: true })
-    current = dirname(current)
-  }
-}
+// the repository's own beside them. `sync` resets `.claude/skills`, which
+// this tool owns outright, to one link per skill, exactly as a fresh install
+// leaves it: `.claude/skills/<name>` -> `../../.agents/skills/<name>`. Claude
+// Code then reads the same files as every other host, and no second copy can
+// drift. Windows gets a directory junction, which needs no symlink privilege.
 
 const skillTargets = ['.claude/skills']
 
-// Returns the files that differ from the skills in .agents/skills.
+// What a skill's host entry must point at, in the form `symlinkSync` writes.
+const skillLink = (name) =>
+  process.platform === 'win32' ? join(root, '.agents/skills', name) : `../../.agents/skills/${name}`
+
+// The link an entry holds, or null for anything that is not a link.
+const linkOf = (path) => {
+  try {
+    return lstatSync(path).isSymbolicLink() ? readlinkSync(path) : null
+  } catch {
+    return null
+  }
+}
+
+// Returns the host entries that differ from the fresh-install layout.
 const syncSkills = (write) => {
   const source = join(root, '.agents/skills')
-  const files = existsSync(source) ? listFiles(source) : []
+  const names = existsSync(source)
+    ? readdirSync(source, { withFileTypes: true })
+      .filter((entry) => entry.isDirectory() && existsSync(join(source, entry.name, 'SKILL.md')))
+      .map((entry) => entry.name)
+      .sort()
+    : []
   const stale = []
   for (const target of skillTargets) {
     const directory = join(root, target)
-    const present = existsSync(directory) ? listFiles(directory) : []
-    for (const file of present) {
-      if (files.includes(file)) continue
-      stale.push(`${target}/${file}`)
+    // A copied file or folder from an older sync, or a link to a removed skill, goes.
+    const present = existsSync(directory) ? readdirSync(directory).sort() : []
+    for (const entry of present) {
+      if (names.includes(entry) && linkOf(join(directory, entry)) !== null) continue
+      stale.push(`${target}/${entry}`)
+      if (write) rmSync(join(directory, entry), { recursive: true, force: true })
+    }
+    for (const name of names) {
+      const path = join(directory, name)
+      const want = skillLink(name)
+      const have = linkOf(path)
+      if (have !== null && resolve(directory, have) === resolve(directory, want)) continue
+      if (!stale.includes(`${target}/${name}`)) stale.push(`${target}/${name}`)
       if (write) {
-        rmSync(join(directory, file))
-        pruneEmpty(dirname(join(directory, file)), root)
+        mkdirSync(directory, { recursive: true })
+        rmSync(path, { recursive: true, force: true })
+        symlinkSync(want, path, process.platform === 'win32' ? 'junction' : 'dir')
       }
     }
-    for (const file of files) {
-      const from = join(source, file)
-      const to = join(directory, file)
-      const content = readFileSync(from)
-      const mode = statSync(from).mode & 0o777
-      const existing = readIfExists(to, null)
-      if (existing !== null && existing.equals(content) && modeOf(to) === mode) continue
-      stale.push(`${target}/${file}`)
-      if (write) {
-        mkdirSync(dirname(to), { recursive: true })
-        writeFileSync(to, content)
-        chmodSync(to, mode)
-      }
-    }
+    if (write && names.length === 0 && existsSync(directory) && readdirSync(directory).length === 0) rmSync(directory, { recursive: true })
   }
   return stale
 }
@@ -650,10 +638,13 @@ if (command === 'sync' || command === 'check') {
       : `Updated ${stale.length} agent command, skill and MCP config files.`,
   )
 } else if (command === 'install') {
+  // A fresh install links every skill into .claude/skills; the other host outputs stay a sync decision.
+  const relinked = syncSkills(!dryRun)
+  if (relinked.length > 0) console.log(`Skills: ${dryRun ? 'would link' : 'linked'} ${relinked.length} .claude/skills entries to .agents/skills; commit them.`)
   if (
     migrateSources(false).length > 0 ||
     syncPrompts(false).length > 0 ||
-    syncSkills(false).length > 0 ||
+    (dryRun && relinked.length > 0) ||
     syncServers(false).length > 0
   ) {
     console.warn('Agent commands, skills or MCP configs are out of date; run node tools/dev/surfaces.mjs sync.')

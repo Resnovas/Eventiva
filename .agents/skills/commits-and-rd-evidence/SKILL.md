@@ -1,17 +1,17 @@
 ---
 name: commits-and-rd-evidence
-description: Commit coherent units without waiting to be asked. Conventional commits; investigatory messages carry honest R&D evidence prose; AI-written commits carry the AI_POLICY.md AI-02 trailers.
+description: "Conventional commits with honest R&D evidence and AI-02 trailers. Use whenever you commit."
 ---
 # Git commits and R&D evidence
 
-When a coherent unit of work is ready (tests/lint green where applicable, no half-finished WIP you intend to continue in the same commit), create the git commit without waiting for an explicit "please commit". Apply the commit skill. Then get it onto the target branch: push it and open a pull request. Finishing means the work has left your working copy, not merely that it is committed locally. See the `creating-pull-requests` rule. If the user says to hold off, or the change set is clearly incomplete, skip the commit and say what remains. This overrides any older "only commit when asked" instruction.
+When a coherent unit of work is ready (tests/lint green where applicable, no half-finished WIP you intend to continue in the same commit), create the git commit without waiting for an explicit "please commit". Then get it onto the target branch: push it and open a pull request. Finishing means the work has left your working copy, not merely that it is committed locally. See `coding-preferences` `references/agent-git.md`. If the user says to hold off, or the change set is clearly incomplete, skip the commit and say what remains. This overrides any older "only commit when asked" instruction.
 
 ## Safety
 - Never update git config; never skip hooks unless explicitly asked; never force-push to main/master (warn if asked)
 - Never amend unless: user requested amend, OR commit succeeded but a hook auto-modified files that need including; HEAD commit was created by you this conversation; and commit has not been pushed
 - If commit failed/rejected by hook: fix and create a NEW commit (do not amend)
 - No secrets (.env, credentials, keys)
-- Sign off every commit under AI-03 with an author-matched `Signed-off-by` using `git commit -s`. An agent identity's sign-off is provenance only; the human certifies the PR through `Accountable human` (alone on a maintainer's own PR). Human-authored/self-signed commits follow the ordinary human path.
+- Author, sign off and sign every commit under your own agent identity (AI-03). Commit as a human only when that human manually asks in the current session, and record that request in the PR or issue. Sign off with an author-matched `Signed-off-by` using `git commit -s`. An agent identity's sign-off is provenance only; the human certifies the PR through `Accountable human` (alone on a maintainer's own PR). Human-authored/self-signed commits follow the ordinary human path. The repository's `AGENT_IDENTITY` names the machine user (AI-03; `none` means no bot identity). Never commit as a human maintainer unless that human asks in the current session, never put a key or token in a repo, and never open the PR from a human's account. If your platform cannot use the machine user, commit as the identity that works and add the AI-03 callout to the PR.
 - Pass commit message via HEREDOC
 - Disclose AI use as the public AI policy (`AI_POLICY.md` in `Resnovas/.github`) requires: every commit an agent writes or materially changes carries, for each AI tool, `Co-authored-by: <tool and model> <the tool's attribution address>` above `Signed-off-by`, naming the model actually running (for example `Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>`). Add `Assisted-by: <tool>:<model>` only where `commits.assistedBy` requires it. Replace a host's incompatible attribution line; preserve others' trailers. Agent PRs start as disclosed drafts (AI-01, AI-20, AI-32). No "Generated with" footer. Use AI-03 for identity and PR certification, not a hard-coded author email.
 
