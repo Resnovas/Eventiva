@@ -11,6 +11,6 @@
         "@effect/platform-node": "0.108.4",
         "@effect/cluster": "0.60.5",
         "posthog-node": "5.63.1",
-        "@typescript-eslint/parser": "8.73.0"
+        "@typescript-eslint/parser": "8.75.0"
     }
 }
