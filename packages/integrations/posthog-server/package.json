@@ -23,7 +23,7 @@
         "@eventiva/contracts": "workspace:*",
         "@openfeature/core": "1.12.0",
         "@openfeature/server-sdk": "1.23.0",
-        "@posthog/openfeature-node-provider": "0.1.3",
+        "@posthog/openfeature-node-provider": "0.3.0",
         "posthog-node": "5.63.1"
     },
     "peerDependencies": {
